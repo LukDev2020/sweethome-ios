@@ -72,7 +72,10 @@ export const checkCheckinOverdue = functions
             .limit(1)
             .get();
 
-          if (existingEntry.empty) {
+          // Once a day: the job runs every 15 min, and guardians used to get a
+          // push on every run while the person stayed overdue (up to 96 a day)
+          if (!existingEntry.empty) continue;
+          {
             await db.collection("timeline_entries").add({
               userId,
               timestamp: admin.firestore.Timestamp.now(),

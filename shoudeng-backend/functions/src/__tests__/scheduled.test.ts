@@ -124,6 +124,12 @@ describe("Check-in Overdue", () => {
   it("queries protected users", () => {
     expect(checkinSource).toMatch(/protected|role/);
   });
+
+  it("reminds guardians once a day, not on every 15-minute run", () => {
+    const guard = checkinSource.indexOf("if (!existingEntry.empty) continue;");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(checkinSource.indexOf("sendCheckinReminder(guardianId"));
+  });
 });
 
 describe("Heartbeat Missing", () => {
