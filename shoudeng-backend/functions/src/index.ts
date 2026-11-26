@@ -5,6 +5,32 @@ import { API_SECRETS } from "./config/params";
 // Initialize Firebase Admin SDK (before any module calls admin.firestore())
 admin.initializeApp();
 
+// Local emulator only: its proxy re-binds admin.firestore on every access, and a
+// bound function loses the static helpers (Timestamp, FieldValue…), so every
+// `admin.firestore.Timestamp.now()` threw there. firebase-admin builds that function
+// anew on each access; wrap the builder so each one inherits the helpers through its
+// prototype, which a bound function keeps. Never runs in production.
+if (process.env.FUNCTIONS_EMULATOR === "true") {
+  let owner: object | null = admin;
+  let descriptor: PropertyDescriptor | undefined;
+  while (owner && !(descriptor = Object.getOwnPropertyDescriptor(owner, "firestore"))) owner = Object.getPrototypeOf(owner);
+  const build = descriptor?.get;
+  if (owner && build && descriptor?.configurable) {
+    Object.defineProperty(owner, "firestore", {
+      configurable: true,
+      get(this: unknown) {
+        const fn = build.call(this) as Record<string, unknown>;
+        const holder = Object.create(Object.getPrototypeOf(fn));
+        for (const name of ["Timestamp", "FieldValue", "FieldPath", "GeoPoint", "Filter", "AggregateField"]) {
+          if (fn[name] !== undefined) holder[name] = fn[name];
+        }
+        Object.setPrototypeOf(fn, holder);
+        return fn;
+      },
+    });
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { app } = require("./app");
 
