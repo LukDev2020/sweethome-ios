@@ -257,6 +257,10 @@ final class DynamicLocalizationKeyTests: XCTestCase {
         keys += LockScreenCardStyle.Theme.allCases.map { "lsc.theme.\($0.rawValue)" }
         keys += LockScreenCardStyle.Accent.allCases.map { "lsc.accent.\($0.rawValue)" }
         keys += LockScreenCardStyle.Section.allCases.map { "lsc.row.\($0.rawValue)" }
+        keys += LockScreenCardStyle.Action.allCases.flatMap { ["lsc.button.\($0.rawValue)", "lsc.button.\($0.rawValue).desc"] }
+        keys += LockScreenCardStyle.ButtonSize.allCases.map { "lsc.buttonSize.\($0.rawValue)" }
+        keys += (LockScreenCardStyle.Template.allCases.map(\.rawValue) + ["custom"])
+            .flatMap { ["lsc.template.\($0)", "lsc.template.\($0).desc"] }
         keys += HomeStyle.allCases.flatMap { ["homeStyle.\($0.rawValue)", "homeStyle.\($0.rawValue).desc"] }
         // Simple ⇄ Full switch (only these two styles have it)
         keys += [HomeStyle.simple, .standard].flatMap { ["homeStyle.short.\($0.rawValue)", "homeStyle.switchTo.\($0.rawValue)", "homeStyle.switchHint.\($0.rawValue)"] }

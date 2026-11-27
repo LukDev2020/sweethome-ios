@@ -12,6 +12,7 @@ struct RiderSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editingTemplate: ShiftTemplate?
     @State private var newReport = ""
+    @State private var islandOn = LockScreenCardStyle.stored.dynamicIsland
 
     private var s: RiderSettings { coordinator.riderSettings }
     private func set(_ change: @escaping (inout RiderSettings) -> Void) { coordinator.updateRiderSettings(change) }
@@ -190,6 +191,10 @@ struct RiderSettingsView: View {
             }
             Toggle(L("rider.settings.card.timer"), isOn: Binding(get: { s.showShiftTimer }, set: { v in set { $0.showShiftTimer = v } })).tint(RC.safe)
             Toggle(L("rider.settings.card.watchers"), isOn: Binding(get: { s.showWatchers }, set: { v in set { $0.showWatchers = v } })).tint(RC.safe)
+            Toggle(L("lsc.island"), isOn: Binding(get: { islandOn }, set: { on in
+                islandOn = on
+                LockScreenCardStyle.setDynamicIsland(on, manager: coordinator.liveActivityManager)
+            })).tint(RC.safe)
         } header: {
             Text(L("rider.settings.card"))
         } footer: {

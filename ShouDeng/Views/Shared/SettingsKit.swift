@@ -577,6 +577,18 @@ struct LockScreenCardFeature: View {
             LockScreenCardPreview(style: style)
                 .opacity(enabled ? 1 : 0.45)
 
+            // Dynamic Island on / off (the lock screen card stays either way)
+            SettingsToggleRow(icon: "capsule.fill", tint: SettingsTint.blue,
+                              title: lang.localized("lsc.island"),
+                              subtitle: lang.localized("lsc.island.short"),
+                              isOn: Binding(get: { style.dynamicIsland }, set: { on in
+                                  style.dynamicIsland = on
+                                  LockScreenCardStyle.setDynamicIsland(on, manager: coordinator.liveActivityManager)
+                              }))
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.45)
+                .accessibilityIdentifier("settings.lockscreen.island")
+
             // Live Activities switched off for the app in iOS Settings: no card can appear
             if enabled && !ActivityAuthorizationInfo().areActivitiesEnabled {
                 Button {

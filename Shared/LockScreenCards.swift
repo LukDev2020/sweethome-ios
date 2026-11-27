@@ -80,6 +80,8 @@ struct ProtectedLockScreenCard: View {
                 case .checkIn: checkInRow
                 case .latest: latestRow
                 case .medical: medicalRow
+                case .contact: contactRow
+                case .note: noteRow
                 case .actions: actionsRow
                 }
             }
@@ -88,18 +90,20 @@ struct ProtectedLockScreenCard: View {
         .padding(.vertical, LockScreenCardStyle.verticalPadding)
     }
 
-    // Logo · app · who is guarding me · status
+    // Logo · app · who is guarding me · status. Low-key: the status only.
     private var header: some View {
         HStack(spacing: 7 * s) {
-            CardLogo(size: 22 * s)
-            Text(WidgetDataStore.appName)
-                .font(.system(size: 15 * s, weight: .bold))
-                .foregroundStyle(primary)
-                .lineLimit(1)
-                .layoutPriority(1)
-            HStack(spacing: -5 * s) {
-                ForEach(0..<3, id: \.self) { i in
-                    guardianSlot(i < state.guardians.count ? state.guardians[i] : nil)
+            if !st.discreet {
+                CardLogo(size: 22 * s)
+                Text(WidgetDataStore.appName)
+                    .font(.system(size: 15 * s, weight: .bold))
+                    .foregroundStyle(primary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                HStack(spacing: -5 * s) {
+                    ForEach(0..<3, id: \.self) { i in
+                        guardianSlot(i < state.guardians.count ? state.guardians[i] : nil)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -127,7 +131,8 @@ struct ProtectedLockScreenCard: View {
                     Text(dash)
                 }
             }
-            if let onDuty = state.guardians.first(where: \.isOnDuty) {
+            // Low-key: no family names either
+            if !st.discreet, let onDuty = state.guardians.first(where: \.isOnDuty) {
                 field(icon: "person.badge.shield.checkmark", label: onDuty.name) {
                     Text(L("la.on.duty"))
                 }
@@ -170,37 +175,105 @@ struct ProtectedLockScreenCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 
-    // SOS opens the app to confirm and count down. Silent SOS (two taps), Fake call
-    // and OK act right here, without unlocking.
+    // If found, call Sarah · +1 555 …
+    private var contactRow: some View {
+        field(icon: "person.crop.circle.badge.exclamationmark", label: L("la.ifFound")) {
+            if let name = state.familyContactName, !name.isEmpty {
+                Text([name, state.familyContactPhone].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+            } else {
+                Text(dash)
+            }
+        }
+        .frame(height: st.height(of: .contact))
+    }
+
+    // The person's own words
+    private var noteRow: some View {
+        field(icon: "note.text", label: L("la.note")) {
+            Text(st.note.isEmpty ? dash : st.note)
+        }
+        .frame(height: st.height(of: .note))
+    }
+
+    // The person's buttons, in their order (Settings → Lock screen card → Buttons).
+    // SOS, Call family and Call 911 open the app (SOS to its confirmation and cancel
+    // countdown; a call still needs the person's tap). Silent SOS (two taps), Fake call,
+    // OK and Location act right here, without unlocking.
     private var actionsRow: some View {
-        HStack(spacing: 5) {
-            Link(destination: URL(string: "shoudeng://sos")!) {
-                CardButton(icon: "sos", title: L("la.sos.button"), tone: .sos, st: st, stacked: true)
+        let buttons = st.visibleButtons
+        let stacked = buttons.count >= 3
+        return HStack(spacing: 5) {
+            ForEach(buttons, id: \.self) { action in
+                actionButton(action, stacked: stacked)
             }
-            Button(intent: LockScreenSilentSOSIntent()) { silentSOSButton }
-                .buttonStyle(.plain)
-            Button(intent: LockScreenFakeCallIntent()) {
-                CardButton(icon: "phone.arrow.down.left", title: L("la.fake.call"), tone: .info, st: st, stacked: true)
-            }
-            .buttonStyle(.plain)
-            Button(intent: LockScreenCheckInIntent()) {
-                CardButton(icon: "checkmark", title: L("la.checkin.button"), tone: .safe, st: st, stacked: true)
-            }
-            .buttonStyle(.plain)
         }
         .frame(height: st.height(of: .actions))
     }
 
     @ViewBuilder
-    private var silentSOSButton: some View {
+    private func actionButton(_ action: LockScreenCardStyle.Action, stacked: Bool) -> some View {
+        let large = st.buttonSize == .large
+        let iconOnly = st.discreet
+        switch action {
+        case .sos:
+            Link(destination: URL(string: "shoudeng://sos")!) {
+                CardButton(icon: action.icon, title: L("la.sos.button"), tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+        case .silentSOS:
+            Button(intent: LockScreenSilentSOSIntent()) { silentSOSButton(stacked: stacked, large: large) }
+                .buttonStyle(.plain)
+        case .fakeCall:
+            Button(intent: LockScreenFakeCallIntent()) {
+                CardButton(icon: action.icon, title: L("la.fake.call"), tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        case .checkIn:
+            Button(intent: LockScreenCheckInIntent()) {
+                CardButton(icon: action.icon, title: L("la.checkin.button"), tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        case .location:
+            Button(intent: LockScreenShareLocationIntent()) {
+                CardButton(icon: action.icon, title: L("la.location.button"), tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        case .callFamily:
+            Link(destination: URL(string: "shoudeng://call-family")!) {
+                CardButton(icon: action.icon, title: Self.callFamilyTitle(state, L: L), tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+        case .callEmergency:
+            Link(destination: URL(string: "shoudeng://call-emergency")!) {
+                CardButton(icon: action.icon, title: L("la.rider.call") + state.emergencyPhone, tone: action.tone, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+        }
+    }
+
+    /// "Call Sarah" with a family contact, else "Call family"
+    static func callFamilyTitle(_ state: ProtectedActivityAttributes.ContentState, L: (String) -> String) -> String {
+        guard let name = state.familyContactName, !name.isEmpty else { return L("la.call.family") }
+        let first = name.split(separator: " ").first.map(String.init) ?? name
+        return L("la.rider.call") + first
+    }
+
+    @ViewBuilder
+    private func silentSOSButton(stacked: Bool, large: Bool) -> some View {
+        let iconOnly = st.discreet
         if let armed = state.silentSOSArmedUntil, armed > Date() {
             // First tap: the second one has to come within the countdown
             CardButton(icon: "hand.tap", title: L("la.silent.again"), tone: .warn, st: st, stacked: true,
-                       countdown: armed)
+                       large: large, countdown: armed)
         } else if state.silentSOSSentAt != nil {
-            CardButton(icon: "checkmark.circle", title: L("la.silent.sent"), tone: .warn, st: st, stacked: true)
+            CardButton(icon: "checkmark.circle", title: L("la.silent.sent"), tone: .warn, st: st, stacked: stacked,
+                       large: large, iconOnly: iconOnly)
         } else {
-            CardButton(icon: "speaker.slash", title: L("la.silent.sos"), tone: .warn, st: st, stacked: true)
+            CardButton(icon: "speaker.slash", title: L("la.silent.sos"), tone: .warn, st: st, stacked: stacked,
+                       large: large, iconOnly: iconOnly)
         }
     }
 
@@ -258,7 +331,7 @@ struct ProtectedLockScreenCard: View {
                     CardButton(icon: "sos", title: L("la.sos.button"), tone: .sos, st: st)
                 }
             }
-            .frame(height: st.height(of: .actions))
+            .frame(height: st.regularButtonHeight)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, LockScreenCardStyle.verticalPadding)
@@ -332,7 +405,7 @@ struct ProtectedLockScreenCard: View {
                     CardButton(icon: "checkmark.shield", title: L("la.rider.safe"), tone: .safe, st: st)
                 }
             }
-            .frame(height: st.height(of: .actions))
+            .frame(height: st.regularButtonHeight)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, LockScreenCardStyle.verticalPadding)
@@ -374,10 +447,15 @@ struct ProtectedLockScreenCard: View {
             if let guardian {
                 Circle()
                     .fill(guardian.isOnline ? st.ink(.safe).opacity(0.45) : SharedColors.offline.opacity(0.5))
-                Text(guardian.initial)
-                    .lineLimit(1).minimumScaleFactor(0.4)
+                    // A ring in the card colour keeps the overlapping faces apart
+                    .overlay(Circle().strokeBorder(st.theme.background, lineWidth: 1.5))
+                    .background(Circle().fill(st.theme.background))
+                // One character: "思雅" in a 22 pt circle ran into its neighbours
+                Text(Self.avatarLetter(guardian.initial))
+                    .lineLimit(1).minimumScaleFactor(0.5)
                     .font(.system(size: 11 * s, weight: .bold))
                     .foregroundStyle(.white)
+                    .padding(2)
             } else {
                 Circle()
                     .strokeBorder(secondary, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
@@ -385,6 +463,11 @@ struct ProtectedLockScreenCard: View {
             }
         }
         .frame(width: 22 * s, height: 22 * s)
+    }
+
+    /// Latin initials stay ("SC"); Chinese / Japanese names show their first character
+    static func avatarLetter(_ initial: String) -> String {
+        initial.allSatisfy(\.isASCII) ? String(initial.prefix(2)) : String(initial.prefix(1))
     }
 
     private func field<V: View>(icon: String, label: String, @ViewBuilder value: () -> V) -> some View {
@@ -539,21 +622,33 @@ struct CardButton: View {
     let tone: LockScreenCardStyle.Tone
     let st: LockScreenCardStyle
     var stacked = false
+    /// Big buttons (two in a row, for the "Big & clear" card)
+    var large = false
+    /// Low-key card: the icon alone (VoiceOver still reads the title)
+    var iconOnly = false
     /// Counts down under the title (the silent SOS waiting for its second tap)
     var countdown: Date? = nil
 
     var body: some View {
         let s = st.s
         Group {
-            if stacked {
-                VStack(spacing: 1) {
-                    Image(systemName: icon).font(.system(size: 13 * s, weight: .semibold))
+            if iconOnly && countdown == nil {
+                Image(systemName: icon).font(.system(size: (large ? 22 : 16) * s, weight: .semibold))
+            } else if large && !stacked {
+                HStack(spacing: 6) {
+                    Image(systemName: icon).font(.system(size: 20 * s, weight: .bold))
+                    Text(title).font(.system(size: 19 * s, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+            } else if stacked || countdown != nil {
+                VStack(spacing: large ? 3 : 1) {
+                    Image(systemName: icon).font(.system(size: (large ? 19 : 13) * s, weight: .semibold))
                     if let countdown {
                         Text(timerInterval: Date()...max(countdown, Date()), countsDown: true, showsHours: false)
-                            .font(.system(size: 11 * s, weight: .semibold)).monospacedDigit()
+                            .font(.system(size: (large ? 14 : 11) * s, weight: .semibold)).monospacedDigit()
                             .multilineTextAlignment(.center)
                     } else {
-                        Text(title).font(.system(size: 11 * s, weight: .semibold))
+                        Text(title).font(.system(size: (large ? 14 : 11) * s, weight: .semibold))
                             .lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }

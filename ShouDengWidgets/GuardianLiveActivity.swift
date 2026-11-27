@@ -13,8 +13,11 @@ struct GuardianLiveActivity: Widget {
             GuardianLockScreenCard(state: context.state)
                 .activityBackgroundTint((context.state.cardStyle ?? .stored).theme.background(alert: context.state.sos != nil))
         } dynamicIsland: { context in
-            DynamicIsland {
+            // Settings → Lock screen card → Dynamic Island: "off" draws the island empty
+            let on = (context.state.cardStyle ?? .stored).dynamicIsland
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
+                    if on {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
                             CardLogo(size: 16)
@@ -25,15 +28,23 @@ struct GuardianLiveActivity: Widget {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    if on {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text(context.state.overallStatusText)
                             .font(.caption.bold())
                             .foregroundStyle(overallStatusColor(context.state.overallStatus))
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if !on {
+                        Link(destination: URL(string: "shoudeng://open")!) {
+                            Text(L("la.open.app")).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    } else {
                     // Show priority person rows
                     let sorted = prioritySorted(context.state.persons)
                     VStack(spacing: 6) {
@@ -74,14 +85,18 @@ struct GuardianLiveActivity: Widget {
                             }
                         }
                     }
+                    }
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    CardLogo(size: 16)
-                    Text(WidgetDataStore.appName)
-                        .font(.caption2.bold())
+                if on {
+                    HStack(spacing: 4) {
+                        CardLogo(size: 16)
+                        Text(WidgetDataStore.appName)
+                            .font(.caption2.bold())
+                    }
                 }
             } compactTrailing: {
+                if on {
                 switch context.state.overallStatus {
                 case .allSafe:
                     Text("\(context.state.persons.count)\(L("la.people.safe"))")
@@ -98,12 +113,15 @@ struct GuardianLiveActivity: Widget {
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.alert)
                 }
+                }
             } minimal: {
-                ZStack {
-                    // Logo inside a ring in the status colour
-                    CardLogo(size: 18)
-                    Circle()
-                        .strokeBorder(overallStatusColor(context.state.overallStatus), lineWidth: 2)
+                if on {
+                    ZStack {
+                        // Logo inside a ring in the status colour
+                        CardLogo(size: 18)
+                        Circle()
+                            .strokeBorder(overallStatusColor(context.state.overallStatus), lineWidth: 2)
+                    }
                 }
             }
         }

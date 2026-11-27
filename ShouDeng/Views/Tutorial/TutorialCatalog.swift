@@ -19,7 +19,7 @@ enum TutorialCatalog {
         sosGuide, silentSOS, fall, duress, respond, crewSOS, crash, riderSOS, nearby,
         checkIn, fakeCall, location, shift, bike,
         inviteGuardian, addPerson, joinCode, crew,
-        lockCard, medical, textSize,
+        lockCard, island, medical, textSize,
     ]
 }
 
@@ -95,6 +95,35 @@ private func lockScreen(silent: MT = .w("la.silent.sos")) -> MockScreen {
     MockScreen(chrome: .lock, items: [
         I("card", .lockCard("tut.sample.appName", .f("simple.watching", family),
                             [.w("la.sos.button"), silent, .w("la.fake.call"), .w("la.checkin.button")])),
+    ])
+}
+
+/// Settings → Lock screen card → Customize (LockScreenCardSettingsView): the card on
+/// top, the templates, then the buttons in their order and the ones that can be added
+private func customizeCard(template: Int?, buttons: [MT], adding: Bool = false) -> MockScreen {
+    var items: [MockItem] = [
+        I("card", .lockCard("tut.sample.appName", .f("simple.watching", family), buttons)),
+        I("templates", .chips(["lsc.template.everyday", "lsc.template.bigClear", "lsc.template.medical"], template)),
+        I("buttonsLabel", .note("lsc.buttons")),
+        I("b.sos", .row("sos", sos, "lsc.button.sos", "lsc.button.sos.desc", .none)),
+        I("b.checkIn", .row("checkmark", safe, "lsc.button.checkIn", "lsc.button.checkIn.desc", .none)),
+    ]
+    if adding {
+        items.append(I("b.callFamily", .row("phone.fill", safe, "lsc.button.callFamily", "lsc.button.callFamily.desc", .none)))
+    }
+    items.append(I("add", .chips(adding ? ["lsc.button.location", "lsc.button.callEmergency"]
+                                        : ["lsc.button.callFamily", "lsc.button.location"], nil)))
+    return MockScreen(title: "lsc.title", background: Color(.systemGroupedBackground), items: items)
+}
+
+/// Lock screen card settings with the Dynamic Island switch; the island on top shows
+/// the card while it's on
+private func islandSettings(on: Bool) -> MockScreen {
+    MockScreen(title: "tab.settings", background: Color(.systemGroupedBackground), items: [
+        I("island", on ? .island("tut.sample.appName", .w("la.normal")) : .island(nil, nil)),
+        I("lock", .row("lock.rectangle.stack.fill", safe, "settings.lockscreen", "settings.lockscreen.desc", .toggle(true))),
+        I("islandToggle", .row("capsule.fill", blue, "lsc.island", "lsc.island.short", .toggle(on))),
+        I("customize", .row("paintbrush.fill", safe, "lsc.customize", nil, .chevron)),
     ])
 }
 
@@ -526,8 +555,28 @@ private let lockCard = TutorialGuide(
     steps: [
         TutorialStep(caption: "tut.lockCard.s1", screen: settings(), gesture: .tap("lock")),
         TutorialStep(caption: "tut.lockCard.s2", screen: settings(lockOn: true), gesture: .tap("customize")),
+        TutorialStep(caption: "tut.lockCard.template", screen: customizeCard(template: 0, buttons: everydayButtons),
+                     gesture: .tap("templates.1")),
+        TutorialStep(caption: "tut.lockCard.buttons", screen: customizeCard(template: 1, buttons: bigButtons),
+                     gesture: .tap("add.0")),
+        TutorialStep(caption: "tut.lockCard.buttons2", screen: customizeCard(template: nil, buttons: bigButtons + [.w("la.call.family")], adding: true),
+                     gesture: .none),
         TutorialStep(caption: "tut.lockCard.s3", screen: lockScreen(), gesture: .none),
         TutorialStep(caption: "tut.lockCard.s4", screen: lockScreen(), gesture: .tap("card.3")),
+        TutorialStep(caption: "tut.lockCard.island", screen: islandSettings(on: true), gesture: .tap("islandToggle")),
+    ])
+
+private let everydayButtons: [MT] = [.w("la.sos.button"), .w("la.silent.sos"), .w("la.fake.call"), .w("la.checkin.button")]
+private let bigButtons: [MT] = [.w("la.sos.button"), .w("la.checkin.button")]
+
+/// The card in the Dynamic Island, and switching it off there (every role has the card)
+private let island = TutorialGuide(
+    id: "island", icon: "capsule.fill", tint: blue, category: .setup, roles: [.protected, .rider, .guardian],
+    action: .lockScreenCard,
+    steps: [
+        TutorialStep(caption: "tut.island.s1", screen: islandSettings(on: true), gesture: .hold("island", 1.2)),
+        TutorialStep(caption: "tut.island.s2", screen: islandSettings(on: true), gesture: .tap("islandToggle")),
+        TutorialStep(caption: "tut.island.s3", screen: islandSettings(on: false), gesture: .none),
     ])
 
 private let medical = TutorialGuide(

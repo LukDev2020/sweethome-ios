@@ -28,6 +28,7 @@
 		633BDFF56AC58527728857BF /* DemoDataset.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AA2EAD305D36F38AFE9E637 /* DemoDataset.swift */; };
 		173A73EC5CC36DD6F1E3B100 /* ExploreModeIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3E819FB3457DDCEF8058290 /* ExploreModeIsolation.swift */; };
 		600B1357DC7DAF7DA3F3810E /* SOSDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A075B31B4AC087B62A5FDC48 /* SOSDeliveryTests.swift */; };
+		C0FFEE67A1B2C3D4E5F60719 /* LockScreenCardStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE67A1B2C3D4E5F60718 /* LockScreenCardStyleTests.swift */; };
 		DD44EE010000000E /* DisclaimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE010000000D /* DisclaimerTests.swift */; };
 		B85E897C516D23FA3207CAE3 /* StubURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = D221832EF096E7D1E27553C4 /* StubURLProtocol.swift */; };
 		8FF403BD0A5631F85C44A298 /* sos_alert.caf in Resources */ = {isa = PBXBuildFile; fileRef = AECB90E222B94FFC29DE8CB8 /* sos_alert.caf */; };
@@ -339,6 +340,7 @@
 		6AA2EAD305D36F38AFE9E637 /* DemoDataset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDataset.swift; sourceTree = "<group>"; };
 		F3E819FB3457DDCEF8058290 /* ExploreModeIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreModeIsolation.swift; sourceTree = "<group>"; };
 		A075B31B4AC087B62A5FDC48 /* SOSDeliveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SOSDeliveryTests.swift; sourceTree = "<group>"; };
+		C0FFEE67A1B2C3D4E5F60718 /* LockScreenCardStyleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenCardStyleTests.swift; sourceTree = "<group>"; };
 		DD44EE010000000D /* DisclaimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisclaimerTests.swift; sourceTree = "<group>"; };
 		D221832EF096E7D1E27553C4 /* StubURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubURLProtocol.swift; sourceTree = "<group>"; };
 		AECB90E222B94FFC29DE8CB8 /* sos_alert.caf */ = {isa = PBXFileReference; lastKnownFileType = audio.caf; path = sos_alert.caf; sourceTree = "<group>"; };
@@ -1053,6 +1055,7 @@
 				A0EEA285FCEAC535438E7CC1 /* FamilyFeedTests.swift */,
 				D0A1E5F0C1B2A3D4E5F60719 /* DuoLayoutTests.swift */,
 				A075B31B4AC087B62A5FDC48 /* SOSDeliveryTests.swift */,
+				C0FFEE67A1B2C3D4E5F60718 /* LockScreenCardStyleTests.swift */,
 				DD44EE010000000D /* DisclaimerTests.swift */,
 				D221832EF096E7D1E27553C4 /* StubURLProtocol.swift */,
 				7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */,
@@ -1654,6 +1657,7 @@
 				A49D32D2290892841AB38A1F /* FamilyFeedTests.swift in Sources */,
 				D0A1E5F0C1B2A3D4E5F60718 /* DuoLayoutTests.swift in Sources */,
 				600B1357DC7DAF7DA3F3810E /* SOSDeliveryTests.swift in Sources */,
+				C0FFEE67A1B2C3D4E5F60719 /* LockScreenCardStyleTests.swift in Sources */,
 				DD44EE010000000E /* DisclaimerTests.swift in Sources */,
 				B85E897C516D23FA3207CAE3 /* StubURLProtocol.swift in Sources */,
 				E826437A0F1C4F8D818500F2 /* RelayFailoverTests.swift in Sources */,

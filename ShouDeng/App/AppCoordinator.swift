@@ -827,6 +827,13 @@ final class AppCoordinator: ObservableObject {
                 // Lock-screen card "Crash" button
                 showCrashReport = true
                 return
+            case "call-family":
+                // Lock-screen card "Call family": the first guardian with a number
+                if let phone = familyContactForCard?.phone,
+                   let url = URL(string: "tel:\(phone.filter { $0.isNumber || $0 == "+" })") {
+                    Task { @MainActor in ExternalURL.open(url) }
+                }
+                return
             case "call-emergency":
                 // Lock-screen card during an SOS: the call still needs the user's tap
                 if let url = URL(string: "tel:\(localEmergencyNumber)") {

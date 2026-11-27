@@ -107,6 +107,8 @@ struct MockItem {
         case rounds([Round])
         /// A lock-screen style card (the live card on the lock screen)
         case lockCard(MT, MT, [MT])
+        /// The Dynamic Island with the card in it (left, right); nil, nil: switched off
+        case island(MT?, MT?)
     }
 
     let id: String
@@ -130,6 +132,7 @@ struct MockItem {
         case .map(let pins): return pins.flatMap(\.initial.keys)
         case .rounds(let r): return r.flatMap(\.label.keys)
         case .lockCard(let a, let b, let c): return a.keys + b.keys + c.flatMap(\.keys)
+        case .island(let a, let b): return (a?.keys ?? []) + (b?.keys ?? [])
         }
     }
 }
@@ -932,6 +935,25 @@ private struct MockItemView: View {
             .foregroundStyle(.white)
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.35)))
+            .mockAnchor(item.id)
+
+        case .island(let left, let right):
+            HStack(spacing: 6) {
+                if let left {
+                    Image(systemName: "shield.fill").font(.system(size: 10)).foregroundStyle(SettingsTint.safe)
+                    Text(left.text).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                    Spacer(minLength: 24)
+                }
+                if let right {
+                    Text(right.text).font(.system(size: 10, weight: .semibold)).foregroundStyle(SettingsTint.safe).lineLimit(1)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(width: left == nil && right == nil ? 88 : 196, height: 28)
+            .background(Capsule().fill(Color.black))
+            .frame(maxWidth: .infinity)
+            .animation(.spring(duration: 0.45), value: left == nil)
             .mockAnchor(item.id)
         }
     }

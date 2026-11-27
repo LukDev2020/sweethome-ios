@@ -14,8 +14,14 @@ struct ProtectedLiveActivity: Widget {
                 .activityBackgroundTint((context.state.cardStyle ?? .stored).theme
                     .background(alert: context.state.status == .sosActive && context.state.rider == nil))
         } dynamicIsland: { context in
-            DynamicIsland {
+            // Settings → Lock screen card → Dynamic Island. iOS keeps a running card in
+            // the island, so "off" draws it empty; low-key cards leave out the app name.
+            let style = context.state.cardStyle ?? .stored
+            let on = style.dynamicIsland
+            let named = on && !style.discreet
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
+                    if named {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
                             CardLogo(size: 16)
@@ -29,8 +35,10 @@ struct ProtectedLiveActivity: Widget {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    if named {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text("\(context.state.guardians.count)\(L("la.guardians"))")
                             .font(.caption.bold())
@@ -39,8 +47,14 @@ struct ProtectedLiveActivity: Widget {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if !on {
+                        Link(destination: URL(string: "shoudeng://open")!) {
+                            Text(L("la.open.app")).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    } else {
                     HStack(spacing: 8) {
                         // SOS button
                         Link(destination: URL(string: "shoudeng://sos")!) {
@@ -72,14 +86,20 @@ struct ProtectedLiveActivity: Widget {
                         }
                         .buttonStyle(.plain)
                     }
+                    }
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    CardLogo(size: 16)
-                    Text(WidgetDataStore.appName)
-                        .font(.caption2.bold())
+                if named {
+                    HStack(spacing: 4) {
+                        CardLogo(size: 16)
+                        Text(WidgetDataStore.appName)
+                            .font(.caption2.bold())
+                    }
+                } else if on {
+                    Circle().fill(protectedStatusColor(context.state.status)).frame(width: 8, height: 8)
                 }
             } compactTrailing: {
+                if named {
                 let onDuty = context.state.guardians.first(where: \.isOnDuty)
                 if let g = onDuty {
                     Text("\(g.name) \(L("la.on.duty"))")
@@ -90,12 +110,17 @@ struct ProtectedLiveActivity: Widget {
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.lamp)
                 }
+                }
             } minimal: {
-                ZStack {
-                    // Logo inside a ring in the status colour
-                    CardLogo(size: 18)
-                    Circle()
-                        .strokeBorder(protectedStatusColor(context.state.status), lineWidth: 2)
+                if named {
+                    ZStack {
+                        // Logo inside a ring in the status colour
+                        CardLogo(size: 18)
+                        Circle()
+                            .strokeBorder(protectedStatusColor(context.state.status), lineWidth: 2)
+                    }
+                } else if on {
+                    Circle().fill(protectedStatusColor(context.state.status)).frame(width: 8, height: 8)
                 }
             }
         }

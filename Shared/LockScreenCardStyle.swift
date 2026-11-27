@@ -67,17 +67,127 @@ struct LockScreenCardStyle: Codable, Hashable {
         }
     }
 
-    /// Optional rows of the protected person's card (the header is always there)
+    /// Optional rows of the protected person's card (the header is always there).
+    /// The card draws them in this order.
     enum Section: String, Codable, CaseIterable {
-        case checkIn, latest, medical, actions
+        case checkIn, latest, contact, note, medical, actions
     }
+
+    /// Buttons the person can put on the card (Settings → Lock screen card → Buttons)
+    enum Action: String, Codable, CaseIterable {
+        case sos, silentSOS, fakeCall, checkIn, location, callFamily, callEmergency
+        /// SOS and silent SOS: one of them is always on the card
+        var isSOS: Bool { self == .sos || self == .silentSOS }
+        var icon: String {
+            switch self {
+            case .sos: return "sos"
+            case .silentSOS: return "speaker.slash"
+            case .fakeCall: return "phone.arrow.down.left"
+            case .checkIn: return "checkmark"
+            case .location: return "location.fill"
+            case .callFamily: return "phone.fill"
+            case .callEmergency: return "cross.case.fill"
+            }
+        }
+        var tone: Tone {
+            switch self {
+            case .sos, .callEmergency: return .sos
+            case .silentSOS: return .warn
+            case .checkIn, .callFamily: return .safe
+            case .fakeCall, .location: return .info
+            }
+        }
+    }
+
+    enum ButtonSize: String, Codable, CaseIterable { case regular, large }
+
+    /// Ready-made layouts. Picking one sets the rows, buttons and sizes; colours stay.
+    enum Template: String, CaseIterable {
+        case everyday, bigClear, medical, walking, discreet
+        var icon: String {
+            switch self {
+            case .everyday: return "rectangle.grid.1x2"
+            case .bigClear: return "textformat.size.larger"
+            case .medical: return "staroflife"
+            case .walking: return "figure.walk"
+            case .discreet: return "eye.slash"
+            }
+        }
+    }
+
+    static let maxButtons = 4
 
     var textSize: TextSize = .standard
     var theme: Theme = .graphite
     var accent: Accent = .slate
     var sections: [Section] = [.checkIn, .latest, .actions]
+    /// Card buttons in the person's order (1–4, at least one SOS kind)
+    var buttons: [Action] = [.sos, .silentSOS, .fakeCall, .checkIn]
+    var buttonSize: ButtonSize = .regular
+    /// The "Note" row: the person's own words ("Diabetic – sugar in my left pocket")
+    var note: String = ""
+    /// Low-key: no app name, logo or family faces; buttons show icons only
+    var discreet: Bool = false
+    /// Off: the card stays on the lock screen but shows nothing in the Dynamic Island
+    var dynamicIsland: Bool = true
 
     static let standard = LockScreenCardStyle()
+    static let noteLimit = 40
+
+    // MARK: Templates
+
+    func applying(_ template: Template) -> LockScreenCardStyle {
+        var copy = self
+        copy.discreet = false
+        copy.buttonSize = .regular
+        switch template {
+        case .everyday:
+            copy.textSize = .standard
+            copy.sections = [.checkIn, .latest, .actions]
+            copy.buttons = [.sos, .silentSOS, .fakeCall, .checkIn]
+        case .bigClear:
+            copy.textSize = .large
+            copy.sections = [.checkIn, .actions]
+            copy.buttons = [.sos, .checkIn]
+            copy.buttonSize = .large
+        case .medical:
+            copy.textSize = .standard
+            copy.sections = [.contact, .medical, .actions]
+            copy.buttons = [.sos, .callFamily, .checkIn]
+        case .walking:
+            copy.textSize = .standard
+            copy.sections = [.latest, .actions]
+            copy.buttons = [.sos, .silentSOS, .fakeCall, .location]
+        case .discreet:
+            copy.textSize = .standard
+            copy.sections = [.checkIn, .actions]
+            copy.buttons = [.silentSOS, .fakeCall, .checkIn]
+            copy.discreet = true
+        }
+        return copy
+    }
+
+    /// The template this style was made from, if it hasn't been changed since (colours
+    /// and the note don't count); nil: "Custom"
+    var template: Template? {
+        Template.allCases.first { t in
+            let made = applying(t)
+            return made.textSize == textSize && Set(made.sections) == Set(sections) && made.buttons == buttons
+                && made.buttonSize == buttonSize && made.discreet == discreet
+        }
+    }
+
+    /// Buttons as drawn: known, no repeats, at most four, and never without an SOS
+    var visibleButtons: [Action] {
+        var out: [Action] = []
+        for b in buttons where !out.contains(b) { out.append(b) }
+        out = Array(out.prefix(Self.maxButtons))
+        if !out.contains(where: \.isSOS) {
+            if out.count == Self.maxButtons { out.removeLast() }
+            out.insert(.sos, at: 0)
+        }
+        return out
+    }
 
     // MARK: Calm status colours
     //
@@ -126,11 +236,14 @@ struct LockScreenCardStyle: Codable, Hashable {
 
     func height(of section: Section) -> CGFloat {
         switch section {
-        case .checkIn, .latest: return 20 * s
+        case .checkIn, .latest, .contact, .note: return 20 * s
         case .medical: return 24 * s
-        case .actions: return 38 * s
+        case .actions: return (buttonSize == .large ? 54 : 38) * s
         }
     }
+
+    /// Button row of the countdown and SOS cards (their layout is fixed)
+    var regularButtonHeight: CGFloat { 38 * s }
 
     /// Height of the protected card with these rows
     func protectedHeight(_ rows: [Section]) -> CGFloat {
@@ -144,11 +257,14 @@ struct LockScreenCardStyle: Codable, Hashable {
     /// important if they don't fit (a style saved with a smaller text size).
     var visibleSections: [Section] {
         var rows = Section.allCases.filter(sections.contains)
-        for drop in [Section.medical, .latest, .checkIn, .actions] where !fits(rows) {
+        for drop in Self.dropOrder where !fits(rows) {
             rows.removeAll { $0 == drop }
         }
         return rows
     }
+
+    /// Least important first: the row that goes when there isn't room
+    static let dropOrder: [Section] = [.latest, .checkIn, .note, .contact, .medical, .actions]
 
     /// Guardian card: header, as many person rows as fit, call button
     var guardianHeaderHeight: CGFloat { 24 * s }
@@ -191,5 +307,30 @@ struct LockScreenCardStyle: Codable, Hashable {
     func save() {
         guard let data = try? JSONEncoder().encode(self) else { return }
         UserDefaults(suiteName: WidgetDataStore.appGroupId)?.set(data, forKey: Self.key)
+    }
+}
+
+// Every field is optional when decoding: a style saved by an older version (or carried
+// in an older card's state) keeps what it had and gets the defaults for the rest.
+extension LockScreenCardStyle {
+    enum CodingKeys: String, CodingKey {
+        case textSize, theme, accent, sections, buttons, buttonSize, note, discreet, dynamicIsland
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = LockScreenCardStyle.standard
+        textSize = (try? c.decodeIfPresent(TextSize.self, forKey: .textSize)) ?? d.textSize
+        theme = (try? c.decodeIfPresent(Theme.self, forKey: .theme)) ?? d.theme
+        accent = (try? c.decodeIfPresent(Accent.self, forKey: .accent)) ?? d.accent
+        // Unknown rows / buttons (from a newer version) are skipped, not fatal
+        sections = (try? c.decodeIfPresent([String].self, forKey: .sections))
+            .map { $0.compactMap(Section.init(rawValue:)) } ?? d.sections
+        buttons = (try? c.decodeIfPresent([String].self, forKey: .buttons))
+            .map { $0.compactMap(Action.init(rawValue:)) } ?? d.buttons
+        buttonSize = (try? c.decodeIfPresent(ButtonSize.self, forKey: .buttonSize)) ?? d.buttonSize
+        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? d.note
+        discreet = (try? c.decodeIfPresent(Bool.self, forKey: .discreet)) ?? d.discreet
+        dynamicIsland = (try? c.decodeIfPresent(Bool.self, forKey: .dynamicIsland)) ?? d.dynamicIsland
     }
 }

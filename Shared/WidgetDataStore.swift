@@ -230,6 +230,7 @@ enum WidgetDataStore {
         "la.needs.help": " さんが助けを求めています",
         "la.please.call": "通報 ",
         "la.contact": "連絡 ",
+        "la.ifFound": "見つけた方は連絡", "la.note": "メモ", "la.call.family": "家族に電話",
         "la.g.sos": " SOS",
         "la.g.away": "あなたから %@",
         "la.g.located": "位置更新 ",
@@ -346,6 +347,9 @@ enum WidgetDataStore {
         case "la.needs.help": return isZh ? " 需要帮助" : isFr ? " a besoin d'aide" : " needs help"
         case "la.please.call": return isZh ? "请拨打 " : isFr ? "Appelez le " : "Call "
         case "la.contact": return isZh ? "联系 " : isFr ? "Appeler " : "Call "
+        case "la.ifFound": return isZh ? "捡到手机请联系" : isFr ? "Si trouvé, appelez" : "If found, call"
+        case "la.note": return isZh ? "备注" : isFr ? "Note" : "Note"
+        case "la.call.family": return isZh ? "打给家人" : isFr ? "Appeler un proche" : "Call family"
         case "la.g.sos": return isZh ? " 求救" : isFr ? " SOS" : " SOS"
         case "la.g.away": return isZh ? "距你 %@" : isFr ? "à %@" : "%@ away"
         case "la.g.located": return isZh ? "位置更新于 " : isFr ? "Position à " : "Location at "
