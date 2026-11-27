@@ -88,6 +88,7 @@ struct NearbyPlaceButtons: View {
 struct WhoIsOnlineRow: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var fontScale = FontScaleManager.shared
     var onInvite: () -> Void
 
     static let onlineWindow: TimeInterval = 15 * 60
@@ -213,7 +214,7 @@ struct WhoIsOnlineRow: View {
                 } label: {
                     // Large text: the word no longer fits beside the name; a big phone does
                     Group {
-                        if FontScaleManager.shared.level.scale > 1.25 {
+                        if fontScale.level.scale > 1.25 {
                             Image(systemName: "phone.fill")
                                 .font(.system(size: 26, weight: .bold))
                                 .frame(width: 64, height: 64)
@@ -246,6 +247,8 @@ struct WhoIsOnlineRow: View {
 struct SOSHoldBar: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
+    /// Redraws when the text size changes (it sits in a safe-area inset)
+    @ObservedObject private var fontScale = FontScaleManager.shared
     @State private var pressStart: Date?
     @State private var progress: Double = 0
 

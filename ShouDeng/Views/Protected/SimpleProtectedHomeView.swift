@@ -25,6 +25,7 @@ enum HomeStyle: String, CaseIterable {
 struct SimpleProtectedHomeView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var fontScale = FontScaleManager.shared
     @AppStorage(HomeStyle.storageKey) private var homeStyle = HomeStyle.defaultStyle.rawValue
     @State private var showInvite = false
     @State private var showFontSizes = false
@@ -100,23 +101,55 @@ struct SimpleProtectedHomeView: View {
 
     // MARK: Header: greeting, A+, help
 
+    /// Greeting and the two buttons on one line when they fit; otherwise the buttons
+    /// go on their own line above (large text, longer languages)
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(greeting)
-                .font(.scaled(size: 28, weight: .bold))
-                .foregroundStyle(ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: 4)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                greetingText.lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
+                headerButtons
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    headerButtons
+                }
+                greetingText
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var greetingText: some View {
+        Text(greeting)
+            .font(.scaled(size: 28, weight: .bold))
+            .foregroundStyle(ink)
+    }
+
+    private var headerButtons: some View {
+        HStack(spacing: 10) {
+            // "字体大小" written out: "A+" was not understood
             Button { showFontSizes = true } label: {
-                Text("A+")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(ink)
-                    .frame(width: 52, height: 48)
-                    .background(RoundedRectangle(cornerRadius: 12).stroke(ink.opacity(0.35), lineWidth: 1.5))
+                HStack(spacing: 6) {
+                    Image(systemName: "textformat.size")
+                        // The symbol is localized ("大小" in Chinese) and would repeat the label
+                        .environment(\.locale, Locale(identifier: "en"))
+                        .font(.system(size: 17, weight: .semibold))
+                    Text(lang.localized("fontScale.button"))
+                        .font(.scaled(size: 17, weight: .bold))
+                        .lineLimit(1)
+                }
+                .fixedSize()
+                .foregroundStyle(ink)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 12).stroke(ink.opacity(0.35), lineWidth: 1.5))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(FontSizeSheet.buttonTitle(lang: lang, level: FontScaleManager.shared.level))
+            .accessibilityLabel(FontSizeSheet.buttonTitle(lang: lang, level: fontScale.level))
             .accessibilityIdentifier("simple.textSize")
             Button { showGuides = true } label: {
                 Image(systemName: "questionmark")
