@@ -49,19 +49,21 @@ private let guardianTabs = (icons: ["eye.fill", "bubble.left.and.bubble.right", 
 
 // MARK: Shared screens
 
-/// Simple home (SimpleProtectedHomeView): who's online, the two check-in buttons,
-/// call family and SOS
+/// Simple home (SimpleProtectedHomeView): status line, family with call buttons,
+/// I'm OK / I'm home, and the SOS bar
 private func simpleHome(checked: Bool = false, home: Bool = false, noGuardian: Bool = false) -> MockScreen {
-    var items: [MockItem] = [I("greet", .greeting(.f("simple.greeting.morning", me),
-                                                   noGuardian ? nil : .f("simple.watching", family)))]
+    var items: [MockItem] = [
+        I("greet", .greeting(.f("simple.greeting.morning", me), nil)),
+        I("status", .card(checked || home ? "checkmark.circle.fill" : "clock.fill", checked || home ? safe : amber,
+                          checked || home ? .f("simple.sent.to", family) : "simple.status.none", nil)),
+    ]
     items.append(noGuardian
                  ? I("invite", .row("person.badge.plus", teal, "simple.noGuardian", nil, .chevron))
-                 : I("online", .row("person.2.fill", safe, "online.title", family, .value("online.now"))))
+                 : I("online", .row("phone.fill", safe, family, "online.now", .value("simple.callShort"))))
     items += [
-        I("ok", .bigButton(checked ? "checkmark.circle.fill" : "checkmark.circle", checked ? "simple.checkedIn" : "simple.checkIn", safe)),
-        I("home", .bigButton("house.fill", home ? "simple.homeSent" : "simple.home", teal)),
-        I("call", .bigButton("phone.fill", .f("simple.call", family), indigo)),
-        I("sos", .sos("simple.sosHold")),
+        I("ok", .bigButton(checked ? "checkmark.circle.fill" : "checkmark.circle", checked ? "simple.sent" : "simple.checkIn", safe)),
+        I("home", .bigButton("house.fill", home ? "simple.sent" : "simple.home", teal)),
+        I("sos", .sos("simple.sos.hold")),
     ]
     return MockScreen(background: cream, items: items, tabs: simpleTabs)
 }

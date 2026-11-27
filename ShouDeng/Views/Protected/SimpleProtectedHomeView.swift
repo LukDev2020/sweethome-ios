@@ -18,18 +18,33 @@ enum HomeStyle: String, CaseIterable {
     static let defaultStyle = HomeStyle.simple
 }
 
+/// One screen, four things: how I'm doing, my family (who's online, call), I'm OK / I'm
+/// home, and SOS. Built for tired eyes and shaking hands: text 20 pt and up, dark
+/// colours on light, a word next to every colour, no sideways scrolling, and SOS as a
+/// wide bar that stays at the bottom even when large text makes the page scroll.
 struct SimpleProtectedHomeView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @AppStorage(HomeStyle.storageKey) private var homeStyle = HomeStyle.defaultStyle.rawValue
-    @State private var checkedIn = false
-    @State private var homeConfirmed = false
     @State private var showInvite = false
+    @State private var showFontSizes = false
+    @State private var showCompare = false
+    @State private var showGuides = false
+    /// "I'm OK" / "I'm home" waits 5 s so a wrong tap can be taken back
+    @State private var pending: PendingCheckIn?
+    @State private var sendTask: Task<Void, Never>?
+    @State private var sentKind: PendingCheckIn.Kind?
+    @State private var lastCheckIn: Date? = WidgetDataStore.read().lastCheckInDate
+
+    struct PendingCheckIn: Equatable {
+        enum Kind { case ok, home }
+        let kind: Kind
+        var secondsLeft: Int
+    }
+
+    static let undoSeconds = 5
 
     private let ink = Color.appInk
-    private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-    private let teal = Color(red: 47/255, green: 111/255, blue: 143/255)
-    private let indigo = Color(red: 74/255, green: 93/255, blue: 138/255)
     private let cream = Color.paper(251, 248, 241)
 
     /// 陈秀兰 → 秀兰; "Margaret Chen" → Margaret
@@ -46,94 +61,275 @@ struct SimpleProtectedHomeView: View {
         return givenName.isEmpty ? lang.localized(key + ".plain") : String(format: lang.localized(key), givenName)
     }
 
-    private var caller: Guardian? {
-        coordinator.myGuardians.first(where: { $0.isOnDuty && !($0.user.phone ?? "").isEmpty })
-            ?? coordinator.myGuardians.first(where: { !($0.user.phone ?? "").isEmpty })
-    }
-
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // Simple | Full, and the guides
-                HStack(spacing: 8) {
-                    HomeStyleToggle(current: .simple)
-                    Spacer(minLength: 0)
-                    TutorialHelpButton(role: .protected, style: .label, tint: teal)
-                }
-                .padding(.top, 8)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(greeting)
-                        .font(.scaled(size: 30, weight: .bold))
-                        .foregroundStyle(ink)
-                    if let last = WidgetDataStore.read().lastCheckInDate {
-                        Text(String(format: lang.localized("simple.lastCheckIn"),
-                                    last.formatted(.dateTime.hour().minute().locale(Locale(identifier: lang.current.rawValue)))))
-                            .font(.scaled(size: 16))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                // Who in the family is online (tap to call)
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                statusLine
                 WhoIsOnlineRow(onInvite: { showInvite = true })
-
-                bigButton(icon: checkedIn ? "checkmark.circle.fill" : "checkmark.circle",
-                          title: lang.localized(checkedIn ? "simple.checkedIn" : "simple.checkIn"), color: safe) {
-                    coordinator.performCheckIn()
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    withAnimation { checkedIn = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { checkedIn = false } }
-                }
-                bigButton(icon: "house.fill", title: lang.localized(homeConfirmed ? "simple.homeSent" : "simple.home"), color: teal) {
-                    coordinator.performCheckIn(note: lang.localized("widget.arrived.note"))
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    withAnimation { homeConfirmed = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { homeConfirmed = false } }
-                }
-                .coachMark(CoachAnchor.homeSafe)
-
-                if let caller, let phone = caller.user.phone {
-                    bigButton(icon: "phone.fill", title: String(format: lang.localized("simple.call"), caller.user.displayName), color: indigo) {
-                        let digits = phone.filter { $0.isNumber || $0 == "+" }
-                        if let url = URL(string: "tel:\(digits)") { ExternalURL.open(url) }
-                    }
-                }
-
-                BigSOSButton()
-                    .coachMark(CoachAnchor.sosButton)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-
-                // How to use: always on Home so guides can be watched again
-                TutorialHelpButton(role: .protected, style: .card, tint: teal)
-
-                SwitchHomeCard(target: .standard)
-                    .padding(.bottom, 24)
+                checkInTiles
+                footer
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
         }
         .background(cream)
+        // SOS never scrolls away, at any text size
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SOSHoldBar()
+                .coachMark(CoachAnchor.sosButton)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .background(cream)
+        }
         .sheet(isPresented: $showInvite) {
             InviteGuardianSheet(inviterRole: .protected_).environmentObject(coordinator)
         }
+        .sheet(isPresented: $showFontSizes) {
+            FontSizeSheet().presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showCompare) {
+            HomeStyleCompareSheet(target: .standard).environmentObject(coordinator)
+        }
+        .sheet(isPresented: $showGuides) {
+            TutorialCenterView(role: .protected).environmentObject(coordinator)
+        }
     }
 
-    private func bigButton(icon: String, title: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 30, weight: .semibold))
-                Text(title).font(.scaled(size: 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                Spacer(minLength: 0)
+    // MARK: Header: greeting, A+, help
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(greeting)
+                .font(.scaled(size: 28, weight: .bold))
+                .foregroundStyle(ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 4)
+            Button { showFontSizes = true } label: {
+                Text("A+")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(ink)
+                    .frame(width: 52, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).stroke(ink.opacity(0.35), lineWidth: 1.5))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(FontSizeSheet.buttonTitle(lang: lang, level: FontScaleManager.shared.level))
+            .accessibilityIdentifier("simple.textSize")
+            Button { showGuides = true } label: {
+                Image(systemName: "questionmark")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(ink)
+                    .frame(width: 48, height: 48)
+                    .background(Circle().stroke(ink.opacity(0.35), lineWidth: 1.5))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(lang.localized("tut.button"))
+            .accessibilityIdentifier("home.tutorial")
+        }
+    }
+
+    // MARK: Status: one sentence
+
+    private var statusLine: some View {
+        let today = lastCheckIn.map { Calendar.current.isDateInToday($0) } ?? false
+        let locale = Locale(identifier: lang.current.rawValue)
+        let text: String
+        if let pending {
+            text = lang.localized(pending.kind == .ok ? "simple.status.sendingOk" : "simple.status.sendingHome")
+        } else if let lastCheckIn, today {
+            text = String(format: lang.localized("simple.status.today"), lastCheckIn.formatted(.dateTime.hour().minute().locale(locale)))
+        } else if let lastCheckIn {
+            text = String(format: lang.localized("simple.status.earlier"),
+                          lastCheckIn.formatted(.dateTime.month().day().hour().minute().locale(locale)))
+        } else {
+            text = lang.localized("simple.status.none")
+        }
+        let good = today && pending == nil
+        let fg = good ? SimpleColors.okText : SimpleColors.waitText
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: good ? "checkmark.circle.fill" : "clock.fill")
+                .font(.system(size: 22, weight: .semibold))
+            Text(text)
+                .font(.scaled(size: 20, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(fg)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(good ? SimpleColors.okBg : SimpleColors.waitBg))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("simple.status")
+    }
+
+    // MARK: I'm OK / I'm home
+
+    @ViewBuilder private var checkInTiles: some View {
+        if let pending {
+            undoBanner(pending)
+        } else {
+            HStack(spacing: 10) {
+                tile(.ok, icon: sentKind == .ok ? "checkmark.circle.fill" : "checkmark.circle",
+                     title: lang.localized(sentKind == .ok ? "simple.sent" : "simple.checkIn"), color: SimpleColors.ok)
+                    .accessibilityIdentifier("simple.ok")
+                tile(.home, icon: "house.fill",
+                     title: lang.localized(sentKind == .home ? "simple.sent" : "simple.home"), color: SimpleColors.home)
+                    .coachMark(CoachAnchor.homeSafe)
+                    .accessibilityIdentifier("simple.home")
+            }
+            if let sentKind {
+                Text(sentToText(sentKind))
+                    .font(.scaled(size: 18, weight: .semibold))
+                    .foregroundStyle(SimpleColors.okText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("simple.sentTo")
+            }
+        }
+    }
+
+    private func tile(_ kind: PendingCheckIn.Kind, icon: String, title: String, color: Color) -> some View {
+        Button { start(kind) } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 34, weight: .semibold))
+                Text(title)
+                    .font(.scaled(size: 22, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity, minHeight: 76)
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 112)
             .background(RoundedRectangle(cornerRadius: 20).fill(color))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
     }
+
+    /// "Telling your family in 4 s" with a large Undo
+    private func undoBanner(_ p: PendingCheckIn) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(lang.localized(p.kind == .ok ? "simple.checkIn" : "simple.home"))
+                    .font(.scaled(size: 22, weight: .bold))
+                Text(String(format: lang.localized("simple.undo.countdown"), p.secondsLeft))
+                    .font(.scaled(size: 18, weight: .semibold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.white)
+            Spacer(minLength: 6)
+            Button { undo() } label: {
+                Text(lang.localized("simple.undo"))
+                    .font(.scaled(size: 20, weight: .bold))
+                    .foregroundStyle(ink)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 56)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(.white))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("simple.undo")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 112)
+        .background(RoundedRectangle(cornerRadius: 20).fill(p.kind == .ok ? SimpleColors.ok : SimpleColors.home))
+    }
+
+    /// "Told Siya and Kevin"
+    private func sentToText(_ kind: PendingCheckIn.Kind) -> String {
+        let names = coordinator.myGuardians.map(\.user.displayName).filter { !$0.isEmpty }
+        guard !names.isEmpty else { return lang.localized("simple.sent.noOne") }
+        let list = ListFormatter()
+        list.locale = Locale(identifier: lang.current.rawValue)
+        let listed = list.string(from: Array(names.prefix(3))) ?? names.prefix(3).joined(separator: ", ")
+        let more = names.count > 3 ? " +\(names.count - 3)" : ""
+        return String(format: lang.localized("simple.sent.to"), listed + more)
+    }
+
+    private func start(_ kind: PendingCheckIn.Kind) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        sendTask?.cancel()
+        withAnimation { sentKind = nil; pending = PendingCheckIn(kind: kind, secondsLeft: Self.undoSeconds) }
+        sendTask = Task { @MainActor in
+            for left in stride(from: Self.undoSeconds - 1, through: 0, by: -1) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                if left > 0 { pending?.secondsLeft = left }
+            }
+            send(kind)
+        }
+    }
+
+    private func undo() {
+        sendTask?.cancel()
+        sendTask = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation { pending = nil }
+    }
+
+    private func send(_ kind: PendingCheckIn.Kind) {
+        coordinator.performCheckIn(note: kind == .home ? lang.localized("widget.arrived.note") : nil)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation {
+            pending = nil
+            sentKind = kind
+            lastCheckIn = Date()
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            withAnimation { if sentKind == kind { sentKind = nil } }
+        }
+    }
+
+    // MARK: Footer: full home (with the comparison), guides
+
+    private var footer: some View {
+        // One line when it fits, else one link per line (large text)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                fullLink
+                Text("·").accessibilityHidden(true)
+                guidesLink
+            }
+            VStack(spacing: 10) {
+                fullLink
+                guidesLink
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.scaled(size: 17, weight: .medium))
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+    }
+
+    private var fullLink: some View {
+        Button { showCompare = true } label: {
+            Text(lang.localized("simple.footer.full")).underline().fixedSize()
+        }
+        .accessibilityIdentifier("home.switchCard")
+    }
+
+    private var guidesLink: some View {
+        Button { showGuides = true } label: {
+            Text(lang.localized("tut.button")).underline().fixedSize()
+        }
+        .accessibilityIdentifier("home.tutorialCard")
+    }
+}
+
+/// Dark-on-light pairs for the simple home (about 7:1 against white text / cream)
+enum SimpleColors {
+    static let ok = Color(red: 31/255, green: 99/255, blue: 70/255)
+    static let home = Color(red: 28/255, green: 80/255, blue: 125/255)
+    static let sos = Color(red: 168/255, green: 36/255, blue: 32/255)
+    static let call = Color(red: 31/255, green: 99/255, blue: 70/255)
+    static let okText = Color(red: 24/255, green: 84/255, blue: 58/255)
+    static let okBg = Color(red: 222/255, green: 240/255, blue: 228/255)
+    static let waitText = Color(red: 110/255, green: 66/255, blue: 6/255)
+    static let waitBg = Color(red: 250/255, green: 236/255, blue: 210/255)
 }
 
 // MARK: - Large SOS button (simple home)

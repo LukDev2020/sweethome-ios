@@ -4,8 +4,9 @@ import CoreLocation
 
 // MARK: - Simple home parts
 //
-// Who in the family is online, the switch between the simple and the full home, and
-// the quick place search (hospital, police…) on the rider crew page.
+// Who in the family is online (with a call button each), the SOS hold bar, the
+// switch between the simple and the full home, and the quick place search
+// (hospital, police…) on the rider crew page.
 
 private let safeGreen = Color(red: 63/255, green: 143/255, blue: 110/255)
 private let tealBlue = Color(red: 47/255, green: 111/255, blue: 143/255)
@@ -123,74 +124,186 @@ struct WhoIsOnlineRow: View {
         return String(format: lang.localized("online.localTime"), f.string(from: now))
     }
 
+    @State private var showAll = false
+    private static let shown = 3
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(lang.localized("online.title"))
-                    .font(.scaled(size: 20, weight: .bold))
+            HStack(alignment: .firstTextBaseline) {
+                Text(lang.localized("simple.family.title"))
+                    .font(.scaled(size: 22, weight: .bold))
                     .foregroundStyle(Color.appInk)
                 Spacer()
                 let online = coordinator.myGuardians.filter { Self.isOnline($0) }.count
                 if online > 0 {
                     Text(lang.localized("online.count", count: online))
-                        .font(.scaled(size: 14, weight: .semibold))
-                        .foregroundStyle(safeGreen)
+                        .font(.scaled(size: 17, weight: .semibold))
+                        .foregroundStyle(SimpleColors.okText)
                 }
             }
             if guardians.isEmpty {
                 Button(action: onInvite) {
                     Label(lang.localized("simple.noGuardian"), systemImage: "person.badge.plus")
-                        .font(.scaled(size: 18, weight: .semibold))
-                        .foregroundStyle(tealBlue)
+                        .font(.scaled(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(SimpleColors.home))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("simple.invite")
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
-                        ForEach(guardians) { g in person(g) }
+                VStack(spacing: 0) {
+                    let list = showAll ? guardians : Array(guardians.prefix(Self.shown))
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, g in
+                        if i > 0 { Divider() }
+                        row(g)
                     }
-                    .padding(.vertical, 2)
+                }
+                if guardians.count > Self.shown {
+                    Button { withAnimation { showAll.toggle() } } label: {
+                        Text(showAll ? lang.localized("simple.family.fewer")
+                             : String(format: lang.localized("simple.family.all"), guardians.count))
+                            .font(.scaled(size: 18, weight: .semibold))
+                            .underline()
+                            .foregroundStyle(Color.appInk)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("simple.family.all")
                 }
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(.separator).opacity(0.35), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color(.separator).opacity(0.5), lineWidth: 1))
         .coachMark(CoachAnchor.guardiansGlobe)
         .accessibilityIdentifier("simple.online")
     }
 
-    private func person(_ g: Guardian) -> some View {
+    /// Face, name, "● Online now" / "45 min ago" in words, and a large Call button
+    private func row(_ g: Guardian) -> some View {
         let online = Self.isOnline(g)
         let phone = (g.user.phone ?? "").filter { $0.isNumber || $0 == "+" }
-        return Button {
-            if !phone.isEmpty, let url = URL(string: "tel:\(phone)") { ExternalURL.open(url) }
-        } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .bottomTrailing) {
-                    AvatarView(user: g.user, size: 58)
-                    Circle()
-                        .fill(online ? safeGreen : Color(.systemGray3))
-                        .frame(width: 18, height: 18)
+        return HStack(spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                AvatarView(user: g.user, size: 52)
+                if online {
+                    Circle().fill(SimpleColors.ok).frame(width: 16, height: 16)
                         .overlay(Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 3))
                 }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(g.user.displayName)
-                    .font(.scaled(size: 16, weight: .semibold))
+                    .font(.scaled(size: 21, weight: .bold))
                     .foregroundStyle(Color.appInk)
                     .lineLimit(1)
-                Text(Self.status(g))
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(online ? safeGreen : .secondary)
+                    .minimumScaleFactor(0.7)
+                Text((online ? "● " : "") + Self.status(g))
+                    .font(.scaled(size: 17, weight: online ? .semibold : .regular))
+                    .foregroundStyle(online ? SimpleColors.okText : Color.appInk)
                     .lineLimit(2)
-                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: 92)
+            Spacer(minLength: 6)
+            if !phone.isEmpty {
+                Button {
+                    if let url = URL(string: "tel:\(phone)") { ExternalURL.open(url) }
+                } label: {
+                    // Large text: the word no longer fits beside the name; a big phone does
+                    Group {
+                        if FontScaleManager.shared.level.scale > 1.25 {
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 26, weight: .bold))
+                                .frame(width: 64, height: 64)
+                        } else {
+                            Label(lang.localized("simple.callShort"), systemImage: "phone.fill")
+                                .font(.scaled(size: 18, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 52)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(SimpleColors.call))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(format: lang.localized("simple.call"), g.user.displayName))
+                .accessibilityIdentifier("simple.call.\(g.id)")
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(phone.isEmpty)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(g.user.displayName), \(Self.status(g))")
-        .accessibilityHint(phone.isEmpty ? "" : String(format: lang.localized("simple.call"), g.user.displayName))
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - SOS hold bar (simple home)
+
+/// Full width, filling left to right while held, with the seconds left in large type
+/// and "let go to cancel". Easier to hold with an unsteady hand than a round button.
+struct SOSHoldBar: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var lang = LanguageManager.shared
+    @State private var pressStart: Date?
+    @State private var progress: Double = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 20).fill(pressStart == nil ? SimpleColors.sos : SimpleColors.sos.opacity(0.35))
+                RoundedRectangle(cornerRadius: 20).fill(SimpleColors.sos)
+                    .frame(width: geo.size.width * progress)
+                label.frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 96)
+        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .sosHold(duration: FloatingSOSButton.holdDuration, pressing: { isPressing in
+            if isPressing {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                pressStart = Date()
+                withAnimation(.linear(duration: FloatingSOSButton.holdDuration)) { progress = 1 }
+            } else {
+                pressStart = nil
+                withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
+            }
+        }, perform: {
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            coordinator.requestSOS(method: .longPress)
+            pressStart = nil
+            progress = 0
+        })
+        .accessibilityLabel(lang.localized("sos.button.a11yLabel"))
+        .accessibilityHint(lang.localized("sos.button.a11yHint"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("simple.sos")
+    }
+
+    @ViewBuilder private var label: some View {
+        if let pressStart {
+            TimelineView(.periodic(from: pressStart, by: 0.1)) { context in
+                let left = max(1, Int((FloatingSOSButton.holdDuration - context.date.timeIntervalSince(pressStart)).rounded(.up)))
+                VStack(spacing: 2) {
+                    Text(String(format: lang.localized("simple.sos.left"), left))
+                        .font(.system(size: 30, weight: .black))
+                        .monospacedDigit()
+                    Text(lang.localized("simple.sos.release"))
+                        .font(.scaled(size: 18, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+            }
+        } else {
+            VStack(spacing: 2) {
+                Text("SOS").font(.system(size: 34, weight: .black)).tracking(2)
+                Text(lang.localized("simple.sos.hold"))
+                    .font(.scaled(size: 18, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.white)
+        }
     }
 }
 
@@ -281,7 +394,8 @@ struct HomeStyleCompareSheet: View {
 
     private static let features: [HomeStyle: [(String, String)]] = [
         .simple: [("textformat.size.larger", "homeStyle.f.simple.big"), ("person.2.fill", "homeStyle.f.simple.online"),
-                  ("checkmark.circle.fill", "homeStyle.f.simple.checkin"), ("sos", "homeStyle.f.simple.sos")],
+                  ("checkmark.circle.fill", "homeStyle.f.simple.checkin"), ("sos", "homeStyle.f.simple.sos"),
+                  ("iphone", "homeStyle.f.simple.oneScreen")],
         .standard: [("globe.asia.australia.fill", "homeStyle.f.full.globe"), ("clock.fill", "homeStyle.f.full.clocks"),
                     ("point.topleft.down.to.point.bottomright.curvepath.fill", "homeStyle.f.full.trips"),
                     ("square.grid.2x2.fill", "homeStyle.f.full.tools"), ("rectangle.split.3x1.fill", "homeStyle.f.full.tabs")],
@@ -365,16 +479,21 @@ struct HomeStyleCompareSheet: View {
         VStack(spacing: 4) {
             if style == .simple {
                 block(8, Color(.systemGray4)).frame(width: 60).frame(maxWidth: .infinity, alignment: .leading)
-                // Who's online: a row of faces
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(.systemGray4)).frame(width: 12, height: 12) }
-                    Spacer(minLength: 0)
+                block(10, SimpleColors.okBg)
+                // Family: three rows, each with a call button
+                ForEach(0..<3, id: \.self) { _ in
+                    HStack(spacing: 4) {
+                        Circle().fill(Color(.systemGray4)).frame(width: 10, height: 10)
+                        block(6, Color(.systemGray5))
+                        block(8, SimpleColors.call).frame(width: 18)
+                    }
                 }
-                block(14, safeGreen)
-                block(14, tealBlue)
-                block(14, Color(red: 74/255, green: 93/255, blue: 138/255))
+                HStack(spacing: 4) {
+                    block(26, SimpleColors.ok)
+                    block(26, SimpleColors.home)
+                }
                 Spacer(minLength: 0)
-                Circle().fill(sosRed).frame(width: 30, height: 30)
+                block(20, SimpleColors.sos)
             } else {
                 block(10, Color(red: 25/255, green: 42/255, blue: 70/255))
                 block(30, Color.black.opacity(0.8))
