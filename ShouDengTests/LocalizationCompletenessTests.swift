@@ -264,7 +264,7 @@ final class DynamicLocalizationKeyTests: XCTestCase {
         keys += ["earthquake", "cyclone", "flood", "volcano", "wildfire", "drought", "tsunami", "weather",
                  "accident", "closure", "roadworks", "jam", "hazard"].map { "nearby.kind.\($0)" }
         keys += NearbyCategory.allCases.flatMap { ["nearby.cat.\($0.rawValue)", "nearby.clear.\($0.rawValue)", "nearby.noData.\($0.rawValue)"] }
-        keys += ["online.count", "online.minutes", "online.hours", "online.days", "simple.map.sharedWith", "nearby.crime.summary"].flatMap { [$0, "\($0).one"] }
+        keys += ["online.count", "online.minutes", "online.hours", "online.days", "nearby.crime.summary"].flatMap { [$0, "\($0).one"] }
         keys += ["morning", "afternoon", "evening"].flatMap { ["simple.greeting.\($0)", "simple.greeting.\($0).plain"] }
         for language in ["en", "zh-Hans", "zh-Hant", "fr", "ja"] {
             let path = try XCTUnwrap(Bundle.main.path(forResource: "Localizable", ofType: "strings",

@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreLocation
 
 // MARK: - Home style (protected person)
 //
@@ -53,12 +52,6 @@ struct SimpleProtectedHomeView: View {
     }
 
 
-    /// Where I am now: the device, else the last fix the location manager kept
-    private var myCoordinate: CLLocationCoordinate2D? {
-        if let loc = coordinator.locationManager.bestAvailableLocation { return loc.coordinate }
-        return coordinator.locationService.currentLocation
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -82,9 +75,6 @@ struct SimpleProtectedHomeView: View {
                     }
                 }
 
-                // Where I am: map, address, search, hospital / pharmacy / police
-                SimpleMapCard(coordinate: myCoordinate)
-
                 // Who in the family is online (tap to call)
                 WhoIsOnlineRow(onInvite: { showInvite = true })
 
@@ -103,22 +93,27 @@ struct SimpleProtectedHomeView: View {
                 }
                 .coachMark(CoachAnchor.homeSafe)
 
-                // Disasters, traffic, crime around me: one calm line each
-                NearbyAlertsCard(style: .compact, coordinate: myCoordinate)
+                if let caller, let phone = caller.user.phone {
+                    bigButton(icon: "phone.fill", title: String(format: lang.localized("simple.call"), caller.user.displayName), color: indigo) {
+                        let digits = phone.filter { $0.isNumber || $0 == "+" }
+                        if let url = URL(string: "tel:\(digits)") { ExternalURL.open(url) }
+                    }
+                }
+
+                BigSOSButton()
+                    .coachMark(CoachAnchor.sosButton)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
 
                 // How to use: always on Home so guides can be watched again
                 TutorialHelpButton(role: .protected, style: .card, tint: teal)
 
                 SwitchHomeCard(target: .standard)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 24)
             }
             .padding(.horizontal, 18)
         }
         .background(cream)
-        // SOS and "call family" never scroll away
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SimpleSOSBar(caller: caller)
-        }
         .sheet(isPresented: $showInvite) {
             InviteGuardianSheet(inviterRole: .protected_).environmentObject(coordinator)
         }
@@ -145,8 +140,6 @@ struct SimpleProtectedHomeView: View {
 
 /// Same hold as the floating button, drawn large.
 struct BigSOSButton: View {
-    /// The red circle; 166 on the rider home, smaller in the simple home's bottom bar
-    var diameter: CGFloat = 166
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @State private var progress: Double = 0
@@ -154,20 +147,17 @@ struct BigSOSButton: View {
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
     var body: some View {
-        let k = diameter / 166
         ZStack {
-            Circle().fill(alert.opacity(0.18)).frame(width: diameter + 30 * k, height: diameter + 30 * k)
+            Circle().fill(alert.opacity(0.18)).frame(width: 196, height: 196)
             Circle().trim(from: 0, to: progress)
-                .stroke(alert, style: StrokeStyle(lineWidth: max(5, 8 * k), lineCap: .round))
+                .stroke(alert, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .frame(width: diameter + 20 * k, height: diameter + 20 * k)
-            Circle().fill(alert).frame(width: diameter, height: diameter)
+                .frame(width: 186, height: 186)
+            Circle().fill(alert).frame(width: 166, height: 166)
                 .overlay(
-                    VStack(spacing: 4 * k) {
-                        Text("SOS").font(.system(size: max(24, 42 * k), weight: .black))
-                        if diameter >= 120 {
-                            Text(lang.localized("simple.sosHold")).font(.scaled(size: 15, weight: .medium))
-                        }
+                    VStack(spacing: 4) {
+                        Text("SOS").font(.system(size: 42, weight: .black))
+                        Text(lang.localized("simple.sosHold")).font(.scaled(size: 15, weight: .medium))
                     }
                     .foregroundStyle(.white)
                 )

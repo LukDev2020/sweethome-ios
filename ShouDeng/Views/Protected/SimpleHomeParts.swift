@@ -4,20 +4,21 @@ import CoreLocation
 
 // MARK: - Simple home parts
 //
-// The map with the address and a search box, who in the family is online, the SOS
-// bar pinned to the bottom, and the switch between the simple and the full home.
+// Who in the family is online, the switch between the simple and the full home, and
+// the quick place search (hospital, police…) on the rider crew page.
 
 private let safeGreen = Color(red: 63/255, green: 143/255, blue: 110/255)
 private let tealBlue = Color(red: 47/255, green: 111/255, blue: 143/255)
 private let sosRed = Color(red: 196/255, green: 69/255, blue: 60/255)
 
-// MARK: - Map: where I am, the address, search
+// MARK: - Quick place search (rider crew page)
 
-struct SimpleMapCard: View {
-    let coordinate: CLLocationCoordinate2D?
+/// Hospital / police / pharmacy / gas in one tap, and a search box: each opens the
+/// full map already searching around where I am.
+struct NearbyPlaceButtons: View {
+    var categories = ["hospital", "police", "pharmacy", "gas"]
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
-    @State private var address: String?
     @State private var fullMap: FullMapStart?
 
     struct FullMapStart: Identifiable {
@@ -26,36 +27,9 @@ struct SimpleMapCard: View {
         var typing = false
     }
 
-    private static let quickCategories = ["hospital", "pharmacy", "police"]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            searchBox
-            mapView
-            VStack(alignment: .leading, spacing: 6) {
-                Text(address.map { String(format: lang.localized("simple.map.youAreAt"), $0) }
-                     ?? lang.localized(coordinate == nil ? "simple.map.finding" : "simple.map.locating"))
-                    .font(.scaled(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.appInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("simple.address")
-                sharingLine
-            }
-            quickChips
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(.separator).opacity(0.35), lineWidth: 1))
-        .task(id: coordinateKey) { await lookUpAddress() }
-        .fullScreenCover(item: $fullMap) { start in
-            FullScreenMapView(pins: pins, label: lang.localized("protected.home.myLocation"), focusedPinId: .constant(nil),
-                              locationService: coordinator.locationService,
-                              startCategoryId: start.category, startTyping: start.typing)
-        }
-    }
-
-    private var coordinateKey: String {
-        coordinate.map { String(format: "%.4f,%.4f-%@", $0.latitude, $0.longitude, lang.current.rawValue) } ?? "none"
+    /// The device, else the last fix the location manager kept
+    private var coordinate: CLLocationCoordinate2D? {
+        coordinator.locationManager.bestAvailableLocation?.coordinate ?? coordinator.locationService.currentLocation
     }
 
     private var pins: [LocationPin] {
@@ -64,124 +38,47 @@ struct SimpleMapCard: View {
                             color: Color(red: 232/255, green: 163/255, blue: 61/255), isMe: true, role: .me)]
     }
 
-    /// Looks like a search field; opens the full map with the keyboard up
-    private var searchBox: some View {
-        Button { fullMap = FullMapStart(typing: true) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .semibold))
-                Text(lang.localized("simple.map.search"))
-                    .font(.scaled(size: 18))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color(.tertiarySystemFill)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("simple.map.search")
-    }
-
-    @ViewBuilder private var mapView: some View {
-        if let c = coordinate {
-            Button { fullMap = FullMapStart() } label: {
-                Map(position: .constant(.region(MKCoordinateRegion(center: c, latitudinalMeters: 900, longitudinalMeters: 900))),
-                    interactionModes: []) {
-                    Annotation(lang.localized("protected.home.me"), coordinate: c) {
-                        ZStack {
-                            Circle().fill(tealBlue.opacity(0.2)).frame(width: 44, height: 44)
-                            Circle().fill(.white).frame(width: 22, height: 22)
-                            Circle().fill(tealBlue).frame(width: 16, height: 16)
-                        }
-                    }
-                }
-                .allowsHitTesting(false)
-                .frame(height: 190)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(alignment: .bottomTrailing) {
-                    Label(lang.localized("simple.map.open"), systemImage: "arrow.up.left.and.arrow.down.right")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(lang.localized("places.title"))
+                    .font(.scaled(size: 17, weight: .semibold))
+                Spacer()
+                Button { fullMap = FullMapStart(typing: true) } label: {
+                    Label(lang.localized("places.search"), systemImage: "magnifyingglass")
                         .font(.scaled(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                        .padding(10)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Color(.tertiarySystemFill)))
+                        .foregroundStyle(Color.appInk)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("places.search")
             }
-            .buttonStyle(.plain)
-            .id(String(format: "%.4f,%.4f", c.latitude, c.longitude))
-            .accessibilityLabel(lang.localized("simple.map.open"))
-            .accessibilityIdentifier("simple.map")
-        } else {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.tertiarySystemFill))
-                .frame(height: 120)
-                .overlay(ProgressView())
-        }
-    }
-
-    /// Who sees where I am; tap to pause / resume (an SOS always turns it back on)
-    private var sharingLine: some View {
-        let paused = coordinator.isTrackingPaused
-        let sharing = coordinator.myGuardians.filter(\.permissions.canSeeLocation).count
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation { paused ? coordinator.resumeTracking() : coordinator.pauseTracking() }
-        } label: {
             HStack(spacing: 8) {
-                Circle().fill(paused ? Color(.systemGray) : safeGreen).frame(width: 10, height: 10)
-                Text(paused ? lang.localized("simple.map.paused")
-                     : sharing == 0 ? lang.localized("simple.map.notShared")
-                     : lang.localized("simple.map.sharedWith", count: sharing))
-                    .font(.scaled(size: 15))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 6)
-                Text(lang.localized(paused ? "simple.map.resume" : "simple.map.pause"))
-                    .font(.scaled(size: 14, weight: .semibold))
-                    .foregroundStyle(tealBlue)
-            }
-        }
-        .buttonStyle(.plain)
-        .coachMark(CoachAnchor.tracking)
-        .accessibilityIdentifier("simple.sharing")
-    }
-
-    private var quickChips: some View {
-        HStack(spacing: 8) {
-            ForEach(Self.quickCategories, id: \.self) { id in
-                if let cat = MapPlaceCategory.emergency.first(where: { $0.id == id }) {
-                    Button { fullMap = FullMapStart(category: id) } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: cat.icon).font(.system(size: 22, weight: .semibold))
-                            Text(lang.localized(cat.labelKey))
-                                .font(.scaled(size: 15, weight: .semibold))
-                                .lineLimit(1).minimumScaleFactor(0.7)
+                ForEach(categories, id: \.self) { id in
+                    if let cat = (MapPlaceCategory.emergency + MapPlaceCategory.daily).first(where: { $0.id == id }) {
+                        Button { fullMap = FullMapStart(category: id) } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: cat.icon).font(.system(size: 20, weight: .semibold))
+                                Text(lang.localized(cat.labelKey))
+                                    .font(.scaled(size: 13, weight: .semibold))
+                                    .lineLimit(1).minimumScaleFactor(0.6)
+                            }
+                            .foregroundStyle(cat.color)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(cat.color.opacity(0.12)))
                         }
-                        .foregroundStyle(cat.color)
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(cat.color.opacity(0.12)))
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("places.\(id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("simple.map.\(id)")
                 }
             }
         }
-    }
-
-    private func lookUpAddress() async {
-        guard let c = coordinate else { address = nil; return }
-        let placemarks = try? await CLGeocoder().reverseGeocodeLocation(
-            CLLocation(latitude: c.latitude, longitude: c.longitude),
-            preferredLocale: Locale(identifier: lang.current.rawValue))
-        guard let p = placemarks?.first else { return }
-        // City, district, street — short enough to read at a glance
-        let parts = [p.locality, p.subLocality, p.thoroughfare].compactMap { $0 }.filter { !$0.isEmpty }
-        var seen = Set<String>()
-        let unique = parts.filter { seen.insert($0).inserted }
-        let separator = [.chinese, .traditionalChinese, .japanese].contains(lang.current) ? "" : ", "
-        address = unique.isEmpty ? p.name : unique.joined(separator: separator)
+        .fullScreenCover(item: $fullMap) { start in
+            FullScreenMapView(pins: pins, label: lang.localized("protected.home.myLocation"), focusedPinId: .constant(nil),
+                              locationService: coordinator.locationService,
+                              startCategoryId: start.category, startTyping: start.typing)
+        }
     }
 }
 
@@ -297,63 +194,6 @@ struct WhoIsOnlineRow: View {
     }
 }
 
-// MARK: - SOS pinned to the bottom
-
-/// Always on screen, however far the home is scrolled: hold SOS, or call family.
-struct SimpleSOSBar: View {
-    let caller: Guardian?
-    @EnvironmentObject var coordinator: AppCoordinator
-    @ObservedObject private var lang = LanguageManager.shared
-
-    var body: some View {
-        HStack(spacing: 14) {
-            BigSOSButton(diameter: 84)
-                .coachMark(CoachAnchor.sosButton)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(lang.localized("simple.sosBar.hint"))
-                    .font(.scaled(size: 15, weight: .semibold))
-                    .foregroundStyle(sosRed)
-                    .fixedSize(horizontal: false, vertical: true)
-                callButton
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background {
-            Rectangle().fill(.regularMaterial)
-                .overlay(alignment: .top) { Divider() }
-                .ignoresSafeArea(edges: .bottom)
-        }
-    }
-
-    @ViewBuilder private var callButton: some View {
-        if let caller, let phone = caller.user.phone, !phone.isEmpty {
-            call(String(format: lang.localized("simple.call"), caller.user.displayName), phone, Color(red: 74/255, green: 93/255, blue: 138/255))
-        } else {
-            call(String(format: lang.localized("tut.now.callLocal"), coordinator.localEmergencyNumber), coordinator.localEmergencyNumber, sosRed)
-        }
-    }
-
-    private func call(_ title: String, _ number: String, _ color: Color) -> some View {
-        Button {
-            let digits = number.filter { $0.isNumber || $0 == "+" }
-            if let url = URL(string: "tel:\(digits)") { ExternalURL.open(url) }
-        } label: {
-            Label(title, systemImage: "phone.fill")
-                .font(.scaled(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(RoundedRectangle(cornerRadius: 14).fill(color))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("simple.sosBar.call")
-    }
-}
-
 // MARK: - Simple ⇄ Full
 
 /// "Simple | Full" at the top of both homes. Switching asks first, with what each has.
@@ -440,9 +280,8 @@ struct HomeStyleCompareSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private static let features: [HomeStyle: [(String, String)]] = [
-        .simple: [("textformat.size.larger", "homeStyle.f.simple.big"), ("map.fill", "homeStyle.f.simple.map"),
-                  ("person.2.fill", "homeStyle.f.simple.online"), ("dot.radiowaves.left.and.right", "homeStyle.f.simple.nearby"),
-                  ("sos", "homeStyle.f.simple.sos")],
+        .simple: [("textformat.size.larger", "homeStyle.f.simple.big"), ("person.2.fill", "homeStyle.f.simple.online"),
+                  ("checkmark.circle.fill", "homeStyle.f.simple.checkin"), ("sos", "homeStyle.f.simple.sos")],
         .standard: [("globe.asia.australia.fill", "homeStyle.f.full.globe"), ("clock.fill", "homeStyle.f.full.clocks"),
                     ("point.topleft.down.to.point.bottomright.curvepath.fill", "homeStyle.f.full.trips"),
                     ("square.grid.2x2.fill", "homeStyle.f.full.tools"), ("rectangle.split.3x1.fill", "homeStyle.f.full.tabs")],
@@ -526,14 +365,16 @@ struct HomeStyleCompareSheet: View {
         VStack(spacing: 4) {
             if style == .simple {
                 block(8, Color(.systemGray4)).frame(width: 60).frame(maxWidth: .infinity, alignment: .leading)
-                block(34, Color(red: 200/255, green: 222/255, blue: 210/255))
+                // Who's online: a row of faces
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(.systemGray4)).frame(width: 12, height: 12) }
+                    Spacer(minLength: 0)
+                }
                 block(14, safeGreen)
                 block(14, tealBlue)
+                block(14, Color(red: 74/255, green: 93/255, blue: 138/255))
                 Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    Circle().fill(sosRed).frame(width: 18, height: 18)
-                    block(12, Color(red: 74/255, green: 93/255, blue: 138/255))
-                }
+                Circle().fill(sosRed).frame(width: 30, height: 30)
             } else {
                 block(10, Color(red: 25/255, green: 42/255, blue: 70/255))
                 block(30, Color.black.opacity(0.8))

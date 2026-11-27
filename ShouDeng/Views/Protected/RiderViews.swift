@@ -509,6 +509,10 @@ struct CrewView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                // Hospital, police, pharmacy, gas near me — with or without a crew
+                NearbyPlaceButtons()
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(RC.card))
                 if let crew = coordinator.crew { crewContent(crew) } else { noCrew }
                 if let error { Text(error).font(.scaled(size: 13)).foregroundStyle(RC.alert) }
             }
