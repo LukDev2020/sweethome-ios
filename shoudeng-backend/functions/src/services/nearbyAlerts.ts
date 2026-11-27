@@ -62,7 +62,7 @@ const TIMEOUT_MS = 6000;
 const CRIME_TIMEOUT_MS = 12000;
 const UA = "Beaconify family safety app (https://omni-webb.web.app/beaconify)";
 
-type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
 
 // MARK: - Geometry
 
@@ -108,9 +108,13 @@ async function getJSON(fetchFn: Fetch, url: string, headers: Record<string, stri
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`timeout ${url.split("?")[0]}`)), timeoutMs); });
   try {
-    const res = await Promise.race([fetchFn(url, { headers: { "User-Agent": UA, Accept: "application/json", ...headers } }), timeout]);
+    // The signal also stops a slow body download (the race alone only covered the headers)
+    const res = await Promise.race([fetchFn(url, {
+      headers: { "User-Agent": UA, Accept: "application/json", ...headers },
+      signal: AbortSignal.timeout(timeoutMs),
+    }), timeout]);
     if (!res.ok) throw new Error(`${url.split("?")[0]} → ${res.status}`);
-    return await res.json();
+    return await Promise.race([res.json(), timeout]);
   } finally {
     clearTimeout(timer);
   }

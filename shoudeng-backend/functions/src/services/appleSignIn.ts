@@ -44,7 +44,7 @@ type AppleJWK = { kty: string; kid?: string; alg?: string; n?: string; e?: strin
 type HttpPost = (url: string, form: Record<string, string>) => Promise<{ status: number; body: unknown }>;
 
 let fetchKeys: () => Promise<AppleJWK[]> = async () => {
-  const res = await fetch(APPLE_KEYS_URL);
+  const res = await fetch(APPLE_KEYS_URL, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new AppleSignInError(`Apple keys HTTP ${res.status}`, true);
   const body = await res.json() as { keys?: AppleJWK[] };
   return body.keys ?? [];
@@ -53,6 +53,7 @@ let fetchKeys: () => Promise<AppleJWK[]> = async () => {
 let httpPost: HttpPost = async (url, form) => {
   const res = await fetch(url, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form).toString(),
   });

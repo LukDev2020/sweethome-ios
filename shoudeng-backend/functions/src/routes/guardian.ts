@@ -35,19 +35,19 @@ router.get(
         return;
       }
 
-      const result = [];
-
-      for (const linkDoc of linksSnapshot.docs) {
+      // Everyone at once (was one person after another); the order of the links is kept.
+      // One person with bad data must not blank the whole dashboard.
+      const rows = await Promise.all(linksSnapshot.docs.map(async (linkDoc) => {
         const link = linkDoc.data();
         const personId = link.protectedPersonId;
-        // One person with bad data must not blank the whole dashboard.
         try {
-          const row = await loadPersonStatus(personId, link);
-          if (row) result.push(row);
+          return await loadPersonStatus(personId, link);
         } catch (err) {
           console.error(`[Guardian] status for ${personId} failed:`, err);
+          return null;
         }
-      }
+      }));
+      const result = rows.filter((row) => row);
 
       res.json(result);
     } catch (error) {

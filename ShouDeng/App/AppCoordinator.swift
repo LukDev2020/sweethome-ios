@@ -535,21 +535,28 @@ final class AppCoordinator: ObservableObject {
         processPendingWidgetActions()
 
         // Fetch fresh data from server, then restart Live Activity with real data
+        // Independent requests run side by side (they used to wait for each other —
+        // seven round trips in a row on a slow network). Only the profile has to come
+        // first: it says which side(s) this account has.
         Task {
-            await syncConsentRecords()
-            await fetchWatchBack()
+            async let consent: Void = syncConsentRecords()
+            async let watchBack: Void = fetchWatchBack()
             await fetchUserProfile()
             // Signed in (not signed up) through a crew / partner link
             await MainActor.run { self.applyPendingRiderIntent() }
             // Both sides for someone who has both (the side on screen doesn't matter)
-            if isGuardianSide {
-                await fetchProtectedPersons()
+            let guardianSide = isGuardianSide, protectedSide = isProtectedSide
+            await withTaskGroup(of: Void.self) { group in
+                if guardianSide {
+                    group.addTask { await self.fetchProtectedPersons() }
+                }
+                if protectedSide {
+                    group.addTask { await self.fetchGuardians() }
+                    group.addTask { await self.fetchSafeZones() }
+                    group.addTask { await self.refreshOwnSOSStatus() }
+                }
             }
-            if isProtectedSide {
-                await fetchGuardians()
-                await fetchSafeZones()
-                await refreshOwnSOSStatus()
-            }
+            _ = await (consent, watchBack)
             await MainActor.run {
                 if defaults.bool(forKey: "lockscreen_card_enabled") {
                     startLiveActivityIfNeeded()
@@ -2441,10 +2448,17 @@ final class AppCoordinator: ObservableObject {
             #endif
             let keep = Set(familyConfirmedAt.filter { $0.value >= startedAt }.keys)
             familyConfirmedAt = familyConfirmedAt.filter { $0.value >= startedAt }
-            familyPosts = FamilyFeedSync.merge(server: lossy.elements, local: familyPosts, keep: keep)
-            familyFeedRefreshFailed = false
+            // Only publish what changed: every @Published write redraws every view that
+            // observes the coordinator, and the feed refreshes every 30 s
+            let merged = FamilyFeedSync.merge(server: lossy.elements, local: familyPosts, keep: keep)
+            if merged != familyPosts {
+                familyPosts = merged
+                persistFamilyPosts()
+            }
+            if familyFeedRefreshFailed { familyFeedRefreshFailed = false }
+            #if BETA || DEBUG
             familyFeedDiagnostic = "OK · \(lossy.elements.count) received · \(lossy.droppedCount) unreadable · \(Self.shortTime(Date()))"
-            persistFamilyPosts()
+            #endif
             // The server is reachable: try the posts that didn't go out earlier
             Task { @MainActor [weak self] in await self?.retryUnsentFamilyPosts(automatic: true) }
             return true
@@ -2453,8 +2467,10 @@ final class AppCoordinator: ObservableObject {
             print("[Coordinator] Failed to fetch family posts: \(error)")
             #endif
             // Keep what we have; the feed says it couldn't refresh
-            familyFeedRefreshFailed = true
+            if !familyFeedRefreshFailed { familyFeedRefreshFailed = true }
+            #if BETA || DEBUG
             familyFeedDiagnostic = "\(Self.diagnosticName(error)) · \(Self.shortTime(Date()))"
+            #endif
             return false
         }
     }
@@ -2932,11 +2948,7 @@ final class AppCoordinator: ObservableObject {
         d.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let string = try container.decode(String.self)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: string) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            if let date = formatter.date(from: string) { return date }
+            if let date = ISODates.parse(string) { return date }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid date: \(string)")
         }
         return d

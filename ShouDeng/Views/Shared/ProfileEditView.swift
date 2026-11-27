@@ -43,11 +43,38 @@ struct AvatarView: View {
         }
     }
 
+    /// Decoded once, small: the avatar is drawn at 22–80 pt in every chat bubble and on
+    /// both homes, and used to be read from disk and decoded at full camera size on
+    /// every redraw.
+    // NSCache is thread-safe; the cache is also used from the save path off the main actor
+    nonisolated(unsafe) private static let cache = NSCache<NSString, UIImage>()
+    nonisolated static let maxPixels: CGFloat = 256
+
     static func loadAvatar(_ filename: String) -> UIImage? {
+        if let cached = cache.object(forKey: filename as NSString) { return cached }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let url = docs.appendingPathComponent("avatars").appendingPathComponent(filename)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        guard let image = downsample(url, maxPixels: maxPixels) else { return nil }
+        cache.setObject(image, forKey: filename as NSString)
+        return image
+    }
+
+    /// A new photo was saved under the same file name
+    nonisolated static func forgetAvatar(_ filename: String) {
+        cache.removeObject(forKey: filename as NSString)
+    }
+
+    /// Reads only as many pixels as needed (ImageIO thumbnail, orientation applied)
+    nonisolated static func downsample(_ url: URL, maxPixels: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -299,11 +326,19 @@ struct ProfileEditView: View {
     }
 
     nonisolated private static func saveAvatarToDisk(_ image: UIImage, userId: String) -> String? {
-        guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
+        // Stored small: it is only ever shown as a small circle
+        let side = AvatarView.maxPixels / max(image.scale, 1)
+        let scale = min(1, side / max(image.size.width, image.size.height, 1))
+        let small = scale < 1
+            ? UIGraphicsImageRenderer(size: CGSize(width: image.size.width * scale, height: image.size.height * scale))
+                .image { _ in image.draw(in: CGRect(origin: .zero, size: CGSize(width: image.size.width * scale, height: image.size.height * scale))) }
+            : image
+        guard let data = small.jpegData(compressionQuality: 0.85) else { return nil }
         let filename = "avatar_\(userId).jpg"
         let url = Self.avatarDirectory.appendingPathComponent(filename)
         do {
             try data.write(to: url, options: [.atomic])
+            AvatarView.forgetAvatar(filename)
             return filename
         } catch {
             return nil

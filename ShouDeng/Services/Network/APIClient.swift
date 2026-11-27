@@ -84,12 +84,7 @@ final class APIClient {
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let string = try container.decode(String.self)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: string) { return date }
-            // Fallback without fractional seconds
-            formatter.formatOptions = [.withInternetDateTime]
-            if let date = formatter.date(from: string) { return date }
+            if let date = ISODates.parse(string) { return date }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid date: \(string)")
         }
     }
@@ -688,5 +683,25 @@ struct RawResponse: Decodable {
     init(data: Data) { self.data = data }
     init(from decoder: Decoder) throws {
         throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "RawResponse is not decoded"))
+    }
+}
+
+/// ISO 8601 parsing with two shared formatters. The decoders used to build a new
+/// ISO8601DateFormatter for every date in every response (feeds, timelines…),
+/// which is expensive. ISO8601DateFormatter is thread-safe.
+enum ISODates {
+    nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) private static let whole: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    nonisolated static func parse(_ string: String) -> Date? {
+        fractional.date(from: string) ?? whole.date(from: string)
     }
 }

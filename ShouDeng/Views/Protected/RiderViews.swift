@@ -78,10 +78,14 @@ struct RiderHomeView: View {
         }
         .background(Color(.systemBackground))
         .task {
-            // Crew and crew alerts stay current while the home is open
+            // Crew and crew alerts stay current while the home is open and the app is
+            // in front (background location keeps the app alive; pushes cover that time)
             while !Task.isCancelled {
-                await coordinator.refreshCrew()
-                await coordinator.refreshCrewAlerts()
+                if UIApplication.shared.applicationState == .active {
+                    async let crew: Void = coordinator.refreshCrew()
+                    async let alerts: Void = coordinator.refreshCrewAlerts()
+                    _ = await (crew, alerts)
+                }
                 try? await Task.sleep(for: .seconds(20))
             }
         }
@@ -823,10 +827,12 @@ struct CrewAlertView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(lang.localized("common.close")) { dismiss() } } }
         }
         .task {
-            // Answers and the rider's position keep coming in
+            // Answers and the rider's position keep coming in (while the app is in front)
             while !Task.isCancelled {
-                await coordinator.refreshCrewAlerts()
-                if route == nil, let target = alert?.coordinate { await loadRoute(to: target) }
+                if UIApplication.shared.applicationState == .active {
+                    await coordinator.refreshCrewAlerts()
+                    if route == nil, let target = alert?.coordinate { await loadRoute(to: target) }
+                }
                 try? await Task.sleep(for: .seconds(10))
             }
         }

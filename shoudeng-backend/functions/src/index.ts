@@ -31,8 +31,16 @@ if (process.env.FUNCTIONS_EMULATOR === "true") {
   }
 }
 
+// The Express app (37 route modules, App Store and BigQuery clients) is loaded only
+// by the `api` function. Triggers and schedulers — onSOSCreated above all — start
+// without it, which shortens their cold start. (FUNCTION_TARGET is unset while the
+// CLI analyses the code at deploy, so the app still loads then.)
+type Handler = (req: functions.https.Request, res: functions.Response) => void;
+let expressApp: Handler | undefined;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { app } = require("./app");
+const loadApp = (): Handler => (expressApp ??= require("./app").app as Handler);
+const target = process.env.FUNCTION_TARGET ?? process.env.FUNCTION_NAME;
+if (!target || target === "api") loadApp();
 
 // --- Export HTTP function ---
 // Secrets: Twilio (SOS SMS/voice, webhook signatures) + Google Maps (geocoding).
@@ -40,7 +48,7 @@ const { app } = require("./app");
 // One warm instance: an SOS must not wait for a cold start (~a few dollars a month).
 export const api = functions
   .runWith({ secrets: API_SECRETS, minInstances: 1, memory: "512MB" })
-  .https.onRequest(app);
+  .https.onRequest((req, res) => loadApp()(req, res));
 
 // --- Trigger Exports ---
 export { onSOSCreated } from "./triggers/onSOSCreated";

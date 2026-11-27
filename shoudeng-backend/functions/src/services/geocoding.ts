@@ -43,7 +43,8 @@ export async function reverseGeocode(
       `&result_type=street_address|sublocality|locality` +
       `&key=${apiKey}`;
 
-    const response = await fetch(url);
+    // A slow geocoder must not hold up the guardian dashboard
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
     const data = await response.json();
 
     if (data.status !== "OK" || !data.results || data.results.length === 0) {

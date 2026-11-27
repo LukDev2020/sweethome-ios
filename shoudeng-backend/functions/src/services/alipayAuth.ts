@@ -35,6 +35,7 @@ type HttpPost = (url: string, form: Record<string, string>) => Promise<string>;
 let httpPost: HttpPost = async (url, form) => {
   const res = await fetch(url, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
     body: new URLSearchParams(form).toString(),
   });

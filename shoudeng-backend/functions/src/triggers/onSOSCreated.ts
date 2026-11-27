@@ -30,9 +30,12 @@ export const onSOSCreated = functions
       });
     }
 
-    // A rider's crew mates are alerted straight away (nearest first), alongside guardians
-    await alertCrewOfSOS(sosId, data);
-
-    // Leave headroom under the 300 s function timeout
-    await runEscalationInline(sosId, 270_000);
+    // A rider's crew mates are alerted straight away (nearest first), at the same
+    // time as the guardians' first alert — the crew lookup must not delay hop 1.
+    // A crew failure is logged, never allowed to stop the guardian escalation.
+    await Promise.all([
+      alertCrewOfSOS(sosId, data).catch((e) => console.error(`[Escalation] crew alert for ${sosId} failed`, e)),
+      // Leave headroom under the 300 s function timeout
+      runEscalationInline(sosId, 270_000),
+    ]);
   });

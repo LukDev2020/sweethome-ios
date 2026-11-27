@@ -125,7 +125,8 @@ struct GuardianMemberDetailView: View {
         }
         .task(id: personId) {
             while !Task.isCancelled {
-                await refreshLiveTrip()
+                // Only while the app is in front: no requests from the background
+                if UIApplication.shared.applicationState == .active { await refreshLiveTrip() }
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
             }
         }

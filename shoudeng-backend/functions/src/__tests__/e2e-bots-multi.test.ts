@@ -262,7 +262,7 @@ describe("M5: a rider crew", () => {
     const r = await as(KAI).post("/v1/crew").send({ name: "Night riders" });
     expect(r.status).toBe(201);
     crewCode = r.body.crew.inviteCode;
-    expect(crewCode).toMatch(/^[A-Z0-9]{6}$/);
+    expect(crewCode).toMatch(/^[A-Z0-9]{8}$/);
   });
 
   it("M5.2 Wei, Ahmed and Lina join; a wrong code and a second crew are refused", async () => {
