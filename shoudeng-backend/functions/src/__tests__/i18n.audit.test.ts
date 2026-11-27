@@ -362,6 +362,8 @@ const SAME_IN_ZH = new Set([
   "protected.coverage.rescuePartnerValue", "protected.coverage.localNumberValue",
   "protected.coverage.embassyLineValue", "protected.settings.sos.watch",
   "tracker.type.smarttag", "tracker.type.tile", "tracker.type.airtag",
+  // Lock screen card preview: the sample family contact's name
+  "lsc.sample.contact",
 ]);
 const SAME_IN_FR = new Set([
   ...SAME_IN_ZH,
@@ -370,6 +372,8 @@ const SAME_IN_FR = new Set([
   "tut.sample.mobile", "tut.medical.allergy",
   // Nearby alerts / home switch: "%d km", "Tsunami", "Simple" are French too
   "nearby.km", "nearby.kind.tsunami", "homeStyle.short.simple",
+  // Apple's name for it in French too
+  "lsc.island.section",
   // "1 min", "+5 min" are French too
   "fake_call_delay_60s", "dms.action.extend5",
   // A brand name
