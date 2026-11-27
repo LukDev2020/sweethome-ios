@@ -39,6 +39,9 @@ export const RATE_LIMITS = {
   // the preview shows the inviter's name, so guessing must stay expensive.
   invite: { name: "invite", windowMs: 10 * 60 * 1000, maxRequests: 30 },
 
+  // Joining a crew by code: a guessed code shows riders' live positions
+  crewJoin: { name: "crewJoin", windowMs: 10 * 60 * 1000, maxRequests: 10 },
+
   // SOS trigger: its own generous bucket. Trigger is idempotent while an SOS is
   // active, so this only bounds trigger→resolve→trigger loops (Twilio cost);
   // a second real emergency in the same hour must still go through.

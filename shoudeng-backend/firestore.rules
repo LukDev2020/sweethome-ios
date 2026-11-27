@@ -72,11 +72,15 @@ service cloud.firestore {
       allow write: if false; // Server-side only via admin SDK
     }
 
-    // Safe zones — owner only with validation on create
+    // The apps never write Firestore directly — every change goes through the API
+    // (admin SDK). Client writes below are closed so a signed-in user with the
+    // public API key can't, for example, move a device token onto someone else's
+    // account (and receive their SOS pushes) or post as another person.
+
+    // Safe zones — owner reads; written through the API only
     match /safe_zones/{zoneId} {
       allow read: if isAuth() && resource.data.userId == request.auth.uid;
-      allow create: if isAuth() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuth() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Server-side only
     }
 
     // Duty schedules — server-side only (app reads via API)
@@ -93,12 +97,11 @@ service cloud.firestore {
       allow write: if false; // Server-side only (invite routes)
     }
 
-    // Device tokens — own tokens only (fixed: was allowing any auth user)
+    // Device tokens — own tokens readable; registered through the API only
+    // (a client update could re-point a token's userId at someone else)
     match /device_tokens/{tokenId} {
       allow read: if isAuth() && resource.data.userId == request.auth.uid;
-      allow create: if isAuth() && request.resource.data.userId == request.auth.uid;
-      allow update: if isAuth() && resource.data.userId == request.auth.uid;
-      allow delete: if isAuth() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Server-side only
     }
 
     // Timeline entries — own entries only
@@ -115,9 +118,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/guardian_links/$(resource.data.authorId + '_' + request.auth.uid))
           && get(/databases/$(database)/documents/guardian_links/$(resource.data.authorId + '_' + request.auth.uid)).data.status == 'active'
       );
-      allow create: if isAuth() && request.resource.data.authorId == request.auth.uid;
-      allow update: if isAuth() && resource.data.authorId == request.auth.uid;
-      allow delete: if isAuth() && resource.data.authorId == request.auth.uid;
+      allow write: if false; // Server-side only (family routes)
 
       match /comments/{commentId} {
         allow read: if isAuth() && (
@@ -126,15 +127,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/guardian_links/$(get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId + '_' + request.auth.uid))
             && get(/databases/$(database)/documents/guardian_links/$(get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId + '_' + request.auth.uid)).data.status == 'active'
         );
-        // Only people who can read the post may comment on it
-        allow create: if isAuth()
-          && request.resource.data.authorId == request.auth.uid
-          && (
-            get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId == request.auth.uid ||
-            isGuardianOf(get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId) ||
-            exists(/databases/$(database)/documents/guardian_links/$(get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId + '_' + request.auth.uid))
-              && get(/databases/$(database)/documents/guardian_links/$(get(/databases/$(database)/documents/family_posts/$(postId)).data.authorId + '_' + request.auth.uid)).data.status == 'active'
-          );
+        allow write: if false; // Server-side only (family routes)
       }
     }
 
@@ -156,16 +149,15 @@ service cloud.firestore {
       allow write: if false; // Server-side only
     }
 
-    // Crash reports — create own only
+    // Crash reports — through the API only (was open to any signed-in user: cost spam)
     match /crash_reports/{reportId} {
-      allow create: if isAuth();
-      allow read, update, delete: if false;
+      allow read, write: if false;
     }
 
-    // Medical cards — owner read/write, guardians can read
+    // Medical cards — owner and guardians read; written through the API only
     match /medical_cards/{userId} {
       allow read: if isOwner(userId) || isGuardianOf(userId);
-      allow write: if isOwner(userId);
+      allow write: if false; // Server-side only (medical card routes)
     }
 
     // Medical card shares — fetch ONE share by its (secret) token while it is
@@ -173,11 +165,9 @@ service cloud.firestore {
     match /medical_card_shares/{tokenId} {
       allow get: if resource.data.expiresAt > request.time;
       allow list: if false;
-      allow create: if isAuth()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.expiresAt is timestamp;
-      allow update: if false;
-      allow delete: if isAuth() && resource.data.userId == request.auth.uid;
+      // Created through the API only: a client could pick a guessable token or a
+      // far-off expiry
+      allow create, update, delete: if false;
     }
 
     // Emergency contacts — owner reads; writes go through the API, which

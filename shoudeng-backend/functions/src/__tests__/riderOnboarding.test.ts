@@ -9,6 +9,11 @@
  */
 jest.mock("firebase-admin", () => require("./helpers/fakeAdmin").fakeAdminModule);
 jest.mock("firebase-admin/firestore", () => require("./helpers/fakeAdmin").fakeFirestoreSubmodule);
+// The join limiter is tested in rateLimit.test.ts; here it lets every request through
+jest.mock("../middleware/rateLimit", () => ({
+  ...jest.requireActual("../middleware/rateLimit"),
+  createRateLimiter: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 jest.mock("../services/fcm", () => ({
   ...jest.requireActual("../services/fcm"),
   sendShiftWatchRequest: jest.fn(async () => undefined),

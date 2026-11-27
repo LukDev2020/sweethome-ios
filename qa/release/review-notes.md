@@ -31,10 +31,9 @@ If the user downgrades to "While In Use":
 ## Demo Accounts
 
 ### Credentials
-| Role | Phone | OTP Code | Language |
-|------|-------|----------|----------|
-| Guardian (caregiver) | +1 416 555 0199 | 123456 | en-CA |
-| Protected Person | +1 416 555 0198 | 123456 | en-CA |
+Not kept in this repository. The review phone numbers and their fixed codes are
+entered only in App Store Connect → App Review Information (and in Firebase
+Authentication → Phone → test numbers). Rotate them there if they are ever exposed.
 
 These are sandbox accounts with fixed OTP codes enforced server-side. No real SMS is sent.
 
@@ -46,10 +45,10 @@ These are sandbox accounts with fixed OTP codes enforced server-side. No real SM
 - Claims draft document
 
 ### How to test the SOS flow
-1. Log in as Protected Person (+1 416 555 0198, code 123456)
+1. Log in as Protected Person (review account — see App Store Connect)
 2. On the Home screen, long-press the SOS button for 3 seconds
 3. SOS triggers — escalation chain begins
-4. Log in as Guardian (+1 416 555 0199, code 123456) on a second device/simulator
+4. Log in as Guardian (review account — see App Store Connect) on a second device/simulator
 5. Guardian receives push notification with SOS alert
 6. Guardian taps "I've taken over" to resolve
 7. Protected Person sees "Guardian has responded" notification

@@ -75,7 +75,8 @@ struct DeepLinkRouter {
     /// Crew codes are 6 letters / digits (server: crew.ts)
     static func normalizedCrewCode(_ raw: String) -> String? {
         let code = raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-        return code.count == 6 ? code : nil
+        // 8 characters since codes became harder to guess; crews made earlier have 6
+        return code.count == 8 || code.count == 6 ? code : nil
     }
 
     /// Partner codes: 6 characters without 0/O/1/I/L (server: partners.ts)

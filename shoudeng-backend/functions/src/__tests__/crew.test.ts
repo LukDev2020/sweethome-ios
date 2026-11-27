@@ -8,6 +8,11 @@
  */
 jest.mock("firebase-admin", () => require("./helpers/fakeAdmin").fakeAdminModule);
 jest.mock("firebase-admin/firestore", () => require("./helpers/fakeAdmin").fakeFirestoreSubmodule);
+// The join limiter is tested in rateLimit.test.ts; here it lets every request through
+jest.mock("../middleware/rateLimit", () => ({
+  ...jest.requireActual("../middleware/rateLimit"),
+  createRateLimiter: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 const mockPushes: { kind: string; to: string; args: unknown[] }[] = [];
 jest.mock("../services/fcm", () => ({
   ...jest.requireActual("../services/fcm"),
@@ -60,7 +65,7 @@ async function crewOfThree() {
 describe("crew membership", () => {
   it("creates with an invite code others join", async () => {
     const { code } = await crewOfThree();
-    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     const view = await as("wei").get("/v1/crew");
     expect(view.body.crew.members.map((m: { name: string }) => m.name)).toEqual(["Kai", "Wei", "Ahmed"]);
     expect(view.body.crew.isOwner).toBe(false);
@@ -86,8 +91,9 @@ describe("crew membership", () => {
   });
 
   it("invite codes avoid look-alike characters", () => {
-    expect(newInviteCode(() => 0)).toBe("AAAAAA");
-    expect(newInviteCode(() => 0.999)).toBe("999999");
+    expect(newInviteCode(() => 0)).toBe("AAAAAAAA");
+    expect(newInviteCode(() => 0.999)).toBe("99999999");
+    expect(newInviteCode()).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
   });
 });
 

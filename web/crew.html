@@ -24,7 +24,7 @@ small{color:#7a8596}
 // Fill in when the app is on the App Store (e.g. https://apps.apple.com/app/id0000000000)
 var APP_STORE_URL = "";
 var code = (location.pathname.split("/").filter(Boolean)[1] || new URLSearchParams(location.search).get("code") || "")
-  .toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  .toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 document.getElementById("code").textContent = code || "——————";
 document.getElementById("open").href = "shoudeng://crew/join?code=" + encodeURIComponent(code);
 var get = document.getElementById("get");

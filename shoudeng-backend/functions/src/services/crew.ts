@@ -9,6 +9,7 @@ import {
 import { activeSOSDoc } from "./escalation";
 import { localTime } from "./localTime";
 import { getDocsById } from "./batchRead";
+import { randomInt } from "crypto";
 
 // ---------------------------------------------------------------------------
 // Rider crews
@@ -111,10 +112,14 @@ export class CrewError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-/** 6 characters, no look-alikes (0/O, 1/I) */
-export function newInviteCode(random: () => number = Math.random): string {
+/** 8 characters (32^8 ≈ 10^12), no look-alikes (0/O, 1/I), from a secure random
+ *  source: a guessed code shows the crew's riders on the map. Codes made earlier
+ *  (6 characters) keep working. */
+export const CREW_CODE_LENGTH = 8;
+export function newInviteCode(random?: () => number): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from({ length: 6 }, () => alphabet[Math.floor(random() * alphabet.length)]).join("");
+  const pick = () => random ? Math.floor(random() * alphabet.length) : randomInt(alphabet.length);
+  return Array.from({ length: CREW_CODE_LENGTH }, () => alphabet[pick()]).join("");
 }
 
 export async function crewIdOf(uid: string): Promise<string | null> {
@@ -135,7 +140,8 @@ export async function createCrew(uid: string, rawName: unknown): Promise<string>
 
 export async function joinCrew(uid: string, rawCode: unknown): Promise<string> {
   const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
-  if (!/^[A-Z0-9]{6}$/.test(code)) throw new CrewError(400, "invalid code");
+  // 8 characters now; crews made before keep their 6-character code
+  if (!/^[A-Z0-9]{6}$|^[A-Z0-9]{8}$/.test(code)) throw new CrewError(400, "invalid code");
   const current = await crewIdOf(uid);
   const snap = await db().collection("crews").where("inviteCode", "==", code).limit(1).get();
   if (snap.empty) throw new CrewError(404, "no crew with that code");

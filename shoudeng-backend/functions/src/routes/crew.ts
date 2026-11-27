@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import {
   createCrew, joinCrew, leaveCrew, crewView, setShift, addCaution, respondToCrewSOS, crewAlerts, watchBack, CrewError,
   setPrefs, confirmStillOk,
@@ -42,7 +43,7 @@ router.post("/", async (req: Request, res: Response) => {
   } catch (e) { fail(res, e, "create crew"); }
 });
 
-router.post("/join", async (req: Request, res: Response) => {
+router.post("/join", createRateLimiter(RATE_LIMITS.crewJoin), async (req: Request, res: Response) => {
   try {
     await joinCrew(req.uid!, req.body?.code);
     res.json({ crew: await crewView(req.uid!) });

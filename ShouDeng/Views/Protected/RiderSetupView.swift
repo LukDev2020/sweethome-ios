@@ -286,11 +286,11 @@ struct RiderSetupView: View {
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
                         .onChange(of: crewCode) { _, v in
-                            let cleaned = String(v.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(6))
+                            let cleaned = String(v.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))
                             if cleaned != v { crewCode = cleaned }
                         }
                     secondaryButton(lang.localized("rider.crew.joinButton"), icon: nil) { Task { await joinCrew(crewCode) } }
-                        .disabled(crewCode.count != 6 || crewBusy)
+                        .disabled(DeepLinkRouter.normalizedCrewCode(crewCode) == nil || crewBusy)
                 }
                 card {
                     Text(lang.localized("rider.setup.crew.startTitle")).font(.scaled(size: 15, weight: .semibold))

@@ -21,6 +21,9 @@ final class RiderOnboardingTests: XCTestCase {
             XCTAssertEqual(DeepLinkRouter.parse(url: URL(string: f)!), .crew(code: "ABC123"), f)
         }
         XCTAssertNil(DeepLinkRouter.parse(url: URL(string: "https://shoudeng.app/crew/ABC")!))
+        // New codes are 8 characters; 7 is never valid
+        XCTAssertEqual(DeepLinkRouter.parse(url: URL(string: "https://shoudeng.app/crew/abcd2345")!), .crew(code: "ABCD2345"))
+        XCTAssertNil(DeepLinkRouter.parse(url: URL(string: "https://shoudeng.app/crew/ABCD234")!))
     }
 
     func testPartnerLinksChooseRider() {

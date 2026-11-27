@@ -60,6 +60,7 @@ d("firestore.rules (emulator)", () => {
       await setDoc(doc(db, "medical_card_shares/tok-valid"), { userId: "mom", expiresAt: future() });
       await setDoc(doc(db, "medical_card_shares/tok-expired"), { userId: "mom", expiresAt: past() });
       await setDoc(doc(db, "family_posts/p1"), { authorId: "mom", text: "hi" });
+      await setDoc(doc(db, "device_tokens/mallory_ios"), { userId: "mallory", token: "t" });
     });
   });
 
@@ -77,9 +78,10 @@ d("firestore.rules (emulator)", () => {
       await assertFails(getDocs(collection(anon(), "medical_card_shares")));
       await assertFails(getDocs(collection(as("sarah"), "medical_card_shares")));
     });
-    it("you can only create a share for your own card", async () => {
+    it("shares are created through the API only (a client could pick a guessable token)", async () => {
       await assertFails(setDoc(doc(as("sarah"), "medical_card_shares/x"), { userId: "mom", expiresAt: future() }));
-      await assertSucceeds(setDoc(doc(as("mom"), "medical_card_shares/y"), { userId: "mom", expiresAt: future() }));
+      await assertFails(setDoc(doc(as("mom"), "medical_card_shares/y"), { userId: "mom", expiresAt: future() }));
+      await assertFails(deleteDoc(doc(as("mom"), "medical_card_shares/tok-valid")));
     });
   });
 
@@ -126,14 +128,24 @@ d("firestore.rules (emulator)", () => {
     });
   });
 
-  describe("family post comments", () => {
-    it("linked family may comment, strangers may not", async () => {
-      await assertSucceeds(setDoc(doc(as("sarah"), "family_posts/p1/comments/c1"), { authorId: "sarah", text: "❤️" }));
-      await assertFails(setDoc(doc(as("mallory"), "family_posts/p1/comments/c2"), { authorId: "mallory", text: "spam" }));
-      await assertFails(setDoc(doc(as("kevin"), "family_posts/p1/comments/c3"), { authorId: "kevin", text: "revoked" }));
+  describe("client writes are closed (the apps write through the API)", () => {
+    it("a device token cannot be moved onto someone else's account", async () => {
+      await assertFails(updateDoc(doc(as("mallory"), "device_tokens/mallory_ios"), { userId: "mom" }));
+      await assertFails(setDoc(doc(as("mallory"), "device_tokens/new"), { userId: "mallory", token: "t" }));
     });
-    it("cannot comment as someone else", async () => {
-      await assertFails(setDoc(doc(as("sarah"), "family_posts/p1/comments/c4"), { authorId: "mom", text: "x" }));
+    it("posts and comments cannot be written by clients, even by family", async () => {
+      await assertFails(setDoc(doc(as("sarah"), "family_posts/p1/comments/c1"), { authorId: "sarah", text: "❤️" }));
+      await assertFails(setDoc(doc(as("mallory"), "family_posts/p2"), { authorId: "mallory", text: "x" }));
+      await assertFails(updateDoc(doc(as("mom"), "family_posts/p1"), { authorId: "mom", text: "I'm safe" }));
+    });
+    it("safe zones, medical cards and crash reports are server-written", async () => {
+      await assertFails(setDoc(doc(as("mom"), "safe_zones/z1"), { userId: "mom", radius: 100 }));
+      await assertFails(setDoc(doc(as("mom"), "medical_cards/mom"), { bloodType: "A+" }));
+      await assertFails(setDoc(doc(as("mom"), "crash_reports/r1"), { userId: "mom" }));
+    });
+    it("family can still read a post", async () => {
+      await assertSucceeds(getDoc(doc(as("sarah"), "family_posts/p1")));
+      await assertFails(getDoc(doc(as("mallory"), "family_posts/p1")));
     });
   });
 
