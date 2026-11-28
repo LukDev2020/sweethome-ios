@@ -4,6 +4,8 @@ import TipKit
 struct RootView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var explore = ExploreModeController.shared
+    @ObservedObject private var fakeCall = FakeCallService.shared
+    @ObservedObject private var disguise = DisguiseModeService.shared
     #if DEBUG
     private var isScreenshotMode: Bool { ScreenshotCapture.isEnabled }
     #else
@@ -11,6 +13,25 @@ struct RootView: View {
     #endif
 
     var body: some View {
+        content
+            // The demo has its own root: disguise is tried there over it
+            .overlay {
+                if explore.isActive, disguise.isDisguiseActive {
+                    DisguiseCover()
+                }
+            }
+            // Fake call on the app's own screen, above everything (the disguise included)
+            .overlay {
+                if fakeCall.showsInAppScreen {
+                    FakeCallScreen()
+                        .transition(.move(edge: .bottom))
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: fakeCall.showsInAppScreen)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if isScreenshotMode {
             #if DEBUG
             ScreenshotGalleryView()
@@ -53,17 +74,7 @@ private struct AuthenticatedRootView: View {
     var body: some View {
         Group {
             if disguiseService.isDisguiseActive {
-                // Disguise mode — show fake app interface
-                switch disguiseService.currentDisguise {
-                case .calculator:
-                    DisguiseCalculatorView()
-                case .weather:
-                    DisguiseWeatherView()
-                case .notes:
-                    DisguiseNotesView()
-                case .none:
-                    EmptyView()
-                }
+                DisguiseCover()
             } else
             if ProcessInfo.processInfo.arguments.contains("-show-onboarding") {
                 OnboardingView(isComplete: $onboardingComplete)
@@ -467,6 +478,20 @@ struct BothRolesSettingsRow: View {
             Button(lang.localized("settings.action.cancel"), role: .cancel) {}
         } message: {
             Text(lang.localized("settings.bothRoles.offWarning"))
+        }
+    }
+}
+
+/// The look disguise mode puts over the app
+struct DisguiseCover: View {
+    @ObservedObject private var disguiseService = DisguiseModeService.shared
+
+    var body: some View {
+        switch disguiseService.currentDisguise {
+        case .calculator: DisguiseCalculatorView()
+        case .weather: DisguiseWeatherView()
+        case .notes: DisguiseNotesView()
+        case .none: EmptyView()
         }
     }
 }

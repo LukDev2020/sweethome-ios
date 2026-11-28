@@ -3310,3 +3310,22 @@
 "tut.island.s1" = "When you leave the app, the card also sits in the Dynamic Island. Touch and hold it for SOS and OK.";
 "tut.island.s2" = "Don't want it there? In Settings, turn off “Show on Dynamic Island”.";
 "tut.island.s3" = "The island stays blank. Your lock screen card is still there.";
+
+/* Disguise settings, fake call screen and voice */
+"disguise.choose" = "Looks like";
+"disguise.secretPhrase.placeholder" = "e.g. help me";
+"disguise.sosOnUnlock" = "Unlocking also sends a silent SOS";
+"disguise.sosOnUnlock.desc" = "Off: unlocking just opens the app. On: every unlock quietly alerts your guardians. Your duress code always sends one.";
+"disguise.confirm.title" = "Turn on disguise?";
+"disguise.confirm.message" = "The app will look like this from now on, every time you open it. To get back in:";
+"disguise.status.on" = "Disguise is on · %@";
+"disguise.status.off" = "Disguise is off";
+"disguise.save" = "Use this look";
+"fakecall.screen.mobile" = "mobile";
+"fakecall.screen.mute" = "mute";
+"fakecall.screen.keypad" = "keypad";
+"fakecall.screen.speaker" = "speaker";
+"fakecall.voice.1" = "Hey, where are you right now?";
+"fakecall.voice.2" = "Okay. I need you to come home now, something came up.";
+"fakecall.voice.3" = "I'm close by. Stay on the phone, I'll come and meet you.";
+"fakecall.voice.4" = "Are you walking now? Good. Keep talking to me.";

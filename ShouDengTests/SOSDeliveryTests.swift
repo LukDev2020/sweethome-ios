@@ -459,6 +459,119 @@ final class SafetyPathTests: XCTestCase {
         XCTAssertEqual(spy.methods, [.duressPassword])
     }
 
+    /// Disguise could not be turned off: "turn off" showed only while the disguise
+    /// covered the screen. Now the switch follows the saved setting, an unlock keeps
+    /// it (it comes back), and unlocking alone never sends an SOS by default.
+    @MainActor
+    func testDisguiseStaysOnAfterUnlockAndCanBeTurnedOff() {
+        final class Spy: SOSTriggerTarget { var methods: [SOSTriggerMethod] = []
+            func triggerSOS(method: SOSTriggerMethod) { methods.append(method) } }
+        ExploreModeController.shared.exit()
+        let service = DisguiseModeService.shared
+        let had = (service.disguiseEnabled, service.configuredDisguise, service.silentSOSOnReveal)
+        defer {
+            service.setSilentSOSOnReveal(had.2)
+            if had.0 { service.activateDisguise(type: had.1); service.revealTemporarily() } else {
+                service.setDisguiseType(had.1); service.deactivateDisguise()
+            }
+        }
+        let spy = Spy()
+        service.configure(coordinator: spy)
+        service.setSilentSOSOnReveal(false)
+
+        service.activateDisguise(type: .weather)
+        XCTAssertTrue(service.isDisguiseActive)
+        XCTAssertTrue(service.disguiseEnabled)
+
+        service.handleSecretGestureDetected()            // triple tap
+        XCTAssertFalse(service.isDisguiseActive, "the real app shows")
+        XCTAssertTrue(service.disguiseEnabled, "still on: Settings must offer \"turn off\"")
+        XCTAssertTrue(spy.methods.isEmpty, "unlocking alone sends nothing")
+
+        service.rearmIfEnabled()                          // app left the screen
+        XCTAssertTrue(service.isDisguiseActive)
+        XCTAssertEqual(service.currentDisguise, .weather)
+
+        service.revealTemporarily()
+        service.deactivateDisguise()
+        XCTAssertFalse(service.disguiseEnabled)
+        service.rearmIfEnabled()
+        XCTAssertFalse(service.isDisguiseActive, "off stays off")
+
+        service.setSilentSOSOnReveal(true)
+        service.activateDisguise(type: .calculator)
+        service.handleSecretGestureDetected()
+        XCTAssertEqual(spy.methods, [.duressPassword], "opted in: the unlock also alerts")
+    }
+
+    /// The demo can try disguise, but never saves it and never sends an SOS
+    @MainActor
+    func testDisguiseInTheDemoIsTemporaryAndSilent() {
+        final class Spy: SOSTriggerTarget { var methods: [SOSTriggerMethod] = []
+            func triggerSOS(method: SOSTriggerMethod) { methods.append(method) } }
+        let service = DisguiseModeService.shared
+        let hadEnabled = service.disguiseEnabled
+        let spy = Spy()
+        service.configure(coordinator: spy)
+        ExploreModeController.shared.start(role: .mom)
+        defer {
+            ExploreModeController.shared.exit()
+        }
+        service.activateDisguise(type: .calculator)
+        XCTAssertTrue(service.isDisguiseActive)
+        XCTAssertEqual(service.disguiseEnabled, hadEnabled, "the real setting is untouched")
+        service.handleSecretGestureDetected(duress: true)
+        XCTAssertFalse(service.isDisguiseActive)
+        XCTAssertTrue(spy.methods.isEmpty, "the demo never alerts anyone")
+    }
+
+    /// Fake call without the system call screen (simulator, mainland China, demo,
+    /// CallKit refused): the app's own screen rings, answers, ends; "SOS after the
+    /// call" fires only for a call that was answered, and never from the demo.
+    @MainActor
+    func testFakeCallRingsOnTheAppsOwnScreen() async {
+        ExploreModeController.shared.exit()
+        let service = FakeCallService.shared
+        let had = (service.selectedDelay, service.triggerSilentSOSOnEnd, service.onTriggerSOS)
+        var sent: [SOSTriggerMethod] = []
+        service.onTriggerSOS = { sent.append($0) }
+        defer {
+            service.selectedDelay = had.0
+            service.triggerSilentSOSOnEnd = had.1
+            service.onTriggerSOS = had.2
+        }
+        service.selectedDelay = .instant
+        service.triggerSilentSOSOnEnd = true
+
+        // Declined: no SOS (the call never started)
+        service.scheduleCall()
+        XCTAssertTrue(service.showsInAppScreen)
+        XCTAssertEqual(service.callState, .ringing)
+        service.declineInApp()
+        XCTAssertFalse(service.showsInAppScreen)
+
+        // Answered, then ended: the silent SOS goes out
+        service.scheduleCall()
+        service.answerInApp()
+        XCTAssertEqual(service.callState, .active)
+        service.endCall()
+        XCTAssertFalse(service.showsInAppScreen)
+        XCTAssertEqual(service.callState, .ended)
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(sent, [.duressPassword])
+
+        // The demo: same screen, never an SOS
+        ExploreModeController.shared.start(role: .mom)
+        service.scheduleCall()
+        XCTAssertTrue(service.showsInAppScreen, "the demo can try the fake call")
+        service.answerInApp()
+        service.endCall()
+        ExploreModeController.shared.exit()
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(sent, [.duressPassword], "nothing more from the demo")
+        XCTAssertEqual(FakeCallService.voiceLineKeys.count, 4)
+    }
+
     /// Nearby alerts: the simple home shows one line per category — the most serious
     /// item, "nothing reported", or "no public information here" — never a blank.
     func testNearbyCardShowsOneLinePerCategoryAndTheMostSeriousFirst() throws {

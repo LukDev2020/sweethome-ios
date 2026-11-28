@@ -3310,3 +3310,22 @@
 "tut.island.s1" = "离开 App 后，卡片也会出现在灵动岛。长按它就能用 求助 和 平安。";
 "tut.island.s2" = "不想要？在“设置”里关掉“在灵动岛显示”。";
 "tut.island.s3" = "灵动岛保持空白，锁屏卡片照常显示。";
+
+/* Disguise settings, fake call screen and voice */
+"disguise.choose" = "伪装成";
+"disguise.secretPhrase.placeholder" = "例如：help me";
+"disguise.sosOnUnlock" = "解除伪装时同时悄悄发出 SOS";
+"disguise.sosOnUnlock.desc" = "关闭：解除伪装只是打开守灯。打开：每次解除都会悄悄通知守护者。输入胁迫码总会发出 SOS。";
+"disguise.confirm.title" = "启用伪装？";
+"disguise.confirm.message" = "从现在起，每次打开守灯都会是这个样子。回到守灯的方法：";
+"disguise.status.on" = "伪装已开启 · %@";
+"disguise.status.off" = "伪装未开启";
+"disguise.save" = "改用这个外观";
+"fakecall.screen.mobile" = "手机";
+"fakecall.screen.mute" = "静音";
+"fakecall.screen.keypad" = "拨号键盘";
+"fakecall.screen.speaker" = "扬声器";
+"fakecall.voice.1" = "喂，你现在在哪儿呢？";
+"fakecall.voice.2" = "好。家里有点事，你现在就回来一趟。";
+"fakecall.voice.3" = "我就在附近，别挂电话，我过来接你。";
+"fakecall.voice.4" = "你已经在走了吗？好，继续跟我说话。";

@@ -562,11 +562,14 @@ final class ExploreModeController: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self, let scene else { return }
                 let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
-                // A sheet/alert, or the full-screen SOS countdown / fall check (drawn
-                // as overlays, not presented): the tips must not cover their buttons.
+                // A sheet/alert, or the full-screen SOS countdown / fall check / fake
+                // call / disguise (drawn as overlays, not presented): the tips must not
+                // cover their buttons.
                 let presenting = appWindow?.rootViewController?.presentedViewController != nil
                     || self.coordinator?.pendingSOS != nil
                     || self.coordinator?.showFallConfirmation == true
+                    || FakeCallService.shared.showsInAppScreen
+                    || DisguiseModeService.shared.isDisguiseActive
                 if presenting != self.isAppPresentingModal { self.isAppPresentingModal = presenting }
                 self.keepOverlayOnTop()
             }

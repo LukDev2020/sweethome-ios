@@ -161,3 +161,100 @@ struct FakeCallSettingsView: View {
         }
     }
 }
+
+// MARK: - The app's own incoming call screen
+//
+// Shown over everything when the system call screen can't be used (simulator,
+// mainland China, the demo, or CallKit refused). Looks like a phone call: name,
+// "mobile", decline / answer; once answered a timer, three buttons and End.
+
+struct FakeCallScreen: View {
+    @ObservedObject private var service = FakeCallService.shared
+    @ObservedObject private var lang = LanguageManager.shared
+
+    private var answered: Bool { service.callState == .active }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(white: 0.16), Color(white: 0.05)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                Spacer().frame(height: 70)
+                Text(answered ? timeText : lang.localized("fakecall.screen.mobile"))
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .monospacedDigit()
+                Text(service.callerName)
+                    .font(.system(size: 38, weight: .regular))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("fakeCall.callerName")
+                Spacer()
+
+                if answered {
+                    HStack(spacing: 36) {
+                        grayButton("mic.slash.fill", "fakecall.screen.mute")
+                        grayButton("circle.grid.3x3.fill", "fakecall.screen.keypad")
+                        grayButton("speaker.wave.2.fill", "fakecall.screen.speaker")
+                    }
+                    .padding(.bottom, 60)
+                    roundButton("phone.down.fill", .red, label: nil) { service.endCall() }
+                        .accessibilityIdentifier("fakeCall.end")
+                } else {
+                    HStack {
+                        roundButton("phone.down.fill", .red, label: "fake_call_decline") { service.declineInApp() }
+                            .accessibilityIdentifier("fakeCall.decline")
+                        Spacer()
+                        roundButton("phone.fill", .green, label: "fake_call_answer") { service.answerInApp() }
+                            .accessibilityIdentifier("fakeCall.answer")
+                    }
+                    .padding(.horizontal, 56)
+                }
+                Spacer().frame(height: 70)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        // Light status bar text can't be set from here without flipping the whole
+        // app's appearance; a call screen without a status bar reads the same
+        .statusBarHidden(true)
+    }
+
+    private var timeText: String {
+        let s = Int(service.callDuration)
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    private func grayButton(_ icon: String, _ key: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 26))
+                .foregroundStyle(.white)
+                .frame(width: 76, height: 76)
+                .background(Circle().fill(.white.opacity(0.18)))
+            Text(lang.localized(key))
+                .font(.system(size: 13))
+                .foregroundStyle(.white)
+        }
+    }
+
+    private func roundButton(_ icon: String, _ color: Color, label: String?, action: @escaping () -> Void) -> some View {
+        VStack(spacing: 8) {
+            Button(action: action) {
+                Image(systemName: icon)
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+                    .frame(width: 78, height: 78)
+                    .background(Circle().fill(color))
+            }
+            .buttonStyle(.plain)
+            if let label {
+                Text(lang.localized(label))
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+}

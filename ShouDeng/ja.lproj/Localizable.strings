@@ -3310,3 +3310,22 @@
 "tut.island.s1" = "アプリを閉じると、カードは Dynamic Island にも表示。長押しで SOS と無事が使えます。";
 "tut.island.s2" = "不要なら「設定」で「Dynamic Island に表示」をオフに。";
 "tut.island.s3" = "Dynamic Island は空のまま。ロック画面のカードはそのままです。";
+
+/* Disguise settings, fake call screen and voice */
+"disguise.choose" = "見た目";
+"disguise.secretPhrase.placeholder" = "例：help me";
+"disguise.sosOnUnlock" = "解除するときにひそかにSOSも送る";
+"disguise.sosOnUnlock.desc" = "オフ：解除するとアプリが開くだけです。オン：解除するたびに見守る人へひそかに通知します。脅迫コードでは常にSOSを送ります。";
+"disguise.confirm.title" = "偽装をオンにしますか？";
+"disguise.confirm.message" = "これからはアプリを開くたびにこの見た目になります。元に戻す方法：";
+"disguise.status.on" = "偽装オン · %@";
+"disguise.status.off" = "偽装オフ";
+"disguise.save" = "この見た目にする";
+"fakecall.screen.mobile" = "携帯電話";
+"fakecall.screen.mute" = "消音";
+"fakecall.screen.keypad" = "キーパッド";
+"fakecall.screen.speaker" = "スピーカー";
+"fakecall.voice.1" = "もしもし、今どこにいるの？";
+"fakecall.voice.2" = "わかった。ちょっと用事ができたから、今すぐ帰ってきて。";
+"fakecall.voice.3" = "近くにいるよ。電話は切らないで、迎えに行くから。";
+"fakecall.voice.4" = "もう歩いてる？よかった。そのまま話してて。";

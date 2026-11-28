@@ -3310,3 +3310,22 @@
 "tut.island.s1" = "En quittant l'app, la carte se loge aussi dans la Dynamic Island. Touchez longuement pour SOS et OK.";
 "tut.island.s2" = "Vous n'en voulez pas ? Dans Paramètres, désactivez « Afficher dans la Dynamic Island ».";
 "tut.island.s3" = "L'île reste vide. Votre carte de l'écran verrouillé est toujours là.";
+
+/* Disguise settings, fake call screen and voice */
+"disguise.choose" = "Apparence";
+"disguise.secretPhrase.placeholder" = "ex. : help me";
+"disguise.sosOnUnlock" = "Le déverrouillage envoie aussi un SOS discret";
+"disguise.sosOnUnlock.desc" = "Désactivé : déverrouiller ouvre simplement l'app. Activé : chaque déverrouillage alerte discrètement vos gardiens. Votre code de contrainte en envoie toujours un.";
+"disguise.confirm.title" = "Activer le camouflage ?";
+"disguise.confirm.message" = "L'app aura cette apparence à chaque ouverture. Pour revenir :";
+"disguise.status.on" = "Camouflage activé · %@";
+"disguise.status.off" = "Camouflage désactivé";
+"disguise.save" = "Utiliser cette apparence";
+"fakecall.screen.mobile" = "mobile";
+"fakecall.screen.mute" = "silence";
+"fakecall.screen.keypad" = "clavier";
+"fakecall.screen.speaker" = "haut-parleur";
+"fakecall.voice.1" = "Allô, tu es où là ?";
+"fakecall.voice.2" = "D'accord. Il faut que tu rentres maintenant, il y a un souci.";
+"fakecall.voice.3" = "Je suis tout près. Reste en ligne, je viens te chercher.";
+"fakecall.voice.4" = "Tu marches, là ? Bien. Continue de me parler.";

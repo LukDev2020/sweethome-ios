@@ -74,7 +74,7 @@ final class DisguiseModeService: ObservableObject {
 
     /// The user turned disguise mode on (persisted). A secret-gesture reveal is
     /// temporary; the disguise is re-armed when the app leaves the foreground.
-    private(set) var disguiseEnabled = false
+    @Published private(set) var disguiseEnabled = false
 
     // MARK: - Published State
 
@@ -90,7 +90,9 @@ final class DisguiseModeService: ObservableObject {
     private enum PrefKey: String {
         case disguiseType       = "pref_dt"
         case notesSecretPhrase  = "pref_nsp"
-        case sosTriggerEnabled  = "pref_ste"
+        // "_2": the first key always held "on" (the default, with no switch to change
+        // it), so every unlock sent an SOS. The new key starts off.
+        case sosTriggerEnabled  = "pref_ste2"
         case disguiseEnabled    = "pref_de"
     }
 
@@ -106,8 +108,10 @@ final class DisguiseModeService: ObservableObject {
         didSet { saveToKeychain() }
     }
 
-    /// When true, detecting the secret gesture also fires a silent SOS.
-    private(set) var silentSOSOnReveal: Bool = true {
+    /// When true, the unlock (911=, triple tap, phrase) also sends a silent SOS. Off
+    /// by default: the unlock is how the person gets back in every day. The duress
+    /// code always sends one.
+    @Published private(set) var silentSOSOnReveal: Bool = false {
         didSet { saveToKeychain() }
     }
 
@@ -209,9 +213,13 @@ final class DisguiseModeService: ObservableObject {
     /// explicitly enables disguise mode from settings.
     @MainActor
     func activateDisguise(type: DisguiseType) {
-        guard !ExploreMode.blocks("disguise") else { return }
         guard type != .none else {
             deactivateDisguise()
+            return
+        }
+        // The demo: try it on this screen only (nothing saved, no SOS on unlock)
+        if ExploreMode.isActive {
+            applyDisguise(type)
             return
         }
         configuredDisguise = type
@@ -235,6 +243,8 @@ final class DisguiseModeService: ObservableObject {
     /// Turn disguise mode off (settings). Does NOT fire SOS — use silentSOSTrigger() for that.
     @MainActor
     func deactivateDisguise() {
+        // The demo never changed the real setting
+        if ExploreMode.isActive { revealTemporarily(); return }
         disguiseEnabled = false
         saveToKeychain()
         revealTemporarily()
@@ -268,7 +278,8 @@ final class DisguiseModeService: ObservableObject {
         // Temporary: disguise stays enabled and returns when the app is backgrounded.
         revealTemporarily()
 
-        if duress || silentSOSOnReveal {
+        // Never from the demo: the coordinator here is the real one
+        if (duress || silentSOSOnReveal), !ExploreMode.isActive {
             silentSOSTrigger()
         }
     }

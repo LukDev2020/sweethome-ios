@@ -78,6 +78,10 @@ final class FakeCallService: NSObject, ObservableObject {
 
     @Published var callState: FakeCallState = .idle
     @Published var callDuration: TimeInterval = 0
+    /// The app's own full-screen call (RootView draws FakeCallScreen while true).
+    /// Used where the system call screen isn't: simulator, mainland China (CallKit
+    /// is not allowed there), the demo, or when CallKit refuses the call.
+    @Published private(set) var showsInAppScreen = false
 
     // MARK: - Private
 
@@ -87,23 +91,32 @@ final class FakeCallService: NSObject, ObservableObject {
     private var scheduleTimer: Timer?
     private var durationTimer: Timer?
     private var audioPlayer: AVAudioPlayer?
-    private var isSimulator: Bool {
+    private var ringTimer: Timer?
+    private let voice = AVSpeechSynthesizer()
+    private var voiceLine = 0
+    /// This call is on the system call screen (CallKit), not the app's own
+    private var viaCallKit = false
+
+    /// CallKit may not be used in mainland China (App Store rule); the app's own
+    /// call screen is used there instead.
+    static var callKitAllowed: Bool {
         #if targetEnvironment(simulator)
-        return true
-        #else
         return false
+        #else
+        return Locale.current.region?.identifier != "CN"
         #endif
     }
 
     private override init() {
         super.init()
+        voice.delegate = self
         setupCallKit()
     }
 
     // MARK: - CallKit Setup
 
     private func setupCallKit() {
-        guard !isSimulator else { return }
+        guard Self.callKitAllowed else { return }
 
         let config = CXProviderConfiguration()
         config.supportsVideo        = false
@@ -121,8 +134,8 @@ final class FakeCallService: NSObject, ObservableObject {
     // MARK: - Public API
 
     /// Schedule a fake incoming call with the currently configured delay.
+    /// Works in the demo too (the app's own call screen; never an SOS there).
     func scheduleCall() {
-        guard !ExploreMode.blocks("fakeCall") else { return }
         cancelScheduledCall()
 
         let delay = selectedDelay.timeInterval
@@ -145,28 +158,29 @@ final class FakeCallService: NSObject, ObservableObject {
     func cancelScheduledCall() {
         scheduleTimer?.invalidate()
         scheduleTimer = nil
-        if callState != .active {
-            callState = .idle
-        }
+        if case .scheduled = callState { callState = .idle }
+    }
+
+    /// The scheduled call is still waiting to ring
+    var isScheduled: Bool {
+        if case .scheduled = callState { return true }
+        return false
     }
 
     /// Programmatically end an active call (e.g. user taps "End Call" in UI).
     func endCall() {
-        guard let uuid = activeCallUUID else {
-            tearDownCall(triggeredBySOS: triggerSilentSOSOnEnd)
+        guard let uuid = activeCallUUID, viaCallKit else {
+            tearDownCall(triggeredBySOS: triggerSilentSOSOnEnd && callState == .active)
             return
         }
 
-        if isSimulator {
-            tearDownCall(triggeredBySOS: triggerSilentSOSOnEnd)
-        } else {
-            let endAction = CXEndCallAction(call: uuid)
-            let transaction = CXTransaction(action: endAction)
-            callController?.request(transaction) { [weak self] error in
-                if let error {
-                    #if DEBUG
-                    print("[FakeCall] CXEndCallAction error: \(error)")
-                    #endif
+        let transaction = CXTransaction(action: CXEndCallAction(call: uuid))
+        callController?.request(transaction) { [weak self] error in
+            if let error {
+                #if DEBUG
+                print("[FakeCall] CXEndCallAction error: \(error)")
+                #endif
+                DispatchQueue.main.async {
                     self?.tearDownCall(triggeredBySOS: self?.triggerSilentSOSOnEnd ?? false)
                 }
             }
@@ -178,11 +192,26 @@ final class FakeCallService: NSObject, ObservableObject {
     private func triggerIncomingCall() {
         callState = .ringing
 
-        if isSimulator {
-            handleSimulatorRing()
-        } else {
+        if Self.callKitAllowed, provider != nil, !ExploreMode.isActive {
             reportCallKitIncoming()
+        } else {
+            ringInApp()
         }
+    }
+
+    // MARK: - The app's own call screen
+
+    /// Answer on the app's own call screen
+    func answerInApp() {
+        guard showsInAppScreen, callState == .ringing else { return }
+        stopRinging()
+        beginActiveCall()
+    }
+
+    /// Decline on the app's own call screen (no SOS: the call never started)
+    func declineInApp() {
+        guard showsInAppScreen else { return }
+        tearDownCall(triggeredBySOS: false)
     }
 
     // MARK: - CallKit Incoming Report
@@ -199,41 +228,58 @@ final class FakeCallService: NSObject, ObservableObject {
         update.supportsGrouping    = false
         update.supportsUngrouping  = false
 
+        viaCallKit = true
         provider?.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
             if let error {
                 #if DEBUG
                 print("[FakeCall] reportNewIncomingCall error: \(error)")
                 #endif
-                // Fallback to simulator path if CallKit rejects
-                self?.handleSimulatorRing()
+                // CallKit refused (Do Not Disturb, region…): ring on the app's own screen
+                DispatchQueue.main.async {
+                    self?.viaCallKit = false
+                    self?.activeCallUUID = nil
+                    self?.ringInApp()
+                }
             }
         }
     }
 
-    // MARK: - Simulator / Fallback Path
+    // MARK: - Ringing on the app's own screen
 
-    private func handleSimulatorRing() {
-        // Play system ringtone sound as audible feedback
-        AudioServicesPlaySystemSound(1007)  // kSystemSoundID_Vibrate equivalent for alert
+    private func ringInApp() {
+        viaCallKit = false
+        callState = .ringing
+        showsInAppScreen = true
 
-        // Show a local notification that mimics an incoming call banner
-        let content = UNMutableNotificationContent()
-        content.title = callerName
-        content.body  = LanguageManager.shared.localized("fake_call_incoming_body")
-        content.sound = .defaultRingtone
-        content.categoryIdentifier = "FAKE_CALL_INCOMING"
-
-        let request = UNNotificationRequest(
-            identifier: "fakeCall_\(Int(Date().timeIntervalSince1970))",
-            content: content,
-            trigger: nil
-        )
-        UNUserNotificationCenter.current().add(request)
-
-        // Auto-answer after 4 s to simulate user picking up
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.beginActiveCall()
+        // Ring and vibrate until answered or declined (system sounds follow the
+        // silent switch, like a real ringer)
+        ringOnce()
+        ringTimer?.invalidate()
+        ringTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
+            self?.ringOnce()
         }
+
+        // Not in front (locked, another app): a notification brings the person back
+        if UIApplication.shared.applicationState != .active {
+            let content = UNMutableNotificationContent()
+            content.title = callerName
+            content.body  = LanguageManager.shared.localized("fake_call_incoming_body")
+            content.sound = .defaultRingtone
+            content.categoryIdentifier = "FAKE_CALL_INCOMING"
+            content.interruptionLevel = .timeSensitive
+            UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: "fakeCall_\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil))
+        }
+    }
+
+    private func ringOnce() {
+        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        AudioServicesPlaySystemSound(1151)   // a phone-like tone
+    }
+
+    private func stopRinging() {
+        ringTimer?.invalidate()
+        ringTimer = nil
     }
 
     // MARK: - Active Call (audio playback)
@@ -242,11 +288,8 @@ final class FakeCallService: NSObject, ObservableObject {
         callState = .active
         callDuration = 0
         startDurationTimer()
-        #if targetEnvironment(simulator)
-        // On simulator, no CallKit didActivate — start audio directly
-        startConversationAudio()
-        #endif
-        // On device, audio is started by provider(_:didActivate:) to avoid double playback
+        // On the system call screen, audio starts in provider(_:didActivate:)
+        if !viaCallKit { startConversationAudio() }
     }
 
     private func startDurationTimer() {
@@ -262,10 +305,11 @@ final class FakeCallService: NSObject, ObservableObject {
         // If the file is absent (e.g. during unit tests) we degrade gracefully.
         configureAudioSession()
 
+        // No recorded clip in the bundle: the caller speaks (text-to-speech, in the
+        // app's language), with pauses for the person to answer
         guard let url = Bundle.main.url(forResource: "fake_call_audio", withExtension: "m4a") else {
-            #if DEBUG
-            print("[FakeCall] fake_call_audio.m4a not found in bundle — audio skipped")
-            #endif
+            voiceLine = 0
+            speakNextLine()
             return
         }
 
@@ -284,9 +328,14 @@ final class FakeCallService: NSObject, ObservableObject {
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord,
-                                    mode: .voiceChat,
-                                    options: [.defaultToSpeaker, .allowBluetoothHFP])
+            if viaCallKit {
+                try session.setCategory(.playAndRecord,
+                                        mode: .voiceChat,
+                                        options: [.defaultToSpeaker, .allowBluetoothHFP])
+            } else {
+                // The app's own screen: play only (no microphone prompt)
+                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            }
             try session.setActive(true)
         } catch {
             #if DEBUG
@@ -300,6 +349,10 @@ final class FakeCallService: NSObject, ObservableObject {
     private func tearDownCall(triggeredBySOS: Bool) {
         audioPlayer?.stop()
         audioPlayer = nil
+        voice.stopSpeaking(at: .immediate)
+        stopRinging()
+        showsInAppScreen = false
+        viaCallKit = false
 
         durationTimer?.invalidate()
         durationTimer = nil
@@ -318,7 +371,8 @@ final class FakeCallService: NSObject, ObservableObject {
             self?.callState = .idle
         }
 
-        if triggeredBySOS {
+        // Never from the demo: it must not reach anyone
+        if triggeredBySOS, !ExploreMode.isActive {
             fireSilentSOS()
         }
     }
@@ -346,6 +400,34 @@ final class FakeCallService: NSObject, ObservableObject {
         Task { @MainActor in
             self.onTriggerSOS?(.duressPassword)
         }
+    }
+
+    // MARK: - The caller's voice
+
+    static let voiceLineKeys = ["fakecall.voice.1", "fakecall.voice.2", "fakecall.voice.3", "fakecall.voice.4"]
+
+    static var voiceLanguage: String {
+        switch LanguageManager.shared.current {
+        case .english: return "en-US"
+        case .chinese: return "zh-CN"
+        case .traditionalChinese:
+            let region = Locale.current.region?.identifier
+            return region == "HK" || region == "MO" ? "zh-HK" : "zh-TW"
+        case .french: return "fr-FR"
+        case .japanese: return "ja-JP"
+        }
+    }
+
+    private func speakNextLine() {
+        guard callState == .active else { return }
+        let key = Self.voiceLineKeys[voiceLine % Self.voiceLineKeys.count]
+        voiceLine += 1
+        let line = AVSpeechUtterance(string: LanguageManager.shared.localized(key))
+        line.voice = AVSpeechSynthesisVoice(language: Self.voiceLanguage)
+        line.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
+        // Room for the person to "answer"; a longer gap before it starts over
+        line.postUtteranceDelay = voiceLine % Self.voiceLineKeys.count == 0 ? 8 : 3.5
+        voice.speak(line)
     }
 
     // MARK: - Notification Category
@@ -420,5 +502,11 @@ extension FakeCallService: CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         audioPlayer?.volume = action.isMuted ? 0 : 0.75
         action.fulfill()
+    }
+}
+
+extension FakeCallService: AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in self?.speakNextLine() }
     }
 }
