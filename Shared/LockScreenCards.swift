@@ -1230,12 +1230,12 @@ struct LockScreenCardGallery: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     let w = geo.size.width - 28
-                    item("被守护者 · 日常", ProtectedLockScreenCard(state: .sample(full: true, timer: false)), width: w)
-                    item("被守护者 · 静默求救待确认", ProtectedLockScreenCard(state: .sample(full: true, timer: false, armed: true)), width: w)
-                    item("被守护者 · 倒计时", ProtectedLockScreenCard(state: .sample(full: true)), width: w)
-                    item("被守护者 · 求救中", ProtectedLockScreenCard(state: .sampleSOS(bystander: false), userName: "陈美玲"), width: w, alert: true)
-                    item("被守护者 · 求救中（旁人）", ProtectedLockScreenCard(state: .sampleSOS(bystander: true), userName: "陈美玲"), width: w, alert: true)
-                    item("被守护者 · 空白", ProtectedLockScreenCard(state: .sample(full: false)), width: w)
+                    item("家人朋友 · 日常", ProtectedLockScreenCard(state: .sample(full: true, timer: false)), width: w)
+                    item("家人朋友 · 静默求救待确认", ProtectedLockScreenCard(state: .sample(full: true, timer: false, armed: true)), width: w)
+                    item("家人朋友 · 倒计时", ProtectedLockScreenCard(state: .sample(full: true)), width: w)
+                    item("家人朋友 · 求救中", ProtectedLockScreenCard(state: .sampleSOS(bystander: false), userName: "陈美玲"), width: w, alert: true)
+                    item("家人朋友 · 求救中（旁人）", ProtectedLockScreenCard(state: .sampleSOS(bystander: true), userName: "陈美玲"), width: w, alert: true)
+                    item("家人朋友 · 空白", ProtectedLockScreenCard(state: .sample(full: false)), width: w)
                     item("守护者 · 有数据", GuardianLockScreenCard(state: .sample(full: true)), width: w)
                     item("守护者 · 收到求救", GuardianLockScreenCard(state: .sampleSOS()), width: w, alert: true)
                     item("守护者 · 空白", GuardianLockScreenCard(state: .sample(full: false)), width: w)

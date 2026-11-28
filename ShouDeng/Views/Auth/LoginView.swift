@@ -605,7 +605,7 @@ struct LoginView: View {
                 coordinator.authManager.devLogin(role: devRole)
                 let devUser = User(
                     id: coordinator.authManager.currentUserId ?? "dev",
-                    displayName: devRole == "guardian" ? "测试守护者" : "测试被守护者",
+                    displayName: devRole == "guardian" ? "测试守护者" : "测试家人朋友",
                     role: devRole == "guardian" ? .guardian : .protected_,
                     avatarInitial: devRole == "guardian" ? "守" : "护",
                     timeZone: TimeZone.current,

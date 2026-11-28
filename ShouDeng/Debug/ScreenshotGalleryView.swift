@@ -391,7 +391,7 @@ private struct MockSettings: View {
                                 .overlay { Text("陈").font(.title2).foregroundStyle(.white) }
                             VStack(alignment: .leading) {
                                 Text(role == .guardian ? "陈爸爸" : "陈妈妈").font(.headline)
-                                Text(role == .guardian ? "守护者" : "被守护者").font(.caption).foregroundStyle(.secondary)
+                                Text(role == .guardian ? "守护者" : "被关注的家人朋友").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                         }

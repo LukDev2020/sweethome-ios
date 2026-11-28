@@ -75,10 +75,10 @@
 "home.claim" = "保険請求書類";
 
 /* Home View - Guardian */
-"home.persons" = "見守られる人";
+"home.persons" = "家族・友人";
 "home.all.safe" = "全員無事";
 "home.needs.attention" = "要確認";
-"home.add.person" = "見守られる人を追加";
+"home.add.person" = "家族・友人を追加";
 "home.person.safe" = "無事";
 "home.person.overdue" = "報告なし";
 "home.person.alert" = "緊急";
@@ -333,7 +333,7 @@
 "familyFeed.noMembers" = "メンバーがいません";
 "familyFeed.roleGuardian" = "見守る人";
 "familyFeed.roleGuardianMe" = "見守る人（自分）";
-"familyFeed.roleProtected" = "見守られる人";
+"familyFeed.roleProtected" = "家族・友人";
 "familyFeed.roleProtectedMe" = "見守られる人（自分）";
 "familyFeed.sendMessage" = "メッセージを送信";
 "familyFeed.title" = "家族グループ";
@@ -356,7 +356,7 @@
 "guardian.alert.minutes.ago" = "%d分前";
 "guardian.alert.no.location" = "位置情報を取得できません";
 "guardian.alert.notifying" = "ほかの見守る人に通知しています";
-"guardian.alert.protected.person" = "見守られる人";
+"guardian.alert.protected.person" = "家族・友人";
 "guardian.alert.scene.info" = "現場の情報";
 "guardian.alert.seeking.help" = "%@さんが助けを求めています";
 "guardian.alert.step1.title" = "安全を確認";
@@ -434,7 +434,7 @@
 "guardian.billing.row.gpx" = "GPX書き出し";
 "guardian.billing.row.guardians" = "見守る人";
 "guardian.billing.row.pdf" = "PDF書き出し";
-"guardian.billing.row.protected" = "見守られる人";
+"guardian.billing.row.protected" = "見守りたい家族・友人";
 "guardian.billing.row.sms" = "SMSによる代替通知";
 "guardian.billing.row.sos" = "SOSアラート";
 "guardian.billing.row.timeline" = "タイムライン";
@@ -478,14 +478,14 @@
 "guardian.duty.no.schedule" = "スケジュール未設定";
 "guardian.duty.no.shifts" = "予定されている担当はありません";
 "guardian.duty.person.day" = "%@の1日";
-"guardian.duty.protected.person" = "見守られる人";
+"guardian.duty.protected.person" = "家族・友人";
 "guardian.duty.route.to.center" = "空き時間は対応センターへ転送";
 "guardian.duty.schedule" = "担当スケジュール";
 "guardian.duty.team.count" = "%d人の見守る人が担当中";
 "guardian.duty.today.shifts" = "今日の担当";
 "guardian.duty.upsell.text" = "午前2時から6時までは、家族全員が寝ている時間です。この4時間は対応センターがカバーします。これがサブスクリプションの価値です。";
 "guardian.duty.view.center.log" = "対応センターの記録を表示";
-"guardian.home.add.person" = "見守られる人を追加";
+"guardian.home.add.person" = "家族・友人を追加";
 "guardian.home.all.normal" = "すべて正常";
 "guardian.home.at.limit" = "%d / %d — プランの上限に達しています";
 "guardian.home.checkin.hours" = "%d時間前に無事報告";
@@ -506,7 +506,7 @@
 "guardian.home.missed.checkin" = "無事報告なし";
 "guardian.home.needs.attention" = "要確認";
 "guardian.home.no.checkin" = "未報告";
-"guardian.home.no.protected" = "見守られる人はまだいません";
+"guardian.home.no.protected" = "見守りたい家族・友人はまだいません";
 "guardian.home.org.dashboard" = "組織ダッシュボード";
 "guardian.home.protection" = "見守り";
 "guardian.home.shoudeng" = "Beaconify";
@@ -577,7 +577,7 @@
 "guardian.records.no.shifts" = "予定されている担当はありません";
 "guardian.records.pending" = "確認待ち";
 "guardian.records.person.day" = "%@の1日";
-"guardian.records.protected.person" = "見守られる人";
+"guardian.records.protected.person" = "家族・友人";
 "guardian.records.remove" = "削除";
 "guardian.records.resend.invite" = "招待を再送信";
 "guardian.records.route.to.center" = "空き時間は対応センターへ転送";
@@ -1205,7 +1205,7 @@
 "location.recenter" = "現在地に戻る";
 "location.roleGuardian" = "見守る人";
 "location.roleMe" = "自分";
-"location.roleProtected" = "見守られる人";
+"location.roleProtected" = "家族・友人";
 "location.trailInfo" = "軌跡：%d地点";
 "medical.emergencyInfo" = "緊急医療情報";
 "medical.preview.agreed" = "はい";
@@ -1430,7 +1430,7 @@
 "sos.pending.notice.title" = "SOSが送信されます";
 "sos.pending.notice.body" = "%d秒後に見守る人に通知されます。誤って操作した場合は「SOSをキャンセル」をタップしてください。";
 "consent.criticalAlerts.title" = "SOSを「重大な通知」として受け取る";
-"consent.criticalAlerts.body" = "あなたが見守っている人がSOSを発信すると、iPhoneが消音モードや集中モード中でも鳴ります。この機能が使われるのは実際のSOSのみです。iOSから許可を求められます。この設定はいつでも「設定」でオフにできます。";
+"consent.criticalAlerts.body" = "あなたが見守っている家族・友人がSOSを発信すると、iPhoneが消音モードや集中モード中でも鳴ります。この機能が使われるのは実際のSOSのみです。iOSから許可を求められます。この設定はいつでも「設定」でオフにできます。";
 "settings.notification.sosCritical" = "SOSを重大な通知として受信";
 "settings.notification.sosCritical.footnote" = "iPhoneが消音モードや集中モード中でも鳴ります。SOSにのみ使用されます。オフの場合、SOSは「即時通知」として届きます。";
 
@@ -1453,7 +1453,7 @@
 "wizard.plan.subtitle" = "有料プランは見守るご家族全員に適用されます。\n無料プランのまま使い続け、いつでもアップグレードできます。";
 "wizard.plan.subscribed" = "登録済み";
 "wizard.invite.guardian.title" = "見守る相手を追加";
-"wizard.invite.guardian.subtitle" = "見守る相手から届いた招待コードを入力するか、\nコードを作成して相手に送ってください。";
+"wizard.invite.guardian.subtitle" = "見守りたい家族・友人から届いた招待コードを入力するか、\nコードを作成して相手に送ってください。";
 "wizard.invite.protected.title" = "見守る人を招待";
 "wizard.invite.protected.subtitle" = "招待コードを作成して家族と共有しましょう。\n家族はBeaconifyで、あなたの見守る人として参加できます。";
 "wizard.invite.codePlaceholder" = "招待コードを入力";
@@ -1608,7 +1608,7 @@
 "sos.method.widgetTap" = "ウィジェット";
 "sos.method.deadManSwitch" = "タイマー終了";
 "share.myLocation" = "現在地";
-"push.protectedFallback" = "ご家族";
+"push.protectedFallback" = "ご家族・ご友人";
 "ble.signal" = "信号：%d dBm";
 "records.peopleCount" = "%d人";
 "subscription.requires" = "この機能には%@以上のプランが必要です";
@@ -1807,7 +1807,7 @@
 "store.lifetime.cancelSubscriptionHint" = "現在のサブスクリプションはAppleによって自動では解約されません。再度請求されないよう、「サブスクリプションを管理」で解約してください。";
 "store.lifetime.subscriptionNote" = "現在のサブスクリプションは自動更新されます。買い切りを購入しても解約されないため、購入後に「サブスクリプションを管理」で解約してください。";
 "store.later" = "あとで";
-"guardian.billing.safetyFloor" = "SOS通知とSMS・電話による連絡は全プラン無料です（適正利用：見守られる方1人あたり月50通のSMSと30分の通話）。";
+"guardian.billing.safetyFloor" = "SOS通知とSMS・電話による連絡は全プラン無料です（適正利用：家族・友人1人あたり月50通のSMSと30分の通話）。";
 "store.loading.plans" = "プランを読み込み中…";
 "store.retry" = "再試行";
 "store.save.percent" = "%d%%お得";
@@ -2881,7 +2881,7 @@
 "seats.safetyFloor" = "SOS・サイレントSOS・追跡タグ検出はいつでも無料";
 "seats.period.monthly" = "月払い";
 "seats.period.yearly" = "年払い・2か月分お得";
-"seats.protected.title" = "見守る家族";
+"seats.protected.title" = "見守りたい家族・友人";
 "seats.protected.desc" = "親・子ども・配偶者など";
 "seats.included.protected" = "ロック画面SOSカード、無事報告の通知、30日間の履歴";
 "seats.guardians.title" = "見守る人";
@@ -3115,8 +3115,8 @@
 "tut.addPerson.title" = "見守る人を追加";
 "tut.addPerson.summary" = "招待コードを作って送ります。承認されるとホームに表示されます。";
 "tut.addPerson.keywords" = "追加, 招待, 親, 母, 父, 子ども, 家族";
-"tut.addPerson.s1" = "ホーム右上の「見守られる人を追加」（または人数）をタップします。";
-"tut.addPerson.s2" = "もう一度「見守られる人を追加」をタップします。";
+"tut.addPerson.s1" = "ホーム右上の「家族・友人を追加」（または人数）をタップします。";
+"tut.addPerson.s2" = "もう一度「家族・友人を追加」をタップします。";
 "tut.addPerson.s3" = "「コードを発行」をタップします。";
 "tut.addPerson.s4" = "「共有」で送ります。承認されるとホームに表示されます。";
 "tut.joinCode.title" = "招待コードで参加";

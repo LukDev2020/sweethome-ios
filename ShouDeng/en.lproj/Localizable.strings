@@ -34,7 +34,7 @@
 "signup.profile.title" = "Complete Profile";
 "signup.name.placeholder" = "Your name";
 "signup.role.title" = "Choose your role";
-"signup.role.protected" = "Protected Person";
+"signup.role.protected" = "Being looked after";
 "signup.role.protected.desc" = "For seniors living alone, students abroad, or travelers. The system monitors your safety and alerts your guardians in emergencies.";
 "signup.role.guardian" = "Guardian";
 "signup.role.guardian.desc" = "For family members who care about a loved one's safety. You'll receive real-time location and safety signals, and can assist remotely when needed.";
@@ -75,10 +75,10 @@
 "home.claim" = "Claim Materials";
 
 /* Home View - Guardian */
-"home.persons" = "Protected Persons";
+"home.persons" = "Family & friends";
 "home.all.safe" = "All Safe";
 "home.needs.attention" = "Needs Attention";
-"home.add.person" = "Add Protected Person";
+"home.add.person" = "Add Family or Friend";
 "home.person.safe" = "Safe";
 "home.person.overdue" = "Overdue";
 "home.person.alert" = "Alert";
@@ -333,8 +333,8 @@
 "familyFeed.noMembers" = "No members";
 "familyFeed.roleGuardian" = "Guardian";
 "familyFeed.roleGuardianMe" = "Guardian (Me)";
-"familyFeed.roleProtected" = "Protected";
-"familyFeed.roleProtectedMe" = "Protected (Me)";
+"familyFeed.roleProtected" = "Family or friend";
+"familyFeed.roleProtectedMe" = "Looked after (Me)";
 "familyFeed.sendMessage" = "Send Message";
 "familyFeed.title" = "Family Circle";
 "familyFeed.today" = "Today";
@@ -356,7 +356,7 @@
 "guardian.alert.minutes.ago" = "%d min ago";
 "guardian.alert.no.location" = "Location unavailable";
 "guardian.alert.notifying" = "Notifying other guardians";
-"guardian.alert.protected.person" = "Protected Person";
+"guardian.alert.protected.person" = "Family or friend";
 "guardian.alert.scene.info" = "Scene Info";
 "guardian.alert.seeking.help" = "%@ needs help";
 "guardian.alert.step1.title" = "Confirm Safety";
@@ -434,7 +434,7 @@
 "guardian.billing.row.gpx" = "GPX Export";
 "guardian.billing.row.guardians" = "Guardians";
 "guardian.billing.row.pdf" = "PDF Export";
-"guardian.billing.row.protected" = "Protected";
+"guardian.billing.row.protected" = "Family & friends I look after";
 "guardian.billing.row.sms" = "SMS Fallback";
 "guardian.billing.row.sos" = "SOS Alert";
 "guardian.billing.row.timeline" = "Timeline";
@@ -478,14 +478,14 @@
 "guardian.duty.no.schedule" = "No schedule set";
 "guardian.duty.no.shifts" = "No shifts scheduled";
 "guardian.duty.person.day" = "%@'s Day";
-"guardian.duty.protected.person" = "Protected Person";
+"guardian.duty.protected.person" = "Family or friend";
 "guardian.duty.route.to.center" = "Route gap to response center";
 "guardian.duty.schedule" = "Duty Schedule";
 "guardian.duty.team.count" = "%d guardians on schedule";
 "guardian.duty.today.shifts" = "Today's Shifts";
 "guardian.duty.upsell.text" = "From 2-6 AM, all family members are sleeping. These 4 hours are covered by our response center — that's the value of your subscription.";
 "guardian.duty.view.center.log" = "View Response Center Log";
-"guardian.home.add.person" = "Add Protected Person";
+"guardian.home.add.person" = "Add Family or Friend";
 "guardian.home.all.normal" = "All Normal";
 "guardian.home.at.limit" = "%d of %d — at your plan's limit";
 "guardian.home.checkin.hours" = "Checked in %dh ago";
@@ -506,7 +506,7 @@
 "guardian.home.missed.checkin" = "Missed check-in";
 "guardian.home.needs.attention" = "Needs Attention";
 "guardian.home.no.checkin" = "Not checked in";
-"guardian.home.no.protected" = "No protected persons yet";
+"guardian.home.no.protected" = "No family or friends to look after yet";
 "guardian.home.org.dashboard" = "Org Dashboard";
 "guardian.home.protection" = "Protection";
 "guardian.home.shoudeng" = "Beaconify";
@@ -577,7 +577,7 @@
 "guardian.records.no.shifts" = "No shifts scheduled";
 "guardian.records.pending" = "Pending";
 "guardian.records.person.day" = "%@'s Day";
-"guardian.records.protected.person" = "Protected Person";
+"guardian.records.protected.person" = "Family or friend";
 "guardian.records.remove" = "Remove";
 "guardian.records.resend.invite" = "Resend Invite";
 "guardian.records.route.to.center" = "Route gap to response center";
@@ -587,13 +587,13 @@
 "guardian.records.upsell.text" = "From 2-6 AM, family sleeps. Response center covers these hours — the value of subscribing.";
 "guardian.records.view.center.log" = "View Response Center Log";
 "guardian.records.yesterday" = "Yesterday";
-"guardian.settings.alert.roleSwitch.message" = "You will switch from Guardian to Protected Person role";
+"guardian.settings.alert.roleSwitch.message" = "You will switch from Guardian to Being looked after";
 "guardian.settings.notification.checkInOverdue" = "Check-in Overdue";
 "guardian.settings.org.complianceDashboard" = "Compliance Dashboard";
 "guardian.settings.role.guardian" = "Guardian";
 "guardian.settings.role.guardianDesc" = "Receive family safety signals";
 "guardian.settings.role.needsConfirm" = "Requires confirmation";
-"guardian.settings.role.switchToProtected" = "Switch to Protected";
+"guardian.settings.role.switchToProtected" = "Switch to Being looked after";
 "guardian.settings.safetyTools.lockscreenHint" = "Lock screen emergency info";
 "guardian.settings.section.organization" = "Organization";
 "guardian.settings.section.preferences" = "Preferences";
@@ -709,7 +709,7 @@
 "profile.nickname" = "Nickname";
 "profile.ok" = "OK";
 "profile.roleGuardian" = "Guardian";
-"profile.roleProtected" = "Protected";
+"profile.roleProtected" = "Being looked after";
 "profile.save" = "Save";
 "profile.saveFailed" = "Save failed: %@";
 "profile.saved" = "Saved";
@@ -818,7 +818,7 @@
 "protected.records.upgradeMessage" = "Upgrade to export full data";
 "protected.records.upsellText" = "Upgrade to unlock more features";
 "protected.records.yesterday" = "Yesterday";
-"protected.settings.alert.roleSwitch.message" = "You will switch from Protected to Guardian role";
+"protected.settings.alert.roleSwitch.message" = "You will switch from Being looked after to Guardian";
 "protected.settings.checkIn.dailyReminder" = "Daily check-in reminder";
 "protected.settings.checkIn.fourHours" = "4 hours";
 "protected.settings.checkIn.overdueThreshold" = "Family is alerted after";
@@ -828,7 +828,7 @@
 "protected.settings.detection.voiceCommandDesc" = "Say 'Beaconify help me' to auto-trigger SOS";
 "protected.settings.notification.checkInReminder" = "Check-in Reminder";
 "protected.settings.role.needsApproval" = "Requires approval";
-"protected.settings.role.protected" = "Protected Person";
+"protected.settings.role.protected" = "Being looked after";
 "protected.settings.role.protectedDesc" = "Family receives your safety signals";
 "protected.settings.role.switchToGuardian" = "Switch to Guardian";
 "protected.settings.safetyTools.lockscreenHint" = "Lock screen emergency info";
@@ -1205,7 +1205,7 @@
 "location.recenter" = "Recenter";
 "location.roleGuardian" = "Guardian";
 "location.roleMe" = "Me";
-"location.roleProtected" = "Protected";
+"location.roleProtected" = "Family or friend";
 "location.trailInfo" = "Trail: %d points";
 "medical.emergencyInfo" = "Emergency Medical Info";
 "medical.preview.agreed" = "Yes";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "Whose phone do you want to see?";
 "explore.phone.mom" = "Mom's phone";
 "explore.phone.sarah" = "Sarah's phone";
-"explore.picker.mom.detail" = "I'm the one being protected — check in, SOS, lock-screen card";
+"explore.picker.mom.detail" = "I'm the one being looked after — check in, SOS, lock-screen card";
 "explore.picker.sarah.detail" = "I'm a guardian — watch over family, respond to alerts";
 "explore.picker.footnote" = "You can switch sides at any time · about 4 minutes";
 "explore.banner.subtitle" = "Chen family · nothing is sent";
@@ -1430,7 +1430,7 @@
 "sos.pending.notice.title" = "SOS will be sent";
 "sos.pending.notice.body" = "Your guardians will be alerted in %d seconds. Tap Cancel SOS if this was a mistake.";
 "consent.criticalAlerts.title" = "Receive SOS as Critical Alerts";
-"consent.criticalAlerts.body" = "If the person you protect sends an SOS, your phone will ring even when it is muted or in a Focus mode. Only real SOS alerts use this. iOS will ask for permission, and you can turn it off anytime in Settings.";
+"consent.criticalAlerts.body" = "If a family member or friend you look after sends an SOS, your phone will ring even when it is muted or in a Focus mode. Only real SOS alerts use this. iOS will ask for permission, and you can turn it off anytime in Settings.";
 "settings.notification.sosCritical" = "SOS as Critical Alert";
 "settings.notification.sosCritical.footnote" = "Rings even when your phone is muted or in a Focus mode. Only used for SOS alerts. When off, SOS arrives as a Time Sensitive notification.";
 
@@ -1453,7 +1453,7 @@
 "wizard.plan.subtitle" = "A paid plan covers the people you look out for.\nYou can stay on the free plan and upgrade anytime.";
 "wizard.plan.subscribed" = "Subscribed";
 "wizard.invite.guardian.title" = "Add someone to protect";
-"wizard.invite.guardian.subtitle" = "Enter the invite code from the person you'll look out for,\nor create a code and send it to them.";
+"wizard.invite.guardian.subtitle" = "Enter the invite code from the family member or friend you'll look after,\nor create a code and send it to them.";
 "wizard.invite.protected.title" = "Invite a guardian";
 "wizard.invite.protected.subtitle" = "Create an invite code and share it with your family.\nThey can join as your guardian in Beaconify.";
 "wizard.invite.codePlaceholder" = "Enter invite code";
@@ -1608,7 +1608,7 @@
 "sos.method.widgetTap" = "widget";
 "sos.method.deadManSwitch" = "timer expired";
 "share.myLocation" = "My location";
-"push.protectedFallback" = "Your family member";
+"push.protectedFallback" = "Your family member or friend";
 "ble.signal" = "Signal: %d dBm";
 "records.peopleCount" = "%d people";
 "subscription.requires" = "This feature needs %@ or higher";
@@ -1807,7 +1807,7 @@
 "store.lifetime.cancelSubscriptionHint" = "Apple doesn't cancel your current subscription automatically. Cancel it in Manage Subscriptions so you aren't charged again.";
 "store.lifetime.subscriptionNote" = "Your subscription renews automatically. Buying lifetime access doesn't cancel it — cancel it afterwards in Manage Subscriptions.";
 "store.later" = "Later";
-"guardian.billing.safetyFloor" = "SOS alerts with SMS and phone-call escalation are free on every plan (fair use: 50 SMS and 30 call minutes per protected person per month).";
+"guardian.billing.safetyFloor" = "SOS alerts with SMS and phone-call escalation are free on every plan (fair use: 50 SMS and 30 call minutes per family member or friend per month).";
 "store.loading.plans" = "Loading plans…";
 "store.retry" = "Retry";
 "store.save.percent" = "Save %d%%";
@@ -2881,7 +2881,7 @@
 "seats.safetyFloor" = "SOS, silent SOS and tracker detection are always free";
 "seats.period.monthly" = "Monthly";
 "seats.period.yearly" = "Yearly · 2 months free";
-"seats.protected.title" = "Family you look after";
+"seats.protected.title" = "Family & friends I look after";
 "seats.protected.desc" = "Parents, children or a partner";
 "seats.included.protected" = "Lock-screen SOS card, missed check-in alerts, 30-day history";
 "seats.guardians.title" = "People looking after";
@@ -3115,8 +3115,8 @@
 "tut.addPerson.title" = "Add someone to look after";
 "tut.addPerson.summary" = "Make an invite code and send it to them. Once they accept, they appear on your Home.";
 "tut.addPerson.keywords" = "add, invite, parent, mom, dad, child, people, family";
-"tut.addPerson.s1" = "At the top right of Home, tap “Add Protected Person” (or the people count).";
-"tut.addPerson.s2" = "Tap “Add Protected Person” again.";
+"tut.addPerson.s1" = "At the top right of Home, tap “Add Family or Friend” (or the people count).";
+"tut.addPerson.s2" = "Tap “Add Family or Friend” again.";
 "tut.addPerson.s3" = "Tap “Generate Code”.";
 "tut.addPerson.s4" = "Tap Share and send it to them. When they accept, they show up on your Home.";
 "tut.joinCode.title" = "Join with an invite code";

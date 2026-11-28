@@ -34,10 +34,10 @@
 "signup.profile.title" = "完善資料";
 "signup.name.placeholder" = "你的稱呼";
 "signup.role.title" = "選擇你的角色";
-"signup.role.protected" = "被守護者";
+"signup.role.protected" = "被關注的家人朋友";
 "signup.role.protected.desc" = "適合獨居長輩、留學生、出差旅行者。系統會監測你的安全狀態，遇到緊急情況自動通知守護者。";
 "signup.role.guardian" = "守護者";
-"signup.role.guardian.desc" = "適合子女、家屬、關心家人安全的人。你會實時收到被守護者的位置和安全訊號，必要時可遠端協助。";
+"signup.role.guardian.desc" = "適合子女、家屬、關心家人安全的人。你會實時收到你要關注的家人朋友的位置和安全訊號，必要時可遠端協助。";
 "signup.finish" = "完成註冊";
 "signup.back" = "返回";
 
@@ -75,10 +75,10 @@
 "home.claim" = "理賠材料";
 
 /* Home View - Guardian */
-"home.persons" = "被守護者";
+"home.persons" = "家人朋友";
 "home.all.safe" = "全部安全";
 "home.needs.attention" = "需關注";
-"home.add.person" = "新增被守護者";
+"home.add.person" = "新增家人朋友";
 "home.person.safe" = "安全";
 "home.person.overdue" = "未報平安";
 "home.person.alert" = "緊急求助";
@@ -333,8 +333,8 @@
 "familyFeed.noMembers" = "暫無成員";
 "familyFeed.roleGuardian" = "守護者";
 "familyFeed.roleGuardianMe" = "守護者（我）";
-"familyFeed.roleProtected" = "被守護者";
-"familyFeed.roleProtectedMe" = "被守護者（我）";
+"familyFeed.roleProtected" = "家人朋友";
+"familyFeed.roleProtectedMe" = "被關注的家人朋友（我）";
 "familyFeed.sendMessage" = "傳送訊息";
 "familyFeed.title" = "家庭圈";
 "familyFeed.today" = "今天";
@@ -356,7 +356,7 @@
 "guardian.alert.minutes.ago" = "%d 分鐘前";
 "guardian.alert.no.location" = "位置不可用";
 "guardian.alert.notifying" = "正在通知其他守護者";
-"guardian.alert.protected.person" = "被守護者";
+"guardian.alert.protected.person" = "家人朋友";
 "guardian.alert.scene.info" = "現場資訊";
 "guardian.alert.seeking.help" = "%@ 正在求助";
 "guardian.alert.step1.title" = "確認安全";
@@ -434,7 +434,7 @@
 "guardian.billing.row.gpx" = "GPX 匯出";
 "guardian.billing.row.guardians" = "守護者";
 "guardian.billing.row.pdf" = "PDF 匯出";
-"guardian.billing.row.protected" = "被守護者";
+"guardian.billing.row.protected" = "要關注的家人朋友";
 "guardian.billing.row.sms" = "簡訊回退";
 "guardian.billing.row.sos" = "SOS 求助";
 "guardian.billing.row.timeline" = "時間線";
@@ -478,14 +478,14 @@
 "guardian.duty.no.schedule" = "尚未設定排班";
 "guardian.duty.no.shifts" = "暫無班次安排";
 "guardian.duty.person.day" = "%@的一天";
-"guardian.duty.protected.person" = "被守護者";
+"guardian.duty.protected.person" = "家人朋友";
 "guardian.duty.route.to.center" = "無人時段轉響應中心";
 "guardian.duty.schedule" = "值班排程";
 "guardian.duty.team.count" = "%d 位守護者參與排班";
 "guardian.duty.today.shifts" = "今日班次";
 "guardian.duty.upsell.text" = "凌晨兩點到六點三地家人都在睡。這四小時目前由專員補上——訂閱的價值就是這塊空缺。";
 "guardian.duty.view.center.log" = "檢視響應中心記錄";
-"guardian.home.add.person" = "新增被守護者";
+"guardian.home.add.person" = "新增家人朋友";
 "guardian.home.all.normal" = "全部正常";
 "guardian.home.at.limit" = "%d / %d — 已達套餐上限";
 "guardian.home.checkin.hours" = "%d 小時前報平安";
@@ -506,7 +506,7 @@
 "guardian.home.missed.checkin" = "未報平安";
 "guardian.home.needs.attention" = "需關注";
 "guardian.home.no.checkin" = "尚未報平安";
-"guardian.home.no.protected" = "暫無被守護者";
+"guardian.home.no.protected" = "還沒有新增你要關注的家人朋友";
 "guardian.home.org.dashboard" = "組織面板";
 "guardian.home.protection" = "守護";
 "guardian.home.shoudeng" = "守燈";
@@ -577,7 +577,7 @@
 "guardian.records.no.shifts" = "暫無班次安排";
 "guardian.records.pending" = "待確認";
 "guardian.records.person.day" = "%@的一天";
-"guardian.records.protected.person" = "被守護者";
+"guardian.records.protected.person" = "家人朋友";
 "guardian.records.remove" = "移除";
 "guardian.records.resend.invite" = "重新傳送邀請";
 "guardian.records.route.to.center" = "無人時段轉響應中心";
@@ -587,13 +587,13 @@
 "guardian.records.upsell.text" = "凌晨兩點到六點三地家人都在睡。這四小時目前由專員補上——訂閱的價值就是這塊空缺。";
 "guardian.records.view.center.log" = "檢視響應中心記錄";
 "guardian.records.yesterday" = "昨天";
-"guardian.settings.alert.roleSwitch.message" = "切換後將從守護者變為被守護者角色";
+"guardian.settings.alert.roleSwitch.message" = "切換後將從守護者變為被關注的家人朋友";
 "guardian.settings.notification.checkInOverdue" = "報平安逾期";
 "guardian.settings.org.complianceDashboard" = "合規儀表板";
 "guardian.settings.role.guardian" = "守護者";
 "guardian.settings.role.guardianDesc" = "接收家人的安全訊號";
 "guardian.settings.role.needsConfirm" = "需要對方確認";
-"guardian.settings.role.switchToProtected" = "切換為被守護者";
+"guardian.settings.role.switchToProtected" = "切換為被關注的家人朋友";
 "guardian.settings.safetyTools.lockscreenHint" = "鎖屏緊急資訊";
 "guardian.settings.section.organization" = "組織";
 "guardian.settings.section.preferences" = "偏好設定";
@@ -709,7 +709,7 @@
 "profile.nickname" = "暱稱";
 "profile.ok" = "好的";
 "profile.roleGuardian" = "守護者";
-"profile.roleProtected" = "被守護者";
+"profile.roleProtected" = "被關注的家人朋友";
 "profile.save" = "儲存";
 "profile.saveFailed" = "儲存失敗：%@";
 "profile.saved" = "已儲存";
@@ -818,7 +818,7 @@
 "protected.records.upgradeMessage" = "升級到付費方案可匯出完整資料";
 "protected.records.upsellText" = "升級解鎖更多守護功能";
 "protected.records.yesterday" = "昨天";
-"protected.settings.alert.roleSwitch.message" = "切換後將從被守護者變為守護者角色";
+"protected.settings.alert.roleSwitch.message" = "切換後將從被關注的家人朋友變為守護者";
 "protected.settings.checkIn.dailyReminder" = "每日報平安提醒";
 "protected.settings.checkIn.fourHours" = "4 小時";
 "protected.settings.checkIn.overdueThreshold" = "多久沒報平安會提醒家人";
@@ -828,7 +828,7 @@
 "protected.settings.detection.voiceCommandDesc" = "說「守燈救我」自動觸發SOS";
 "protected.settings.notification.checkInReminder" = "報平安提醒";
 "protected.settings.role.needsApproval" = "需要對方同意";
-"protected.settings.role.protected" = "被守護者";
+"protected.settings.role.protected" = "被關注的家人朋友";
 "protected.settings.role.protectedDesc" = "家人會收到您的安全訊號";
 "protected.settings.role.switchToGuardian" = "切換為守護者";
 "protected.settings.safetyTools.lockscreenHint" = "鎖屏緊急資訊";
@@ -1205,7 +1205,7 @@
 "location.recenter" = "回到當前位置";
 "location.roleGuardian" = "守護者";
 "location.roleMe" = "我";
-"location.roleProtected" = "被守護者";
+"location.roleProtected" = "家人朋友";
 "location.trailInfo" = "軌跡：%d 個點";
 "medical.emergencyInfo" = "緊急醫療資訊";
 "medical.preview.agreed" = "同意";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "你想看誰的手機？";
 "explore.phone.mom" = "媽媽的手機";
 "explore.phone.sarah" = "Sarah 的手機";
-"explore.picker.mom.detail" = "我是被守護的人——報平安、求助、鎖屏卡片";
+"explore.picker.mom.detail" = "我是被關注的家人朋友——報平安、求助、鎖屏卡片";
 "explore.picker.sarah.detail" = "我是守護者——照看家人、響應提醒";
 "explore.picker.footnote" = "可隨時切換視角 · 約 4 分鐘";
 "explore.banner.subtitle" = "陳家示例 · 不會傳送任何資訊";
@@ -1430,7 +1430,7 @@
 "sos.pending.notice.title" = "即將傳送緊急求助";
 "sos.pending.notice.body" = "%d 秒後將通知你的守護者。如果是誤觸，請點「取消求助」。";
 "consent.criticalAlerts.title" = "以「關鍵警報」接收 SOS";
-"consent.criticalAlerts.body" = "被守護者發起 SOS 時，即使你的手機靜音或處於專注模式也會響鈴。僅用於真實的 SOS 求助。iOS 會請求你的授權，你可以隨時在設定中關閉。";
+"consent.criticalAlerts.body" = "你要關注的家人朋友發起 SOS 時，即使你的手機靜音或處於專注模式也會響鈴。僅用於真實的 SOS 求助。iOS 會請求你的授權，你可以隨時在設定中關閉。";
 "settings.notification.sosCritical" = "SOS 關鍵警報";
 "settings.notification.sosCritical.footnote" = "即使手機靜音或處於專注模式也會響鈴，僅用於 SOS 求助。關閉後，SOS 將以「時效性通知」送達。";
 
@@ -1453,7 +1453,7 @@
 "wizard.plan.subtitle" = "付費方案覆蓋您守護的所有家人。\n您也可以繼續使用免費版，隨時升級。";
 "wizard.plan.subscribed" = "訂閱成功";
 "wizard.invite.guardian.title" = "新增守護物件";
-"wizard.invite.guardian.subtitle" = "輸入被守護者發給你的邀請碼，\n也可以生成邀請碼發給你想守護的家人。";
+"wizard.invite.guardian.subtitle" = "輸入你要關注的家人朋友發給你的邀請碼，\n也可以生成邀請碼發給對方。";
 "wizard.invite.protected.title" = "邀請守護者";
 "wizard.invite.protected.subtitle" = "生成邀請碼並分享給您的家人，\n他們可以用守燈APP掃碼加入守護。";
 "wizard.invite.codePlaceholder" = "輸入邀請碼";
@@ -1608,7 +1608,7 @@
 "sos.method.widgetTap" = "小元件";
 "sos.method.deadManSwitch" = "計時到期";
 "share.myLocation" = "我的位置";
-"push.protectedFallback" = "被守護者";
+"push.protectedFallback" = "你關注的家人朋友";
 "ble.signal" = "訊號: %d dBm";
 "records.peopleCount" = "%d 人";
 "subscription.requires" = "此功能需要%@或更高方案";
@@ -1807,7 +1807,7 @@
 "store.lifetime.cancelSubscriptionHint" = "Apple 不會自動取消您現有的訂閱。請在「管理訂閱」中取消，以免再次扣費。";
 "store.lifetime.subscriptionNote" = "您的訂閱會自動續費。購買終身版不會取消它，購買後請在「管理訂閱」中取消。";
 "store.later" = "以後再說";
-"guardian.billing.safetyFloor" = "所有方案（含免費版）都包含 SOS 求助及簡訊、電話升級（合理用量：每位被守護者每月 50 條簡訊、30 分鐘電話）。";
+"guardian.billing.safetyFloor" = "所有方案（含免費版）都包含 SOS 求助及簡訊、電話升級（合理用量：每位家人朋友每月 50 條簡訊、30 分鐘電話）。";
 "store.loading.plans" = "正在載入訂閱方案…";
 "store.retry" = "重試";
 "store.save.percent" = "省%d%%";
@@ -2211,7 +2211,7 @@
 "report.entry.subtitle" = "所選時段的位置、地圖、活動、跌倒和求助記錄——可直接交給警方";
 "report.sheet.title" = "報警材料";
 "report.sheet.intro" = "生成帶地圖的 PDF，以及 GPX、CSV 和數據文件。只交給警方或急救人員。每個文件都可以用核驗碼核對。";
-"report.field.person" = "被守護者";
+"report.field.person" = "家人朋友";
 "report.field.purpose" = "用途";
 "report.purpose.missing_person" = "失聯 / 聯繫不上";
 "report.purpose.assault" = "遭遇襲擊或威脅";
@@ -2881,21 +2881,21 @@
 "seats.safetyFloor" = "SOS、靜默求救、追蹤器偵測永遠免費";
 "seats.period.monthly" = "按月";
 "seats.period.yearly" = "按年 · 送 2 個月";
-"seats.protected.title" = "被守護的家人";
+"seats.protected.title" = "我要關注的家人朋友";
 "seats.protected.desc" = "父母、孩子、配偶都可以";
 "seats.included.protected" = "鎖定畫面求助卡、未報平安提醒、30 天軌跡";
 "seats.guardians.title" = "守護的人";
 "seats.guardians.desc" = "第 1 位 %@ · 之後每位 +%@";
 "seats.perPerson" = "按人數計價";
 "seats.included.guardian" = "家人看板、緊急求助提醒（靜音也響）、到家和低電量通知";
-"seats.dual.title" = "我自己也需要被守護";
+"seats.dual.title" = "我自己也需要被關注";
 "seats.dual.desc" = "雙身份：照看家人，也讓家人照看你";
 "seats.each" = "每位 %@";
 "seats.unit.month" = "%@ · %@/月";
 "seats.unit.year" = "%@ · %@/年";
 "seats.cap.over" = "第 %d 位起不再加錢（按 %d 位封頂）";
 "seats.cap.at" = "已到封頂，再加人不加錢";
-"seats.breakdown.protected" = "被守護 %d 位";
+"seats.breakdown.protected" = "家人朋友 %d 位";
 "seats.breakdown.guardians" = "守護 %d 位";
 "seats.breakdown.dual" = "雙身份";
 "seats.perDay" = "每天約 %@";
@@ -2905,7 +2905,7 @@
 "seats.update" = "更新席位";
 "seats.subscribe" = "訂閱";
 "seats.updated" = "席位已更新。";
-"seats.inUse" = "家裡現在有 %d 位被守護的家人和 %d 位守護的人。要減少席位，請先在家人列表裡移除。";
+"seats.inUse" = "家裡現在有 %d 位要關注的家人朋友和 %d 位守護者。要減少席位，請先在家人列表裡移除。";
 "seats.confirming" = "購買已完成，確認後席位會自動更新。";
 "seats.failed" = "席位沒能更新，請檢查網路後再試。";
 "seats.later" = "之後隨時可以在設定裡加減人數";
@@ -3115,8 +3115,8 @@
 "tut.addPerson.title" = "新增要守護的人";
 "tut.addPerson.summary" = "生成邀請碼發給對方。對方接受後，就會出現在你的首頁。";
 "tut.addPerson.keywords" = "新增, 邀請, 父母, 媽媽, 爸爸, 孩子, 家人";
-"tut.addPerson.s1" = "在首頁右上角點「新增被守護者」（或人數）。";
-"tut.addPerson.s2" = "再點一次「新增被守護者」。";
+"tut.addPerson.s1" = "在首頁右上角點「新增家人朋友」（或人數）。";
+"tut.addPerson.s2" = "再點一次「新增家人朋友」。";
 "tut.addPerson.s3" = "點「生成邀請碼」。";
 "tut.addPerson.s4" = "點「分享」發給對方。對方接受後，就會出現在你的首頁。";
 "tut.joinCode.title" = "用邀請碼加入";

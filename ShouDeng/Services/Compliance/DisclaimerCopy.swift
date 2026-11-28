@@ -59,7 +59,7 @@ enum DisclaimerCopy {
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "控制权在你手里",
-                body: "共享可以随时暂停（最长 4 小时），家人也可以随时移除，立即生效。\n\n跌倒、语音和声音检测都是可选功能，可能漏报或误报，也不是医疗器械。",
+                body: "共享可以随时暂停（最长 4 小时），家人也可以随时移除，立即生效。\n\n语音求助是可选功能，可能没听清或误触发，也不是医疗器械。",
                 buttonTitle: "开始使用"
             ),
         ]
@@ -83,7 +83,7 @@ enum DisclaimerCopy {
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "You Are in Control",
-                body: "Sharing can be paused for up to 4 hours, and a family member can be removed at any time — it takes effect right away.\n\nFall, voice and sound detection are optional. They can miss an event or go off by mistake, and they are not medical devices.",
+                body: "Sharing can be paused for up to 4 hours, and a family member can be removed at any time — it takes effect right away.\n\nVoice SOS is optional. It can miss a command or go off by mistake, and it is not a medical device.",
                 buttonTitle: "Get Started"
             ),
         ]
@@ -107,7 +107,7 @@ enum DisclaimerCopy {
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "決めるのはあなたです",
-                body: "共有はいつでも一時停止（最長 4 時間）でき、家族はいつでも外せます。どちらもすぐに反映されます。\n\n転倒・音声・音の検知は任意の機能です。見逃しや誤作動があり、医療機器ではありません。",
+                body: "共有はいつでも一時停止（最長 4 時間）でき、家族はいつでも外せます。どちらもすぐに反映されます。\n\n音声SOSは任意の機能です。聞き取れなかったり誤作動したりすることがあり、医療機器ではありません。",
                 buttonTitle: "はじめる"
             ),
         ]
@@ -124,14 +124,14 @@ enum DisclaimerCopy {
                 id: "onboard.scope",
                 icon: "eye",
                 title: "Ce que voient les proches",
-                body: "La personne protégée partage avec les proches qu'elle choisit : sa position (et son trajet pendant un SOS), sa batterie, ses signes de vie et ce qu'elle publie dans le cercle familial.\n\nJamais ses messages, sa photothèque, ses appels ni ses autres applications — Beaconify n'y a pas accès.",
+                body: "La personne sur qui on veille partage avec les proches qu'elle choisit : sa position (et son trajet pendant un SOS), sa batterie, ses signes de vie et ce qu'elle publie dans le cercle familial.\n\nJamais ses messages, sa photothèque, ses appels ni ses autres applications — Beaconify n'y a pas accès.",
                 buttonTitle: "Continuer"
             ),
             Screen(
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "Vous gardez le contrôle",
-                body: "Le partage peut être mis en pause (jusqu'à 4 heures) et un proche retiré à tout moment, avec effet immédiat.\n\nLa détection de chute, de voix et de sons est facultative. Elle peut manquer un événement ou se déclencher par erreur, et ce n'est pas un dispositif médical.",
+                body: "Le partage peut être mis en pause (jusqu'à 4 heures) et un proche retiré à tout moment, avec effet immédiat.\n\nLe SOS vocal est facultatif. Il peut manquer une commande ou se déclencher par erreur, et ce n'est pas un dispositif médical.",
                 buttonTitle: "Commencer"
             ),
         ]

@@ -368,10 +368,10 @@ enum WidgetDataStore {
         case "widget.login.required": return isZh ? "请先登录" : isFr ? "Connexion requise" : "Login required"
 
         // Widget — protected, guardian and home-timer widgets (and their gallery names)
-        case "widget.config.protected": return isZh ? "被守护者" : isFr ? "Personne protégée" : "Protected"
+        case "widget.config.protected": return isZh ? "被关注的家人朋友" : isFr ? "On veille sur moi" : "Being looked after"
         case "widget.config.protected.desc": return isZh ? "显示你的守护状态、SOS 和报平安提醒" : isFr ? "Votre statut, le SOS et les rappels de nouvelles" : "Your status, SOS and check-in reminders"
         case "widget.config.guardian": return isZh ? "守护者" : isFr ? "Gardien" : "Guardian"
-        case "widget.config.guardian.desc": return isZh ? "显示被守护者的安全状态和警报" : isFr ? "La sécurité de vos proches et leurs alertes" : "Your family's safety status and alerts"
+        case "widget.config.guardian.desc": return isZh ? "显示你要关注的家人朋友的安全状态和警报" : isFr ? "La sécurité de vos proches et leurs alertes" : "Your family's safety status and alerts"
         case "widget.config.timer.desc": return isZh ? "显示回家倒计时" : isFr ? "Le compte à rebours de votre retour" : "Your home countdown"
         case "widget.signIn.app":  return isZh ? "登录%@" : isFr ? "Connexion à %@" : "Sign in to %@"
         case "widget.signIn.toSeeStatus": return isZh ? "请登录查看守护状态" : isFr ? "Connectez-vous pour voir le statut" : "Sign in to see status"

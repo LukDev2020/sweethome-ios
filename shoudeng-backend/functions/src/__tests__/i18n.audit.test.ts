@@ -223,9 +223,9 @@ describe("i18n — Terminology Enforcement", () => {
     expect(appName?.value).toBe("Beaconify");
   });
 
-  it("EN uses 'Protected Person' for care receiver role", () => {
+  it("EN uses 'Being looked after' for care receiver role", () => {
     const role = enStrings.find((e) => e.key === "signup.role.protected");
-    expect(role?.value).toBe("Protected Person");
+    expect(role?.value).toBe("Being looked after");
   });
 
   it("EN uses 'Guardian' for caregiver role", () => {
@@ -233,9 +233,9 @@ describe("i18n — Terminology Enforcement", () => {
     expect(role?.value).toBe("Guardian");
   });
 
-  it("zh-Hans uses '被守护者' for care receiver role", () => {
+  it("zh-Hans uses '被关注的家人朋友' for care receiver role", () => {
     const role = zhStrings.find((e) => e.key === "signup.role.protected");
-    expect(role?.value).toBe("被守护者");
+    expect(role?.value).toBe("被关注的家人朋友");
   });
 
   it("zh-Hans uses '守护者' for caregiver role", () => {
