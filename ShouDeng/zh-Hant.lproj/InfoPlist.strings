@@ -8,13 +8,13 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "守燈會將你的位置分享�
 NSLocationWhenInUseUsageDescription = "守燈使用你的位置在地圖上顯示你所在的位置，並在緊急求助時將位置傳送給你選擇的家人。僅在你接受應用內同意後使用。";
 
 /* 運動感測器 */
-NSMotionUsageDescription = "守燈在應用開啟時使用運動感測器檢測可能的跌倒。檢測到後你有 60 秒時間取消警報，之後才會通知你的家人。";
+NSMotionUsageDescription = "守燈使用運動感測器分辨步行、騎車和開車，讓行程記錄更準確、更省電。";
 
 /* 面容 ID */
 NSFaceIDUsageDescription = "守燈使用面容 ID 驗證你的身份，保護家庭安全資料的訪問。";
 
 /* 麥克風 */
-NSMicrophoneUsageDescription = "開啟語音求助或呼救聲辨識後，守燈會聆聽你的求助口令或尖叫聲，以便免手動發出 SOS。辨識在你的裝置上完成，不會錄音或上傳。";
+NSMicrophoneUsageDescription = "開啟語音求助後，守燈會聆聽你的求助口令，以便免手動發出 SOS。你也可以錄語音留言給家人。辨識在你的裝置上完成。";
 
 /* 照片相簿 */
 NSPhotoLibraryUsageDescription = "與守護圈內的家人分享照片。照片僅對你的守護關係內的人可見。";

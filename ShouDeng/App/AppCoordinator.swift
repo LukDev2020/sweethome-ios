@@ -1335,10 +1335,12 @@ final class AppCoordinator: ObservableObject {
             #endif
         }
 
-        // Motion → Fall detection (thresholds from the person's settings)
-        applyFallProfile()
-        motionService.onFallCandidate = { [weak self] metrics in
-            self?.handleFallCandidate(metrics)
+        // Motion → Fall detection (thresholds from the person's settings); not in 1.0
+        if SafetyFeatures.fallDetection {
+            applyFallProfile()
+            motionService.onFallCandidate = { [weak self] metrics in
+                self?.handleFallCandidate(metrics)
+            }
         }
 
         // Motion → Activity type → Location manager
@@ -1374,7 +1376,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         // Restore audio service preferences
-        audioCoordinator.distressDetectionEnabled = defaults.bool(forKey: "distress_detection_enabled")
+        audioCoordinator.distressDetectionEnabled = SafetyFeatures.distressSound && defaults.bool(forKey: "distress_detection_enabled")
         audioCoordinator.voiceCommandEnabled = defaults.bool(forKey: "voice_command_enabled")
 
         // Heartbeat → Server reporting
@@ -2301,6 +2303,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func handleDistressDetected() {
+        guard SafetyFeatures.distressSound else { return }
         beginAutoSOSCheck(reason: .distressSound)
     }
 

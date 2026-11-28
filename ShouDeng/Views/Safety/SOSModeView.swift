@@ -54,6 +54,7 @@ struct SOSActiveView: View {
                         VStack(spacing: 12) {
                             if offersTextFallback(at: context.date) { textFallbackPanel }
                             callButtons
+                            if !offersTextFallback(at: context.date) { textLocationButton }
                         }
                     }
                     // Rider mode: street to read out, "say this to 000", bleeding control, crew
@@ -69,6 +70,8 @@ struct SOSActiveView: View {
         .interactiveDismissDisabled()   // swiping it away by accident must not hide an SOS
         .onReceive(pollTimer) { _ in Task { await coordinator.refreshOwnSOSStatus() } }
         .task { await coordinator.refreshOwnSOSStatus() }
+        // The follow-up chosen in Settings (call carer / emergency / text location), once per SOS
+        .task(id: coordinator.activeSOSEvent?.id) { await runFollowUp() }
         .sheet(isPresented: $showEnd) {
             EndSOSSheet(
                 onEnd: {
@@ -254,8 +257,7 @@ struct SOSActiveView: View {
 
     private func callButton(title: String, icon: String, color: Color, number: String) -> some View {
         Button {
-            let digits = number.filter { $0.isNumber || $0 == "+" }
-            if let url = URL(string: "tel:\(digits)") { ExternalURL.open(url) }
+            dial(number)
         } label: {
             Label(title, systemImage: icon)
                 .font(.scaled(size: 17, weight: .semibold))
@@ -266,6 +268,57 @@ struct SOSActiveView: View {
                 .background(RoundedRectangle(cornerRadius: 16).fill(color))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: Follow-up and "text my location"
+
+    private func runFollowUp() async {
+        guard let id = coordinator.activeSOSEvent?.id else { return }
+        let followUp = SOSFollowUp.stored(in: coordinator.defaults)
+        guard followUp != .none, SOSFollowUp.claim(for: id, defaults: coordinator.defaults) else { return }
+        // Let the SOS screen show first; iOS then asks for one tap to call / send
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        guard !ended else { return }
+        switch followUp {
+        case .callCarer:
+            if let phone = dutyGuardian?.user.phone { dial(phone) } else { textGuardians() }
+        case .callEmergency:
+            dial(coordinator.localEmergencyNumber)
+        case .textLocation:
+            textGuardians()
+        case .none:
+            break
+        }
+    }
+
+    private func dial(_ number: String) {
+        let digits = number.filter { $0.isNumber || $0 == "+" }
+        if let url = URL(string: "tel:\(digits)") { ExternalURL.open(url) }
+    }
+
+    /// Always on the SOS screen (the red panel replaces it when the server can't be reached)
+    @ViewBuilder
+    private var textLocationButton: some View {
+        if !guardianNumbers.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Button { textGuardians() } label: {
+                    Label(lang.localized("sosmode.textLocation"), systemImage: "location.fill")
+                        .font(.scaled(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(alert)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(RoundedRectangle(cornerRadius: 16).stroke(alert, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("sos.textLocation")
+                if let textNote {
+                    Text(textNote)
+                        .font(.scaled(size: 13, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     // MARK: Text the guardians (server unreachable)

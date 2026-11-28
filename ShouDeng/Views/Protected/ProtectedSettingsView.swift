@@ -345,6 +345,8 @@ struct ProtectedSettingsView: View {
             }
             .buttonStyle(.settingsRow)
             SettingsDivider()
+            SOSFollowUpRow()
+            SettingsDivider()
             // The daily check-in reminder lives in the check-in group
             SOSNotificationRows()
                 .padding(.vertical, 8)
@@ -355,7 +357,9 @@ struct ProtectedSettingsView: View {
 
     private var autoProtectSection: some View {
         SettingsSection(langManager.localized("protected.settings.section.smartDetection")) {
-            // Fall detection: always on while the app is open (no switch), and testable
+            // Fall detection: always on while the app is open (no switch), and testable.
+            // Fall and distress-sound detection are not offered in 1.0 (SafetyFeatures).
+            if SafetyFeatures.fallDetection {
             VStack(alignment: .leading, spacing: 6) {
                 SettingsRow(icon: "figure.fall", tint: SettingsTint.amber,
                             title: langManager.localized("protected.settings.detection.fall"),
@@ -383,6 +387,8 @@ struct ProtectedSettingsView: View {
                               isOn: sensitiveFallBinding)
                 .accessibilityIdentifier("settings.sensitiveFallDetection")
             SettingsDivider()
+            }
+            if SafetyFeatures.distressSound {
             SettingsToggleRow(icon: "waveform", tint: SettingsTint.amber,
                               title: langManager.localized("protected.settings.detection.distress"),
                               subtitle: langManager.localized("protected.settings.detection.distressDesc"),
@@ -391,6 +397,7 @@ struct ProtectedSettingsView: View {
                     coordinator.audioCoordinator.distressDetectionEnabled = enabled
                 }
             SettingsDivider()
+            }
             SettingsToggleRow(icon: "mic.fill", tint: SettingsTint.amber,
                               title: langManager.localized("protected.settings.detection.voiceCommand"),
                               subtitle: langManager.localized("protected.settings.detection.voiceCommandDesc"),

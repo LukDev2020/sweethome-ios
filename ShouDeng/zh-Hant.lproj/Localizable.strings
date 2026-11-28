@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "加入於 %@";
 "guardian.detail.delayExplanation" = "高隱私模式：位置資訊延遲 6 小時後守護者才可見";
 "guardian.detail.emergencyAuto" = "緊急時自動";
-"guardian.detail.healthFall" = "健康/跌倒";
+"guardian.detail.healthFall" = "健康";
 "guardian.detail.highFreqLocation" = "高頻定位";
 "guardian.detail.myLocation" = "我的位置";
 "guardian.detail.notFound" = "未找到";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "你想看誰的手機？";
 "explore.phone.mom" = "媽媽的手機";
 "explore.phone.sarah" = "Sarah 的手機";
-"explore.picker.mom.detail" = "我是被守護的人——報平安、求助、跌倒提醒";
+"explore.picker.mom.detail" = "我是被守護的人——報平安、求助、鎖屏卡片";
 "explore.picker.sarah.detail" = "我是守護者——照看家人、響應提醒";
 "explore.picker.footnote" = "可隨時切換視角 · 約 4 分鐘";
 "explore.banner.subtitle" = "陳家示例 · 不會傳送任何資訊";
@@ -1631,7 +1631,7 @@
 "claim.requires.flight_delay" = "航空公司蓋章的延誤書面證明";
 "claim.requires.lost_luggage" = "航空公司行李異常報告 (PIR)\n物品清單與票據";
 "claim.requires.traffic_accident" = "使領館或當地政府機構的事故證明";
-"claim.provides.overseas_medical" = "事發時間地點記錄\n跌倒或 SOS 記錄\n就醫前後軌跡";
+"claim.provides.overseas_medical" = "事發時間地點記錄\nSOS 記錄\n就醫前後軌跡";
 "claim.provides.accidental_injury" = "事故時刻與位置的獨立記錄";
 "claim.provides.theft" = "事發時間線\n現場照片及拍攝時間";
 "claim.provides.flight_delay" = "共享行程中的航班號與實際起落時間";
@@ -2417,7 +2417,7 @@
 "rider.setup.perm.notifications" = "通知";
 "rider.setup.perm.notifications.why" = "附近隊友需要幫助時，以及家人回復你時。";
 "rider.setup.perm.motion" = "運動與健身";
-"rider.setup.perm.motion.why" = "跌倒檢測：重摔後一動不動時會問“你還好嗎？”。";
+"rider.setup.perm.motion.why" = "分辨步行、騎車和開車，讓行程記錄更準、更省電。";
 "rider.setup.perm.allow" = "允許";
 "rider.setup.perm.settings" = "去設置";
 "rider.setup.plan.title" = "騎手免費";
@@ -2425,7 +2425,7 @@
 "rider.setup.plan.free" = "免費包含";
 "rider.setup.plan.item.crew" = "車隊和車隊提醒";
 "rider.setup.plan.item.shifts" = "帶關注人的班次和超時提醒";
-"rider.setup.plan.item.sos" = "按鍵、鎖屏、Siri 和跌倒檢測求助";
+"rider.setup.plan.item.sos" = "按鍵、鎖屏和 Siri 求助";
 "rider.setup.plan.item.lockCard" = "鎖屏騎手卡片";
 "rider.setup.plan.item.family" = "一位家人關注";
 "rider.setup.plan.more" = "更多家人關注和更長的記錄可隨時在設置中升級家庭版獲得。";
@@ -2812,7 +2812,7 @@
 "intro.family.tagline" = "讓遠方的家人安心";
 "intro.family.b1" = "一鍵報平安，家人隨時知道你好不好";
 "intro.family.b2" = "按下 SOS，所有守護者同時收到你的位置";
-"intro.family.b3" = "跌倒或很久沒報平安時，提醒家人關心你";
+"intro.family.b3" = "很久沒報平安時，提醒家人關心你";
 "intro.rider.title" = "外送騎手模式";
 "intro.rider.tagline" = "為街頭設計的守護 · 騎手免費";
 "intro.rider.b1" = "開工時請家人和同事照看，超時未收工會提醒他們";
@@ -2827,10 +2827,10 @@
 "roles.switch.rider" = "騎手";
 "roles.switch.family" = "守護家人";
 "roles.switch.sos" = "有人在求救";
-"signup.start.both" = "兩個身份都可以用：註冊後首頁頂部可以隨時切換。你的求助、跌倒偵測和定位不會因為切換而停止。";
+"signup.start.both" = "兩個身份都可以用：註冊後首頁頂部可以隨時切換。你的求助和定位不會因為切換而停止。";
 "settings.bothRoles" = "同時使用兩個身份";
 "settings.bothRoles.desc" = "被家人守護，也守護家人；首頁頂部可以切換";
-"settings.bothRoles.offWarning" = "關閉後首頁只保留現在這一邊。如果現在是守護家人這一邊，你自己的跌倒偵測和鎖屏求助會停止。";
+"settings.bothRoles.offWarning" = "關閉後首頁只保留現在這一邊。如果現在是守護家人這一邊，你自己的鎖屏求助會停止。";
 "settings.bothRoles.offConfirm" = "只保留這一邊";
 
 /* One onboarding: family care, work, looking after family (any together) */
@@ -2863,7 +2863,7 @@
 "setup.perm.location.why" = "守護你的家人能看到你在哪裡，求助時也會收到你的位置。";
 "setup.perm.location.always" = "請在設定中改為「永遠」，否則鎖定螢幕後家人就看不到你。";
 "setup.perm.notifications.why" = "家人回覆你、關心你，或你守護的人需要幫助時。";
-"setup.perm.motion.why" = "跌倒偵測：重摔後一動不動時會問「你還好嗎？」。";
+"setup.perm.motion.why" = "分辨步行、騎車和開車，讓行程記錄更準、更省電。";
 "setup.subscription.title" = "選擇守護方案";
 "setup.subscription.why" = "用於守護家人。也可以之後在設定裡再選。";
 "setup.ready.title" = "都準備好了";
@@ -2883,7 +2883,7 @@
 "seats.period.yearly" = "按年 · 送 2 個月";
 "seats.protected.title" = "被守護的家人";
 "seats.protected.desc" = "父母、孩子、配偶都可以";
-"seats.included.protected" = "跌倒偵測、鎖定畫面求助卡、未報平安提醒、30 天軌跡";
+"seats.included.protected" = "鎖定畫面求助卡、未報平安提醒、30 天軌跡";
 "seats.guardians.title" = "守護的人";
 "seats.guardians.desc" = "第 1 位 %@ · 之後每位 +%@";
 "seats.perPerson" = "按人數計價";
@@ -3329,3 +3329,12 @@
 "fakecall.voice.2" = "好。家裡有點事，你現在就回來一趟。";
 "fakecall.voice.3" = "我就在附近，別掛電話，我過來接你。";
 "fakecall.voice.4" = "你已經在走了嗎？好，繼續跟我說話。";
+
+/* SOS follow-up */
+"sos.followup.title" = "求助發出後";
+"sos.followup.hint" = "求助發給家人後馬上打開這一步。打電話或發短信前，iPhone 會請你點一下確認。";
+"sos.followup.none" = "不做其他";
+"sos.followup.callCarer" = "打給照護人";
+"sos.followup.callEmergency" = "撥打報警 / 急救電話";
+"sos.followup.textLocation" = "短信把位置發給照護人";
+"sosmode.textLocation" = "短信發送我的位置";

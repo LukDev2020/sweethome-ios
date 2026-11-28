@@ -20,7 +20,7 @@ enum TutorialCatalog {
         checkIn, fakeCall, location, shift, bike,
         inviteGuardian, addPerson, joinCode, crew,
         lockCard, island, medical, textSize,
-    ]
+    ].filter { $0.id != "fall" || SafetyFeatures.fallDetection }   // not offered in 1.0
 }
 
 private typealias I = MockItem

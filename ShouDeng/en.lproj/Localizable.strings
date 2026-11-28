@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "Joined %@";
 "guardian.detail.delayExplanation" = "High privacy: location visible to guardian after 6-hour delay";
 "guardian.detail.emergencyAuto" = "Auto in emergency";
-"guardian.detail.healthFall" = "Health/Fall";
+"guardian.detail.healthFall" = "Health";
 "guardian.detail.highFreqLocation" = "High-freq location";
 "guardian.detail.myLocation" = "My location";
 "guardian.detail.notFound" = "Not found";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "Whose phone do you want to see?";
 "explore.phone.mom" = "Mom's phone";
 "explore.phone.sarah" = "Sarah's phone";
-"explore.picker.mom.detail" = "I'm the one being protected — check in, SOS, fall alerts";
+"explore.picker.mom.detail" = "I'm the one being protected — check in, SOS, lock-screen card";
 "explore.picker.sarah.detail" = "I'm a guardian — watch over family, respond to alerts";
 "explore.picker.footnote" = "You can switch sides at any time · about 4 minutes";
 "explore.banner.subtitle" = "Chen family · nothing is sent";
@@ -1631,7 +1631,7 @@
 "claim.requires.flight_delay" = "Written delay confirmation from the airline";
 "claim.requires.lost_luggage" = "Airline Property Irregularity Report (PIR)\nList of items with receipts";
 "claim.requires.traffic_accident" = "Accident report from the police, embassy or local authority";
-"claim.provides.overseas_medical" = "Time and place of the incident\nFall or SOS records\nMovement before and after seeking care";
+"claim.provides.overseas_medical" = "Time and place of the incident\nSOS records\nMovement before and after seeking care";
 "claim.provides.accidental_injury" = "Independent record of the time and place of the accident";
 "claim.provides.theft" = "Timeline of the incident\nPhotos with capture times";
 "claim.provides.flight_delay" = "Flight number and actual times from your shared itinerary";
@@ -2417,7 +2417,7 @@
 "rider.setup.perm.notifications" = "Notifications";
 "rider.setup.perm.notifications.why" = "When a crew mate nearby needs help, and when your family answers you.";
 "rider.setup.perm.motion" = "Motion";
-"rider.setup.perm.motion.why" = "Fall detection: a hard fall, then no movement, asks \"Are you OK?\".";
+"rider.setup.perm.motion.why" = "Tells walking, riding and driving apart, so trips are recorded accurately and with less battery.";
 "rider.setup.perm.allow" = "Allow";
 "rider.setup.perm.settings" = "Settings";
 "rider.setup.plan.title" = "Free for riders";
@@ -2425,7 +2425,7 @@
 "rider.setup.plan.free" = "Included, free";
 "rider.setup.plan.item.crew" = "Your crew and crew alerts";
 "rider.setup.plan.item.shifts" = "Shifts with watchers and a late-shift check";
-"rider.setup.plan.item.sos" = "SOS by button, lock screen, Siri, fall detection";
+"rider.setup.plan.item.sos" = "SOS by button, lock screen and Siri";
 "rider.setup.plan.item.lockCard" = "The rider lock-screen card";
 "rider.setup.plan.item.family" = "One family watcher";
 "rider.setup.plan.more" = "More family watchers and longer history come with a family plan, any time in Settings.";
@@ -2812,7 +2812,7 @@
 "intro.family.tagline" = "Peace of mind for family far away";
 "intro.family.b1" = "Check in with one tap so family knows you're OK";
 "intro.family.b2" = "Press SOS and everyone looking after you gets your location";
-"intro.family.b3" = "Family is told after a fall or a long time without a check-in";
+"intro.family.b3" = "Family is told after a long time without a check-in";
 "intro.rider.title" = "Delivery rider mode";
 "intro.rider.tagline" = "Built for the street · free for riders";
 "intro.rider.b1" = "Family and a colleague watch your shift — told if you don't finish on time";
@@ -2827,10 +2827,10 @@
 "roles.switch.rider" = "Rider";
 "roles.switch.family" = "My family";
 "roles.switch.sos" = "SOS in progress";
-"signup.start.both" = "Both at once: a switch at the top of the home goes between them. Your SOS, fall detection and location keep running either way.";
+"signup.start.both" = "Both at once: a switch at the top of the home goes between them. Your SOS and location keep running either way.";
 "settings.bothRoles" = "Use both roles";
 "settings.bothRoles.desc" = "Be looked after and look after family; switch at the top of the home";
-"settings.bothRoles.offWarning" = "The home keeps only the side on screen. If that's \"My family\", your own fall detection and lock-screen SOS stop.";
+"settings.bothRoles.offWarning" = "The home keeps only the side on screen. If that's \"My family\", your own lock-screen SOS stops.";
 "settings.bothRoles.offConfirm" = "Keep this side";
 
 /* One onboarding: family care, work, looking after family (any together) */
@@ -2863,7 +2863,7 @@
 "setup.perm.location.why" = "So the family who look after you can see where you are, and get your location with an SOS.";
 "setup.perm.location.always" = "Change it to \"Always\" in Settings, or family can't see you once the phone is locked.";
 "setup.perm.notifications.why" = "When family reply, check on you, or someone you look after needs help.";
-"setup.perm.motion.why" = "Fall detection: after a hard fall with no movement, it asks \"Are you OK?\"";
+"setup.perm.motion.why" = "Tells walking, riding and driving apart, so trips are recorded accurately and with less battery.";
 "setup.subscription.title" = "Choose a plan";
 "setup.subscription.why" = "For looking after family. You can choose later in Settings.";
 "setup.ready.title" = "You're all set";
@@ -2883,7 +2883,7 @@
 "seats.period.yearly" = "Yearly · 2 months free";
 "seats.protected.title" = "Family you look after";
 "seats.protected.desc" = "Parents, children or a partner";
-"seats.included.protected" = "Fall detection, lock-screen SOS card, missed check-in alerts, 30-day history";
+"seats.included.protected" = "Lock-screen SOS card, missed check-in alerts, 30-day history";
 "seats.guardians.title" = "People looking after";
 "seats.guardians.desc" = "First %@ · each more +%@";
 "seats.perPerson" = "Priced per person";
@@ -3329,3 +3329,12 @@
 "fakecall.voice.2" = "Okay. I need you to come home now, something came up.";
 "fakecall.voice.3" = "I'm close by. Stay on the phone, I'll come and meet you.";
 "fakecall.voice.4" = "Are you walking now? Good. Keep talking to me.";
+
+/* SOS follow-up */
+"sos.followup.title" = "After SOS";
+"sos.followup.hint" = "Opens right after your SOS reaches your family. iPhone asks you to tap once before a call or text goes out.";
+"sos.followup.none" = "Nothing more";
+"sos.followup.callCarer" = "Call my carer";
+"sos.followup.callEmergency" = "Call emergency (police)";
+"sos.followup.textLocation" = "Text my location to carers";
+"sosmode.textLocation" = "Text my location";

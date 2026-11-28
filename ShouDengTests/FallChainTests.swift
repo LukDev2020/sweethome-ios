@@ -10,6 +10,12 @@ final class FallChainTests: XCTestCase {
 
     private var demo: AppCoordinator!
 
+    /// Fall detection is built but not offered in 1.0 (SafetyFeatures): the chain
+    /// isn't wired, so these run again once it is turned back on.
+    private func skipWhileFallDetectionOff() throws {
+        try XCTSkipUnless(SafetyFeatures.fallDetection, "fall detection is off in 1.0")
+    }
+
     override func setUp() async throws {
         try await super.setUp()
         ExploreModeController.shared.exit()
@@ -36,6 +42,7 @@ final class FallChainTests: XCTestCase {
     }
 
     func testUnansweredFallSendsTheSOSOnTheClockAndReArms() async throws {
+        try skipWhileFallDetectionOff()
         demo.motionService.simulateFall(.forwardFall())
         await waitUntil { self.demo.autoSOSCheck != nil }
         let check = try XCTUnwrap(demo.autoSOSCheck)
@@ -58,6 +65,7 @@ final class FallChainTests: XCTestCase {
     }
 
     func testImOKSendsNothingAndReArms() async throws {
+        try skipWhileFallDetectionOff()
         demo.motionService.simulateFall(.forwardFall())
         await waitUntil { self.demo.autoSOSCheck != nil }
         demo.dismissFallConfirmation()
@@ -72,6 +80,7 @@ final class FallChainTests: XCTestCase {
     }
 
     func testSendNowDoesNotWait() async throws {
+        try skipWhileFallDetectionOff()
         AppCoordinator.autoSOSCountdown = 60
         demo.motionService.simulateFall(.stairsFall())
         await waitUntil { self.demo.autoSOSCheck != nil }
@@ -89,6 +98,7 @@ final class FallChainTests: XCTestCase {
     }
 
     func testOverdueCheckSendsWhenTheAppComesBack() async throws {
+        try skipWhileFallDetectionOff()
         AppCoordinator.autoSOSCountdown = 60
         demo.motionService.simulateFall(.forwardFall())
         await waitUntil { self.demo.autoSOSCheck != nil }
@@ -139,6 +149,7 @@ final class FallChainTests: XCTestCase {
     }
 
     func testSlowSlumpAsksOnlyWithTheSensitiveProfile() async throws {
+        try skipWhileFallDetectionOff()
         demo.motionService.simulateFall(.slowSlump())
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertNil(demo.autoSOSCheck, "standard profile: impact too soft")

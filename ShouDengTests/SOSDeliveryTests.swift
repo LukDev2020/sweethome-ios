@@ -572,6 +572,30 @@ final class SafetyPathTests: XCTestCase {
         XCTAssertEqual(FakeCallService.voiceLineKeys.count, 4)
     }
 
+    /// "After SOS": one follow-up per SOS (reopening the SOS screen doesn't call
+    /// again), read from the coordinator's store (the demo keeps its own), default none.
+    func testSOSFollowUpRunsOncePerSOSAndDefaultsToNothing() {
+        let defaults = UserDefaults(suiteName: "test.sosFollowUp")!
+        defaults.removePersistentDomain(forName: "test.sosFollowUp")
+        XCTAssertEqual(SOSFollowUp.stored(in: defaults), .none)
+        defaults.set("textLocation", forKey: SOSFollowUp.key)
+        XCTAssertEqual(SOSFollowUp.stored(in: defaults), .textLocation)
+        defaults.set("bogus", forKey: SOSFollowUp.key)
+        XCTAssertEqual(SOSFollowUp.stored(in: defaults), .none)
+
+        XCTAssertTrue(SOSFollowUp.claim(for: "sos-1", defaults: defaults))
+        XCTAssertFalse(SOSFollowUp.claim(for: "sos-1", defaults: defaults), "same SOS: not again")
+        XCTAssertTrue(SOSFollowUp.claim(for: "sos-2", defaults: defaults), "a new SOS gets its own")
+        defaults.removePersistentDomain(forName: "test.sosFollowUp")
+    }
+
+    /// Fall and distress-sound detection are not offered in 1.0
+    func testFallAndSoundDetectionAreOffIn1_0() {
+        XCTAssertFalse(SafetyFeatures.fallDetection)
+        XCTAssertFalse(SafetyFeatures.distressSound)
+        XCTAssertFalse(TutorialCatalog.all.contains { $0.id == "fall" })
+    }
+
     /// Nearby alerts: the simple home shows one line per category — the most serious
     /// item, "nothing reported", or "no public information here" — never a blank.
     func testNearbyCardShowsOneLinePerCategoryAndTheMostSeriousFirst() throws {

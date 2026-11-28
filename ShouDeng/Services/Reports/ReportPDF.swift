@@ -197,7 +197,10 @@ struct ReportPDF {
             ("data.json SHA-256", dataSha256),
         ], size: 9)
         w.subheading(L("report.h.limits"))
-        for key in ["report.limit.accuracy", "report.limit.phone", "report.limit.fall", "report.limit.gaps"] { w.bullet(L(key)) }
+        let limits = ["report.limit.accuracy", "report.limit.phone"]
+            + (SafetyFeatures.fallDetection || !data.falls.isEmpty ? ["report.limit.fall"] : [])
+            + ["report.limit.gaps"]
+        for key in limits { w.bullet(L(key)) }
         w.space(6)
         w.small(L("report.disclaimer"))
     }

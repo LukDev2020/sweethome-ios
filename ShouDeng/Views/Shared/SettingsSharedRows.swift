@@ -192,3 +192,71 @@ extension View {
         }
     }
 }
+
+// MARK: SOS follow-up
+
+/// What opens right after an SOS goes to the family. iOS always asks for one tap
+/// before a call or a text goes out, so nothing is ever dialled or sent by itself.
+enum SOSFollowUp: String, CaseIterable, Identifiable {
+    case none, callCarer, callEmergency, textLocation
+
+    static let key = "sos_followup"
+    /// The SOS that already had its follow-up (reopening the SOS screen doesn't repeat it)
+    static let doneKey = "sos_followup_done"
+
+    /// `defaults`: the coordinator's (the demo keeps its own, like @AppStorage there)
+    static func stored(in defaults: UserDefaults) -> SOSFollowUp {
+        SOSFollowUp(rawValue: defaults.string(forKey: key) ?? "") ?? .none
+    }
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .none: return "bell.fill"
+        case .callCarer: return "phone.fill"
+        case .callEmergency: return "cross.case.fill"
+        case .textLocation: return "location.fill"
+        }
+    }
+
+    var titleKey: String { "sos.followup.\(rawValue)" }
+
+    /// Once per SOS: true the first time for this SOS id (and records it)
+    static func claim(for sosId: String, defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.string(forKey: doneKey) != sosId else { return false }
+        defaults.set(sosId, forKey: doneKey)
+        return true
+    }
+}
+
+/// Settings row: "After SOS" with a menu of the follow-ups
+struct SOSFollowUpRow: View {
+    @ObservedObject private var lang = LanguageManager.shared
+    @AppStorage(SOSFollowUp.key) private var raw = SOSFollowUp.none.rawValue
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SettingsIcon(systemName: "arrow.turn.down.right", tint: SettingsTint.sos)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(lang.localized("sos.followup.title")).font(.scaled(size: 15))
+                // Its own line: the longer choices wrap instead of covering the hint
+                Picker(lang.localized("sos.followup.title"), selection: $raw) {
+                    ForEach(SOSFollowUp.allCases) { f in
+                        Text(lang.localized(f.titleKey)).tag(f.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .padding(.leading, -12)   // the menu button's own inset
+                .accessibilityIdentifier("settings.sosFollowUp")
+                Text(lang.localized("sos.followup.hint"))
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+    }
+}

@@ -15,6 +15,7 @@ struct RiderSettingsView: View {
     @State private var islandOn = LockScreenCardStyle.stored.dynamicIsland
 
     private var s: RiderSettings { coordinator.riderSettings }
+    @AppStorage(SOSFollowUp.key) private var sosFollowUp = SOSFollowUp.none.rawValue
     private func set(_ change: @escaping (inout RiderSettings) -> Void) { coordinator.updateRiderSettings(change) }
     private func L(_ key: String) -> String { lang.localized(key) }
 
@@ -139,6 +140,17 @@ struct RiderSettingsView: View {
 
     private var sosSection: some View {
         Section {
+            Picker(selection: $sosFollowUp) {
+                ForEach(SOSFollowUp.allCases) { f in
+                    Label(L(f.titleKey), systemImage: f.icon).tag(f.rawValue)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("sos.followup.title"))
+                    Text(L("sos.followup.hint")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("rider.settings.sosFollowUp")
             Stepper(value: Binding(get: { s.handlebarCountdown }, set: { v in set { $0.handlebarCountdown = v } }), in: 0...5) {
                 HStack {
                     Text(L("rider.settings.countdown.handlebar"))

@@ -8,13 +8,13 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify shares your location w
 NSLocationWhenInUseUsageDescription = "Beaconify uses your location to show where you are on the map and to send your position to chosen family members during an SOS. Used only after you accept in-app consent.";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Beaconify uses motion sensors to detect a possible fall while the app is open. If a fall is detected, you have 60 seconds to dismiss the alert before your family is notified.";
+NSMotionUsageDescription = "Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips are recorded accurately and with less battery.";
 
 /* Face ID */
 NSFaceIDUsageDescription = "Beaconify uses Face ID to verify your identity and protect access to your family safety data.";
 
 /* Microphone */
-NSMicrophoneUsageDescription = "If you turn on voice SOS or distress-sound detection, Beaconify listens for your SOS phrase or a scream so it can send your SOS hands-free. Listening happens on your device; audio is not recorded or uploaded.";
+NSMicrophoneUsageDescription = "If you turn on voice SOS, Beaconify listens for your SOS phrase so it can send your SOS hands-free. You can also record a voice note for your family. Listening happens on your device.";
 
 /* Photo Library */
 NSPhotoLibraryUsageDescription = "Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.";

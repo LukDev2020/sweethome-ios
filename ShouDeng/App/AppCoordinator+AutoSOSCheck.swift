@@ -1,5 +1,13 @@
 import UIKit
 
+/// Features that are built (app and server) but not offered in 1.0: not tested on
+/// real falls / real distress, and a missed or false alert is a liability. Off means
+/// not running and not shown anywhere; the server routes and stored events stay.
+enum SafetyFeatures {
+    static let fallDetection = false
+    static let distressSound = false
+}
+
 // MARK: - "Are you OK?" after a detected fall, distress sound or voice command
 //
 // The countdown runs on the wall clock (DispatchWorkItem + background task), not on

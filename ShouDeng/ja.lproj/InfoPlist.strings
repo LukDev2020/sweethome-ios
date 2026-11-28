@@ -8,13 +8,13 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconifyは、緊急時にご�
 NSLocationWhenInUseUsageDescription = "Beaconifyは、地図上に現在地を表示するため、またSOSの発信中にあなたが選んだご家族へ現在地を送信するために位置情報を使用します。アプリ内で同意した後にのみ使用されます。";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Beaconifyは、アプリの使用中にモーションセンサーを使って転倒の可能性を検知します。転倒が検知された場合、ご家族に通知される前に60秒以内であればアラートを解除できます。";
+NSMotionUsageDescription = "Beaconifyはモーションセンサーで徒歩・自転車・車を見分け、移動をより正確に、電池を節約して記録します。";
 
 /* Face ID */
 NSFaceIDUsageDescription = "Beaconifyは、本人確認を行い、ご家族の安全に関するデータへのアクセスを保護するためにFace IDを使用します。";
 
 /* Microphone */
-NSMicrophoneUsageDescription = "音声SOSまたは悲鳴の検知をオンにすると、Beaconifyが合言葉や悲鳴を聞き取り、手を使わずにSOSを発信します。聞き取りはデバイス上で行われ、音声は録音もアップロードもされません。";
+NSMicrophoneUsageDescription = "音声SOSをオンにすると、Beaconifyが合言葉を聞き取り、手を使わずにSOSを発信します。家族へのボイスメッセージも録音できます。聞き取りはデバイス上で行われます。";
 
 /* Photo Library */
 NSPhotoLibraryUsageDescription = "見守りグループのご家族と写真を共有できます。写真は見守り関係にある人だけが閲覧できます。";

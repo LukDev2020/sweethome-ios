@@ -110,6 +110,13 @@ final class MotionService {
     func startForegroundMonitoring() {
         guard !ExploreMode.blocks("motion") else { return }
         guard state != .foreground else { return }
+        // Walking / cycling / driving for the location manager; the 50 Hz fall
+        // pipeline below only when fall detection is offered
+        guard SafetyFeatures.fallDetection else {
+            startActivityRecognition()
+            state = .foreground
+            return
+        }
         guard isDeviceMotionAvailable else {
             #if DEBUG
             print("[MotionService] Device motion not available")

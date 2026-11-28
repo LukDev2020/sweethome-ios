@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "Rejoint le %@";
 "guardian.detail.delayExplanation" = "Confidentialité : localisation visible après 6h de délai";
 "guardian.detail.emergencyAuto" = "Auto en urgence";
-"guardian.detail.healthFall" = "Santé/Chute";
+"guardian.detail.healthFall" = "Santé";
 "guardian.detail.highFreqLocation" = "Localisation haute fréq.";
 "guardian.detail.myLocation" = "Ma position";
 "guardian.detail.notFound" = "Introuvable";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "Quel téléphone voulez-vous voir ?";
 "explore.phone.mom" = "Téléphone de maman";
 "explore.phone.sarah" = "Téléphone de Sarah";
-"explore.picker.mom.detail" = "Je suis la personne protégée — nouvelles, SOS, alertes de chute";
+"explore.picker.mom.detail" = "Je suis la personne protégée — nouvelles, SOS, carte d'écran verrouillé";
 "explore.picker.sarah.detail" = "Je suis gardienne — je veille sur la famille et réponds aux alertes";
 "explore.picker.footnote" = "Vous pouvez changer de côté à tout moment · environ 4 minutes";
 "explore.banner.subtitle" = "Famille Chen · rien n'est envoyé";
@@ -1631,7 +1631,7 @@
 "claim.requires.flight_delay" = "Attestation de retard de la compagnie aérienne";
 "claim.requires.lost_luggage" = "Rapport d'irrégularité bagage (PIR)\nListe des objets et justificatifs";
 "claim.requires.traffic_accident" = "Constat de la police, de l'ambassade ou d'une autorité locale";
-"claim.provides.overseas_medical" = "Heure et lieu de l'incident\nChutes ou SOS enregistrés\nTrajet avant et après les soins";
+"claim.provides.overseas_medical" = "Heure et lieu de l'incident\nSOS enregistrés\nTrajet avant et après les soins";
 "claim.provides.accidental_injury" = "Relevé indépendant de l'heure et du lieu de l'accident";
 "claim.provides.theft" = "Chronologie de l'incident\nPhotos horodatées";
 "claim.provides.flight_delay" = "Numéro de vol et horaires réels de l'itinéraire partagé";
@@ -2417,7 +2417,7 @@
 "rider.setup.perm.notifications" = "Notifications";
 "rider.setup.perm.notifications.why" = "Quand un coéquipier proche a besoin d'aide, et quand vos proches vous répondent.";
 "rider.setup.perm.motion" = "Mouvements";
-"rider.setup.perm.motion.why" = "Détection de chute : une chute violente suivie d'immobilité déclenche « Ça va ? ».";
+"rider.setup.perm.motion.why" = "Distingue marche, vélo et voiture, pour des trajets plus précis et moins de batterie.";
 "rider.setup.perm.allow" = "Autoriser";
 "rider.setup.perm.settings" = "Réglages";
 "rider.setup.plan.title" = "Gratuit pour les livreurs";
@@ -2425,7 +2425,7 @@
 "rider.setup.plan.free" = "Inclus, gratuit";
 "rider.setup.plan.item.crew" = "Votre équipe et ses alertes";
 "rider.setup.plan.item.shifts" = "Services suivis et alerte de retard";
-"rider.setup.plan.item.sos" = "SOS par bouton, écran verrouillé, Siri, détection de chute";
+"rider.setup.plan.item.sos" = "SOS par bouton, écran verrouillé et Siri";
 "rider.setup.plan.item.lockCard" = "La carte livreur sur l'écran verrouillé";
 "rider.setup.plan.item.family" = "Un proche qui vous suit";
 "rider.setup.plan.more" = "Plus de proches et un historique plus long avec l'offre famille, à tout moment dans Réglages.";
@@ -2812,7 +2812,7 @@
 "intro.family.tagline" = "Rassurer la famille, même loin";
 "intro.family.b1" = "Donnez des nouvelles en un geste";
 "intro.family.b2" = "Appuyez sur SOS : tous vos proches reçoivent votre position";
-"intro.family.b3" = "Votre famille est prévenue après une chute ou un long silence";
+"intro.family.b3" = "Votre famille est prévenue après un long silence";
 "intro.rider.title" = "Mode livreur";
 "intro.rider.tagline" = "Pensé pour la rue · gratuit pour les livreurs";
 "intro.rider.b1" = "Un proche et un collègue suivent votre service, prévenus si vous ne finissez pas à l'heure";
@@ -2827,10 +2827,10 @@
 "roles.switch.rider" = "Livreur";
 "roles.switch.family" = "Ma famille";
 "roles.switch.sos" = "Un SOS en cours";
-"signup.start.both" = "Les deux à la fois : un bouton en haut de l'accueil passe de l'un à l'autre. Votre SOS, la détection de chute et la position restent actifs.";
+"signup.start.both" = "Les deux à la fois : un bouton en haut de l'accueil passe de l'un à l'autre. Votre SOS et la position restent actifs.";
 "settings.bothRoles" = "Utiliser les deux rôles";
 "settings.bothRoles.desc" = "Être protégé et veiller sur sa famille ; bascule en haut de l'accueil";
-"settings.bothRoles.offWarning" = "L'accueil ne garde que le côté affiché. Si c'est « Ma famille », votre détection de chute et le SOS de l'écran verrouillé s'arrêtent.";
+"settings.bothRoles.offWarning" = "L'accueil ne garde que le côté affiché. Si c'est « Ma famille », votre SOS de l'écran verrouillé s'arrête.";
 "settings.bothRoles.offConfirm" = "Garder ce côté";
 
 /* One onboarding: family care, work, looking after family (any together) */
@@ -2863,7 +2863,7 @@
 "setup.perm.location.why" = "Pour que les proches qui veillent sur vous voient où vous êtes, et reçoivent votre position avec un SOS.";
 "setup.perm.location.always" = "Passez-la sur « Toujours » dans Réglages, sinon vos proches ne vous voient plus une fois le téléphone verrouillé.";
 "setup.perm.notifications.why" = "Quand un proche vous répond, prend de vos nouvelles, ou qu'une personne que vous suivez a besoin d'aide.";
-"setup.perm.motion.why" = "Détection de chute : après une chute brutale sans mouvement, elle demande « Ça va ? »";
+"setup.perm.motion.why" = "Distingue marche, vélo et voiture, pour des trajets plus précis et moins de batterie.";
 "setup.subscription.title" = "Choisissez une formule";
 "setup.subscription.why" = "Pour veiller sur vos proches. Vous pourrez choisir plus tard dans Réglages.";
 "setup.ready.title" = "Tout est prêt";
@@ -2883,7 +2883,7 @@
 "seats.period.yearly" = "Annuel · 2 mois offerts";
 "seats.protected.title" = "Proches suivis";
 "seats.protected.desc" = "Parents, enfants ou conjoint";
-"seats.included.protected" = "Détection de chute, carte SOS sur l'écran verrouillé, alertes de check-in manqué, 30 jours d'historique";
+"seats.included.protected" = "Carte SOS sur l'écran verrouillé, alertes de check-in manqué, 30 jours d'historique";
 "seats.guardians.title" = "Personnes qui veillent";
 "seats.guardians.desc" = "La première %@ · chaque autre +%@";
 "seats.perPerson" = "Tarif par personne";
@@ -3329,3 +3329,12 @@
 "fakecall.voice.2" = "D'accord. Il faut que tu rentres maintenant, il y a un souci.";
 "fakecall.voice.3" = "Je suis tout près. Reste en ligne, je viens te chercher.";
 "fakecall.voice.4" = "Tu marches, là ? Bien. Continue de me parler.";
+
+/* SOS follow-up */
+"sos.followup.title" = "Après le SOS";
+"sos.followup.hint" = "S'ouvre dès que votre SOS atteint votre famille. L'iPhone vous demande de toucher une fois avant tout appel ou SMS.";
+"sos.followup.none" = "Rien de plus";
+"sos.followup.callCarer" = "Appeler mon aidant";
+"sos.followup.callEmergency" = "Appeler les secours (police)";
+"sos.followup.textLocation" = "Envoyer ma position par SMS";
+"sosmode.textLocation" = "Envoyer ma position par SMS";

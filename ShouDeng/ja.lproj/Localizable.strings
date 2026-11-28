@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "%@に参加";
 "guardian.detail.delayExplanation" = "高プライバシー：位置情報は6時間遅れて見守る人に表示されます";
 "guardian.detail.emergencyAuto" = "緊急時に自動";
-"guardian.detail.healthFall" = "健康／転倒";
+"guardian.detail.healthFall" = "健康";
 "guardian.detail.highFreqLocation" = "高頻度の位置情報";
 "guardian.detail.myLocation" = "自分の位置";
 "guardian.detail.notFound" = "見つかりません";
@@ -1319,7 +1319,7 @@
 "explore.picker.question" = "誰のiPhoneを見ますか？";
 "explore.phone.mom" = "お母さんのiPhone";
 "explore.phone.sarah" = "SarahのiPhone";
-"explore.picker.mom.detail" = "私は見守られる人 — 無事報告、SOS、転倒通知";
+"explore.picker.mom.detail" = "私は見守られる人 — 無事報告、SOS、ロック画面カード";
 "explore.picker.sarah.detail" = "私は見守る人 — 家族を見守り、通知に対応";
 "explore.picker.footnote" = "いつでも立場を切り替えられます · 約4分";
 "explore.banner.subtitle" = "チェンさん一家 · 実際には何も送信されません";
@@ -1631,7 +1631,7 @@
 "claim.requires.flight_delay" = "航空会社発行の遅延証明書";
 "claim.requires.lost_luggage" = "航空会社の手荷物事故報告書（PIR）\n品目リストと領収書";
 "claim.requires.traffic_accident" = "警察、大使館、または現地当局による事故証明書";
-"claim.provides.overseas_medical" = "事故発生の日時と場所\n転倒またはSOSの記録\n受診前後の移動履歴";
+"claim.provides.overseas_medical" = "事故発生の日時と場所\nSOSの記録\n受診前後の移動履歴";
 "claim.provides.accidental_injury" = "事故発生の日時と場所の独立した記録";
 "claim.provides.theft" = "事故発生の経緯（時系列）\n撮影日時付きの写真";
 "claim.provides.flight_delay" = "共有された旅程の便名と実際の発着時刻";
@@ -2417,7 +2417,7 @@
 "rider.setup.perm.notifications" = "通知";
 "rider.setup.perm.notifications.why" = "近くのクルーが助けを求めたとき、家族が応答したとき。";
 "rider.setup.perm.motion" = "モーション";
-"rider.setup.perm.motion.why" = "転倒検知：強い転倒の後に動かないと「大丈夫？」と確認します。";
+"rider.setup.perm.motion.why" = "徒歩・自転車・車を見分けて、移動をより正確に、電池を節約して記録します。";
 "rider.setup.perm.allow" = "許可";
 "rider.setup.perm.settings" = "設定へ";
 "rider.setup.plan.title" = "ライダーは無料";
@@ -2425,7 +2425,7 @@
 "rider.setup.plan.free" = "無料で含まれるもの";
 "rider.setup.plan.item.crew" = "クルーとクルー通知";
 "rider.setup.plan.item.shifts" = "見守り付きシフトと終了遅れの確認";
-"rider.setup.plan.item.sos" = "ボタン・ロック画面・Siri・転倒検知での SOS";
+"rider.setup.plan.item.sos" = "ボタン・ロック画面・Siri での SOS";
 "rider.setup.plan.item.lockCard" = "ロック画面のライダーカード";
 "rider.setup.plan.item.family" = "家族の見守り 1 人";
 "rider.setup.plan.more" = "見守る家族の追加や長い履歴は、いつでも設定からファミリープランで。";
@@ -2812,7 +2812,7 @@
 "intro.family.tagline" = "離れて暮らす家族に安心を";
 "intro.family.b1" = "ワンタップで無事を報告";
 "intro.family.b2" = "SOSを押すと、見守る家族全員に位置が届きます";
-"intro.family.b3" = "転倒や長く無事報告がないとき、家族に知らせます";
+"intro.family.b3" = "長く無事報告がないとき、家族に知らせます";
 "intro.rider.title" = "配達ライダーモード";
 "intro.rider.tagline" = "街のために設計 · ライダーは無料";
 "intro.rider.b1" = "家族と同僚がシフトを見守り、時間内に終わらないと知らせます";
@@ -2827,10 +2827,10 @@
 "roles.switch.rider" = "配達";
 "roles.switch.family" = "家族を見守る";
 "roles.switch.sos" = "SOS 発信中";
-"signup.start.both" = "両方使えます：ホーム上部でいつでも切り替え。SOS・転倒検知・位置共有は切り替えても止まりません。";
+"signup.start.both" = "両方使えます：ホーム上部でいつでも切り替え。SOS・位置共有は切り替えても止まりません。";
 "settings.bothRoles" = "両方の役割を使う";
 "settings.bothRoles.desc" = "見守られながら家族も見守る（ホーム上部で切り替え）";
-"settings.bothRoles.offWarning" = "ホームは今の側だけになります。「家族を見守る」側なら、自分の転倒検知とロック画面の SOS は止まります。";
+"settings.bothRoles.offWarning" = "ホームは今の側だけになります。「家族を見守る」側なら、自分のロック画面の SOS は止まります。";
 "settings.bothRoles.offConfirm" = "この側だけにする";
 
 /* One onboarding: family care, work, looking after family (any together) */
@@ -2863,7 +2863,7 @@
 "setup.perm.location.why" = "見守る家族があなたの居場所を確認でき、SOSのときも位置が届きます。";
 "setup.perm.location.always" = "設定で「常に」に変更してください。変更しないと、ロック中は家族から見えません。";
 "setup.perm.notifications.why" = "家族からの返信や声かけ、見守っている人が助けを求めたときに通知します。";
-"setup.perm.motion.why" = "転倒検知：強く転んで動かないとき「大丈夫ですか？」と尋ねます。";
+"setup.perm.motion.why" = "徒歩・自転車・車を見分けて、移動をより正確に、電池を節約して記録します。";
 "setup.subscription.title" = "プランを選択";
 "setup.subscription.why" = "家族を見守るためのプランです。あとで設定から選ぶこともできます。";
 "setup.ready.title" = "準備ができました";
@@ -2883,7 +2883,7 @@
 "seats.period.yearly" = "年払い・2か月分お得";
 "seats.protected.title" = "見守る家族";
 "seats.protected.desc" = "親・子ども・配偶者など";
-"seats.included.protected" = "転倒検知、ロック画面SOSカード、無事報告の通知、30日間の履歴";
+"seats.included.protected" = "ロック画面SOSカード、無事報告の通知、30日間の履歴";
 "seats.guardians.title" = "見守る人";
 "seats.guardians.desc" = "1人目 %@ · 2人目以降 +%@";
 "seats.perPerson" = "人数に応じた料金";
@@ -3329,3 +3329,12 @@
 "fakecall.voice.2" = "わかった。ちょっと用事ができたから、今すぐ帰ってきて。";
 "fakecall.voice.3" = "近くにいるよ。電話は切らないで、迎えに行くから。";
 "fakecall.voice.4" = "もう歩いてる？よかった。そのまま話してて。";
+
+/* SOS follow-up */
+"sos.followup.title" = "SOSの後";
+"sos.followup.hint" = "SOSが家族に届いたらすぐに開きます。電話やメッセージの前に、iPhoneが1回タップして確認するよう求めます。";
+"sos.followup.none" = "何もしない";
+"sos.followup.callCarer" = "介護者に電話";
+"sos.followup.callEmergency" = "警察・救急に電話";
+"sos.followup.textLocation" = "位置をメッセージで送る";
+"sosmode.textLocation" = "位置をメッセージで送る";

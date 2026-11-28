@@ -357,7 +357,8 @@ final class TutorialGuideTests: XCTestCase {
         defer { LanguageManager.shared.current = saved }
         let protected = TutorialCatalog.guides(for: .protected)
         XCTAssertTrue(protected.filter { $0.matches("hospital") }.contains { $0.id == "nearby" })
-        XCTAssertTrue(protected.filter { $0.matches("fell") }.contains { $0.id == "fall" })
+        // Fall detection is not offered in 1.0: no guide for it
+        XCTAssertEqual(protected.contains { $0.id == "fall" }, SafetyFeatures.fallDetection)
         XCTAssertTrue(protected.filter { $0.matches("invite") }.contains { $0.id == "inviteGuardian" })
         XCTAssertTrue(protected.filter { $0.matches("") }.count == protected.count)
         XCTAssertTrue(protected.filter { $0.matches("zzzz") }.isEmpty)
