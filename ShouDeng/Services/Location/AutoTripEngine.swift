@@ -30,9 +30,12 @@ protocol AutoTripServer: AnyObject {
     func upload(visits: [PlaceVisitUpload]) async throws
 }
 
-enum AutoTripServerError: Error {
+enum AutoTripServerError: Error, Equatable {
     /// The server says automatic trips are off for this account (403)
     case featureOff
+    /// The server will never take this item (bad data, id clash, too big): sending it again can't help.
+    /// Dropped from the queue so it doesn't hold back everything after it.
+    case rejected(status: Int)
 }
 
 protocol PlaceNaming: AnyObject {
@@ -344,6 +347,15 @@ final class AutoTripEngine: ObservableObject {
             } catch AutoTripServerError.featureOff {
                 await MainActor.run { store.update { $0.pendingRides = []; $0.pendingVisits = [] } }
                 return
+            } catch AutoTripServerError.rejected(let status) {
+                // Never accepted, so never retried: the rides behind it still go out
+                #if DEBUG
+                print("[AutoTrip] ride \(ride.clientTripId) refused (\(status)), dropped")
+                #endif
+                await MainActor.run {
+                    store.update { s in s.pendingRides.removeAll { $0.clientTripId == ride.clientTripId } }
+                }
+                continue
             } catch {
                 return // offline: try again at the next wake-up
             }
@@ -354,19 +366,39 @@ final class AutoTripEngine: ObservableObject {
         for chunk in stride(from: 0, to: visits.count, by: 50).map({ Array(visits[$0..<min($0 + 50, visits.count)]) }) {
             do {
                 try await server.upload(visits: chunk)
-                let sent = Set(chunk.map { "\($0.clientVisitId)|\($0.departureTime?.timeIntervalSince1970 ?? 0)" })
-                await MainActor.run {
-                    store.update { s in
-                        s.pendingVisits.removeAll { sent.contains("\($0.clientVisitId)|\($0.departureTime?.timeIntervalSince1970 ?? 0)") }
-                    }
-                }
+                await removeVisits(chunk)
             } catch AutoTripServerError.featureOff {
                 await MainActor.run { store.update { $0.pendingVisits = [] } }
                 return
+            } catch AutoTripServerError.rejected {
+                // One bad visit must not hold back the rest: one at a time, drop the ones refused
+                for visit in chunk {
+                    do {
+                        try await server.upload(visits: [visit])
+                        await removeVisits([visit])
+                    } catch AutoTripServerError.featureOff {
+                        await MainActor.run { store.update { $0.pendingVisits = [] } }
+                        return
+                    } catch AutoTripServerError.rejected {
+                        await removeVisits([visit])
+                    } catch {
+                        return
+                    }
+                }
             } catch {
                 return
             }
         }
+    }
+
+    private func removeVisits(_ sent: [PlaceVisitUpload]) async {
+        let keys = Set(sent.map(Self.visitKey))
+        await MainActor.run { store.update { s in s.pendingVisits.removeAll { keys.contains(Self.visitKey($0)) } } }
+    }
+
+    /// A visit is sent twice (arrival, then departure): both count
+    private static func visitKey(_ v: PlaceVisitUpload) -> String {
+        "\(v.clientVisitId)|\(v.departureTime?.timeIntervalSince1970 ?? 0)"
     }
 
     /// Addresses / place names for what is about to be sent (Apple Maps, on the phone)
@@ -488,16 +520,37 @@ final class APIAutoTripServer: AutoTripServer {
     func upload(_ ride: AutoTripUpload) async throws -> AutoTripUploadResponse {
         do {
             return try await api.post("/v1/trip/auto", body: ride)
-        } catch APIError.forbidden {
-            throw AutoTripServerError.featureOff
+        } catch {
+            throw Self.classify(error)
         }
     }
 
     func upload(visits: [PlaceVisitUpload]) async throws {
         do {
             let _: [String: Int] = try await api.post("/v1/places/visits", body: PlaceVisitsUploadBody(visits: visits))
-        } catch APIError.forbidden {
-            throw AutoTripServerError.featureOff
+        } catch {
+            throw Self.classify(error)
+        }
+    }
+
+    /// Which failures mean "never send this again" and which mean "try later".
+    /// APIClient reports a plain 400 / 413 as serverError(code), so those are told apart here.
+    static func classify(_ error: Error) -> Error {
+        switch error {
+        case APIError.forbidden:
+            return AutoTripServerError.featureOff
+        case APIError.conflict:
+            return AutoTripServerError.rejected(status: 409)
+        case APIError.validation:
+            return AutoTripServerError.rejected(status: 422)
+        case APIError.serverError(let code) where (400..<500).contains(code) && code != 408:
+            return AutoTripServerError.rejected(status: code)
+        case APIError.decoding:
+            // Saved (2xx) but the answer didn't parse: sending it again would loop on the same answer
+            return AutoTripServerError.rejected(status: 200)
+        default:
+            // Offline, 5xx, 401 (token refresh), 404 (backend not deployed yet), 408, 429: keep it
+            return error
         }
     }
 }

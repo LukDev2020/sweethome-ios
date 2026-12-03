@@ -164,15 +164,22 @@ final class FakeServer: AutoTripServer {
     var visits: [PlaceVisitUpload] = []
     var fail = false
     var off = false
+    /// Ids the server refuses for good (as a 400 would)
+    var refuse: Set<String> = []
+    var visitBatches = 0
     func upload(_ ride: AutoTripUpload) async throws -> AutoTripUploadResponse {
         if off { throw AutoTripServerError.featureOff }
         if fail { throw URLError(.notConnectedToInternet) }
+        if refuse.contains(ride.clientTripId) { throw AutoTripServerError.rejected(status: 400) }
         rides.append(ride)
         return AutoTripUploadResponse(tripId: "auto_\(ride.clientTripId)", created: true)
     }
     func upload(visits v: [PlaceVisitUpload]) async throws {
+        visitBatches += 1
         if off { throw AutoTripServerError.featureOff }
         if fail { throw URLError(.notConnectedToInternet) }
+        // The server checks the whole batch: one bad visit refuses all of it
+        if v.contains(where: { refuse.contains($0.clientVisitId) }) { throw AutoTripServerError.rejected(status: 400) }
         visits.append(contentsOf: v)
     }
 }
@@ -303,6 +310,94 @@ final class AutoTripEngineTests: XCTestCase {
         server.off = true
         await engine.flush()
         XCTAssertTrue(engine.store.state.pendingRides.isEmpty)
+    }
+
+    private func copy(_ r: AutoTripUpload, id: String) -> AutoTripUpload {
+        AutoTripUpload(clientTripId: id, startTime: r.startTime, endTime: r.endTime, start: r.start, exit: r.exit,
+                       segments: r.segments, points: r.points, totalDistanceMeters: r.totalDistanceMeters)
+    }
+
+    private func visit(_ id: String, _ s: TimeInterval) -> PlaceVisitUpload {
+        PlaceVisitUpload(clientVisitId: id, arrivalTime: at(s), departureTime: at(s + 1800),
+                         latitude: 43.65, longitude: -79.38, accuracy: 30)
+    }
+
+    /// A ride the server refuses for good used to sit first in the queue forever,
+    /// and every ride and place after it never went out.
+    func testRefusedRideIsDroppedAndTheRidesBehindItStillUpload() async {
+        engine.start()
+        feedDrive(from: 0, meters: 5000, seconds: 600)
+        engine.process([a(0, .automotive), a(600, .walking)], now: at(900))
+        let good = engine.store.state.pendingRides[0]
+        engine.store.update { s in
+            s.pendingRides.insert(self.copy(good, id: "bad"), at: 0)
+            s.pendingRides.append(self.copy(good, id: "later"))
+            s.pendingVisits = [self.visit("v1", 2000)]
+        }
+        server.refuse = ["bad"]
+
+        await engine.flush()
+        XCTAssertEqual(server.rides.map(\.clientTripId), [good.clientTripId, "later"])
+        XCTAssertTrue(engine.store.state.pendingRides.isEmpty, "the refused ride is not kept for another try")
+        XCTAssertEqual(server.visits.map(\.clientVisitId), ["v1"], "places behind it go out too")
+
+        await engine.flush()
+        XCTAssertEqual(server.rides.count, 2, "never sent again")
+    }
+
+    func testOfflineAfterARefusedRideKeepsTheRestForLater() async {
+        engine.start()
+        feedDrive(from: 0, meters: 5000, seconds: 600)
+        engine.process([a(0, .automotive), a(600, .walking)], now: at(900))
+        let good = engine.store.state.pendingRides[0]
+        engine.store.update { s in s.pendingRides.insert(self.copy(good, id: "bad"), at: 0) }
+        server.refuse = ["bad"]
+        server.fail = true   // offline: nothing is refused, nothing is dropped
+        await engine.flush()
+        XCTAssertEqual(engine.store.state.pendingRides.map(\.clientTripId), ["bad", good.clientTripId])
+        server.fail = false
+        await engine.flush()
+        XCTAssertEqual(server.rides.map(\.clientTripId), [good.clientTripId])
+        XCTAssertTrue(engine.store.state.pendingRides.isEmpty)
+    }
+
+    func testRefusedVisitDoesNotHoldBackTheOthers() async {
+        engine.start()
+        engine.store.update { s in
+            s.pendingVisits = [self.visit("v1", 0), self.visit("v2", 4000), self.visit("v3", 8000)]
+        }
+        server.refuse = ["v2"]
+        await engine.flush()
+        XCTAssertEqual(server.visits.map(\.clientVisitId), ["v1", "v3"])
+        XCTAssertTrue(engine.store.state.pendingVisits.isEmpty)
+        XCTAssertEqual(server.visitBatches, 4, "the batch, then one at a time")
+    }
+
+    func testServerErrorsAreSortedIntoDropOrRetryLater() {
+        func outcome(_ e: Error) -> String {
+            switch APIAutoTripServer.classify(e) {
+            case AutoTripServerError.featureOff: return "off"
+            case AutoTripServerError.rejected: return "drop"
+            default: return "retry"
+            }
+        }
+        // Never accepted: drop that one item
+        XCTAssertEqual(outcome(APIError.serverError(400)), "drop")
+        XCTAssertEqual(outcome(APIError.serverError(413)), "drop")
+        XCTAssertEqual(outcome(APIError.validation("bad")), "drop")
+        XCTAssertEqual(outcome(APIError.conflict), "drop")
+        XCTAssertEqual(outcome(APIError.decoding(URLError(.cannotParseResponse))), "drop")
+        // Feature off on the server: the whole queue goes
+        XCTAssertEqual(outcome(APIError.forbidden), "off")
+        // Might work later: keep everything
+        XCTAssertEqual(outcome(APIError.serverError(500)), "retry")
+        XCTAssertEqual(outcome(APIError.serverError(503)), "retry")
+        XCTAssertEqual(outcome(APIError.serverError(408)), "retry")
+        XCTAssertEqual(outcome(APIError.rateLimited), "retry")
+        XCTAssertEqual(outcome(APIError.unauthorized), "retry")
+        XCTAssertEqual(outcome(APIError.notFound), "retry", "a backend without the route yet must not cost the rides")
+        XCTAssertEqual(outcome(APIError.networkError(URLError(.notConnectedToInternet))), "retry")
+        XCTAssertEqual(outcome(URLError(.timedOut)), "retry")
     }
 
     func testVisitsJoinArrivalAndDeparture() async {
