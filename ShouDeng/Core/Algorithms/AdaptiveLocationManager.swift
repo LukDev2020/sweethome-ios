@@ -77,7 +77,8 @@ final class AdaptiveLocationManager: NSObject {
 
     // MARK: - Properties
 
-    private lazy var locationManager = CLLocationManager()
+    /// Readable for tests (how vehicle mode sets it up); only this class changes it
+    private(set) lazy var locationManager = CLLocationManager()
     private let config: Config
     private(set) var currentMode: LocationMode = .safe
     private var safeZones: [SafeZone] = []
@@ -264,9 +265,18 @@ final class AdaptiveLocationManager: NSObject {
 
     /// Vehicle mode may start: no SOS / manual trip, enough battery, not paused
     var canStartVehicleRide: Bool {
-        !ExploreMode.isActive && currentMode != .sos && currentMode != .lowBattery && !isRecordingTrip
-            && !isTrackingPaused && !ProcessInfo.processInfo.isLowPowerModeEnabled
-            && locationManager.authorizationStatus == .authorizedAlways
+        Self.vehicleRideAllowed(exploreMode: ExploreMode.isActive, mode: currentMode,
+                                recordingTrip: isRecordingTrip, sharingPaused: isTrackingPaused,
+                                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                authorization: locationManager.authorizationStatus)
+    }
+
+    /// The rule itself, apart from the system state it reads (tested on its own)
+    static func vehicleRideAllowed(exploreMode: Bool, mode: LocationMode, recordingTrip: Bool,
+                                   sharingPaused: Bool, lowPowerMode: Bool,
+                                   authorization: CLAuthorizationStatus) -> Bool {
+        !exploreMode && mode != .sos && mode != .lowBattery && !recordingTrip
+            && !sharingPaused && !lowPowerMode && authorization == .authorizedAlways
     }
 
     private func configure(for newMode: LocationMode) {

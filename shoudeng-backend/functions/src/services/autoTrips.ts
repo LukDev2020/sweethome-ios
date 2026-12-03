@@ -178,17 +178,19 @@ export function parseSOSVehicleExit(v: unknown): SOSVehicleExit | null {
 }
 
 /**
- * What an SOS stores as `lastVehicleExit`: what the phone sent, or else — when the
- * person shares automatic rides with their guardians — the server's last exit within
- * 12 hours before the SOS. Never throws: an SOS must not fail because of this.
+ * What an SOS stores as `lastVehicleExit`, only when the person shares automatic rides
+ * with their guardians: what the phone sent, or else the server's last exit within
+ * 12 hours before the SOS. The phone checks the setting too; the server has the last
+ * word, so an old or modified app can't store an exit for someone who chose "only me".
+ * Never throws: an SOS must not fail because of this.
  */
 export async function vehicleExitForSOS(personId: string, fromClient: unknown, nowMs = Date.now()): Promise<SOSVehicleExit | null> {
   try {
-    const sent = parseSOSVehicleExit(fromClient);
-    if (sent) return sent;
     const user = await admin.firestore().collection("users").doc(personId).get();
     const a = user.data()?.autoTrips;
     if (a?.enabled !== true || a?.shareWithGuardians !== true) return null;
+    const sent = parseSOSVehicleExit(fromClient);
+    if (sent) return sent;
     // A little slack for clocks: an exit stamped a minute "after" the press still counts
     const last = await lastExitSince(personId, nowMs - SOS_EXIT_WINDOW_MS, nowMs + 5 * 60 * 1000);
     if (!last) return null;

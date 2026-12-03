@@ -80,6 +80,8 @@ final class AutoTripEngine: ObservableObject {
     static let ownVehicleRadius: CLLocationDistance = 150
 
     private var vehicleModeSince: Date?
+    /// The 4 h cap ended GPS for the ride still under way: it stays off until that ride ends
+    private var vehicleCapped = false
     private var exitGraceUntil: Date?
     private var isProcessing = false
     private var wakeAgain = false
@@ -119,6 +121,7 @@ final class AutoTripEngine: ObservableObject {
     func stop(forget: Bool) {
         isRunning = false
         endVehicleMode()
+        vehicleCapped = false
         location?.setVisitMonitoring(false)
         location?.setDepartureRegion(center: nil)
         if forget {
@@ -226,10 +229,14 @@ final class AutoTripEngine: ObservableObject {
         store.update { $0.cursor = cursor }
 
         if !rides.contains(where: { $0.state == .ongoing }) {
+            vehicleCapped = false
             if isInVehicle && exitGraceUntil == nil { exitGraceUntil = t.addingTimeInterval(Self.exitGrace) }
             if let until = exitGraceUntil, t >= until { endVehicleMode() }
         }
-        if let since = vehicleModeSince, t.timeIntervalSince(since) > Self.maxVehicleMode { endVehicleMode() }
+        if let since = vehicleModeSince, t.timeIntervalSince(since) > Self.maxVehicleMode {
+            endVehicleMode()
+            vehicleCapped = true
+        }
     }
 
     // MARK: - Vehicle mode
@@ -237,8 +244,7 @@ final class AutoTripEngine: ObservableObject {
     private func beginVehicleMode(at t: Date) {
         exitGraceUntil = nil
         guard !isInVehicle else { return }
-        guard location?.canStartVehicleRide ?? false else { return }
-        if let since = vehicleModeSince, t.timeIntervalSince(since) > Self.maxVehicleMode { return }
+        guard !vehicleCapped, location?.canStartVehicleRide ?? false else { return }
         isInVehicle = true
         vehicleModeSince = vehicleModeSince ?? t
         location?.setVehicleRide(true)

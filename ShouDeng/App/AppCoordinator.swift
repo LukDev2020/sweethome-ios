@@ -1805,9 +1805,7 @@ final class AppCoordinator: ObservableObject {
             clientTriggeredAt: now
         )
         // From the phone (works offline); the server falls back to its own copy
-        if SafetyFeatures.autoTrips, !isDemo, let exit = autoTripEngine.exitForSOS(at: now) {
-            triggerRequest.lastVehicleExit = SOSVehicleExit(exit)
-        }
+        triggerRequest.lastVehicleExit = Self.vehicleExitForSOS(engine: autoTripEngine, isDemo: isDemo, at: now)
         let api = apiClient
         // Keep the app running until the request is out: a fall, duress code, voice
         // command or safety timer may fire while the app is in the background
@@ -2988,4 +2986,16 @@ final class AppCoordinator: ObservableObject {
         return d
     }()
 
+}
+
+// MARK: - SOS: the last vehicle exit (1.1)
+
+extension AppCoordinator {
+    /// What the SOS carries about the last time the person got out of a vehicle:
+    /// only when the feature is built in, never in the demo, and only what the engine
+    /// allows (switch on, shared with guardians, under 12 hours old).
+    static func vehicleExitForSOS(engine: AutoTripEngine, isDemo: Bool, at now: Date) -> SOSVehicleExit? {
+        guard SafetyFeatures.autoTrips, !isDemo, let exit = engine.exitForSOS(at: now) else { return nil }
+        return SOSVehicleExit(exit)
+    }
 }

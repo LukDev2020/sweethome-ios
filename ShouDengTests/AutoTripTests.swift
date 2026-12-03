@@ -464,6 +464,243 @@ final class AutoTripEngineTests: XCTestCase {
         engine.start()
         XCTAssertFalse(engine.isRunning)
     }
+
+    // MARK: Turning it off / pausing in the middle of a ride
+
+    private func startRide() {
+        engine.start()
+        engine.process([a(0, .walking), a(60, .automotive)], now: at(300))
+        XCTAssertTrue(location.vehicleRide, "precondition: GPS on in the car")
+        XCTAssertTrue(activity.liveRunning)
+        XCTAssertTrue(engine.isInVehicle)
+    }
+
+    private func assertGPSAndMotionOff(_ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(location.vehicleRide, "GPS vehicle mode off \(message)", file: file, line: line)
+        XCTAssertFalse(activity.liveRunning, "live motion updates off \(message)", file: file, line: line)
+        XCTAssertFalse(engine.isInVehicle, file: file, line: line)
+    }
+
+    func testTurningOffMidRideStopsGPSAndMotionButKeepsThePhonesData() {
+        startRide()
+        engine.store.update { $0.fixes.append(fix(100, 290)) }
+        engine.stop(forget: false)
+        assertGPSAndMotionOff()
+        XCTAssertFalse(engine.isRunning)
+        XCTAssertFalse(location.visits)
+        XCTAssertNil(location.departure)
+        XCTAssertFalse(engine.store.state.fixes.isEmpty, "\"turn off\" without \"delete\" keeps what is on the phone")
+        // Wake-ups after that do nothing
+        engine.handleWake(.foreground)
+        XCTAssertFalse(location.vehicleRide)
+    }
+
+    func testTurningOffAndDeletingMidRideStopsGPSAndWipes() {
+        startRide()
+        engine.stop(forget: true)
+        assertGPSAndMotionOff()
+        XCTAssertEqual(engine.store.state, AutoTripState())
+    }
+
+    func testPausingSharingMidRideStopsGPS() {
+        startRide()
+        location.isSharingPaused = true
+        engine.process([a(0, .walking), a(60, .automotive)], now: at(400))
+        assertGPSAndMotionOff("while sharing is paused")
+        XCTAssertTrue(engine.store.state.pendingRides.isEmpty)
+        // Still paused, still in the car: GPS stays off
+        engine.process([a(0, .walking), a(60, .automotive)], now: at(500))
+        XCTAssertFalse(location.vehicleRide)
+    }
+
+    func testNoVehicleModeWhenTheLocationRulesSayNo() {
+        location.canStartVehicleRide = false   // low battery, Low Power Mode, SOS, manual trip…
+        engine.start()
+        engine.process([a(0, .walking), a(60, .automotive)], now: at(300))
+        XCTAssertFalse(location.vehicleRide)
+        XCTAssertFalse(activity.liveRunning)
+    }
+
+    /// The 4 h cap used to last only until the next wake-up of the same drive:
+    /// ending vehicle mode forgot when it began, so the next wake turned GPS on again.
+    func testFourHourCapHoldsUntilTheRideEnds() {
+        startRide()
+        let drive = [a(0, .walking), a(60, .automotive)]
+        let capped = 300 + AutoTripEngine.maxVehicleMode + 60
+        engine.process(drive, now: at(capped))
+        assertGPSAndMotionOff("after the cap")
+        // Same drive, later wake-ups: stays off
+        engine.process(drive, now: at(capped + 600))
+        engine.process(drive, now: at(capped + 3600))
+        XCTAssertFalse(location.vehicleRide, "the cap holds for the rest of this ride")
+        XCTAssertFalse(activity.liveRunning)
+
+        // The ride ends; the next ride gets GPS again
+        let ended = drive + [a(capped + 4000, .walking)]
+        engine.process(ended, now: at(capped + 4200))
+        let next = ended + [a(capped + 5000, .automotive)]
+        engine.process(next, now: at(capped + 5100))
+        XCTAssertTrue(location.vehicleRide, "a new ride is not capped")
+    }
+
+    // MARK: What the SOS carries
+
+    func testSOSCarriesTheExitOnlyWhenAllowed() throws {
+        engine.start()
+        feedDrive(from: 0, meters: 5000, seconds: 600)
+        engine.process([a(0, .automotive), a(600, .walking)], now: at(900))
+        let exit = try XCTUnwrap(engine.lastExit)
+
+        // Shared, recent: attached, and sent under the key the server reads
+        let carried = try XCTUnwrap(AppCoordinator.vehicleExitForSOS(engine: engine, isDemo: false, at: at(3600)))
+        XCTAssertEqual(carried.latitude, exit.latitude, accuracy: 1e-9)
+        XCTAssertEqual(carried.time, exit.time)
+        var request = SOSTriggerRequest(protectedPersonId: "mom", triggerMethod: .longPress, latitude: 43.6,
+                                        longitude: -79.3, batteryLevel: 0.5, clientSOSId: "c1", clientTriggeredAt: at(3600))
+        request.lastVehicleExit = carried
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        let sent = try XCTUnwrap(body["lastVehicleExit"] as? [String: Any])
+        XCTAssertNotNil(sent["latitude"]); XCTAssertNotNil(sent["longitude"]); XCTAssertNotNil(sent["accuracy"])
+        XCTAssertNotNil(sent["time"]); XCTAssertEqual(sent["precision"] as? String, exit.precision.rawValue)
+
+        // Never from the demo, never when not shared, never when switched off, never when old
+        XCTAssertNil(AppCoordinator.vehicleExitForSOS(engine: engine, isDemo: true, at: at(3600)))
+        XCTAssertNil(AppCoordinator.vehicleExitForSOS(engine: engine, isDemo: false, at: at(600 + 12 * 3600 + 60)))
+        engine.settings.shareWithGuardians = false
+        XCTAssertNil(AppCoordinator.vehicleExitForSOS(engine: engine, isDemo: false, at: at(3600)))
+        engine.settings.shareWithGuardians = true
+        engine.settings.enabled = false
+        XCTAssertNil(AppCoordinator.vehicleExitForSOS(engine: engine, isDemo: false, at: at(3600)))
+    }
+}
+
+// MARK: - When vehicle GPS may run, and how it is set up
+
+final class VehicleRideLocationRulesTests: XCTestCase {
+
+    private func allowed(explore: Bool = false, mode: AdaptiveLocationManager.LocationMode = .moving,
+                         trip: Bool = false, paused: Bool = false, lowPower: Bool = false,
+                         auth: CLAuthorizationStatus = .authorizedAlways) -> Bool {
+        AdaptiveLocationManager.vehicleRideAllowed(exploreMode: explore, mode: mode, recordingTrip: trip,
+                                                   sharingPaused: paused, lowPowerMode: lowPower, authorization: auth)
+    }
+
+    func testOnlyWhenNothingElseNeedsTheBatteryOrTheGPS() {
+        XCTAssertTrue(allowed())
+        XCTAssertTrue(allowed(mode: .safe))
+        XCTAssertTrue(allowed(mode: .unknown))
+        XCTAssertFalse(allowed(mode: .sos), "an SOS has the GPS")
+        XCTAssertFalse(allowed(mode: .lowBattery), "low battery")
+        XCTAssertFalse(allowed(lowPower: true), "Low Power Mode")
+        XCTAssertFalse(allowed(trip: true), "a manual trip is recording")
+        XCTAssertFalse(allowed(paused: true), "sharing paused")
+        XCTAssertFalse(allowed(explore: true), "the demo")
+        XCTAssertFalse(allowed(auth: .authorizedWhenInUse), "needs Always")
+        XCTAssertFalse(allowed(auth: .denied))
+        XCTAssertFalse(allowed(auth: .notDetermined))
+    }
+
+    func testVehicleModeSetsUpCarGPSAndUndoesIt() {
+        let manager = AdaptiveLocationManager()
+        manager.setVehicleRide(true)
+        XCTAssertTrue(manager.isVehicleRide)
+        XCTAssertEqual(manager.locationManager.activityType, .automotiveNavigation)
+        XCTAssertEqual(manager.locationManager.distanceFilter, 20)
+        XCTAssertEqual(manager.locationManager.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
+        // pausesLocationUpdatesAutomatically isn't checked: without a location permission the
+        // simulator's CLLocationManager keeps it false whatever the app sets
+
+        manager.setVehicleRide(false)
+        XCTAssertFalse(manager.isVehicleRide)
+        XCTAssertEqual(manager.locationManager.activityType, .other)
+    }
+
+    func testAManualTripOrAnSOSTakesOverFromVehicleMode() {
+        let manager = AdaptiveLocationManager()
+        manager.setVehicleRide(true)
+        manager.setTripRecording(true)
+        XCTAssertEqual(manager.locationManager.activityType, .other, "the manual trip's own GPS set-up wins")
+        XCTAssertEqual(manager.locationManager.distanceFilter, 15)
+        manager.setTripRecording(false)
+        XCTAssertEqual(manager.locationManager.activityType, .automotiveNavigation)
+
+        manager.enterSOSMode()
+        XCTAssertEqual(manager.locationManager.activityType, .other, "SOS has its own GPS set-up")
+        manager.exitSOSMode()
+        manager.setVehicleRide(false)
+    }
+}
+
+// MARK: - A guardian the location is hidden from (canSeeLocation = false)
+
+final class AutoTripHiddenGuardianTests: XCTestCase {
+
+    override func setUp() { super.setUp(); StubURLProtocol.reset() }
+    override func tearDown() { StubURLProtocol.reset(); super.tearDown() }
+
+    private func json(_ s: String) -> Data { s.data(using: .utf8)! }
+
+    private func makeCoordinator() async -> AppCoordinator {
+        let coordinator = AppCoordinator(environment: .init(
+            isDemo: true, // in-memory LocalStore; requests still go to the stub
+            baseURL: "https://api.test",
+            sessionConfiguration: StubURLProtocol.session(),
+            offlineQueue: OfflineQueue(fileURL: nil),
+            defaults: UserDefaults(suiteName: "autotrip-hidden-\(UUID().uuidString)")!
+        ))
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        StubURLProtocol.requests = []
+        return coordinator
+    }
+
+    /// The server answers 403 "Not shared" to everything automatic-trip for this guardian
+    func testEveryReadComesBackEmptyNotAnError() async {
+        let coordinator = await makeCoordinator()
+        StubURLProtocol.handler = { _ in (403, self.json(#"{"error":"Not shared"}"#)) }
+        let lastExit = await coordinator.fetchLastExit(of: "mom")
+        XCTAssertNil(lastExit)
+        let shared = await coordinator.fetchAutoTripsShared(by: "mom")
+        XCTAssertFalse(shared)
+        let visits = await coordinator.fetchPlaceVisits(of: "mom", from: Date().addingTimeInterval(-86_400), to: Date())
+        XCTAssertNil(visits)
+        XCTAssertTrue(StubURLProtocol.requests.allSatisfy { $0.path.hasPrefix("/v1/trip") || $0.path.hasPrefix("/v1/places") })
+    }
+
+    /// Her SOS view has no position and no exit: no exit card, nothing decoded from elsewhere
+    func testHerSOSViewHasNoExitAndNoPosition() async throws {
+        let coordinator = await makeCoordinator()
+        StubURLProtocol.handler = { _ in (200, self.json(#"""
+        {"active":true,"sos":{"sosEventId":"s1","protectedPersonId":"mom","personName":"Mom",
+         "triggeredAt":"2026-12-03T11:58:00.000Z","triggerMethod":"longPress","latitude":null,"longitude":null,
+         "batteryLevel":0.5,"escalationState":"hop1_notified","nextStep":null,"nextStepAt":null,
+         "guardiansNotified":2,"callsPlaced":0,"shareLinkSent":false,"noGuardians":false,
+         "emergencyContactsNotified":0,"acknowledgedBy":null,"acknowledgedByName":null,"acknowledgedAt":null,
+         "elapsedSeconds":30}}
+        """#)) }
+        await coordinator.fetchGuardianSOS(personId: "mom")
+        let sos = try XCTUnwrap(coordinator.guardianSOS["mom"])
+        XCTAssertNil(sos.lastVehicleExit, "nothing for the exit card to show")
+        XCTAssertNil(sos.latitude)
+    }
+
+    /// The other guardian (may see location) gets the exit in the same SOS view
+    func testAGuardianWhoMaySeeLocationGetsTheExit() async throws {
+        let coordinator = await makeCoordinator()
+        StubURLProtocol.handler = { _ in (200, self.json(#"""
+        {"active":true,"sos":{"sosEventId":"s1","protectedPersonId":"mom","personName":"Mom",
+         "triggeredAt":"2026-12-03T11:58:00.000Z","triggerMethod":"longPress","latitude":43.85,"longitude":-79.21,
+         "batteryLevel":0.5,"escalationState":"hop1_notified","nextStep":null,"nextStepAt":null,
+         "guardiansNotified":2,"callsPlaced":0,"shareLinkSent":false,"noGuardians":false,
+         "emergencyContactsNotified":0,"acknowledgedBy":null,"acknowledgedByName":null,"acknowledgedAt":null,
+         "elapsedSeconds":30,
+         "lastVehicleExit":{"latitude":43.84,"longitude":-79.2,"accuracy":15,"time":"2026-12-03T11:35:00.000Z",
+                            "address":"311 Valleymede Dr","precision":"precise","parked":true}}}
+        """#)) }
+        await coordinator.fetchGuardianSOS(personId: "mom")
+        let exit = try XCTUnwrap(coordinator.guardianSOS["mom"]?.lastVehicleExit)
+        XCTAssertEqual(exit.latitude, 43.84, accuracy: 1e-9)
+        XCTAssertTrue(exit.parked)
+    }
 }
 
 final class AutoTripStoreTests: XCTestCase {

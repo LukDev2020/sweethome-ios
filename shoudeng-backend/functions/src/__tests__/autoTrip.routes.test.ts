@@ -472,6 +472,21 @@ describe("SOS carries the last vehicle exit", () => {
     expect(sosDoc().lastVehicleExit).toBeNull();
   });
 
+  it("ignores what the phone sent when the person chose 'only me'", async () => {
+    momSettings({ enabled: true, shareWithGuardians: false });
+    expect((await trigger({ lastVehicleExit: exitSent() })).status).toBe(201);
+    expect(sosDoc().lastVehicleExit).toBeNull();
+    const sarah = await as("sarah").get("/v1/guardian/sos/active?personId=mom");
+    expect(sarah.body.sos.lastVehicleExit).toBeUndefined();
+    expect(sarah.body.sos.latitude).toBe(43.85); // the SOS itself still goes out whole
+  });
+
+  it("ignores what the phone sent when the feature is off", async () => {
+    momSettings({ enabled: false, shareWithGuardians: true });
+    expect((await trigger({ lastVehicleExit: exitSent() })).status).toBe(201);
+    expect(sosDoc().lastVehicleExit).toBeNull();
+  });
+
   it("no fallback for 'only me'", async () => {
     await as("mom").post("/v1/trip/auto", ride("ride-0052-abcd", HOUR));
     momSettings({ enabled: true, shareWithGuardians: false });
