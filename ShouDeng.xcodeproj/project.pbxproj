@@ -140,6 +140,7 @@
 		5E1BA1B8E61306352C819EA8 /* AuthManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C38041E8CCB6EAE0ECF2D4F /* AuthManagerTests.swift */; };
 		F49C3B6B905C232E7083DA3E /* IdentitySignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283410D1B012013890AF29D9 /* IdentitySignInTests.swift */; };
 		2C1F0D7A6FF97BBB910A62E2 /* WorldClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 137EC194660E62DCD73BF67A /* WorldClockTests.swift */; };
+		9309066B67DE4FF7BFB1FB0F /* DiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B45ED6592EF349D58349ACA5 /* DiagnosticLog.swift */; };
 		5EB4D8C3B5424318A166AA9B /* CrashReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C2AFD6DEC7BB6A319D0C0A1 /* CrashReporter.swift */; };
 		61586C8E3D663CC027C5804E /* GuardianAlertResponseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43D8A8B0CD131E9E09E02BF6 /* GuardianAlertResponseView.swift */; };
 		DD44EE010000000C /* GuardianDutyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE010000000B /* GuardianDutyView.swift */; };
@@ -278,6 +279,7 @@
 		CC33DD010000200D /* DisguiseWeatherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100D /* DisguiseWeatherView.swift */; };
 		CC33DD010000200E /* DisguiseNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100E /* DisguiseNotesView.swift */; };
 		CC33DD010000200F /* DisguiseModeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100F /* DisguiseModeSettingsView.swift */; };
+		FFE59088670745C3800A0555 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */; };
 		DD44EE0100000005 /* LockScreenCardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000004 /* LockScreenCardSettingsView.swift */; };
 		7A11C0DE0000000000000B01 /* TutorialKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A01 /* TutorialKit.swift */; };
 		7A11C0DE0000000000000B02 /* TutorialCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A02 /* TutorialCenterView.swift */; };
@@ -290,6 +292,7 @@
 		A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */; };
 		18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */; };
 		7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */; };
+		252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */; };
 		E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */; };
 		DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76201186900769D5C1688768 /* AutoTripSettingsView.swift */; };
 		FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318D3D32C0C24B41063680E6 /* AutoTripViews.swift */; };
@@ -422,6 +425,7 @@
 		46A040C15853E6D3C1C57AD9 /* EscalationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EscalationEngine.swift; sourceTree = "<group>"; };
 		4734D2EF45FF85A775F463A4 /* OfflineQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineQueue.swift; sourceTree = "<group>"; };
 		47FDC4CC1E52AABFD1C2926E /* MotionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionService.swift; sourceTree = "<group>"; };
+		B45ED6592EF349D58349ACA5 /* DiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLog.swift; sourceTree = "<group>"; };
 		4C2AFD6DEC7BB6A319D0C0A1 /* CrashReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReporter.swift; sourceTree = "<group>"; };
 		50C6D87FF7D442419388289E /* DegradationBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DegradationBannerView.swift; sourceTree = "<group>"; };
 		0F0D4AD417631C9711484689 /* SatelliteModeBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SatelliteModeBanner.swift; sourceTree = "<group>"; };
@@ -602,6 +606,7 @@
 		CC33DD010000100D /* DisguiseWeatherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisguiseWeatherView.swift; sourceTree = "<group>"; };
 		CC33DD010000100E /* DisguiseNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisguiseNotesView.swift; sourceTree = "<group>"; };
 		CC33DD010000100F /* DisguiseModeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisguiseModeSettingsView.swift; sourceTree = "<group>"; };
+		FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		DD44EE0100000004 /* LockScreenCardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenCardSettingsView.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A01 /* TutorialKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialKit.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A02 /* TutorialCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialCenterView.swift; sourceTree = "<group>"; };
@@ -614,6 +619,7 @@
 		E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripStore.swift; sourceTree = "<group>"; };
 		0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripEngine.swift; sourceTree = "<group>"; };
 		30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+AutoTrips.swift"; sourceTree = "<group>"; };
+		F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogTests.swift; sourceTree = "<group>"; };
 		25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripTests.swift"; sourceTree = "<group>"; };
 		76201186900769D5C1688768 /* AutoTripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripSettingsView.swift"; sourceTree = "<group>"; };
 		318D3D32C0C24B41063680E6 /* AutoTripViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripViews.swift"; sourceTree = "<group>"; };
@@ -1054,6 +1060,7 @@
 		A712E5F358C98E30E885D96E /* Diagnostics */ = {
 			isa = PBXGroup;
 			children = (
+				B45ED6592EF349D58349ACA5 /* DiagnosticLog.swift */,
 				4C2AFD6DEC7BB6A319D0C0A1 /* CrashReporter.swift */,
 			);
 			path = Diagnostics;
@@ -1070,6 +1077,7 @@
 		B20E3F0D68214D5E2E1BC2CA /* ShouDengTests */ = {
 			isa = PBXGroup;
 			children = (
+				F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */,
 				25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */,
 				19BF856E4785D6ABD573F691 /* AdaptiveLocationManagerTests.swift */,
 				C5D6E7F8A9B0C1D2E3F4A5B6 /* ReactiveLocationServiceTests.swift */,
@@ -1292,6 +1300,7 @@
 			children = (
 				76201186900769D5C1688768 /* AutoTripSettingsView.swift */,
 				1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */,
+				FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */,
 				DD44EE0100000004 /* LockScreenCardSettingsView.swift */,
 				AA11BB2200002001 /* DuressCodeSettingsView.swift */,
 				AA11BB2200002002 /* SilentAlarmSettingsView.swift */,
@@ -1556,6 +1565,7 @@
 				080054E8DA343B6945EEB577 /* SubscriptionGateView.swift in Sources */,
 				791C1055A0D240706A687AD6 /* CountryCode.swift in Sources */,
 				8627C03A13BF47323E31243F /* CountryCodePicker.swift in Sources */,
+				9309066B67DE4FF7BFB1FB0F /* DiagnosticLog.swift in Sources */,
 				5EB4D8C3B5424318A166AA9B /* CrashReporter.swift in Sources */,
 				B10FAF76F9E10CCC8BC26F3C /* DeepLinkRouter.swift in Sources */,
 				95E63CBC0DD80AA34C3D78DE /* DegradationBannerView.swift in Sources */,
@@ -1669,6 +1679,7 @@
 				CC33DD010000200D /* DisguiseWeatherView.swift in Sources */,
 				CC33DD010000200E /* DisguiseNotesView.swift in Sources */,
 				CC33DD010000200F /* DisguiseModeSettingsView.swift in Sources */,
+				FFE59088670745C3800A0555 /* DiagnosticsView.swift in Sources */,
 				DD44EE0100000005 /* LockScreenCardSettingsView.swift in Sources */,
 				BB22CC3300001003 /* TripHistoryView.swift in Sources */,
 				BB22CC3300001004 /* TripDetailView.swift in Sources */,
@@ -1689,6 +1700,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */,
 				E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */,
 				86888C2702D39D17F8B69BB2 /* ExploreModeTests.swift in Sources */,
 				64F29A9239D7FEBD1E5E4B41 /* EmergencyNumbersTests.swift in Sources */,

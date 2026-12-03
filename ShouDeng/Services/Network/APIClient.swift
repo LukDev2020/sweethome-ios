@@ -358,6 +358,8 @@ final class APIClient {
         var done = Set<String>()
         var delivered: [OfflineQueue.Item] = []
         var didRefreshToken = false
+        var dropped: [String] = []
+        var stoppedBy: String?
 
         // SOS first: a flush right after connectivity returns must deliver it before telemetry
         let ordered = items.filter(\.isSOS) + items.filter { !$0.isSOS }
@@ -382,17 +384,28 @@ final class APIClient {
                     delivered.append(item)
                 case .drop:
                     done.insert(item.id)
+                    dropped.append("\(DiagnosticLog.pathOnly(item.path)) \(http.statusCode)")
                 case .keep:
                     break
                 case .stopFlush:
+                    stoppedBy = "\(http.statusCode)"
                     break itemLoop
                 }
             } catch {
                 // Offline again: stop, keep the rest for next time
+                stoppedBy = DiagnosticLog.describe(error)
                 break itemLoop
             }
         }
         offlineQueue.removeItems(withIds: done)
+        var summary = ["queued": "\(items.count)", "delivered": "\(delivered.count)",
+                       "kept": "\(items.count - done.count)"]
+        if delivered.contains(where: \.isSOS) { summary["sos"] = "delivered" }
+        else if items.contains(where: \.isSOS) { summary["sos"] = "stillQueued" }
+        if let stoppedBy { summary["stopped"] = stoppedBy }
+        Diag.log(.upload, "queueFlush", summary)
+        // Refused for good (4xx): say which, so a lost check-in can be explained
+        for d in dropped.prefix(5) { Diag.log(.upload, "dropped", ["request": d]) }
         if !delivered.isEmpty {
             let callback = onQueuedItemsDelivered
             let deliveredItems = delivered

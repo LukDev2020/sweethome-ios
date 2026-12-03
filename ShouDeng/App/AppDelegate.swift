@@ -38,6 +38,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             #endif
         }
 
+        DiagnosticLog.shared.log(.app, "launch", Self.launchFields(launchOptions))
+
         // Lock-screen card buttons (check in, location) run here, without opening the app
         let coordinator = appCoordinator
         LiveActivityActionBridge.handler = { coordinator.processPendingWidgetActions() }
@@ -134,6 +136,22 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
         print("[AppDelegate] Push registration failed: \(error)")
         #endif
+        Diag.log(.push, "registerFailed", ["error": DiagnosticLog.describe(error)])
+    }
+
+    /// Version, iOS, and why iOS started us (a background wake explains a quiet log)
+    private static func launchFields(_ options: [UIApplication.LaunchOptionsKey: Any]?) -> [String: String] {
+        let info = Bundle.main.infoDictionary
+        var fields = [
+            "version": info?["CFBundleShortVersionString"] as? String ?? "?",
+            "build": info?["CFBundleVersion"] as? String ?? "?",
+            "ios": UIDevice.current.systemVersion,
+            "state": UIApplication.shared.applicationState == .background ? "background" : "foreground",
+        ]
+        if options?[.location] != nil { fields["wake"] = "significantChange" }
+        else if options?[.bluetoothCentrals] != nil { fields["wake"] = "bluetooth" }
+        else if options?[.remoteNotification] != nil { fields["wake"] = "push" }
+        return fields
     }
 
     // URL, universal-link and activation events are delivered to the SwiftUI scene,

@@ -488,6 +488,10 @@ final class AppCoordinator: ObservableObject {
                 self.authState = state
                 switch state {
                 case .loggedIn(let userId):
+                    if case .loggedIn = previous {} else {
+                        Diag.log(.auth, previous == .loggedOut ? "signedIn" : "sessionRestored",
+                                 ["role": self.authManager.lastLoginRole ?? self.userRole.rawValue])
+                    }
                     defaults.set(userId, forKey: "currentUserId")
                     self.heartbeatService.userId = userId
                     #if canImport(FirebaseCrashlytics)
@@ -504,7 +508,7 @@ final class AppCoordinator: ObservableObject {
                     // Clean up only when a session actually ended — not on every
                     // launch while signed out (that reset onboarding each time)
                     // (or when an earlier session's data is still on the phone)
-                    if case .loggedIn = previous { self.onLogout() }
+                    if case .loggedIn = previous { Diag.log(.auth, "signedOut"); self.onLogout() }
                     else if self.localStore.loadCurrentUser() != nil { self.onLogout() }
                 case .unknown:
                     break
@@ -718,6 +722,8 @@ final class AppCoordinator: ObservableObject {
         // Signed in only: a heartbeat without a session got a 401, which signed the
         // person out again in the middle of logging in
         heartbeatService.appDidBecomeActive()
+        // Permissions changed in iOS Settings while away (logged only when changed)
+        if !isDemo { PushService.logNotificationPermission() }
         // An SOS a guardian closed while we were away: drop the stale local copy
         if activeSOSEvent != nil, !isDemo { Task { await refreshOwnSOSStatus() } }
         // The person is here: the lock-screen card is theirs again (not the bystander's)
@@ -1662,6 +1668,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         pendingSOS = PendingSOS(method: method, deadline: Date().addingTimeInterval(TimeInterval(seconds)), duration: seconds)
+        Diag.log(.sos, "countdown", ["method": method.rawValue, "seconds": "\(seconds)"])
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
 
         // Keep the countdown alive if the app is backgrounded (BLE button, widget).
@@ -1687,8 +1694,9 @@ final class AppCoordinator: ObservableObject {
 
     /// User cancelled within the window: nothing is sent to guardians.
     func cancelPendingSOS() {
-        guard pendingSOS != nil else { return }
+        guard let pending = pendingSOS else { return }
         clearPendingSOS()
+        Diag.log(.sos, "cancelledInCountdown", ["method": pending.method.rawValue])
         addTimelineEntry(type: .sosResolved, description: LanguageManager.shared.localized("timeline.sosCancelledInWindow"))
     }
 
@@ -1722,11 +1730,13 @@ final class AppCoordinator: ObservableObject {
             #if DEBUG
             print("[AppCoordinator] Cannot trigger SOS: not signed in")
             #endif
+            Diag.log(.sos, "notSent", ["reason": "signedOut", "method": method.rawValue])
             return
         }
         // Already in an SOS: don't create a second local event (unless the local
         // copy turns out to be over — then the press is sent as a new SOS)
         if let existing = activeSOSEvent, existing.isActive {
+            Diag.log(.sos, "pressDuringSOS", ["method": method.rawValue, "sos": Self.shortId(existing.id)])
             _ = deferPressIfLocalSOSMayBeStale(silent: isSilent) { [weak self] in
                 self?.triggerSOS(method: method, clientSOSId: clientSOSId, silent: silent)
             }
@@ -1779,10 +1789,18 @@ final class AppCoordinator: ObservableObject {
         addTimelineEntry(type: .sosTriggered, description: String(format: LanguageManager.shared.localized("timeline.sosTriggered"),
                                                                          LanguageManager.shared.localized("sos.method.\(method.rawValue)")))
 
+        Diag.log(.sos, "triggered", [
+            "method": method.rawValue, "silent": isSilent ? "yes" : "no", "sos": Self.shortId(localId),
+            "fix": locationManager.bestAvailableLocation == nil ? "none" : "yes",
+            "battery": battery.map { "\(Int($0 * 100))%" } ?? "?",
+            "app": UIApplication.shared.applicationState == .active ? "foreground" : "background",
+        ])
+
         #if BETA
         // TestFlight: simulate escalation — skip the real API call and acknowledge —
         // unless the tester turned on real SOS in Settings (BuildChannel).
         if BuildChannel.shared.simulatesSOS {
+            Diag.log(.sos, "simulated", ["sos": Self.shortId(localId)])
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 self?.activeSOSEvent?.escalationState = .frozen // what the server sets on acknowledge
                 self?.addTimelineEntry(type: .sosResolved, description: LanguageManager.shared.localized("timeline.sosBetaSim"))
@@ -1817,9 +1835,13 @@ final class AppCoordinator: ObservableObject {
             let response: SOSTriggerResponse? = await api.postSOS("/v1/sos/trigger", body: triggerRequest)
             guard let self else { return }
             if let response {
+                Diag.log(.sos, "sent", ["sos": Self.shortId(localId), "server": Self.shortId(response.sosEventId),
+                                        "secs": "\(Int(Date().timeIntervalSince(now)))"])
                 self.applyServerSOSId(response.sosEventId, forClientId: localId)
                 await self.refreshOwnSOSStatus()
             } else {
+                Diag.log(.sos, "sendFailed", ["sos": Self.shortId(localId), "next": "retryQueue",
+                                              "secs": "\(Int(Date().timeIntervalSince(now)))"])
                 if self.activeSOSEvent?.clientSOSId == localId {
                     self.sosDeliveryFailed = true
                 }
@@ -1847,12 +1869,18 @@ final class AppCoordinator: ObservableObject {
         sosRetryTask = Task { @MainActor [weak self] in
             defer { self?.sosRetryTask = nil }
             var attempt = 0
+            defer {
+                if self?.hasQueuedSOSTrigger == true {
+                    Diag.log(.sos, "retryStopped", ["attempts": "\(attempt)", "next": "reconnectOrForeground"])
+                }
+            }
             while !Task.isCancelled, Date().timeIntervalSince(started) < Self.sosRetryWindow {
                 let delay = Self.sosRetryDelays[min(attempt, Self.sosRetryDelays.count - 1)]
                 attempt += 1
                 try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
                 guard let self, self.hasQueuedSOSTrigger else { return }
                 guard case .loggedIn = self.authState else { continue }
+                Diag.log(.sos, "retry", ["attempt": "\(attempt)"])
                 let bg = UIApplication.shared.beginBackgroundTask(withName: "sos.retry")
                 await self.apiClient.flushOfflineQueue()
                 if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
@@ -1883,6 +1911,7 @@ final class AppCoordinator: ObservableObject {
 
     private func handleQueuedItemsDelivered(_ items: [OfflineQueue.Item]) {
         guard items.contains(where: { $0.path == "/v1/sos/trigger" }) else { return }
+        Diag.log(.sos, "sentFromQueue", ["count": "\(items.filter { $0.path == "/v1/sos/trigger" }.count)"])
         sosDeliveryFailed = false
         Task { await refreshOwnSOSStatus() }
     }
@@ -2000,6 +2029,7 @@ final class AppCoordinator: ObservableObject {
                     // ended while the app was closed), nothing is waiting to be sent, and
                     // it isn't one just sent: drop the stale local copy, which otherwise
                     // blocked every new SOS.
+                    Diag.log(.sos, "endedOnServer", ["sos": Self.shortId(local.id)])
                     self.clearEndedSOSLocally()
                     return
                 }
@@ -2010,6 +2040,10 @@ final class AppCoordinator: ObservableObject {
                     if self.activeSOSEvent?.id != sos.sosEventId {
                         self.applyServerSOSId(sos.sosEventId, forClientId: nil)
                     }
+                    if self.activeSOSEvent?.escalationState != sos.escalationState {
+                        Diag.log(.sos, "escalation", ["state": sos.escalationState.rawValue,
+                                                     "server": Self.shortId(sos.sosEventId)])
+                    }
                     self.activeSOSEvent?.escalationState = sos.escalationState
                 }
             }
@@ -2017,6 +2051,7 @@ final class AppCoordinator: ObservableObject {
             #if DEBUG
             print("[Coordinator] SOS status fetch failed: \(error)")
             #endif
+            Diag.log(.sos, "statusFailed", ["error": DiagnosticLog.describe(error)])
         }
     }
 
@@ -2117,6 +2152,8 @@ final class AppCoordinator: ObservableObject {
 
     func cancelSOS() {
         guard let sos = activeSOSEvent else { return }
+        Diag.log(.sos, "cancelled", ["sos": Self.shortId(sos.id),
+                                     "after": "\(Int(Date().timeIntervalSince(sos.triggeredAt)))s"])
         sosConcealed = false
         sosLocalTrail = []
         let userId = authManager.currentUserId ?? currentUser?.id ?? "unknown"
@@ -2387,6 +2424,8 @@ final class AppCoordinator: ObservableObject {
 
     func registerDeviceToken(_ token: Data) {
         pushService.didRegisterForRemoteNotifications(withDeviceToken: token)
+        // Never the token itself
+        Diag.log(.push, "registered", ["bytes": "\(token.count)"])
 
         let tokenString = token.map { String(format: "%02x", $0) }.joined()
         apiClient.postQueued("/v1/device/token", body: DeviceTokenRequest(
@@ -2998,4 +3037,9 @@ extension AppCoordinator {
         guard SafetyFeatures.autoTrips, !isDemo, let exit = engine.exitForSOS(at: now) else { return nil }
         return SOSVehicleExit(exit)
     }
+}
+
+extension AppCoordinator {
+    /// First 8 characters of an SOS id: enough for support to find it in the server log
+    static func shortId(_ id: String) -> String { String(id.prefix(8)) }
 }

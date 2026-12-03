@@ -41,6 +41,15 @@ struct RiderSettingsView: View {
                     }
                 }
                 cautionSection
+                Section {
+                    NavigationLink {
+                        DiagnosticsView().environmentObject(coordinator)
+                    } label: {
+                        Label(L("settings.diagnostics.title"), systemImage: "stethoscope")
+                    }
+                } footer: {
+                    Text(L("settings.diagnostics.row.subtitle"))
+                }
             }
             .navigationTitle(L("rider.settings.title"))
             .navigationBarTitleDisplayMode(.inline)

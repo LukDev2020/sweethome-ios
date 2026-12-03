@@ -3450,3 +3450,23 @@
 "report.day.noRides" = "Aucun trajet ce jour-là.";
 "report.day.noPlaces" = "Aucun lieu ce jour-là.";
 "report.day.note" = "Détecté automatiquement d’après les mouvements et la position du téléphone ; conducteur et passager ne sont pas distingués. ≈ signale un lieu approximatif.";
+
+/* Settings → About → Diagnostics (on-device log) */
+"settings.diagnostics.title" = "Diagnostic";
+"settings.diagnostics.row.subtitle" = "Ce que l'app a fait, pour l'assistance";
+"settings.diagnostics.privacy" = "Ce journal note ce que l'app a fait : SOS envoyé, envois de données, changements d'autorisations. Il ne contient jamais votre position ni vos messages. Il est conservé 7 jours et reste sur ce téléphone, sauf si vous l'envoyez.";
+"settings.diagnostics.send" = "Envoyer à l'assistance";
+"settings.diagnostics.clear" = "Effacer le journal";
+"settings.diagnostics.clear.confirm" = "Effacer le journal de diagnostic ?";
+"settings.diagnostics.clear.message" = "Tout ce qui a été noté sur ce téléphone ces 7 derniers jours sera supprimé. Action irréversible.";
+"settings.diagnostics.empty" = "Rien pour le moment.";
+"settings.diagnostics.count" = "7 derniers jours · %d événements";
+"settings.diagnostics.filter" = "Afficher";
+"settings.diagnostics.filter.all" = "Tout";
+"settings.diagnostics.cat.app" = "App";
+"settings.diagnostics.cat.auth" = "Connexion";
+"settings.diagnostics.cat.sos" = "SOS";
+"settings.diagnostics.cat.upload" = "Envois";
+"settings.diagnostics.cat.permission" = "Autorisations";
+"settings.diagnostics.cat.gps" = "Position";
+"settings.diagnostics.cat.push" = "Notifications";

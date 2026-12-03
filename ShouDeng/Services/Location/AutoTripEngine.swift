@@ -236,6 +236,7 @@ final class AutoTripEngine: ObservableObject {
         if let since = vehicleModeSince, t.timeIntervalSince(since) > Self.maxVehicleMode {
             endVehicleMode()
             vehicleCapped = true
+            Diag.log(.gps, "vehicleCapped", ["hours": "\(Int(Self.maxVehicleMode / 3600))"])
         }
     }
 
@@ -247,6 +248,7 @@ final class AutoTripEngine: ObservableObject {
         guard !vehicleCapped, location?.canStartVehicleRide ?? false else { return }
         isInVehicle = true
         vehicleModeSince = vehicleModeSince ?? t
+        Diag.log(.gps, "vehicleOn")
         location?.setVehicleRide(true)
         activity.startLive { [weak self] _ in self?.handleWake(.live) }
     }
@@ -254,6 +256,7 @@ final class AutoTripEngine: ObservableObject {
     private func endVehicleMode() {
         exitGraceUntil = nil
         guard isInVehicle else { vehicleModeSince = nil; return }
+        Diag.log(.gps, "vehicleOff", ["mins": "\(Int(now().timeIntervalSince(vehicleModeSince ?? now())) / 60)"])
         isInVehicle = false
         vehicleModeSince = nil
         activity.stopLive()
@@ -351,9 +354,12 @@ final class AutoTripEngine: ObservableObject {
                     lastExit = store.state.recentExits.first
                 }
             } catch AutoTripServerError.featureOff {
+                Diag.log(.upload, "autoTripFeatureOff", ["rides": "\(store.state.pendingRides.count)",
+                                                          "visits": "\(store.state.pendingVisits.count)"])
                 await MainActor.run { store.update { $0.pendingRides = []; $0.pendingVisits = [] } }
                 return
             } catch AutoTripServerError.rejected(let status) {
+                Diag.log(.upload, "autoTripRefused", ["kind": "ride", "status": "\(status)"])
                 // Never accepted, so never retried: the rides behind it still go out
                 #if DEBUG
                 print("[AutoTrip] ride \(ride.clientTripId) refused (\(status)), dropped")
@@ -363,8 +369,11 @@ final class AutoTripEngine: ObservableObject {
                 }
                 continue
             } catch {
+                Diag.log(.upload, "autoTripRetryLater", ["rides": "\(store.state.pendingRides.count)",
+                                                          "error": DiagnosticLog.describe(error)])
                 return // offline: try again at the next wake-up
             }
+            Diag.log(.upload, "autoTripRideSent")
         }
 
         let visits = store.state.pendingVisits
@@ -373,7 +382,9 @@ final class AutoTripEngine: ObservableObject {
             do {
                 try await server.upload(visits: chunk)
                 await removeVisits(chunk)
+                Diag.log(.upload, "autoTripVisitsSent", ["count": "\(chunk.count)"])
             } catch AutoTripServerError.featureOff {
+                Diag.log(.upload, "autoTripFeatureOff", ["visits": "\(store.state.pendingVisits.count)"])
                 await MainActor.run { store.update { $0.pendingVisits = [] } }
                 return
             } catch AutoTripServerError.rejected {
@@ -385,13 +396,18 @@ final class AutoTripEngine: ObservableObject {
                     } catch AutoTripServerError.featureOff {
                         await MainActor.run { store.update { $0.pendingVisits = [] } }
                         return
-                    } catch AutoTripServerError.rejected {
+                    } catch AutoTripServerError.rejected(let status) {
+                        Diag.log(.upload, "autoTripRefused", ["kind": "visit", "status": "\(status)"])
                         await removeVisits([visit])
                     } catch {
+                        Diag.log(.upload, "autoTripRetryLater", ["visits": "\(store.state.pendingVisits.count)",
+                                                                  "error": DiagnosticLog.describe(error)])
                         return
                     }
                 }
             } catch {
+                Diag.log(.upload, "autoTripRetryLater", ["visits": "\(store.state.pendingVisits.count)",
+                                                          "error": DiagnosticLog.describe(error)])
                 return
             }
         }

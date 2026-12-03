@@ -3450,3 +3450,23 @@
 "report.day.noRides" = "這一天沒有乘車記錄。";
 "report.day.noPlaces" = "這一天沒有停留地點記錄。";
 "report.day.note" = "根據手機的運動和位置自動識別，無法區分司機和乘客。≈ 表示位置為大致位置。";
+
+/* Settings → About → Diagnostics (on-device log) */
+"settings.diagnostics.title" = "診斷記錄";
+"settings.diagnostics.row.subtitle" = "App 做了什麼，方便客服排查";
+"settings.diagnostics.privacy" = "這裡記錄 App 做過的事，例如發出 SOS、上傳和權限變化。不包含你的位置，也不包含你的訊息。只保留 7 天，除非你主動傳送，否則只留在這支手機上。";
+"settings.diagnostics.send" = "傳送給客服";
+"settings.diagnostics.clear" = "清除記錄";
+"settings.diagnostics.clear.confirm" = "清除診斷記錄？";
+"settings.diagnostics.clear.message" = "這支手機上最近 7 天的記錄會被刪除，且無法復原。";
+"settings.diagnostics.empty" = "還沒有記錄。";
+"settings.diagnostics.count" = "最近 7 天 · %d 筆";
+"settings.diagnostics.filter" = "顯示";
+"settings.diagnostics.filter.all" = "全部";
+"settings.diagnostics.cat.app" = "App";
+"settings.diagnostics.cat.auth" = "登入";
+"settings.diagnostics.cat.sos" = "SOS";
+"settings.diagnostics.cat.upload" = "上傳";
+"settings.diagnostics.cat.permission" = "權限";
+"settings.diagnostics.cat.gps" = "定位";
+"settings.diagnostics.cat.push" = "通知";
