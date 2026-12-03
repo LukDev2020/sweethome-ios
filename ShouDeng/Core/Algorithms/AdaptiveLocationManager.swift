@@ -159,6 +159,7 @@ final class AdaptiveLocationManager: NSObject {
 
         let status = locationManager.authorizationStatus
         guard status == .authorizedAlways || status == .authorizedWhenInUse else {
+            Diag.log(.gps, "notStarted", ["permission": Self.permissionName(status)])
             locationManager.requestAlwaysAuthorization()
             return
         }
@@ -178,6 +179,7 @@ final class AdaptiveLocationManager: NSObject {
     }
 
     func stop() {
+        Diag.log(.gps, "stopped")
         locationManager.stopUpdatingLocation()
         locationManager.stopMonitoringSignificantLocationChanges()
 
@@ -194,6 +196,8 @@ final class AdaptiveLocationManager: NSObject {
         guard newMode != oldMode else { return }
 
         configure(for: newMode)
+        Diag.log(.gps, "mode", ["from": "\(oldMode)", "to": "\(newMode)",
+                                "vehicle": isVehicleRide ? "yes" : "no", "trip": isRecordingTrip ? "yes" : "no"])
 
         currentMode = newMode
         onModeChange?(oldMode, newMode)
@@ -668,6 +672,7 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Self.logPermissionIfChanged(manager)
         // Start on When-In-Use too (the user may never grant Always)
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
@@ -855,5 +860,32 @@ extension AdaptiveLocationManager {
                 )
             }
             .sorted { $0.totalVisits > $1.totalVisits }
+    }
+}
+
+// MARK: - Diagnostics
+
+extension AdaptiveLocationManager {
+    private static var lastLoggedPermission: String?
+
+    /// iOS calls the delegate at every start; only a change (or the first one this launch) is logged
+    static func logPermissionIfChanged(_ manager: CLLocationManager) {
+        let status = permissionName(manager.authorizationStatus)
+        let precise = manager.accuracyAuthorization == .fullAccuracy ? "precise" : "approximate"
+        let key = status + "/" + precise
+        guard key != lastLoggedPermission else { return }
+        lastLoggedPermission = key
+        Diag.log(.permission, "location", ["status": status, "accuracy": precise])
+    }
+
+    static func permissionName(_ status: CLAuthorizationStatus) -> String {
+        switch status {
+        case .authorizedAlways: return "always"
+        case .authorizedWhenInUse: return "whenInUse"
+        case .denied: return "denied"
+        case .restricted: return "restricted"
+        case .notDetermined: return "notAsked"
+        @unknown default: return "unknown"
+        }
     }
 }

@@ -3464,3 +3464,23 @@
 "trip.row.gotIn" = "乗車";
 "trip.row.gotOutPlain" = "降車";
 "trip.detail.gotIn" = "%@ 乗車";
+
+/* Settings → About → Diagnostics (on-device log) */
+"settings.diagnostics.title" = "診断ログ";
+"settings.diagnostics.row.subtitle" = "アプリの動作記録（サポート用）";
+"settings.diagnostics.privacy" = "SOSの送信、アップロード、権限の変更など、アプリの動作を記録します。位置情報やメッセージは含まれません。保存期間は7日間で、送信しない限りこのiPhoneの中だけに残ります。";
+"settings.diagnostics.send" = "サポートに送信";
+"settings.diagnostics.clear" = "ログを消去";
+"settings.diagnostics.clear.confirm" = "診断ログを消去しますか？";
+"settings.diagnostics.clear.message" = "このiPhoneに記録された直近7日分が削除されます。元に戻せません。";
+"settings.diagnostics.empty" = "まだ記録はありません。";
+"settings.diagnostics.count" = "直近7日間 · %d件";
+"settings.diagnostics.filter" = "表示";
+"settings.diagnostics.filter.all" = "すべて";
+"settings.diagnostics.cat.app" = "アプリ";
+"settings.diagnostics.cat.auth" = "サインイン";
+"settings.diagnostics.cat.sos" = "SOS";
+"settings.diagnostics.cat.upload" = "アップロード";
+"settings.diagnostics.cat.permission" = "権限";
+"settings.diagnostics.cat.gps" = "位置情報";
+"settings.diagnostics.cat.push" = "通知";

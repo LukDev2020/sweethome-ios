@@ -75,6 +75,7 @@ final class PushService: NSObject {
                     Self.registerAllCategories()
                 }
             }
+            Self.logNotificationPermission()
             self?.refreshCriticalAlertPermission()
         }
     }
@@ -95,6 +96,30 @@ final class PushService: NSObject {
             self?.refreshCriticalAlertPermission(completion: completion)
         }
     }
+
+    /// What iOS allows now (the person can change it in Settings at any time)
+    static func logNotificationPermission() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status: String
+            switch settings.authorizationStatus {
+            case .authorized: status = "allowed"
+            case .denied: status = "denied"
+            case .notDetermined: status = "notAsked"
+            case .provisional: status = "provisional"
+            case .ephemeral: status = "ephemeral"
+            @unknown default: status = "unknown"
+            }
+            let key = "\(status)/\(settings.timeSensitiveSetting.rawValue)/\(settings.criticalAlertSetting.rawValue)"
+            guard key != lastLoggedNotificationPermission else { return }
+            lastLoggedNotificationPermission = key
+            Diag.log(.permission, "notifications", [
+                "status": status,
+                "timeSensitive": settings.timeSensitiveSetting == .enabled ? "on" : "off",
+                "critical": settings.criticalAlertSetting == .enabled ? "on" : "off",
+            ])
+        }
+    }
+    nonisolated(unsafe) private static var lastLoggedNotificationPermission: String?
 
     private func refreshCriticalAlertPermission(completion: ((Bool) -> Void)? = nil) {
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in

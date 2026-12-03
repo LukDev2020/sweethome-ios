@@ -3464,3 +3464,23 @@
 "trip.row.gotIn" = "上车";
 "trip.row.gotOutPlain" = "下车";
 "trip.detail.gotIn" = "上车 %@";
+
+/* Settings → About → Diagnostics (on-device log) */
+"settings.diagnostics.title" = "诊断记录";
+"settings.diagnostics.row.subtitle" = "应用做了什么，方便客服排查";
+"settings.diagnostics.privacy" = "这里记录应用做过的事，例如发出 SOS、上传和权限变化。不包含你的位置，也不包含你的消息。只保留 7 天，除非你主动发送，否则只留在这台手机上。";
+"settings.diagnostics.send" = "发送给客服";
+"settings.diagnostics.clear" = "清除记录";
+"settings.diagnostics.clear.confirm" = "清除诊断记录？";
+"settings.diagnostics.clear.message" = "这台手机上最近 7 天的记录会被删除，且无法恢复。";
+"settings.diagnostics.empty" = "还没有记录。";
+"settings.diagnostics.count" = "最近 7 天 · %d 条";
+"settings.diagnostics.filter" = "显示";
+"settings.diagnostics.filter.all" = "全部";
+"settings.diagnostics.cat.app" = "应用";
+"settings.diagnostics.cat.auth" = "登录";
+"settings.diagnostics.cat.sos" = "SOS";
+"settings.diagnostics.cat.upload" = "上传";
+"settings.diagnostics.cat.permission" = "权限";
+"settings.diagnostics.cat.gps" = "定位";
+"settings.diagnostics.cat.push" = "通知";

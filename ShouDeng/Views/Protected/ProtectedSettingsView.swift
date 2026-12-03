@@ -570,6 +570,15 @@ struct ProtectedSettingsView: View {
                             value: AppVersion.display)
             }
             .buttonStyle(.settingsRow)
+            SettingsDivider()
+            NavigationLink {
+                DiagnosticsView().environmentObject(coordinator)
+            } label: {
+                SettingsRow(icon: "stethoscope", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.diagnostics.title"),
+                            subtitle: langManager.localized("settings.diagnostics.row.subtitle"))
+            }
+            .buttonStyle(.settingsRow)
         }
     }
 

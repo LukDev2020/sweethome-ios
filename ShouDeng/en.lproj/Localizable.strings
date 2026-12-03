@@ -3464,3 +3464,23 @@
 "trip.row.gotIn" = "Got in";
 "trip.row.gotOutPlain" = "Got out";
 "trip.detail.gotIn" = "Got in %@";
+
+/* Settings → About → Diagnostics (on-device log) */
+"settings.diagnostics.title" = "Diagnostics";
+"settings.diagnostics.row.subtitle" = "What the app did, for support";
+"settings.diagnostics.privacy" = "This log records what the app did, such as an SOS sent, uploads and permission changes. It never includes your location or your messages. It is kept for 7 days and stays on this phone unless you send it.";
+"settings.diagnostics.send" = "Send to support";
+"settings.diagnostics.clear" = "Clear log";
+"settings.diagnostics.clear.confirm" = "Clear the diagnostic log?";
+"settings.diagnostics.clear.message" = "Everything recorded on this phone in the last 7 days is deleted. This can't be undone.";
+"settings.diagnostics.empty" = "Nothing recorded yet.";
+"settings.diagnostics.count" = "Last 7 days · %d events";
+"settings.diagnostics.filter" = "Show";
+"settings.diagnostics.filter.all" = "All";
+"settings.diagnostics.cat.app" = "App";
+"settings.diagnostics.cat.auth" = "Sign-in";
+"settings.diagnostics.cat.sos" = "SOS";
+"settings.diagnostics.cat.upload" = "Uploads";
+"settings.diagnostics.cat.permission" = "Permissions";
+"settings.diagnostics.cat.gps" = "Location";
+"settings.diagnostics.cat.push" = "Notifications";
