@@ -192,6 +192,8 @@ final class AppCoordinator: ObservableObject {
     let voiceNoteService = VoiceNoteService()
     let bleTrackerService = BLETrackerService.shared
     let tripRecordingService = TripRecordingService()
+    /// Automatic trips, vehicle exits and places (AppCoordinator+AutoTrips.swift)
+    lazy var autoTripEngine: AutoTripEngine = makeAutoTripEngine()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -525,6 +527,10 @@ final class AppCoordinator: ObservableObject {
         // SMS and voice calls, and when my local "on duty" hours are
         syncLocaleToServer()
 
+        // Automatic trips: the account's choice (server copy) and the engine
+        startAutoTripsIfEnabled()
+        Task { await refreshAutoTripSettings() }
+
         // Configure location batch uploader for offline → batch mode
         if let userId = currentUser?.id {
             locationBatchUploader.configure(apiClient: apiClient, userId: userId)
@@ -649,6 +655,7 @@ final class AppCoordinator: ObservableObject {
         if !isDemo {
             // Nobody is signed in: no background location, no trip for the next account
             locationManager.stop()
+            autoTripsSignOut()
             let trips = tripRecordingService
             Task { @MainActor in trips.resetForSignOut() }
         }
@@ -721,6 +728,9 @@ final class AppCoordinator: ObservableObject {
         if isProtectedSide {
             motionService.startForegroundMonitoring()
         }
+        // Automatic trips: permissions may have changed in Settings; catch up
+        startAutoTripsIfEnabled()
+        autoTripsWake(.foreground)
         // Flush queued requests (SOS, check-ins, locations) now that we're in front
         Task { await apiClient.flushOfflineQueue() }
         // Watch back: requests answered / guardians I watch, while we were away
@@ -764,6 +774,8 @@ final class AppCoordinator: ObservableObject {
     func sceneWillResignActive() {
         MainActor.assumeIsolated { DisguiseModeService.shared.rearmIfEnabled() }
         motionService.stopForegroundMonitoring()
+        // Automatic trips: ask iOS for a background catch-up later
+        scheduleAutoTripCatchUp()
         // Auto-start Live Activity when user leaves the app (if enabled)
         startLiveActivityOnBackground()
         // During an SOS: bystander card if the person doesn't come back within two minutes
@@ -1318,6 +1330,8 @@ final class AppCoordinator: ObservableObject {
             .store(in: &cancellables)
         // Bind reactive service AFTER setting the callback — it preserves the chain
         locationService.bind(to: locationManager)
+        // Automatic trips: visits, every fix, the departure fence
+        configureAutoTrips()
 
         // Location → Safe zone events
         locationManager.onSafeZoneEnter = { [weak self] zone in

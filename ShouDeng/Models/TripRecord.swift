@@ -26,7 +26,7 @@ struct TripRecord: Codable, Identifiable {
     }
 }
 
-struct TripPoint: Codable {
+struct TripPoint: Codable, Equatable {
     let latitude: Double
     let longitude: Double
     let accuracy: Double

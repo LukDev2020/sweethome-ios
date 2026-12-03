@@ -213,9 +213,81 @@ final class AdaptiveLocationManager: NSObject {
         configure(for: currentMode)
     }
 
+    // MARK: - Automatic trips (1.1)
+
+    /// In a vehicle (automatic trips): continuous GPS tuned for driving, only for
+    /// the ride. Ranks below SOS and a manual trip; never in low-battery mode.
+    private(set) var isVehicleRide = false
+    /// Every fix (significant change, vehicle GPS, mode updates)
+    var onAnyFix: ((CLLocation) -> Void)?
+    var onVisit: ((CLVisit) -> Void)?
+    /// iOS paused updates on its own (vehicle mode): the car has stopped
+    var onLocationUpdatesPaused: (() -> Void)?
+    /// Left the fence around the last exit / stay: probably setting off
+    var onDepartureRegionExit: (() -> Void)?
+    static let departureRegionId = "autotrip:departure"
+    static let departureRegionRadius: CLLocationDistance = 150
+    private(set) var departureRegionCenter: CLLocationCoordinate2D?
+    private(set) var isMonitoringVisits = false
+
+    func setVehicleRide(_ on: Bool) {
+        guard !ExploreMode.isActive, on != isVehicleRide else { return }
+        isVehicleRide = on
+        configure(for: currentMode)
+    }
+
+    func setVisitMonitoring(_ on: Bool) {
+        guard !ExploreMode.isActive, on != isMonitoringVisits else { return }
+        if locationManager.delegate == nil { locationManager.delegate = self }
+        isMonitoringVisits = on
+        if on { locationManager.startMonitoringVisits() } else { locationManager.stopMonitoringVisits() }
+    }
+
+    func setDepartureRegion(center: CLLocationCoordinate2D?) {
+        guard !ExploreMode.isActive else { return }
+        if locationManager.delegate == nil { locationManager.delegate = self }
+        for region in locationManager.monitoredRegions where region.identifier == Self.departureRegionId {
+            locationManager.stopMonitoring(for: region)
+        }
+        let hadRegion = departureRegionCenter != nil
+        departureRegionCenter = center
+        if let center, CLLocationCoordinate2DIsValid(center) {
+            let region = CLCircularRegion(center: center, radius: Self.departureRegionRadius,
+                                          identifier: Self.departureRegionId)
+            region.notifyOnEntry = false
+            region.notifyOnExit = true
+            locationManager.startMonitoring(for: region)
+        }
+        // The safe-zone budget changed: rebalance on the next fix
+        if hadRegion != (center != nil) { bufferZoneCenter = nil }
+    }
+
+    /// Vehicle mode may start: no SOS / manual trip, enough battery, not paused
+    var canStartVehicleRide: Bool {
+        !ExploreMode.isActive && currentMode != .sos && currentMode != .lowBattery && !isRecordingTrip
+            && !isTrackingPaused && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && locationManager.authorizationStatus == .authorizedAlways
+    }
+
     private func configure(for newMode: LocationMode) {
         // Stop current tracking
         locationManager.stopUpdatingLocation()
+        // Only vehicle mode drives these two
+        locationManager.activityType = .other
+        locationManager.pausesLocationUpdatesAutomatically = false
+
+        if isVehicleRide && !isRecordingTrip && newMode != .sos && newMode != .lowBattery {
+            locationManager.activityType = .automotiveNavigation
+            locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            locationManager.distanceFilter = 20
+            // Lets iOS pause when the car stops (a strong "parked" hint); the
+            // significant-change service stays on to wake us after the pause
+            locationManager.pausesLocationUpdatesAutomatically = true
+            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.startMonitoringSignificantLocationChanges()
+            locationManager.startUpdatingLocation()
+            return
+        }
 
         if isRecordingTrip && newMode != .sos {
             locationManager.stopMonitoringSignificantLocationChanges()
@@ -318,7 +390,7 @@ final class AdaptiveLocationManager: NSObject {
     static let safeZoneRegionPrefix = "safezone:"
     static func regionIdentifier(for zone: SafeZone) -> String { safeZoneRegionPrefix + zone.id }
     static func isOwnRegion(_ identifier: String) -> Bool {
-        identifier.hasPrefix(safeZoneRegionPrefix) || identifier == "buffer_zone"
+        identifier.hasPrefix(safeZoneRegionPrefix) || identifier == "buffer_zone" || identifier == departureRegionId
     }
 
     private func isInAnySafeZone(location: CLLocation) -> Bool {
@@ -334,6 +406,11 @@ final class AdaptiveLocationManager: NSObject {
             let center = CLLocation(latitude: zone.latitude, longitude: zone.longitude)
             return location.distance(from: center) <= (zone.radius + config.safeZoneHysteresisMeters)
         }
+    }
+
+    /// The safe zone a point is in (automatic trips name visits after it)
+    func safeZone(at coordinate: CLLocationCoordinate2D) -> SafeZone? {
+        safeZoneContaining(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
     }
 
     private func safeZoneContaining(location: CLLocation) -> SafeZone? {
@@ -370,7 +447,9 @@ final class AdaptiveLocationManager: NSObject {
         }
 
         // Take the closest N zones
-        let toMonitor = Array(sorted.prefix(config.maxGeofenceRegions))
+        // An automatic-trips departure fence takes one of iOS's 20 regions
+        let budget = config.maxGeofenceRegions - (departureRegionCenter == nil ? 0 : 1)
+        let toMonitor = Array(sorted.prefix(max(0, budget)))
         let targetIds = Set(toMonitor.map { Self.regionIdentifier(for: $0) })
 
         // Remove our regions that are no longer needed (leave BLE beacon regions alone)
@@ -497,6 +576,10 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
 
+        if !isTrackingPaused, let onAnyFix {
+            for fix in locations where fix.horizontalAccuracy >= 0 { onAnyFix(fix) }
+        }
+
         // A recorded trip keeps every reasonably accurate fix (not paused)
         if isRecordingTrip, !isTrackingPaused {
             for fix in locations where fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= 65 {
@@ -538,6 +621,11 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         guard let circularRegion = region as? CLCircularRegion else { return }
 
+        if circularRegion.identifier == Self.departureRegionId {
+            onDepartureRegionExit?()
+            return
+        }
+
         // Buffer zone exit → rebalance geofences
         if circularRegion.identifier == "buffer_zone" {
             if let lastLocation = lastReportedLocation {
@@ -553,6 +641,14 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
                 if currentMode != .sos { switchMode(.unknown) }
             }
         }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        onVisit?(visit)
+    }
+
+    func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
+        onLocationUpdatesPaused?()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

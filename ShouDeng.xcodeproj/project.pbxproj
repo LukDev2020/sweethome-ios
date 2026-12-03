@@ -285,6 +285,12 @@
 		7A11C0DE0000000000000B11 /* NearbyAlertsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A11 /* NearbyAlertsService.swift */; };
 		7A11C0DE0000000000000B12 /* NearbyAlertsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A12 /* NearbyAlertsCard.swift */; };
 		7A11C0DE0000000000000B13 /* SimpleHomeParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A13 /* SimpleHomeParts.swift */; };
+		AD9E176A562380976534A0E9 /* AutoTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */; };
+		399A40630F6F5DB8CBF6B957 /* AutoTripDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */; };
+		A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */; };
+		18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */; };
+		7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */; };
+		E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -599,6 +605,12 @@
 		7A11C0DE0000000000000A11 /* NearbyAlertsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyAlertsService.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A12 /* NearbyAlertsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyAlertsCard.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A13 /* SimpleHomeParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimpleHomeParts.swift; sourceTree = "<group>"; };
+		964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTrip.swift; sourceTree = "<group>"; };
+		D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripDetection.swift; sourceTree = "<group>"; };
+		E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripStore.swift; sourceTree = "<group>"; };
+		0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripEngine.swift; sourceTree = "<group>"; };
+		30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+AutoTrips.swift"; sourceTree = "<group>"; };
+		25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripTests.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -815,6 +827,7 @@
 		453A812C9868CF67A27BCFBF /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */,
 				07B3F7BF74A7768DF6C5697C /* ClaimMaterialModels.swift */,
 				F6FB12D36F67ADB24BA2DDD5 /* CountryCode.swift */,
 				090ED02D65906AB2947D49C5 /* Events.swift */,
@@ -852,6 +865,9 @@
 		632F2EFA5DEF1367F909B2AB /* Location */ = {
 			isa = PBXGroup;
 			children = (
+				0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */,
+				E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */,
+				D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */,
 				A1B2C3D4E5F6A7B8C9D0E1F2 /* ReactiveLocationService.swift */,
 				AE1267A17B7842458F45DF8F /* LocationBatchUploader.swift */,
 				BB22CC3300002002 /* TripRecordingService.swift */,
@@ -1044,6 +1060,7 @@
 		B20E3F0D68214D5E2E1BC2CA /* ShouDengTests */ = {
 			isa = PBXGroup;
 			children = (
+				25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */,
 				19BF856E4785D6ABD573F691 /* AdaptiveLocationManagerTests.swift */,
 				C5D6E7F8A9B0C1D2E3F4A5B6 /* ReactiveLocationServiceTests.swift */,
 				B273093A701FBEED8E657124 /* APIClientTests.swift */,
@@ -1214,6 +1231,7 @@
 		F85AA194543681ADBA601D82 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */,
 				E9B16BBF77C02115152E9C88 /* AppCoordinator.swift */,
 				990C2267C46BBE90320E5BB2 /* AppCoordinator+RiderSettings.swift */,
 				8CC508DC45803980BB79A86B /* AppCoordinator+IdentitySignIn.swift */,
@@ -1448,6 +1466,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */,
+				18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */,
+				A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */,
+				399A40630F6F5DB8CBF6B957 /* AutoTripDetection.swift in Sources */,
+				AD9E176A562380976534A0E9 /* AutoTrip.swift in Sources */,
 				111B99E32356DA32B8CFB7BB /* DemoRolePickerView.swift in Sources */,
 				17ECF3A6FC58B3A276C95C92 /* DemoRootView.swift in Sources */,
 				20FAC7ED25D49535DDFDDC8B /* DemoOverlayView.swift in Sources */,
@@ -1650,6 +1673,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */,
 				86888C2702D39D17F8B69BB2 /* ExploreModeTests.swift in Sources */,
 				64F29A9239D7FEBD1E5E4B41 /* EmergencyNumbersTests.swift in Sources */,
 				8C6C2B5E24A918CFB87CF5F0 /* ExploreModeFixesTests.swift in Sources */,

@@ -6,6 +6,8 @@ import UIKit
 enum SafetyFeatures {
     static let fallDetection = false
     static let distressSound = false
+    /// 1.1: automatic trips, vehicle exits (下车点) and places stayed. false = no UI, engine never runs
+    static let autoTrips = true
 }
 
 // MARK: - "Are you OK?" after a detected fall, distress sound or voice command

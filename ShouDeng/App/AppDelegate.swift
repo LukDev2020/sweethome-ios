@@ -56,6 +56,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         // Register background tasks (must happen before didFinishLaunching returns)
         DeadManSwitchService.registerBGTask()
+        AppCoordinator.registerAutoTripBackgroundTask(appCoordinator)
         // A running dead-man countdown survives app kill: reconnect it (and fire
         // the SOS if it expired while the app was dead)
         DeadManSwitchService.shared.restoreIfNeeded()
@@ -87,6 +88,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             // No usable fix yet: still a sign of life, just without a position
             appCoordinator.heartbeatService.recordBeat(source: .significantLocation)
         }
+        // Relaunched by a location event (significant change, visit, departure fence):
+        // automatic trips catch up from the activity history
+        if launchOptions?[.location] != nil {
+            appCoordinator.autoTripsWake(.relaunch)
+        }
 
         return true
     }
@@ -103,6 +109,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         if case .loggedIn = appCoordinator.authState {
             appCoordinator.locationManager.start()
             appCoordinator.resumeSOSModeIfNeeded()
+            appCoordinator.startAutoTripsIfEnabled()
         }
         appCoordinator.deviceHealthMonitor.beginMonitoring()
     }
