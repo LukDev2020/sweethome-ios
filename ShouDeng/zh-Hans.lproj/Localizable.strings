@@ -3450,3 +3450,17 @@
 "report.day.noRides" = "这一天没有乘车记录。";
 "report.day.noPlaces" = "这一天没有停留地点记录。";
 "report.day.note" = "根据手机的运动和位置自动识别，无法区分司机和乘客。≈ 表示位置为大致位置。";
+
+/* Drop-off card & ride route (1.1 redesign) */
+"autotrip.card.gotOutAgo" = "下车 · %@";
+"autotrip.card.parkedAgo" = "已停车 · %@";
+"autotrip.card.personGotOut" = "%1$@ 下车 · %2$@";
+"autotrip.card.personParked" = "%1$@ 已停车 · %2$@";
+"autotrip.card.justNow" = "刚刚";
+"autotrip.card.fromYou" = "离你 %@";
+"autotrip.card.walkMin" = "步行约 %d 分钟";
+"autotrip.card.walkBack" = "步行回去";
+"autotrip.card.within" = "误差约 %@";
+"trip.row.gotIn" = "上车";
+"trip.row.gotOutPlain" = "下车";
+"trip.detail.gotIn" = "上车 %@";

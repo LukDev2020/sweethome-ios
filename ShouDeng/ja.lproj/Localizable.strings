@@ -3450,3 +3450,17 @@
 "report.day.noRides" = "この日の乗車記録はありません。";
 "report.day.noPlaces" = "この日の滞在記録はありません。";
 "report.day.note" = "スマートフォンの動きと位置から自動判定しています。運転者と同乗者は区別できません。≈ はおおよその場所です。";
+
+/* Drop-off card & ride route (1.1 redesign) */
+"autotrip.card.gotOutAgo" = "降車 · %@";
+"autotrip.card.parkedAgo" = "駐車 · %@";
+"autotrip.card.personGotOut" = "%1$@ が降車 · %2$@";
+"autotrip.card.personParked" = "%1$@ が駐車 · %2$@";
+"autotrip.card.justNow" = "たった今";
+"autotrip.card.fromYou" = "現在地から %@";
+"autotrip.card.walkMin" = "徒歩約 %d 分";
+"autotrip.card.walkBack" = "歩いて戻る";
+"autotrip.card.within" = "誤差 約%@";
+"trip.row.gotIn" = "乗車";
+"trip.row.gotOutPlain" = "降車";
+"trip.detail.gotIn" = "%@ 乗車";

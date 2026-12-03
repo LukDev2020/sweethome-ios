@@ -255,6 +255,10 @@ struct ProtectedHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
                 }
+                // Automatic trips: where I last got out of a vehicle — right under the map
+                if SafetyFeatures.autoTrips {
+                    LastVehicleExitCard(engine: coordinator.autoTripEngine)
+                }
                 // Disasters, traffic, crime around me (distance chips, up to five)
                 NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
                     .padding(.horizontal, 16)
@@ -262,10 +266,6 @@ struct ProtectedHomeView: View {
                 tripRecordingSection
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
-                // Automatic trips: where I last got out of a vehicle
-                if SafetyFeatures.autoTrips {
-                    LastVehicleExitCard(engine: coordinator.autoTripEngine)
-                }
                 sendLocationButton
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
@@ -365,12 +365,12 @@ struct ProtectedHomeView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 6)
                     }
-                    NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
                     if SafetyFeatures.autoTrips {
                         LastVehicleExitCard(engine: coordinator.autoTripEngine)
                     }
+                    NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                     sendLocationButton
                         .padding(.horizontal, 16)
                         .padding(.top, 6)

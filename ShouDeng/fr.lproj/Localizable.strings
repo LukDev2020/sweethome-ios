@@ -3450,3 +3450,17 @@
 "report.day.noRides" = "Aucun trajet ce jour-là.";
 "report.day.noPlaces" = "Aucun lieu ce jour-là.";
 "report.day.note" = "Détecté automatiquement d’après les mouvements et la position du téléphone ; conducteur et passager ne sont pas distingués. ≈ signale un lieu approximatif.";
+
+/* Drop-off card & ride route (1.1 redesign) */
+"autotrip.card.gotOutAgo" = "Descendu · %@";
+"autotrip.card.parkedAgo" = "Garé · %@";
+"autotrip.card.personGotOut" = "Descente de %1$@ · %2$@";
+"autotrip.card.personParked" = "Stationnement de %1$@ · %2$@";
+"autotrip.card.justNow" = "à l’instant";
+"autotrip.card.fromYou" = "à %@ de vous";
+"autotrip.card.walkMin" = "environ %d min à pied";
+"autotrip.card.walkBack" = "Y retourner à pied";
+"autotrip.card.within" = "à %@ près environ";
+"trip.row.gotIn" = "Monté";
+"trip.row.gotOutPlain" = "Descendu";
+"trip.detail.gotIn" = "Monté %@";

@@ -924,3 +924,64 @@ final class DemoAutoTripsTests: XCTestCase {
                                              me: DemoDataset.momId, language: .english))
     }
 }
+
+// MARK: - Drop-off card & ride route (redesign)
+
+final class DropOffCardTests: XCTestCase {
+    func testPrimaryActionWalkBackOnlyForMyOwnNearbyWellPlacedExit() {
+        typealias C = VehicleExitCardContent
+        XCTAssertEqual(C.primaryAction(isMine: true, precision: .precise, metersAway: 300), .walkBack)
+        XCTAssertEqual(C.primaryAction(isMine: true, precision: .approximate, metersAway: 1_999), .walkBack)
+        // Too far to walk, or we don't know where the phone is
+        XCTAssertEqual(C.primaryAction(isMine: true, precision: .precise, metersAway: 2_500), .directions)
+        XCTAssertEqual(C.primaryAction(isMine: true, precision: .precise, metersAway: nil), .directions)
+        // A guardian picks someone up: always directions
+        XCTAssertEqual(C.primaryAction(isMine: false, precision: .precise, metersAway: 100), .directions)
+        // A rough fix never pretends to be precise
+        XCTAssertEqual(C.primaryAction(isMine: true, precision: .coarse, metersAway: 100), .showMap)
+        XCTAssertEqual(C.primaryAction(isMine: false, precision: .coarse, metersAway: nil), .showMap)
+    }
+
+    func testWalkMinutesAddsStreetDetourAndNeverZero() {
+        XCTAssertEqual(AutoTripFormat.walkMinutes(0), 1)
+        XCTAssertEqual(AutoTripFormat.walkMinutes(300), 5)      // 300 m × 1.25 / 80 m/min = 4.7
+        XCTAssertEqual(AutoTripFormat.walkMinutes(1_600), 25)
+    }
+
+    func testAgoSaysJustNowUnderAMinute() {
+        let now = Date()
+        XCTAssertEqual(AutoTripFormat.ago(now.addingTimeInterval(-20), now: now),
+                       LanguageManager.shared.localized("autotrip.card.justNow"))
+        XCTAssertNotEqual(AutoTripFormat.ago(now.addingTimeInterval(-12 * 60), now: now),
+                          LanguageManager.shared.localized("autotrip.card.justNow"))
+    }
+
+    func testTripDatesParseWithAndWithoutFractionalSeconds() {
+        XCTAssertNotNil(TripDates.parse("2026-12-03T10:11:00Z"))
+        XCTAssertNotNil(TripDates.parse("2026-12-03T10:11:00.123Z"))
+        XCTAssertNil(TripDates.parse("yesterday"))
+        XCTAssertNil(TripDates.parse(nil))
+    }
+
+    func testRideDurationShowsMinutesAndHours() {
+        XCTAssertTrue(TripDates.duration(18 * 60).contains("18"))
+        let long = TripDates.duration(65 * 60)
+        XCTAssertTrue(long.contains("1") && long.contains("5"), long)
+        XCTAssertFalse(TripDates.duration(10).isEmpty)          // under a minute still says 1
+    }
+
+    func testNewStringsExistInEveryLanguage() throws {
+        let keys = ["autotrip.card.gotOutAgo", "autotrip.card.parkedAgo", "autotrip.card.personGotOut",
+                    "autotrip.card.personParked", "autotrip.card.justNow", "autotrip.card.fromYou",
+                    "autotrip.card.walkMin", "autotrip.card.walkBack", "autotrip.card.within",
+                    "trip.row.gotIn", "trip.row.gotOutPlain", "trip.detail.gotIn"]
+        for lang in ["en", "zh-Hans", "zh-Hant", "fr", "ja"] {
+            let path = try XCTUnwrap(Bundle(for: AppCoordinator.self).path(forResource: lang, ofType: "lproj"), lang)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            for key in keys {
+                let value = bundle.localizedString(forKey: key, value: "␀", table: nil)
+                XCTAssertNotEqual(value, "␀", "\(lang): \(key) missing")
+            }
+        }
+    }
+}

@@ -33,6 +33,15 @@ struct TripHistoryView: View {
         }
     }
 
+    /// Newest day first; trips without a parsable start go under today
+    private var tripDays: [(day: Date, trips: [TripSummary])] {
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: shownTrips) { cal.startOfDay(for: TripDates.parse($0.startTime) ?? Date()) }
+        return grouped.keys.sorted(by: >).map { day in
+            (day, grouped[day]!.sorted { (TripDates.parse($0.startTime) ?? .distantPast) > (TripDates.parse($1.startTime) ?? .distantPast) })
+        }
+    }
+
     private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
@@ -67,15 +76,27 @@ struct TripHistoryView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List(shownTrips) { trip in
-                        NavigationLink {
-                            TripDetailView(tripId: trip.id, personName: targetUserName)
-                                .environmentObject(coordinator)
-                        } label: {
-                            tripRow(trip)
+                    List {
+                        ForEach(tripDays, id: \.day) { group in
+                            Section {
+                                ForEach(group.trips) { trip in
+                                    NavigationLink {
+                                        TripDetailView(tripId: trip.id, personName: targetUserName)
+                                            .environmentObject(coordinator)
+                                    } label: {
+                                        if trip.isAuto { RideRouteRow(trip: trip) } else { tripRow(trip) }
+                                    }
+                                    .accessibilityIdentifier(trip.isAuto ? "trip.row.auto" : "trip.row.manual")
+                                }
+                            } header: {
+                                Text(AutoTripFormat.day(group.day))
+                                    .font(.scaled(size: 15, weight: .bold))
+                                    .foregroundStyle(Color.appInk)
+                                    .textCase(nil)
+                            }
                         }
                     }
-                    .listStyle(.plain)
+                    .listStyle(.insetGrouped)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -193,9 +214,7 @@ struct TripHistoryView: View {
 
     private func formatDate(_ isoString: String?) -> String {
         guard let isoString else { return "—" }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = formatter.date(from: isoString) ?? ISO8601DateFormatter().date(from: isoString) else { return isoString }
+        guard let date = TripDates.parse(isoString) else { return isoString }
         let df = DateFormatter()
         df.locale = Locale(identifier: lang.current.rawValue)
         df.setLocalizedDateFormatFromTemplate("MMMd HH:mm")
@@ -230,6 +249,135 @@ struct TripHistoryView: View {
             await MainActor.run {
                 errorMessage = error.localizedDescription
                 isLoading = false
+            }
+        }
+    }
+}
+
+/// ISO dates from the server, with or without fractional seconds
+enum TripDates {
+    static func parse(_ iso: String?) -> Date? {
+        guard let iso else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
+    static func distance(_ meters: Double) -> String {
+        meters >= 1000 ? String(format: "%.1f km", meters / 1000) : String(format: "%.0f m", meters)
+    }
+
+    /// "18 min" / "18分钟" / "1 h 5 min", in the app's language
+    static func duration(_ seconds: Double) -> String {
+        let f = DateComponentsFormatter()
+        f.unitsStyle = .short
+        f.allowedUnits = seconds >= 3600 ? [.hour, .minute] : [.minute]
+        var cal = Calendar.current
+        cal.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        f.calendar = cal
+        return f.string(from: max(seconds, 60)) ?? ""
+    }
+}
+
+/// An automatic ride as a route: got in (green) — the ride — got out (the drop-off pin)
+struct RideRouteRow: View {
+    let trip: TripSummary
+    @ObservedObject private var lang = LanguageManager.shared
+
+    private var start: Date? { TripDates.parse(trip.startTime) }
+    private var end: Date? { trip.exit?.time ?? TripDates.parse(trip.endTime) }
+
+    private var startName: String? { trip.start.flatMap { $0.placeName ?? $0.address } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Got in — the line runs on under the start's name
+            row(leading: VStack(spacing: 0) {
+                Circle()
+                    .fill(SettingsTint.safe)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                    .padding(.top, 4)
+                dashes
+            }) {
+                stop(time: start, title: lang.localized("trip.row.gotIn"), place: startName, strong: false)
+                    .padding(.bottom, 8)
+            }
+            // The ride
+            row(leading: dashes) {
+                HStack(spacing: 6) {
+                    Image(systemName: "car.side.fill").font(.system(size: 11, weight: .semibold))
+                    Text("\(TripDates.duration(trip.durationSeconds)) · \(TripDates.distance(trip.totalDistanceMeters))")
+                        .font(.scaled(size: 12, weight: .medium).monospacedDigit())
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.secondary.opacity(0.1), in: Capsule())
+                .padding(.bottom, 8)
+            }
+            // Got out — the drop-off pin on the same line as its time
+            row(leading: VStack(spacing: 0) { endMarker; Spacer(minLength: 0) }) {
+                if let exit = trip.exit {
+                    stop(time: exit.time, title: lang.localized(exit.parked ? "autotrip.card.parked" : "trip.row.gotOutPlain"),
+                         place: AutoTripFormat.place(exit), strong: true)
+                } else {
+                    stop(time: end, title: lang.localized("trip.detail.end"), place: nil, strong: true)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row<L: View, C: View>(leading: L, @ViewBuilder content: () -> C) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            leading.frame(width: 26)
+            content()
+            Spacer(minLength: 0)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var dashes: some View {
+        Rectangle()
+            .fill(DropOffPin.tint.opacity(0.45))
+            .frame(width: 3)
+            .frame(maxHeight: .infinity)
+            .mask(VStack(spacing: 3) { ForEach(0..<12, id: \.self) { _ in Rectangle().frame(height: 4) } }
+                .frame(maxHeight: .infinity, alignment: .top))
+            .clipped()
+    }
+
+    private var endMarker: some View {
+        ZStack {
+            Circle().fill(DropOffPin.tint)
+            if trip.exit?.parked == true {
+                Text("P").font(.system(size: 12, weight: .heavy, design: .rounded))
+            } else {
+                Image(systemName: "car.side.fill").font(.system(size: 10, weight: .bold))
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: 24, height: 24)
+        .overlay(Circle().stroke(Color.white, lineWidth: 2))
+    }
+
+    private func stop(time: Date?, title: String, place: String?, strong: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(time.map(AutoTripFormat.time) ?? "—")
+                    .font(.scaled(size: strong ? 15 : 14, weight: strong ? .bold : .semibold).monospacedDigit())
+                    .foregroundStyle(Color.appInk)
+                Text(title)
+                    .font(.scaled(size: 13, weight: .semibold))
+                    .foregroundStyle(strong ? DropOffPin.tint : .secondary)
+            }
+            if let place {
+                Text(place)
+                    .font(.scaled(size: strong ? 15 : 13, weight: strong ? .semibold : .regular))
+                    .foregroundStyle(strong ? Color.appInk : .secondary)
+                    .lineLimit(2)
             }
         }
     }

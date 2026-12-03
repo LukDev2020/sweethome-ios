@@ -168,4 +168,68 @@ struct AutoTripSimulationView: View {
         }
     }
 }
+
+// MARK: - `-dropoff-gallery`: every drop-off state with sample data
+
+struct DropOffGallery: View {
+    // Toronto: Union Station area
+    private let here = CLLocationCoordinate2D(latitude: 43.6452, longitude: -79.3806)
+
+    private func exit(_ minutesAgo: Double, lat: Double = 43.6475, lng: Double = -79.3830,
+                      precision: ExitPrecision = .precise, accuracy: Double = 12, parked: Bool = false,
+                      own: Bool = false, name: String? = "311 Bay St") -> VehicleExit {
+        VehicleExit(tripId: UUID().uuidString, latitude: lat, longitude: lng, accuracy: accuracy,
+                    time: Date().addingTimeInterval(-minutesAgo * 60), precision: precision, confidence: .high,
+                    address: name, placeName: nil, parked: parked, likelyOwnVehicle: own)
+    }
+
+    private func ride(_ hoursAgo: Double, minutes: Double, km: Double, exit: VehicleExit, from: String?) -> TripSummary {
+        let iso = ISO8601DateFormatter()
+        let start = Date().addingTimeInterval(-hoursAgo * 3600)
+        return TripSummary(id: UUID().uuidString, userId: "me", status: "completed",
+                           startTime: iso.string(from: start), endTime: iso.string(from: start.addingTimeInterval(minutes * 60)),
+                           totalDistanceMeters: km * 1000, pointCount: 40, durationSeconds: minutes * 60,
+                           primaryTransportMode: "driving", source: "auto", exit: exit,
+                           start: from.map { RideEndpoint(latitude: 43.70, longitude: -79.40, accuracy: 10, address: $0) })
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                label("Home · fresh, walkable")
+                VehicleExitCardContent(exit: exit(4, own: true), onParked: { _ in }, onTrips: {}, style: .card, here: here)
+                    .modifier(DropOffCardFrame())
+                label("Home · parked, 3 h ago")
+                VehicleExitCardContent(exit: exit(180, parked: true), onParked: { _ in }, onTrips: {}, style: .card, here: here)
+                    .modifier(DropOffCardFrame())
+                label("Home · rough fix")
+                VehicleExitCardContent(exit: exit(25, precision: .coarse, accuracy: 350, name: "Front St W"),
+                                       onParked: { _ in }, onTrips: {}, style: .card, here: here)
+                    .modifier(DropOffCardFrame())
+                label("Guardian")
+                VehicleExitCardContent(exit: exit(12, lat: 43.6629, lng: -79.3957, name: "Queen's Park"),
+                                       style: .card, here: here, personName: "Mom")
+                    .modifier(DropOffCardFrame())
+                label("Rides list")
+                VStack(spacing: 0) {
+                    RideRouteRow(trip: ride(1, minutes: 23, km: 12.4, exit: exit(37), from: "Home"))
+                    Divider()
+                    RideRouteRow(trip: ride(5, minutes: 9, km: 3.1, exit: exit(290, parked: true, name: "Eaton Centre P2"), from: nil))
+                }
+                .padding(.horizontal, 14)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                label("Ride detail card (on the map)")
+                VehicleExitCardContent(exit: exit(37), onParked: { _ in }, isLatest: false)
+                    .padding(14)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .padding(16)
+        }
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+
+    private func label(_ s: String) -> some View {
+        Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+    }
+}
 #endif

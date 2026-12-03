@@ -3450,3 +3450,17 @@
 "report.day.noRides" = "No rides recorded this day.";
 "report.day.noPlaces" = "No places recorded this day.";
 "report.day.note" = "Detected automatically from the phone’s motion and location; driver and passenger can’t be told apart. ≈ marks an approximate place.";
+
+/* Drop-off card & ride route (1.1 redesign) */
+"autotrip.card.gotOutAgo" = "Got out · %@";
+"autotrip.card.parkedAgo" = "Parked · %@";
+"autotrip.card.personGotOut" = "%1$@ got out · %2$@";
+"autotrip.card.personParked" = "%1$@ parked · %2$@";
+"autotrip.card.justNow" = "just now";
+"autotrip.card.fromYou" = "%@ from you";
+"autotrip.card.walkMin" = "about %d min walk";
+"autotrip.card.walkBack" = "Walk back";
+"autotrip.card.within" = "within about %@";
+"trip.row.gotIn" = "Got in";
+"trip.row.gotOutPlain" = "Got out";
+"trip.detail.gotIn" = "Got in %@";

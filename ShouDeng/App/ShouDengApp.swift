@@ -37,6 +37,8 @@ struct ShouDengApp: App {
                 #if DEBUG
                 // `-la-gallery`: the lock-screen cards, all four states (see LockScreenCards.swift)
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-la-gallery") { LockScreenCardGallery() } }
+                // `-dropoff-gallery`: the drop-off card, rides list and detail card, every state
+                .overlay { if ProcessInfo.processInfo.arguments.contains("-dropoff-gallery") { DropOffGallery() } }
                 // `-rider-mock`: Rider mode design mock (see RiderModeMock.swift)
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-rider-mock") { RiderModeMock() } }
                 // `-lockscreen-shot protected|guardian`: a lock screen with the Live Activity card

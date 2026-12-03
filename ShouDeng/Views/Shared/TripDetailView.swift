@@ -112,30 +112,50 @@ struct TripDetailView: View {
                             style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
             }
 
-            // Start pin
+            // Start pin — an automatic ride says when they got in
             if let first = coordinates.first {
-                Annotation(lang.localized("trip.detail.start"), coordinate: first) {
-                    Circle()
-                        .fill(.green)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                if trip?.isAuto == true, let start = TripDates.parse(trip?.startTime) {
+                    Annotation("", coordinate: first, anchor: .bottom) {
+                        VStack(spacing: 3) {
+                            Text(String(format: lang.localized("trip.detail.gotIn"), AutoTripFormat.time(start)))
+                                .font(.scaled(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(SettingsTint.safe, in: Capsule())
+                                .fixedSize()
+                            Circle()
+                                .fill(SettingsTint.safe)
+                                .frame(width: 16, height: 16)
+                                .overlay(Circle().stroke(.white, lineWidth: 3))
+                                .shadow(radius: 2)
+                        }
+                    }
+                } else {
+                    Annotation(lang.localized("trip.detail.start"), coordinate: first) {
+                        Circle()
+                            .fill(.green)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                    }
                 }
             }
 
-            // Where the person got out (automatic rides)
+            // Where the person got out (automatic rides): the same pin as Home
             if let exit = trip?.exit {
-                Annotation(lang.localized("trip.detail.exit"), coordinate: exit.coordinate) {
-                    Image(systemName: exit.parked ? "parkingsign.circle.fill" : "car.side.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
-                        .background(SettingsTint.blue, in: Circle())
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                if exit.precision != .precise {
+                    MapCircle(center: exit.coordinate, radius: max(exit.accuracy, 40))
+                        .foregroundStyle(DropOffPin.tint.opacity(0.14))
+                        .stroke(DropOffPin.tint.opacity(0.5), lineWidth: 1.5)
                 }
+                Annotation("", coordinate: exit.coordinate, anchor: .bottom) {
+                    DropOffPin(parked: exit.parked, label: AutoTripFormat.exitTitle(exit, latest: false), size: 40)
+                }
+                .annotationTitles(.hidden)
             }
 
-            // Current position (scrubber)
-            if let last = coordinates.last, coordinates.count > 1 {
+            // Current position (scrubber); at the very end a ride shows its drop-off pin instead
+            if let last = coordinates.last, coordinates.count > 1, !(scrubberValue >= 1.0 && trip?.exit != nil) {
                 Annotation("", coordinate: last) {
                     Circle()
                         .fill(routeColor)
@@ -145,8 +165,8 @@ struct TripDetailView: View {
                 }
             }
 
-            // End pin (only when fully scrubbed)
-            if scrubberValue >= 1.0, let last = coordinates.last, coordinates.count > 1 {
+            // End pin (only when fully scrubbed; a ride's end is its drop-off pin)
+            if scrubberValue >= 1.0, trip?.exit == nil, let last = coordinates.last, coordinates.count > 1 {
                 Annotation(lang.localized("trip.detail.end"), coordinate: last) {
                     Image(systemName: "flag.fill")
                         .font(.system(size: 14))
