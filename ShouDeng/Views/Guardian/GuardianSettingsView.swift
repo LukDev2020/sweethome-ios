@@ -31,6 +31,7 @@ struct GuardianSettingsView: View {
     @State private var showMedicalCard = false
     @State private var showEmergencyText = false
     @State private var showConsulate = false
+    @State private var showAutoTrips = false
     @State private var showOrgDashboard = false
     @State private var showInsuranceReport = false
     @State private var showDuressCode = false
@@ -117,6 +118,17 @@ struct GuardianSettingsView: View {
             }
             .sheet(isPresented: $showEmergencyText) {
                 EmergencyTextCardView().environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showAutoTrips) {
+                NavigationStack {
+                    AutoTripSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button(langManager.localized("common.close")) { showAutoTrips = false }
+                            }
+                        }
+                }
+                .environmentObject(coordinator)
             }
             .sheet(isPresented: $showConsulate) {
                 ConsulateView().environmentObject(coordinator)
@@ -335,6 +347,17 @@ struct GuardianSettingsView: View {
                             title: langManager.localized("settings.safetyTools.emergencyCard"))
             }
             .buttonStyle(.settingsRow)
+            if SafetyFeatures.autoTrips {
+                SettingsDivider()
+                // My own phone: rides and where I got out (only me, unless someone watches me back)
+                Button { showAutoTrips = true } label: {
+                    SettingsRow(icon: "car.fill", tint: SettingsTint.blue,
+                                title: langManager.localized("autotrip.settings.mine"),
+                                value: langManager.localized(coordinator.autoTripEngine.settings.enabled ? "autotrip.settings.on" : "autotrip.settings.off"))
+                }
+                .buttonStyle(.settingsRow)
+                .accessibilityIdentifier("guardian.settings.autoTrips")
+            }
             SettingsDivider()
             Button { showConsulate = true } label: {
                 SettingsRow(icon: "building.columns.fill", tint: SettingsTint.blue,

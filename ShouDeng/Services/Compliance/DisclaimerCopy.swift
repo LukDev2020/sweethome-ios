@@ -178,6 +178,8 @@ enum DisclaimerCopy {
         case fallDetection
         case emergencyAudio
         case autoVoiceCall
+        /// 1.1: automatic trips, vehicle exits and places (its own consent sheet)
+        case autoTrips
 
         var id: String { rawValue }
         var version: String { "v1.1" }
@@ -194,6 +196,7 @@ enum DisclaimerCopy {
             case .fallDetection:  return "figure.fall"
             case .emergencyAudio: return "mic.badge.xmark"
             case .autoVoiceCall:  return "phone.arrow.up.right"
+            case .autoTrips:      return "car.side.fill"
             }
         }
 
@@ -213,7 +216,7 @@ enum DisclaimerCopy {
         /// Whether this disclosure uses "开启 | 暂不开启" buttons instead of single acknowledge
         var requiresOptIn: Bool {
             switch self {
-            case .location, .trajectory, .fallDetection, .emergencyAudio:
+            case .location, .trajectory, .fallDetection, .emergencyAudio, .autoTrips:
                 return true
             case .sos, .autoVoiceCall:
                 return false
@@ -222,7 +225,7 @@ enum DisclaimerCopy {
 
         /// Whether this is high-sensitivity and must be separately consented
         var isHighSensitivity: Bool {
-            self == .trajectory
+            self == .trajectory || self == .autoTrips
         }
 
         /// Consent log key for this disclosure
@@ -234,6 +237,7 @@ enum DisclaimerCopy {
             case .fallDetection:  return "consent.fall_detect"
             case .emergencyAudio: return "consent.audio"
             case .autoVoiceCall:  return "consent.voice_call"
+            case .autoTrips:      return "consent.auto_trips"
             }
         }
     }

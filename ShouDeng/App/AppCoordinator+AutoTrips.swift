@@ -81,7 +81,8 @@ extension AppCoordinator {
 
     /// The server copy wins (another phone, a reinstall)
     func refreshAutoTripSettings() async {
-        guard SafetyFeatures.autoTrips, case .loggedIn = authState else { return }
+        // The demo keeps the person's choice in its own defaults
+        guard SafetyFeatures.autoTrips, !isDemo, case .loggedIn = authState else { return }
         guard let server: AutoTripSettings = try? await apiClient.get("/v1/trip/auto/settings") else { return }
         await MainActor.run {
             server.save(to: defaults)
@@ -228,5 +229,59 @@ extension AppCoordinator {
         let request = BGAppRefreshTaskRequest(identifier: Self.autoTripCatchUpTaskId)
         request.earliestBeginDate = Date().addingTimeInterval(30 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+// MARK: - Day report (PDF / GPX)
+
+extension AppCoordinator {
+
+    enum DayExportFormat { case pdf, gpx }
+
+    /// One day's automatic rides, exits and places for someone (nil = me), as a file to share.
+    /// Guardians get only what the person shares with them (the server checks).
+    func exportAutoTripDay(_ day: Date, of userId: String?, personName: String, format: DayExportFormat) async -> URL? {
+        let cal = Calendar.current
+        let from = cal.startOfDay(for: day)
+        guard let to = cal.date(byAdding: .day, value: 1, to: from) else { return nil }
+        var path = "/v1/trip/list?source=auto"
+        if let userId { path += "&userId=\(userId)" }
+        let list: TripListResponse? = try? await apiClient.get(path)
+        let iso = ISO8601DateFormatter()
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func date(_ s: String?) -> Date? { s.flatMap { isoFrac.date(from: $0) ?? iso.date(from: $0) } }
+        let dayTrips = (list?.trips ?? []).filter { t in
+            guard let start = date(t.startTime) else { return false }
+            return start >= from && start < to
+        }.sorted { (date($0.startTime) ?? .distantPast) < (date($1.startTime) ?? .distantPast) }
+
+        var rides: [TripReportInput.DayRide] = []
+        for t in dayTrips {
+            let detail: TripDetailResponse? = try? await apiClient.get("/v1/trip/\(t.id)")
+            let start = date(t.startTime) ?? from
+            rides.append(.init(start: start, end: t.exit?.time ?? date(t.endTime) ?? start,
+                               distanceMeters: t.totalDistanceMeters, exit: t.exit, points: detail?.points ?? []))
+        }
+        let visits = (await fetchPlaceVisits(of: userId, from: from, to: to) ?? []).filter { !$0.hidden || userId == nil }
+
+        switch format {
+        case .gpx:
+            let name = LanguageManager.shared.localized("trip.gpx.ride")
+            let gpx = TripGPX.buildDay(rides: rides.map { ("\(name) \(AutoTripFormat.time($0.start))", $0.points, $0.exit) },
+                                       visits: visits)
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("rides-\(df.string(from: from)).gpx")
+            return (try? gpx.write(to: url, atomically: true, encoding: .utf8)) == nil ? nil : url
+        case .pdf:
+            var input = TripReportInput(personName: personName, points: rides.flatMap(\.points))
+            input.kind = .day
+            input.rides = rides
+            input.visits = visits
+            if userId != nil { input.exportedBy = currentUser?.displayName }
+            let data = await TripReportPDF.render(input)
+            return try? TripReportPDF.write(data, input: input)
+        }
     }
 }

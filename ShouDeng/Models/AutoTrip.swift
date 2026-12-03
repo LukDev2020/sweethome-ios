@@ -85,6 +85,34 @@ struct VehicleExit: Codable, Equatable, Identifiable {
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
     /// Name for the card / Apple Maps: place, else street address
     var displayName: String? { placeName ?? address }
+
+    init(tripId: String? = nil, latitude: Double, longitude: Double, accuracy: Double, time: Date,
+         precision: ExitPrecision, confidence: ExitConfidence, address: String? = nil,
+         placeName: String? = nil, parked: Bool = false, likelyOwnVehicle: Bool = false) {
+        self.tripId = tripId; self.latitude = latitude; self.longitude = longitude; self.accuracy = accuracy
+        self.time = time; self.precision = precision; self.confidence = confidence; self.address = address
+        self.placeName = placeName; self.parked = parked; self.likelyOwnVehicle = likelyOwnVehicle
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tripId, latitude, longitude, accuracy, time, precision, confidence, address, placeName, parked, likelyOwnVehicle
+    }
+
+    /// Lenient: older / partial copies miss the flags
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tripId = try c.decodeIfPresent(String.self, forKey: .tripId)
+        latitude = try c.decode(Double.self, forKey: .latitude)
+        longitude = try c.decode(Double.self, forKey: .longitude)
+        accuracy = try c.decodeIfPresent(Double.self, forKey: .accuracy) ?? 0
+        time = try c.decode(Date.self, forKey: .time)
+        precision = (try? c.decodeIfPresent(ExitPrecision.self, forKey: .precision)) ?? .approximate
+        confidence = (try? c.decodeIfPresent(ExitConfidence.self, forKey: .confidence)) ?? .high
+        address = try c.decodeIfPresent(String.self, forKey: .address)
+        placeName = try c.decodeIfPresent(String.self, forKey: .placeName)
+        parked = try c.decodeIfPresent(Bool.self, forKey: .parked) ?? false
+        likelyOwnVehicle = try c.decodeIfPresent(Bool.self, forKey: .likelyOwnVehicle) ?? false
+    }
 }
 
 struct LastExitResponse: Codable {
@@ -115,6 +143,32 @@ struct PlaceVisit: Codable, Identifiable, Equatable {
 
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
     var duration: TimeInterval? { departureTime.map { $0.timeIntervalSince(arrivalTime) } }
+    var displayName: String? { placeName ?? address }
+
+    init(id: String, arrivalTime: Date, departureTime: Date? = nil, latitude: Double, longitude: Double,
+         accuracy: Double, placeName: String? = nil, address: String? = nil, safeZoneId: String? = nil, hidden: Bool = false) {
+        self.id = id; self.arrivalTime = arrivalTime; self.departureTime = departureTime
+        self.latitude = latitude; self.longitude = longitude; self.accuracy = accuracy
+        self.placeName = placeName; self.address = address; self.safeZoneId = safeZoneId; self.hidden = hidden
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, arrivalTime, departureTime, latitude, longitude, accuracy, placeName, address, safeZoneId, hidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        arrivalTime = try c.decode(Date.self, forKey: .arrivalTime)
+        departureTime = try c.decodeIfPresent(Date.self, forKey: .departureTime)
+        latitude = try c.decode(Double.self, forKey: .latitude)
+        longitude = try c.decode(Double.self, forKey: .longitude)
+        accuracy = try c.decodeIfPresent(Double.self, forKey: .accuracy) ?? 0
+        placeName = try c.decodeIfPresent(String.self, forKey: .placeName)
+        address = try c.decodeIfPresent(String.self, forKey: .address)
+        safeZoneId = try c.decodeIfPresent(String.self, forKey: .safeZoneId)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+    }
 }
 
 struct PlaceVisitsResponse: Codable {

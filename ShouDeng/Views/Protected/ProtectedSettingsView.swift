@@ -221,6 +221,10 @@ struct ProtectedSettingsView: View {
                             footer: langManager.localized("protected.settings.checkIn.overdueHint")) {
                 CheckInSettingsPanel()
             }
+            // Automatic trips, where I got out, places (only the person turns it on)
+            if SafetyFeatures.autoTrips {
+                AutoTripSettingsSection()
+            }
             toolsSection
             familySection
             WatchBackPanel(framed: false)

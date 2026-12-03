@@ -11,12 +11,19 @@ struct TripDetailView: View {
 
     @State private var trip: TripSummary?
     @State private var points: [TripPoint] = []
+    @State private var segments: [TripRecord.TripSegment] = []
     @State private var isLoading = true
     @State private var position: MapCameraPosition = .automatic
     @State private var scrubberValue: Double = 1.0
     @State private var showExportSheet = false
     @State private var exportingPDF = false
     @State private var didFit = false
+    @State private var showDeleteConfirm = false
+    /// The person's own trip (they can mark the exit, delete the trip)
+    private var isMine: Bool {
+        guard let trip else { return false }
+        return trip.userId == (coordinator.authManager.currentUserId ?? coordinator.currentUser?.id)
+    }
 
     /// A trip still being recorded is reloaded this often (guardians watch it grow)
     static let livePollSeconds: UInt64 = 15
@@ -65,6 +72,25 @@ struct TripDetailView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            if isMine, !isLive {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .destructive) { showDeleteConfirm = true } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel(lang.localized("trip.detail.delete"))
+                    .accessibilityIdentifier("trip.delete")
+                }
+            }
+        }
+        .confirmationDialog(lang.localized("trip.detail.delete"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button(lang.localized("trip.detail.delete"), role: .destructive) {
+                Task {
+                    if await coordinator.deleteTrip(tripId) { dismiss() }
+                }
+            }
+            Button(lang.localized("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(lang.localized("trip.detail.delete.confirm"))
         }
         .task {
             await loadTrip()
@@ -92,6 +118,18 @@ struct TripDetailView: View {
                     Circle()
                         .fill(.green)
                         .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                }
+            }
+
+            // Where the person got out (automatic rides)
+            if let exit = trip?.exit {
+                Annotation(lang.localized("trip.detail.exit"), coordinate: exit.coordinate) {
+                    Image(systemName: exit.parked ? "parkingsign.circle.fill" : "car.side.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(SettingsTint.blue, in: Circle())
                         .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
@@ -125,7 +163,14 @@ struct TripDetailView: View {
             Spacer()
 
             VStack(spacing: 10) {
-                if let last = coordinates.last {
+                if let exit = trip?.exit {
+                    VehicleExitCardContent(exit: exit, onParked: isMine ? { parked in
+                        Task {
+                            await coordinator.setExitParked(exit, parked: parked)
+                            await loadTrip()
+                        }
+                    } : nil, isLatest: false)
+                } else if let last = coordinates.last {
                     OpenInAppleMapsButton(coordinate: last, name: lang.localized("trip.detail.end"))
                 }
 
@@ -248,6 +293,7 @@ struct TripDetailView: View {
             await MainActor.run {
                 trip = response.trip
                 points = response.points
+                segments = response.segments
                 isLoading = false
 
                 // Fit map to route — once: a live reload must not undo the person's panning
@@ -284,30 +330,23 @@ struct TripDetailView: View {
     private func exportPDF() async {
         exportingPDF = true
         defer { exportingPDF = false }
-        let input = TripReportInput(personName: personName ?? coordinator.currentUser?.displayName ?? "",
+        var input = TripReportInput(personName: personName ?? coordinator.currentUser?.displayName ?? "",
                                     points: points, inProgress: isLive)
+        input.exit = trip?.exit
+        input.start = trip?.start
+        input.segments = segments
+        if !isMine { input.exportedBy = coordinator.currentUser?.displayName }
         let data = await TripReportPDF.render(input)
         guard let url = try? TripReportPDF.write(data, input: input) else { return }
         TripReportShare.present(url)
     }
 
     private func exportGPX() {
-        var gpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        gpx += "<gpx version=\"1.1\" creator=\"Beaconify\">\n"
-        gpx += "  <trk>\n    <name>Trip</name>\n    <trkseg>\n"
-
-        let df = ISO8601DateFormatter()
-        for p in points {
-            gpx += "      <trkpt lat=\"\(p.latitude)\" lon=\"\(p.longitude)\">\n"
-            if let alt = p.altitude { gpx += "        <ele>\(alt)</ele>\n" }
-            gpx += "        <time>\(df.string(from: p.timestamp))</time>\n"
-            if let spd = p.speed { gpx += "        <speed>\(spd)</speed>\n" }
-            gpx += "      </trkpt>\n"
-        }
-        gpx += "    </trkseg>\n  </trk>\n</gpx>"
+        let gpx = TripGPX.build(name: trip?.isAuto == true ? lang.localized("trip.gpx.ride") : "Trip",
+                                points: points, auto: trip?.isAuto == true, exit: trip?.exit, visits: [])
 
         // Share via UIActivityViewController
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("trip.gpx")
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(trip?.isAuto == true ? "ride.gpx" : "trip.gpx")
         try? gpx.write(to: tempURL, atomically: true, encoding: .utf8)
 
         // Present from the top-most controller: this screen is itself inside a

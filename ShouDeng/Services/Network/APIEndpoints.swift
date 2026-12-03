@@ -46,6 +46,8 @@ struct SOSTriggerRequest: Codable {
     /// this SOS on the server (never to a newer one).
     var clientSOSId: String? = nil
     var clientTriggeredAt: Date? = nil
+    /// Automatic trips: where the person last got out (shared with guardians, within 12 h)
+    var lastVehicleExit: SOSVehicleExit? = nil
 }
 
 /// Server read model of an SOS (GET /v1/sos/active, /v1/guardian/sos/active,
@@ -79,6 +81,8 @@ struct SOSStatus: Codable, Equatable {
     var trail: [SOSTrailPoint]? = nil
     /// Where the person said they are heading
     var route: SOSSharedRoute? = nil
+    /// Automatic trips: where they last got out of a vehicle (absent when not shared)
+    var lastVehicleExit: VehicleExit? = nil
     /// Rider crews: crew mates alerted, and who answered ("I'm going")
     var crewNotified: Int? = nil
     var crewResponses: [CrewResponseEntry]? = nil

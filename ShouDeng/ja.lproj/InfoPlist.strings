@@ -2,13 +2,13 @@ CFBundleDisplayName = "Beaconify";
 CFBundleName = "Beaconify";
 
 /* Location — Always */
-NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconifyは、緊急時にご家族があなたに駆けつけられるよう、あなたが選んだご家族と位置情報を共有します。位置情報は安全エリアの通知にも使用されます。共有はアプリ内の同意画面で同意した後にのみ開始されます。";
+NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconifyは、緊急時にご家族があなたに駆けつけられるよう、あなたが選んだご家族と位置情報を共有します。位置情報は安全エリアの通知にも使用し、自動移動記録をオンにした場合は乗車ルート、降りた場所、滞在した場所の記録にも使用します。共有はアプリ内の同意画面で同意した後にのみ開始されます。";
 
 /* Location — When In Use */
 NSLocationWhenInUseUsageDescription = "Beaconifyは、地図上に現在地を表示するため、またSOSの発信中にあなたが選んだご家族へ現在地を送信するために位置情報を使用します。アプリ内で同意した後にのみ使用されます。";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Beaconifyはモーションセンサーで徒歩・自転車・車を見分け、移動をより正確に、電池を節約して記録します。";
+NSMotionUsageDescription = "Beaconifyはモーションセンサーで徒歩・自転車・乗車を見分け、移動（オンにした場合は降りた場所も）をより正確に、電池を節約して記録します。";
 
 /* Face ID */
 NSFaceIDUsageDescription = "Beaconifyは、本人確認を行い、ご家族の安全に関するデータへのアクセスを保護するためにFace IDを使用します。";

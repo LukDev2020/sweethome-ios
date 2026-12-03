@@ -372,6 +372,8 @@ const SAME_IN_FR = new Set([
   "tut.sample.mobile", "tut.medical.allergy",
   // Nearby alerts / home switch: "%d km", "Tsunami", "Simple" are French too
   "nearby.km", "nearby.kind.tsunami", "homeStyle.short.simple",
+  // Automatic trips (1.1): "Date" is French too
+  "report.day.date",
   // Apple's name for it in French too
   "lsc.island.section",
   "fakecall.screen.mobile",   // iOS calls it "mobile" in French too

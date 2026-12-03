@@ -79,6 +79,14 @@ struct ShouDengApp: App {
                             .environmentObject(appDelegate.appCoordinator)
                     }
                 }
+                // `-autoTripSim`: automatic trips with a scripted ride, on this phone only
+                // (nothing sent) — see AutoTripSimulation.swift
+                .overlay {
+                    if ProcessInfo.processInfo.arguments.contains("-autoTripSim") {
+                        AutoTripSimulationView()
+                            .environmentObject(appDelegate.appCoordinator)
+                    }
+                }
                 #endif
                 .preferredColorScheme(colorScheme)
                 // Firebase phone-auth reCAPTCHA callback + shoudeng:// deep links

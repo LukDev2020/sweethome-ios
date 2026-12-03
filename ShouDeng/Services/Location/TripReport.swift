@@ -222,6 +222,111 @@ struct TripReportInput {
     /// Still being recorded (live track export)
     var inProgress: Bool = false
     var generatedAt: Date = Date()
+
+    // Automatic rides (1.1)
+    enum Kind { case trip, day }
+    var kind: Kind = .trip
+    var start: RideEndpoint?
+    var exit: VehicleExit?
+    var segments: [TripRecord.TripSegment] = []
+    /// Places stayed (day report)
+    var visits: [PlaceVisit] = []
+    /// The day report's rides
+    var rides: [DayRide] = []
+    /// A guardian exported someone else's data: named in the footer
+    var exportedBy: String?
+
+    struct DayRide {
+        let start: Date
+        let end: Date
+        let distanceMeters: Double
+        let exit: VehicleExit?
+        let points: [TripPoint]
+    }
+
+    /// Pins on the map: exits and places
+    var markers: [ReportMarker] {
+        var m: [ReportMarker] = []
+        if let exit { m.append(ReportMarker(coordinate: exit.coordinate, kind: exit.parked ? .parked : .exit)) }
+        for r in rides { if let e = r.exit { m.append(ReportMarker(coordinate: e.coordinate, kind: e.parked ? .parked : .exit)) } }
+        for v in visits where !v.hidden { m.append(ReportMarker(coordinate: v.coordinate, kind: .place)) }
+        return m
+    }
+}
+
+struct ReportMarker {
+    enum Kind { case exit, parked, place }
+    let coordinate: CLLocationCoordinate2D
+    let kind: Kind
+}
+
+// MARK: - GPX (trip detail, day export)
+
+enum TripGPX {
+    static func escape(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static let iso = ISO8601DateFormatter()
+
+    /// One trip: waypoints (where the person got out, places) first, as GPX 1.1 orders them
+    static func build(name: String, points: [TripPoint], auto: Bool, exit: VehicleExit?, visits: [PlaceVisit]) -> String {
+        buildDay(rides: [(name, points, exit)], auto: auto, visits: visits)
+    }
+
+    static func buildDay(rides: [(name: String, points: [TripPoint], exit: VehicleExit?)], auto: Bool = true,
+                         visits: [PlaceVisit]) -> String {
+        let L = LanguageManager.shared
+        var gpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        gpx += "<gpx version=\"1.1\" creator=\"Beaconify\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
+        for ride in rides {
+            guard let e = ride.exit else { continue }
+            let title = String(format: L.localized("trip.row.gotOut"), AutoTripFormat.time(e.time))
+            gpx += "  <wpt lat=\"\(e.latitude)\" lon=\"\(e.longitude)\">\n"
+            gpx += "    <time>\(iso.string(from: e.time))</time>\n"
+            gpx += "    <name>\(escape(title))</name>\n"
+            if let d = e.displayName { gpx += "    <desc>\(escape(d))</desc>\n" }
+            gpx += "    <type>\(e.parked ? "parked" : "vehicle_exit")</type>\n  </wpt>\n"
+        }
+        for v in visits where !v.hidden {
+            gpx += "  <wpt lat=\"\(v.latitude)\" lon=\"\(v.longitude)\">\n"
+            gpx += "    <time>\(iso.string(from: v.arrivalTime))</time>\n"
+            gpx += "    <name>\(escape(v.displayName ?? L.localized("autotrip.places.unnamed")))</name>\n"
+            gpx += "    <desc>\(escape(AutoTripFormat.range(v)))</desc>\n"
+            gpx += "    <type>visit</type>\n  </wpt>\n"
+        }
+        for ride in rides {
+            gpx += "  <trk>\n    <name>\(escape(ride.name))</name>\n"
+            if auto { gpx += "    <type>automotive</type>\n" }
+            // The ride and the walk after it are separate segments
+            let groups = segmentsByMode(ride.points)
+            for group in groups {
+                gpx += "    <trkseg>\n"
+                for p in group {
+                    gpx += "      <trkpt lat=\"\(p.latitude)\" lon=\"\(p.longitude)\">\n"
+                    if let alt = p.altitude { gpx += "        <ele>\(alt)</ele>\n" }
+                    gpx += "        <time>\(iso.string(from: p.timestamp))</time>\n"
+                    if let spd = p.speed { gpx += "        <extensions><speed>\(spd)</speed></extensions>\n" }
+                    gpx += "      </trkpt>\n"
+                }
+                gpx += "    </trkseg>\n"
+            }
+            gpx += "  </trk>\n"
+        }
+        gpx += "</gpx>\n"
+        return gpx
+    }
+
+    static func segmentsByMode(_ points: [TripPoint]) -> [[TripPoint]] {
+        var groups: [[TripPoint]] = []
+        var mode: String??
+        for p in points {
+            if mode == nil || mode! != p.activityType { groups.append([]); mode = .some(p.activityType) }
+            groups[groups.count - 1].append(p)
+        }
+        return groups
+    }
 }
 
 enum TripReportPDF {
@@ -239,20 +344,23 @@ enum TripReportPDF {
     /// to a plain drawing of the line when the map can't be loaded, e.g. offline).
     static func render(_ input: TripReportInput, includeMap: Bool = true) async -> Data {
         var mapImage: UIImage?
-        if includeMap, input.points.count > 1 {
-            mapImage = await snapshot(input.points, size: CGSize(width: pageSize.width - 2 * margin, height: 330))
+        let markers = input.markers
+        if includeMap, input.points.count > 1 || !markers.isEmpty {
+            mapImage = await snapshot(input.points, markers: markers,
+                                      size: CGSize(width: pageSize.width - 2 * margin, height: 330))
         }
-        return draw(input, mapImage: mapImage)
+        return input.kind == .day ? drawDay(input, mapImage: mapImage) : draw(input, mapImage: mapImage)
     }
 
     /// Writes the report to a file named after the person and date (for sharing).
     static func write(_ data: Data, input: TripReportInput) throws -> URL {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd_HHmm"
-        let stamp = df.string(from: input.points.first?.timestamp ?? input.generatedAt)
+        let stamp = df.string(from: input.points.first?.timestamp ?? input.rides.first?.start ?? input.generatedAt)
         let name = input.personName.isEmpty ? LanguageManager.shared.current.brandName : input.personName
         let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe)_trip_\(stamp).pdf")
+        let kind = input.kind == .day ? "day" : (input.exit != nil ? "ride" : "trip")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe)_\(kind)_\(stamp).pdf")
         try data.write(to: url, options: .atomic)
         #if DEBUG
         // Simulator runs: keep a copy where `simctl get_app_container … data` finds it
@@ -288,17 +396,23 @@ enum TripReportPDF {
             y = header(input, y: y)
             y = section(L("report.trip.summary"), y: y + 14)
             y = statGrid(stats, pointCount: input.points.count, y: y + 6)
+            if let exit = input.exit {
+                y = section(L("report.ride.section"), y: y + 14)
+                y = rideRows(start: input.start, startTime: input.points.first?.timestamp, exit: exit, y: y + 6)
+            }
+            if y > pageSize.height - 420 { y = newPage() }
             y = section(L("report.trip.route"), y: y + 18)
             let mapRect = CGRect(x: margin, y: y + 6, width: pageSize.width - 2 * margin, height: 330)
             if let mapImage {
                 mapImage.draw(in: mapRect)
             } else {
-                drawPlainTrack(input.points, in: mapRect)
+                drawPlainTrack(input.points, markers: input.markers, in: mapRect)
             }
             UIColor.clear.setFill()
             rule.setStroke()
             UIBezierPath(roundedRect: mapRect, cornerRadius: 6).stroke()
             y = legend(y: mapRect.maxY + 8)
+            if !input.markers.isEmpty { y = markerLegend(y: y + 4) }
 
             // Page 2: charts and stops
             y = newPage()
@@ -528,8 +642,11 @@ enum TripReportPDF {
         UIRectFill(CGRect(x: margin, y: y, width: pageSize.width - 2 * margin, height: 0.5))
         let below = text(L("report.trip.disclaimer"), at: CGPoint(x: margin, y: y + 5), font: .systemFont(ofSize: 7.5),
                          color: muted, width: pageSize.width - 2 * margin)
-        let right = String(format: L("report.trip.generated"), df.string(from: input.generatedAt))
+        var right = String(format: L("report.trip.generated"), df.string(from: input.generatedAt))
             + " · " + String(format: L("report.trip.page"), page)
+        if let by = input.exportedBy, !by.isEmpty {
+            right = String(format: L("report.ride.exportedBy"), by, input.personName) + " · " + right
+        }
         text(right, at: CGPoint(x: margin, y: below + 2), font: .systemFont(ofSize: 7.5),
              color: muted, width: pageSize.width - 2 * margin, alignment: .right)
     }
@@ -543,8 +660,9 @@ enum TripReportPDF {
 
     // MARK: Map picture
 
-    static func region(for points: [TripPoint]) -> MKCoordinateRegion {
-        let lats = points.map(\.latitude), lons = points.map(\.longitude)
+    static func region(for points: [TripPoint], markers: [ReportMarker] = []) -> MKCoordinateRegion {
+        let lats = points.map(\.latitude) + markers.map(\.coordinate.latitude)
+        let lons = points.map(\.longitude) + markers.map(\.coordinate.longitude)
         let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2,
                                             longitude: (lons.min()! + lons.max()!) / 2)
         let span = MKCoordinateSpan(latitudeDelta: max((lats.max()! - lats.min()!) * 1.35, 0.004),
@@ -552,9 +670,9 @@ enum TripReportPDF {
         return MKCoordinateRegion(center: center, span: span)
     }
 
-    private static func snapshot(_ points: [TripPoint], size: CGSize) async -> UIImage? {
+    private static func snapshot(_ points: [TripPoint], markers: [ReportMarker] = [], size: CGSize) async -> UIImage? {
         let options = MKMapSnapshotter.Options()
-        options.region = region(for: points)
+        options.region = region(for: points, markers: markers)
         options.size = size
         options.scale = 2
         options.pointOfInterestFilter = .excludingAll
@@ -565,22 +683,156 @@ enum TripReportPDF {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             snap.image.draw(at: .zero)
             drawTrack(points) { snap.point(for: $0) }
+            drawMarkers(markers) { snap.point(for: $0) }
         }
     }
 
     /// No map available: the line on a plain background, north up
-    private static func drawPlainTrack(_ points: [TripPoint], in rect: CGRect) {
+    private static func drawPlainTrack(_ points: [TripPoint], markers: [ReportMarker] = [], in rect: CGRect) {
         UIColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1).setFill()
         UIBezierPath(roundedRect: rect, cornerRadius: 6).fill()
-        guard points.count > 1 else { return }
-        let r = region(for: points)
+        guard points.count > 1 || !markers.isEmpty else { return }
+        let r = region(for: points, markers: markers)
         let cosLat = cos(r.center.latitude * .pi / 180)
         let spanX = r.span.longitudeDelta * cosLat, spanY = r.span.latitudeDelta
         let scale = min(rect.width / CGFloat(spanX), rect.height / CGFloat(spanY))
-        drawTrack(points) { c in
+        let project: (CLLocationCoordinate2D) -> CGPoint = { c in
             CGPoint(x: rect.midX + CGFloat((c.longitude - r.center.longitude) * cosLat) * scale,
                     y: rect.midY - CGFloat(c.latitude - r.center.latitude) * scale)
         }
+        drawTrack(points, project: project)
+        drawMarkers(markers, project: project)
+    }
+
+    static let exitColor = UIColor(red: 46/255, green: 112/255, blue: 190/255, alpha: 1)
+    static let placeColor = UIColor(red: 63/255, green: 143/255, blue: 110/255, alpha: 1)
+
+    /// Exits: a blue square ("P" when parked); places: a green ring
+    private static func drawMarkers(_ markers: [ReportMarker], project: (CLLocationCoordinate2D) -> CGPoint) {
+        for m in markers {
+            let c = project(m.coordinate)
+            switch m.kind {
+            case .exit, .parked:
+                let r = CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16)
+                exitColor.setFill()
+                UIBezierPath(roundedRect: r, cornerRadius: 3).fill()
+                UIColor.white.setStroke()
+                let ring = UIBezierPath(roundedRect: r, cornerRadius: 3)
+                ring.lineWidth = 1.5
+                ring.stroke()
+                let label = m.kind == .parked ? "P" : "↓"
+                let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 10), .foregroundColor: UIColor.white]
+                let size = (label as NSString).size(withAttributes: attrs)
+                (label as NSString).draw(at: CGPoint(x: c.x - size.width / 2, y: c.y - size.height / 2), withAttributes: attrs)
+            case .place:
+                let r = CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: r).fill()
+                placeColor.setStroke()
+                let ring = UIBezierPath(ovalIn: r)
+                ring.lineWidth = 3
+                ring.stroke()
+            }
+        }
+    }
+
+    private static func markerLegend(y: CGFloat) -> CGFloat {
+        let line = "■ " + L("report.ride.legend.exit") + "    ○ " + L("report.ride.legend.place")
+        return text(line, at: CGPoint(x: margin, y: y), font: .systemFont(ofSize: 9), color: muted)
+    }
+
+    // MARK: Automatic rides
+
+    private static func rideRows(start: RideEndpoint?, startTime: Date?, exit: VehicleExit, y: CGFloat) -> CGFloat {
+        let tf = DateFormatter()
+        tf.dateFormat = "HH:mm"
+        var y = y
+        let startPlace = start.flatMap { $0.placeName ?? $0.address }
+            ?? start.map { String(format: "%.5f, %.5f", $0.latitude, $0.longitude) } ?? "—"
+        y = row(L("report.ride.boarded"), "\(startTime.map { tf.string(from: $0) } ?? "—")  ·  \(startPlace)", y: y)
+        let exitPlace = exit.displayName ?? String(format: "%.5f, %.5f", exit.latitude, exit.longitude)
+        y = row(L("report.ride.gotOut"), "\(tf.string(from: exit.time))  ·  \(exitPlace)", y: y + 2)
+        y = row(L("report.ride.precision"), L("report.ride.precision.\(exit.precision.rawValue)"), y: y + 2)
+        if exit.parked { y = row(L("report.ride.parked"), L("report.ride.parked.yes"), y: y + 2) }
+        return y
+    }
+
+    /// One day: rides, where the person got out, places stayed — on one map
+    private static func drawDay(_ input: TripReportInput, mapImage: UIImage?) -> Data {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize), format: pdfFormat(input))
+        var pageNumber = 0
+        let tf = DateFormatter()
+        tf.dateFormat = "HH:mm"
+        return renderer.pdfData { ctx in
+            func newPage() -> CGFloat {
+                ctx.beginPage()
+                pageNumber += 1
+                footer(input, page: pageNumber)
+                return margin
+            }
+            var y = newPage()
+            y = dayHeader(input, y: y)
+            y = section(L("report.trip.summary"), y: y + 14)
+            let rideDistance = input.rides.reduce(0) { $0 + $1.distanceMeters }
+            let rideTime = input.rides.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
+            y = row(L("report.day.rides"), "\(input.rides.count)", y: y + 6)
+            y = row(L("report.day.rideDistance"), TripFormat.distance(rideDistance), y: y + 2)
+            y = row(L("report.day.rideTime"), TripFormat.duration(rideTime), y: y + 2)
+            y = row(L("report.day.places"), "\(input.visits.filter { !$0.hidden }.count)", y: y + 2)
+            y = section(L("report.trip.route"), y: y + 18)
+            let mapRect = CGRect(x: margin, y: y + 6, width: pageSize.width - 2 * margin, height: 330)
+            if let mapImage { mapImage.draw(in: mapRect) } else { drawPlainTrack(input.points, markers: input.markers, in: mapRect) }
+            rule.setStroke()
+            UIBezierPath(roundedRect: mapRect, cornerRadius: 6).stroke()
+            y = markerLegend(y: mapRect.maxY + 8)
+
+            y = newPage()
+            y = section(L("report.day.ridesTable"), y: y)
+            if input.rides.isEmpty {
+                y = text(L("report.day.noRides"), at: CGPoint(x: margin, y: y + 6), font: .systemFont(ofSize: 10), color: muted)
+            }
+            for (i, r) in input.rides.enumerated() {
+                if y > pageSize.height - 90 { y = newPage() }
+                var line = String(format: "%d.  %@ → %@  ·  %@", i + 1, tf.string(from: r.start), tf.string(from: r.end),
+                                  TripFormat.distance(r.distanceMeters))
+                if let e = r.exit {
+                    let place = e.displayName ?? String(format: "%.5f, %.5f", e.latitude, e.longitude)
+                    line += "  ·  " + String(format: L("trip.row.gotOut"), tf.string(from: e.time)) + " " + place
+                    if e.precision != .precise { line += " (≈)" }
+                    if e.parked { line += "  🅿︎" }
+                }
+                y = text(line, at: CGPoint(x: margin, y: y + 6), font: .systemFont(ofSize: 10))
+            }
+            y = section(L("report.day.placesTable"), y: y + 18)
+            let places = input.visits.filter { !$0.hidden }.sorted { $0.arrivalTime < $1.arrivalTime }
+            if places.isEmpty {
+                y = text(L("report.day.noPlaces"), at: CGPoint(x: margin, y: y + 6), font: .systemFont(ofSize: 10), color: muted)
+            }
+            for v in places {
+                if y > pageSize.height - 90 { y = newPage() }
+                var line = AutoTripFormat.range(v)
+                if let d = v.duration { line += "  ·  " + TripFormat.duration(d) }
+                line += "  ·  " + (v.displayName ?? L("autotrip.places.unnamed"))
+                y = text(line, at: CGPoint(x: margin, y: y + 6), font: .systemFont(ofSize: 10))
+            }
+            _ = text(L("report.day.note"), at: CGPoint(x: margin, y: y + 16), font: .systemFont(ofSize: 8.5), color: muted)
+        }
+    }
+
+    private static func dayHeader(_ input: TripReportInput, y: CGFloat) -> CGFloat {
+        let band = CGRect(x: 0, y: 0, width: pageSize.width, height: 86)
+        navy.setFill()
+        UIRectFill(band)
+        text(LanguageManager.shared.current.brandName, at: CGPoint(x: margin, y: 20), font: .boldSystemFont(ofSize: 13),
+             color: UIColor.white.withAlphaComponent(0.8))
+        text(L("report.day.title"), at: CGPoint(x: margin, y: 38), font: .boldSystemFont(ofSize: 22), color: .white)
+        var y = band.maxY + 16
+        let df = DateFormatter()
+        df.dateStyle = .full
+        df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        if !input.personName.isEmpty { y = row(L("report.trip.person"), input.personName, y: y) }
+        let day = input.rides.first?.start ?? input.visits.first?.arrivalTime ?? input.generatedAt
+        return row(L("report.day.date"), df.string(from: day), y: y + 2)
     }
 
     private static func drawTrack(_ points: [TripPoint], project: (CLLocationCoordinate2D) -> CGPoint) {

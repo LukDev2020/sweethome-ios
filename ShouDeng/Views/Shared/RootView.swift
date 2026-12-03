@@ -149,6 +149,10 @@ private struct AuthenticatedRootView: View {
                             .sheet(isPresented: $showBiometricPrompt) {
                                 BiometricEnablePromptView(isPresented: $showBiometricPrompt)
                             }
+                            // A guardian asked me to turn on automatic trips: only I can
+                            .sheet(item: $coordinator.autoTripRequest) { notice in
+                                AutoTripRequestSheet(notice: notice).environmentObject(coordinator)
+                            }
                             // Terms not agreed to (accounts from before the checkbox, or a
                             // Terms update), then a guardian's duties — once per version
                             .fullScreenCover(isPresented: complianceBinding, onDismiss: {

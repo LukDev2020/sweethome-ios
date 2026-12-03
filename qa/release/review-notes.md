@@ -26,6 +26,13 @@ If the user downgrades to "While In Use":
 5. Only then does the iOS system location prompt appear
 6. All consent events are recorded in append-only JSONL log with copy version, locale, device ID
 
+### Automatic trips (1.1, optional, off by default)
+- Only the person can turn it on (Settings > Trips & places), after an in-app consent screen (disclosure `autoTrips`, consent copy v1.0, logged).
+- Needs "Always" + Motion & Fitness. GPS runs only during a detected vehicle ride (`.automotiveNavigation`, auto-pause on); otherwise significant-change + CLVisit only. No vehicle GPS on low battery, in Low Power Mode or while sharing is paused.
+- Sharing is a two-button choice with no default: "Only me" / "Me and the guardians who can see my location". Server checks access at read time; hidden-location guardians get the same "Not shared" answer.
+- BGAppRefreshTask `com.shoudeng.autotrip.catchup` finishes a ride the phone saw but couldn't process.
+- Demo mode shows sample rides / exit / places at public landmarks; no sensors, nothing sent.
+
 ---
 
 ## Demo Accounts

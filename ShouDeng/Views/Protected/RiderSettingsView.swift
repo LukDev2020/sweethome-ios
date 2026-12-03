@@ -29,6 +29,17 @@ struct RiderSettingsView: View {
                 sosSection
                 lockCardSection
                 reportsSection
+                if SafetyFeatures.autoTrips {
+                    Section {
+                        NavigationLink {
+                            AutoTripSettingsView()
+                        } label: {
+                            Label(L("autotrip.settings.mine"), systemImage: "car.fill")
+                        }
+                    } footer: {
+                        Text(L("autotrip.settings.rider.footer"))
+                    }
+                }
                 cautionSection
             }
             .navigationTitle(L("rider.settings.title"))

@@ -63,13 +63,13 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Beaconify uses Face ID to verify your identity and protect access to your family safety data.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Beaconify shares your location with family members you choose, so they can reach you in an emergency. Location is also used for safe-zone notifications. Sharing begins only after you accept the in-app consent prompt.</string>
+	<string>Beaconify shares your location with family members you choose, so they can reach you in an emergency. Location is also used for safe-zone notifications and, if you turn it on, to record your rides, where you got out and places you stayed. Sharing begins only after you accept the in-app consent prompt.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Beaconify uses your location to show where you are on the map and to send your position to chosen family members during an SOS. Used only after you accept in-app consent.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>If you turn on voice SOS, Beaconify listens for your SOS phrase so it can send your SOS hands-free. You can also record a voice note for your family. Listening happens on your device.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips are recorded accurately and with less battery.</string>
+	<string>Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.</string>
 	<key>NSPrivacyPolicyURL</key>

@@ -220,6 +220,26 @@ struct GuardianAlertResponseView: View {
         return parts.joined(separator: " · ")
     }
 
+    // MARK: - Where they last got out (automatic trips)
+
+    @ViewBuilder
+    private var sosVehicleExit: some View {
+        if let exit = sos?.lastVehicleExit {
+            VStack(alignment: .leading, spacing: 6) {
+                if let triggered = sos?.triggeredAt {
+                    let minutes = max(0, Int(triggered.timeIntervalSince(exit.time) / 60))
+                    Text(String(format: langManager.localized("autotrip.sos.before"), minutes))
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                VehicleExitCardContent(exit: exit)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityIdentifier("sos.lastVehicleExit")
+        }
+    }
+
     // MARK: - Map Section
 
     private var mapSection: some View {
@@ -266,6 +286,7 @@ struct GuardianAlertResponseView: View {
                 }
                 sosLocationNotes
                 OpenInAppleMapsButton(coordinate: coord, name: personName)
+                sosVehicleExit
             } else if let loc = person?.lastKnownLocation {
                 let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude)
                 Map(initialPosition: .region(MKCoordinateRegion(

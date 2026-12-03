@@ -47,6 +47,11 @@ struct GuardianMemberDetailView: View {
                     // Live track + trip history: big, always visible
                     tripButtons(person)
 
+                    // Automatic trips: where they last got out, if they share it
+                    if SafetyFeatures.autoTrips {
+                        MemberAutoTripSection(personId: personId, personName: person.user.displayName)
+                    }
+
                     // Status panel
                     statusPanel(person)
 

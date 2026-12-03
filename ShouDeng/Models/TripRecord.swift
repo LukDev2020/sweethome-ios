@@ -51,6 +51,13 @@ struct TripSummary: Codable, Identifiable {
     let pointCount: Int
     let durationSeconds: Double
     let primaryTransportMode: String?
+    /// "auto" (automatic ride) or "manual"; nil from older servers = manual
+    var source: String? = nil
+    /// Where the person got out (automatic rides)
+    var exit: VehicleExit? = nil
+    var start: RideEndpoint? = nil
+
+    var isAuto: Bool { source == "auto" }
 }
 
 struct TripDetailResponse: Codable {

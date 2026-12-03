@@ -89,6 +89,8 @@ final class AppCoordinator: ObservableObject {
     @Published var showCrashReport = false
     /// A shift template's "Start your shift?" reminder was opened
     @Published var pendingShiftTemplateId: String?
+    /// A guardian asked me to turn on automatic trips (RootView shows why and where)
+    @Published var autoTripRequest: AutoTripRequestNotice?
 
     @Published var sosConcealed = UserDefaults.standard.bool(forKey: "sos_concealed") {
         didSet { UserDefaults.standard.set(sosConcealed, forKey: "sos_concealed") }
@@ -1415,6 +1417,10 @@ final class AppCoordinator: ObservableObject {
         }
         pushService.onShiftStillOk = { [weak self] in self?.confirmStillOk() }
         pushService.onShiftTemplate = { [weak self] id in self?.pendingShiftTemplateId = id }
+        pushService.onAutoTripRequest = { [weak self] name in
+            guard SafetyFeatures.autoTrips, self?.autoTripEngine.settings.enabled != true else { return }
+            self?.autoTripRequest = AutoTripRequestNotice(guardianName: name)
+        }
         pushService.onOpenCrewAlert = { [weak self] sosId in
             guard let self else { return }
             self.pendingCrewAlertId = sosId
@@ -1789,7 +1795,7 @@ final class AppCoordinator: ObservableObject {
         sosDeliveryFailed = false
         // The freshest fix there is (lastReportedLocation alone can be hours old in safe mode)
         let sosLocation = locationManager.bestAvailableLocation
-        let triggerRequest = SOSTriggerRequest(
+        var triggerRequest = SOSTriggerRequest(
             protectedPersonId: userId,
             triggerMethod: method,
             latitude: sosLocation?.coordinate.latitude,
@@ -1798,6 +1804,10 @@ final class AppCoordinator: ObservableObject {
             clientSOSId: localId,
             clientTriggeredAt: now
         )
+        // From the phone (works offline); the server falls back to its own copy
+        if SafetyFeatures.autoTrips, !isDemo, let exit = autoTripEngine.exitForSOS(at: now) {
+            triggerRequest.lastVehicleExit = SOSVehicleExit(exit)
+        }
         let api = apiClient
         // Keep the app running until the request is out: a fall, duress code, voice
         // command or safety timer may fire while the app is in the background

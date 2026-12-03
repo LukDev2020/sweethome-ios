@@ -35,6 +35,8 @@ final class DemoStore {
 
     private let lock = NSLock()
     private(set) var dataset: DemoDataset
+    /// Sample automatic trips, exits and places (DemoAutoTrips.swift)
+    let autoTrips = DemoAutoTrips()
     /// Whose phone the demo is showing.
     var currentUserId: String {
         get { lock.withLock { _currentUserId } }
@@ -397,6 +399,10 @@ final class DemoStore {
     /// (status, body) for a request, or nil if the demo does not implement it.
     func respond(method: String, path: String, query: [String: String], body: Data?) -> (Int, Data)? {
         let me = currentUserId
+        if SafetyFeatures.autoTrips,
+           let r = autoTrips.respond(method: method, path: path, query: query, body: body, me: me, language: dataset.language) {
+            return r
+        }
         switch (method, path) {
         case ("GET", "/v1/user/me"):
             guard let u = lock.withLock({ dataset.user(me) }) else { return nil }

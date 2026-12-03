@@ -45,6 +45,8 @@ final class PushService: NSObject {
     /// Rider: "Still OK?" answered by opening it; a shift template reminder opened
     var onShiftStillOk: (() -> Void)?
     var onShiftTemplate: ((String) -> Void)?
+    /// A guardian asked me to turn on automatic trips (their name)
+    var onAutoTripRequest: ((String) -> Void)?
     var onSilentPushReceived: (([AnyHashable: Any]) -> Void)?
     var onCancelPendingSOS: (() -> Void)?
     /// A guardian closed my SOS (push "sos_resolved")
@@ -390,7 +392,8 @@ extension PushService: UNUserNotificationCenterDelegate {
                     DispatchQueue.main.async { self?.onCancelPendingSOS?() }
                 },
                 shiftStillOk: { [weak self] in DispatchQueue.main.async { self?.onShiftStillOk?() } },
-                shiftTemplate: { [weak self] id in DispatchQueue.main.async { self?.onShiftTemplate?(id) } }
+                shiftTemplate: { [weak self] id in DispatchQueue.main.async { self?.onShiftTemplate?(id) } },
+                autoTripRequest: { [weak self] name in DispatchQueue.main.async { self?.onAutoTripRequest?(name) } }
             )
         )
 
@@ -415,6 +418,8 @@ extension PushService {
         var shiftStillOk: () -> Void = {}
         /// Rider: "Start your shift?" (a saved shift's reminder) → the shift sheet
         var shiftTemplate: (String) -> Void = { _ in }
+        /// "Please turn on automatic trips" opened → the explanation sheet
+        var autoTripRequest: (String) -> Void = { _ in }
     }
 
     /// Routes a notification response to the right service. Previously only the
@@ -452,6 +457,8 @@ extension PushService {
             handlers.shiftStillOk()
         case UNNotificationDefaultActionIdentifier where action == "shift_template":
             if let id = userInfo["template_id"] as? String { handlers.shiftTemplate(id) }
+        case UNNotificationDefaultActionIdentifier where action == "auto_trip_request":
+            handlers.autoTripRequest(userInfo["guardian_name"] as? String ?? "")
         case UNNotificationDefaultActionIdentifier:
             if (action == "sos_alert" || action == "sos_acknowledged" || categoryIdentifier == categorySOSAlert),
                let personId {

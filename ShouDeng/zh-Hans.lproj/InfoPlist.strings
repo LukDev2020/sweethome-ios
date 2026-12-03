@@ -2,13 +2,13 @@ CFBundleDisplayName = "守灯";
 CFBundleName = "守灯";
 
 /* 位置 — 始终 */
-NSLocationAlwaysAndWhenInUseUsageDescription = "守灯会将你的位置分享给你选择的家人，以便在紧急情况下联系你。位置信息也用于安全区进出通知。仅在你接受应用内同意提示后才开始共享。";
+NSLocationAlwaysAndWhenInUseUsageDescription = "守灯会将你的位置分享给你选择的家人，以便在紧急情况下联系你。位置信息也用于安全区进出通知；如果你开启自动行程，还用于记录乘车路线、下车点和停留过的地点。仅在你接受应用内同意提示后才开始共享。";
 
 /* 位置 — 使用时 */
 NSLocationWhenInUseUsageDescription = "守灯使用你的位置在地图上显示你所在的位置，并在紧急求助时将位置发送给你选择的家人。仅在你接受应用内同意后使用。";
 
 /* 运动传感器 */
-NSMotionUsageDescription = "守灯使用运动传感器分辨步行、骑车和开车，让行程记录更准确、更省电。";
+NSMotionUsageDescription = "守灯使用运动传感器分辨步行、骑车和乘车，让行程记录（以及你开启后的下车点）更准确、更省电。";
 
 /* 面容 ID */
 NSFaceIDUsageDescription = "守灯使用面容 ID 验证你的身份，保护家庭安全数据的访问。";

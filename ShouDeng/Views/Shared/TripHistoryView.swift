@@ -8,21 +8,55 @@ struct TripHistoryView: View {
     @State private var trips: [TripSummary] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var exportingDay = false
 
     /// If set, fetch trips for this user (guardian viewing protected person)
     var targetUserId: String?
     var targetUserName: String?
+
+    /// Automatic rides (1.1) sit next to recorded trips; places stayed get their own tab
+    enum Filter: String, CaseIterable, Identifiable {
+        case all, auto, manual, places
+        var id: String { rawValue }
+    }
+    var initialFilter: Filter = .all
+    @State private var filter: Filter?
+
+    private var currentFilter: Filter { filter ?? initialFilter }
+    private var showsFilters: Bool { SafetyFeatures.autoTrips }
+
+    private var shownTrips: [TripSummary] {
+        switch currentFilter {
+        case .all, .places: return trips
+        case .auto: return trips.filter(\.isAuto)
+        case .manual: return trips.filter { !$0.isAuto }
+        }
+    }
 
     private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            if showsFilters {
+                Picker("", selection: Binding(get: { currentFilter }, set: { filter = $0 })) {
+                    ForEach(Filter.allCases) { f in
+                        Text(lang.localized("trip.filter.\(f.rawValue)")).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("trip.filter")
+            }
             Group {
-                if isLoading {
+                if currentFilter == .places {
+                    PlaceVisitsView(targetUserId: targetUserId)
+                } else if isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if trips.isEmpty {
+                } else if shownTrips.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "map.fill")
                             .font(.system(size: 40))
@@ -33,7 +67,7 @@ struct TripHistoryView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List(trips) { trip in
+                    List(shownTrips) { trip in
                         NavigationLink {
                             TripDetailView(tripId: trip.id, personName: targetUserName)
                                 .environmentObject(coordinator)
@@ -43,6 +77,8 @@ struct TripHistoryView: View {
                     }
                     .listStyle(.plain)
                 }
+            }
+            .frame(maxHeight: .infinity)
             }
             .navigationTitle(targetUserName != nil
                 ? String(format: lang.localized("trip.history.titleFor"), targetUserName!)
@@ -54,15 +90,46 @@ struct TripHistoryView: View {
                         Label(lang.localized("common.close"), systemImage: "xmark")
                     }
                 }
+                if SafetyFeatures.autoTrips {
+                    ToolbarItem(placement: .topBarTrailing) { dayExportMenu }
+                }
             }
             .task { await loadTrips() }
+        }
+    }
+
+    /// A day's rides, exits and places as a PDF or GPX (the last 7 days)
+    private var dayExportMenu: some View {
+        Menu {
+            ForEach(0..<7, id: \.self) { back in
+                let day = Calendar.current.date(byAdding: .day, value: -back, to: Date()) ?? Date()
+                Menu(day.formatted(date: .abbreviated, time: .omitted)) {
+                    Button { export(day, .pdf) } label: { Label(lang.localized("report.trip.export"), systemImage: "doc.richtext") }
+                    Button { export(day, .gpx) } label: { Label(lang.localized("trip.export.gpx"), systemImage: "square.and.arrow.up") }
+                }
+            }
+        } label: {
+            if exportingDay { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
+        }
+        .disabled(exportingDay)
+        .accessibilityLabel(lang.localized("trip.export.day"))
+        .accessibilityIdentifier("trip.exportDay")
+    }
+
+    private func export(_ day: Date, _ format: AppCoordinator.DayExportFormat) {
+        exportingDay = true
+        Task {
+            let name = targetUserName ?? coordinator.currentUser?.displayName ?? ""
+            let url = await coordinator.exportAutoTripDay(day, of: targetUserId, personName: name, format: format)
+            exportingDay = false
+            if let url { TripReportShare.present(url) }
         }
     }
 
     private func tripRow(_ trip: TripSummary) -> some View {
         HStack(spacing: 12) {
             // Transport icon
-            Image(systemName: transportIcon(trip.primaryTransportMode))
+            Image(systemName: trip.isAuto ? "car.side.fill" : transportIcon(trip.primaryTransportMode))
                 .font(.system(size: 18))
                 .foregroundStyle(safe)
                 .frame(width: 36, height: 36)
@@ -83,11 +150,19 @@ struct TripHistoryView: View {
                     Text(formatDuration(trip.durationSeconds))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.secondary)
-                    if trip.pointCount > 0 {
+                    if trip.pointCount > 0, !trip.isAuto {
                         Text(String(format: lang.localized("trip.points.count"), trip.pointCount))
                             .font(.scaled(size: 11))
                             .foregroundStyle(.tertiary)
                     }
+                }
+                // Automatic ride: where the person got out
+                if let exit = trip.exit {
+                    Text(String(format: lang.localized("trip.row.gotOut"), AutoTripFormat.time(exit.time))
+                         + " · " + AutoTripFormat.place(exit))
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
 

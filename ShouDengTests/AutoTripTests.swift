@@ -416,3 +416,179 @@ final class AutoTripStoreTests: XCTestCase {
         XCTAssertTrue(s.shareWithGuardians)
     }
 }
+
+// MARK: - Decoding, GPX, demo routes
+
+final class AutoTripDecodingTests: XCTestCase {
+    private var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .custom { decoder in
+            let c = try decoder.singleValueContainer()
+            let s = try c.decode(String.self)
+            guard let date = ISODates.parse(s) else {
+                throw DecodingError.dataCorruptedError(in: c, debugDescription: s)
+            }
+            return date
+        }
+        return d
+    }
+
+    func testVehicleExitDecodesPartialServerCopy() throws {
+        let json = #"{"latitude":30.65,"longitude":104.08,"time":"2026-12-03T08:56:12.345Z"}"#
+        let exit = try decoder.decode(VehicleExit.self, from: Data(json.utf8))
+        XCTAssertEqual(exit.precision, .approximate)
+        XCTAssertEqual(exit.confidence, .high)
+        XCTAssertFalse(exit.parked)
+        XCTAssertFalse(exit.likelyOwnVehicle)
+        XCTAssertNil(exit.tripId)
+        XCTAssertEqual(exit.accuracy, 0)
+    }
+
+    func testVehicleExitUnknownPrecisionFallsBack() throws {
+        let json = #"{"latitude":1,"longitude":2,"accuracy":40,"time":"2026-12-03T08:56:12Z","precision":"laser","parked":true}"#
+        let exit = try decoder.decode(VehicleExit.self, from: Data(json.utf8))
+        XCTAssertEqual(exit.precision, .approximate)
+        XCTAssertTrue(exit.parked)
+    }
+
+    func testTripSummaryWithAutoFields() throws {
+        let json = #"""
+        {"trips":[{"id":"auto_x","userId":"u","status":"completed","startTime":"2026-12-03T08:30:00.000Z",
+          "endTime":"2026-12-03T08:56:00.000Z","totalDistanceMeters":5400,"pointCount":120,"durationSeconds":1560,
+          "primaryTransportMode":"driving","source":"auto",
+          "exit":{"tripId":"auto_x","latitude":30.65,"longitude":104.08,"accuracy":12,"time":"2026-12-03T08:56:30.000Z",
+                  "precision":"precise","confidence":"high","placeName":"Chunxi Road","parked":false,"likelyOwnVehicle":false},
+          "start":{"latitude":30.6,"longitude":104.0,"accuracy":20}},
+         {"id":"m","userId":"u","status":"completed","startTime":"2026-12-02T08:30:00.000Z","endTime":null,
+          "totalDistanceMeters":0,"pointCount":0,"durationSeconds":0,"primaryTransportMode":null}]}
+        """#
+        let list = try decoder.decode(TripListResponse.self, from: Data(json.utf8))
+        XCTAssertTrue(list.trips[0].isAuto)
+        XCTAssertEqual(list.trips[0].exit?.displayName, "Chunxi Road")
+        XCTAssertEqual(list.trips[0].start?.accuracy, 20)
+        XCTAssertFalse(list.trips[1].isAuto)
+        XCTAssertNil(list.trips[1].exit)
+    }
+
+    func testPlaceVisitDecodesWithoutOptionalFields() throws {
+        let json = #"{"visits":[{"id":"u_v1","arrivalTime":"2026-12-03T09:00:00.000Z","latitude":1,"longitude":2}]}"#
+        let r = try decoder.decode(PlaceVisitsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(r.visits.count, 1)
+        XCTAssertFalse(r.visits[0].hidden)
+        XCTAssertNil(r.visits[0].departureTime)
+        XCTAssertNil(r.visits[0].duration)
+    }
+
+    func testSOSVehicleExitUsesPlaceNameThenAddress() {
+        var exit = VehicleExit(latitude: 1, longitude: 2, accuracy: 10, time: Date(), precision: .precise,
+                               confidence: .high, address: "1 Main St")
+        XCTAssertEqual(SOSVehicleExit(exit).address, "1 Main St")
+        exit.placeName = "Union Station"
+        XCTAssertEqual(SOSVehicleExit(exit).address, "Union Station")
+    }
+}
+
+final class TripGPXTests: XCTestCase {
+    private func point(_ t: TimeInterval, _ mode: String) -> TripPoint {
+        TripPoint(latitude: 43.6 + t / 10_000, longitude: -79.3, accuracy: 5, altitude: nil, speed: 8,
+                  timestamp: Date(timeIntervalSince1970: 1_800_000_000 + t), activityType: mode)
+    }
+
+    func testRideAndWalkAreSeparateSegmentsWithExitWaypoint() {
+        let points = [point(0, "automotive"), point(30, "automotive"), point(60, "walking"), point(90, "walking")]
+        let exit = VehicleExit(latitude: 43.606, longitude: -79.3, accuracy: 8,
+                               time: Date(timeIntervalSince1970: 1_800_000_060), precision: .precise,
+                               confidence: .high, placeName: "Tom & Jerry's <Bar>", parked: true)
+        let gpx = TripGPX.build(name: "Ride", points: points, auto: true, exit: exit, visits: [])
+        XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count - 1, 2)
+        XCTAssertTrue(gpx.contains("<type>parked</type>"))
+        XCTAssertTrue(gpx.contains("Tom &amp; Jerry's"))
+        XCTAssertTrue(gpx.contains("&lt;Bar&gt;"))
+        XCTAssertFalse(gpx.contains("<Bar>"))
+        // Waypoints come before the track (GPX 1.1 order)
+        XCTAssertLessThan(gpx.range(of: "<wpt")!.lowerBound, gpx.range(of: "<trk>")!.lowerBound)
+    }
+
+    func testHiddenVisitsAreLeftOut() {
+        let visible = PlaceVisit(id: "a", arrivalTime: Date(), latitude: 1, longitude: 2, accuracy: 10, placeName: "Market")
+        let hidden = PlaceVisit(id: "b", arrivalTime: Date(), latitude: 3, longitude: 4, accuracy: 10,
+                                placeName: "Clinic", hidden: true)
+        let gpx = TripGPX.buildDay(rides: [], visits: [visible, hidden])
+        XCTAssertTrue(gpx.contains("Market"))
+        XCTAssertFalse(gpx.contains("Clinic"))
+        XCTAssertTrue(gpx.contains("<type>visit</type>"))
+    }
+}
+
+final class DemoAutoTripsTests: XCTestCase {
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .custom { decoder in
+            let c = try decoder.singleValueContainer()
+            let s = try c.decode(String.self)
+            guard let date = ISODates.parse(s) else { throw DecodingError.dataCorruptedError(in: c, debugDescription: s) }
+            return date
+        }
+        return d
+    }()
+
+    private func get<T: Decodable>(_ demo: DemoAutoTrips, _ path: String, _ query: [String: String] = [:],
+                                   me: String, as: T.Type) throws -> (Int, T?) {
+        let r = try XCTUnwrap(demo.respond(method: "GET", path: path, query: query, body: nil, me: me, language: .english))
+        return (r.0, r.0 == 200 ? try decoder.decode(T.self, from: r.1) : nil)
+    }
+
+    func testMomHasRidesExitAndPlaces() throws {
+        let demo = DemoAutoTrips()
+        let me = DemoDataset.momId
+        let (_, exit) = try get(demo, "/v1/trip/last-exit", me: me, as: LastExitResponse.self)
+        XCTAssertNotNil(exit?.exit)
+        XCTAssertEqual(exit?.exit?.placeName, "Chunxi Road")
+        let (_, list) = try get(demo, "/v1/trip/list", ["source": "auto"], me: me, as: TripListResponse.self)
+        XCTAssertEqual(list?.trips.count, 3)
+        XCTAssertTrue(list?.trips.allSatisfy(\.isAuto) ?? false)
+        let id = try XCTUnwrap(list?.trips.first?.id)
+        let (_, detail) = try get(demo, "/v1/trip/\(id)", me: me, as: TripDetailResponse.self)
+        XCTAssertGreaterThan(detail?.points.count ?? 0, 10)
+        XCTAssertEqual(detail?.trip.exit?.tripId, id)
+        let (_, visits) = try get(demo, "/v1/places/visits", me: me, as: PlaceVisitsResponse.self)
+        XCTAssertEqual(visits?.visits.count, 3)
+    }
+
+    func testGuardianSeesMomButNotDad() throws {
+        let demo = DemoAutoTrips()
+        let me = DemoDataset.sarahId
+        let (_, momShared) = try get(demo, "/v1/trip/auto/settings", ["userId": DemoDataset.momId], me: me,
+                                     as: AutoTripSharedResponse.self)
+        XCTAssertEqual(momShared?.shared, true)
+        let (_, dadShared) = try get(demo, "/v1/trip/auto/settings", ["userId": DemoDataset.dadId], me: me,
+                                     as: AutoTripSharedResponse.self)
+        XCTAssertEqual(dadShared?.shared, false)
+        let (status, _) = try get(demo, "/v1/trip/last-exit", ["userId": DemoDataset.dadId], me: me, as: LastExitResponse.self)
+        XCTAssertEqual(status, 403)
+        let (_, momExit) = try get(demo, "/v1/trip/last-exit", ["userId": DemoDataset.momId], me: me, as: LastExitResponse.self)
+        XCTAssertNotNil(momExit?.exit)
+    }
+
+    func testHiddenPlaceIsNotShownToGuardianAndDeleteSticks() throws {
+        let demo = DemoAutoTrips()
+        let body = try JSONSerialization.data(withJSONObject: ["hidden": true])
+        _ = demo.respond(method: "PUT", path: "/v1/places/visits/demo_mom_v2", query: [:], body: body,
+                         me: DemoDataset.momId, language: .english)
+        let (_, mine) = try get(demo, "/v1/places/visits", me: DemoDataset.momId, as: PlaceVisitsResponse.self)
+        XCTAssertEqual(mine?.visits.first { $0.id == "demo_mom_v2" }?.hidden, true)
+        let (_, theirs) = try get(demo, "/v1/places/visits", ["userId": DemoDataset.momId], me: DemoDataset.sarahId,
+                                  as: PlaceVisitsResponse.self)
+        XCTAssertEqual(theirs?.visits.count, 2)
+
+        _ = demo.respond(method: "DELETE", path: "/v1/trip/auto_demo_mom_1", query: [:], body: nil,
+                         me: DemoDataset.momId, language: .english)
+        let (_, list) = try get(demo, "/v1/trip/list", ["source": "auto"], me: DemoDataset.momId, as: TripListResponse.self)
+        XCTAssertEqual(list?.trips.count, 2)
+    }
+
+    func testOtherRoutesAreLeftToDemoStore() {
+        XCTAssertNil(DemoAutoTrips().respond(method: "GET", path: "/v1/timeline", query: [:], body: nil,
+                                             me: DemoDataset.momId, language: .english))
+    }
+}

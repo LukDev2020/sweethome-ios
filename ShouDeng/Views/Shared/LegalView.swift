@@ -183,10 +183,11 @@ enum LegalCopy {
 
     private static func chinese(_ sos: String) -> [Block] {[
         .title("隐私政策"),
-        .updated("最后更新：2026 年 10 月 31 日"),
+        .updated("最后更新：2026 年 12 月 3 日"),
         .header("一、我们收集哪些信息"),
         .bullet("位置信息", "用于安全区检测、紧急求助定位和行动轨迹记录。仅在您授权后收集，且仅与您指定的守护者共享。"),
         .bullet("运动传感器数据", "用于在行程中区分步行、骑行和驾车。原始传感器读数只在设备上处理；我们只随位置一起上传活动类型（如步行、驾车）。"),
+        .bullet("自动行程与停留地点（可选，默认关闭）", "只有您本人能在设置中开启。开启后，我们根据运动传感器和位置记录您乘车的路线、上下车的时间和地点（我们无法区分司机和乘客），以及您停留过的地点；地点名称由您手机上的 Apple 地图生成。您可以选择只自己看，或也给能看到您位置的守护者看；对您隐藏了位置的守护者始终看不到。保留期限与位置记录相同。您可以随时更改、关闭或删除；关闭时可选择删除全部自动行程和地点记录。"),
         .bullet("手机号码", "用于账号注册和紧急短信通知。"),
         .bullet("设备信息", "电量、在线状态等，用于守护者了解被守护设备是否正常工作。"),
         .header("二、我们如何使用信息"),
@@ -231,10 +232,11 @@ enum LegalCopy {
 
     private static func english(_ sos: String) -> [Block] {[
         .title("Privacy Policy"),
-        .updated("Last updated: October 31, 2026"),
+        .updated("Last updated: December 3, 2026"),
         .header("1. What we collect"),
         .bullet("Location", "Used for safe-zone alerts, SOS location and your movement history. Collected only after you allow it, and shared only with the guardians you choose."),
         .bullet("Motion sensor data", "Used to tell walking, riding and driving apart on a trip. Raw sensor readings stay on your device; we upload only your activity type (such as walking or driving) with your location."),
+        .bullet("Automatic trips and places (optional, off by default)", "Only you can turn this on, in Settings. When on, we use motion sensors and location to record your rides in a vehicle, when and where you got in and out (we can’t tell a driver from a passenger), and places you stayed; place names come from Apple Maps on your iPhone. You choose whether only you see it, or also the guardians who can see your location; guardians you hid your location from never see it. Kept as long as your location history. You can change, turn off or delete it at any time; when turning it off you can delete all automatic trips and places."),
         .bullet("Phone number", "Used to create your account and to send emergency text messages."),
         .bullet("Device information", "Battery level and online status, so guardians can tell the protected phone is working."),
         .header("2. How we use it"),
@@ -279,10 +281,11 @@ enum LegalCopy {
 
     private static func japanese(_ sos: String) -> [Block] {[
         .title("プライバシーポリシー"),
-        .updated("最終更新日：2026年10月31日"),
+        .updated("最終更新日：2026年12月3日"),
         .header("1. 収集する情報"),
         .bullet("位置情報", "安全エリアの通知、SOS 時の位置送信、移動履歴に使います。あなたが許可した場合にのみ収集し、あなたが選んだ見守る人とだけ共有します。"),
         .bullet("モーションセンサーのデータ", "移動中に徒歩・自転車・車を見分けるために使います。センサーの生データは端末内でのみ処理します。送信するのは、位置情報とあわせた移動の種類（徒歩、車など）だけです。"),
+        .bullet("自動移動記録と滞在場所（任意・初期設定はオフ）", "オンにできるのはあなただけです（設定から）。オンにすると、モーションセンサーと位置情報から、乗り物での移動ルート、乗った・降りた時刻と場所（運転者か同乗者かは区別できません）、滞在した場所を記録します。場所の名前は iPhone 上の Apple マップで付けます。自分だけに表示するか、位置を見られる見守る人にも表示するかを選べます。位置を隠している見守る人には表示されません。保存期間は位置履歴と同じです。いつでも変更・オフ・削除でき、オフにするときにすべての記録を削除することもできます。"),
         .bullet("電話番号", "アカウントの作成と緊急 SMS の送信に使います。"),
         .bullet("端末の情報", "バッテリー残量やオンライン状態。見守る人が、端末が正常に動いているかを確認するために使います。"),
         .header("2. 情報の利用目的"),
@@ -327,10 +330,11 @@ enum LegalCopy {
 
     private static func french(_ sos: String) -> [Block] {[
         .title("Politique de confidentialité"),
-        .updated("Dernière mise à jour : 31 octobre 2026"),
+        .updated("Dernière mise à jour : 3 décembre 2026"),
         .header("1. Ce que nous collectons"),
         .bullet("Position", "Sert aux alertes de zone sûre, à la localisation en cas de SOS et à l'historique de vos déplacements. Collectée uniquement avec votre autorisation et partagée seulement avec les proches que vous choisissez."),
         .bullet("Capteurs de mouvement", "Servent à distinguer la marche, le vélo et la voiture pendant un trajet. Les mesures brutes restent sur votre appareil ; nous n'envoyons que le type d'activité (marche, voiture…) avec la position."),
+        .bullet("Trajets automatiques et lieux (facultatif, désactivé par défaut)", "Vous seul pouvez l’activer, dans les Réglages. Une fois activé, nous utilisons les capteurs de mouvement et la position pour enregistrer vos trajets en véhicule, où et quand vous êtes monté et descendu (nous ne distinguons pas conducteur et passager) et les lieux où vous êtes resté ; les noms de lieux viennent de Plans d’Apple sur votre iPhone. Vous choisissez si vous seul le voyez ou aussi les proches qui voient votre position ; ceux à qui vous cachez votre position ne le voient jamais. Conservé aussi longtemps que l’historique de position. Modifiable, désactivable ou supprimable à tout moment ; en le désactivant, vous pouvez supprimer tous les trajets automatiques et lieux."),
         .bullet("Numéro de téléphone", "Sert à créer votre compte et à envoyer des SMS d'urgence."),
         .bullet("Informations sur l'appareil", "Niveau de batterie et statut en ligne, pour que vos proches sachent que le téléphone fonctionne."),
         .header("2. Comment nous les utilisons"),

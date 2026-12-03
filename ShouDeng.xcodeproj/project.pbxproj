@@ -291,6 +291,10 @@
 		18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */; };
 		7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */; };
 		E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */; };
+		DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76201186900769D5C1688768 /* AutoTripSettingsView.swift */; };
+		FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318D3D32C0C24B41063680E6 /* AutoTripViews.swift */; };
+		5BDAE870C185FAAB05E0C550 /* DemoAutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9458ECE6D230FF9D30FA894E /* DemoAutoTrips.swift */; };
+		B748BA7DB6073F7D0CA1125E /* AutoTripSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -611,6 +615,10 @@
 		0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripEngine.swift; sourceTree = "<group>"; };
 		30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+AutoTrips.swift"; sourceTree = "<group>"; };
 		25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripTests.swift"; sourceTree = "<group>"; };
+		76201186900769D5C1688768 /* AutoTripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripSettingsView.swift"; sourceTree = "<group>"; };
+		318D3D32C0C24B41063680E6 /* AutoTripViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripViews.swift"; sourceTree = "<group>"; };
+		9458ECE6D230FF9D30FA894E /* DemoAutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DemoAutoTrips.swift"; sourceTree = "<group>"; };
+		1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripSimulation.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -656,6 +664,7 @@
 				B78EE84BB9C7DA50C7D1BFAA /* ExploreModeController.swift */,
 				9274CF934236E48FCA92CA03 /* DemoURLProtocol.swift */,
 				43FD6EE4E7A713241060E95B /* DemoStore.swift */,
+				9458ECE6D230FF9D30FA894E /* DemoAutoTrips.swift */,
 				6AA2EAD305D36F38AFE9E637 /* DemoDataset.swift */,
 				F3E819FB3457DDCEF8058290 /* ExploreModeIsolation.swift */,
 			);
@@ -899,6 +908,7 @@
 		77A7B02D23FB0255C4D07867 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				318D3D32C0C24B41063680E6 /* AutoTripViews.swift */,
 				DD670A9F667544F38781B41A /* FloatingSOSButton.swift */,
 				7A11C0DE0000000000000A12 /* NearbyAlertsCard.swift */,
 				9C54FBFA48A54BBFA4C1B499 /* BatteryIndicatorView.swift */,
@@ -1280,6 +1290,8 @@
 		AA11BB2200003001 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				76201186900769D5C1688768 /* AutoTripSettingsView.swift */,
+				1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */,
 				DD44EE0100000004 /* LockScreenCardSettingsView.swift */,
 				AA11BB2200002001 /* DuressCodeSettingsView.swift */,
 				AA11BB2200002002 /* SilentAlarmSettingsView.swift */,
@@ -1466,6 +1478,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B748BA7DB6073F7D0CA1125E /* AutoTripSimulation.swift in Sources */,
+				5BDAE870C185FAAB05E0C550 /* DemoAutoTrips.swift in Sources */,
+				FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */,
+				DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */,
 				7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */,
 				18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */,
 				A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */,
