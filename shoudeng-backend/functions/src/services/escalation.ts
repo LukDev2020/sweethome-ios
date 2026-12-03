@@ -12,6 +12,7 @@ import { createShareToken } from "./evidence";
 import { localTime, onDutyAt } from "./localTime";
 import { userLang } from "./locale";
 import { toIso } from "./time";
+import { sosVehicleExitOut } from "./autoTrips";
 
 /** Matches MAX_CONTACTS in routes/emergencyContacts.ts */
 const MAX_EMERGENCY_CONTACTS = 10;
@@ -554,6 +555,11 @@ export interface SOSStatus {
   /** Rider crews: how many crew mates were alerted, and who answered */
   crewNotified: number;
   crewResponses: { memberId: string; name: string; response: string; at: string | null; distanceM: number | null }[];
+  /**
+   * Where the person last got out of a vehicle before the SOS (automatic trips).
+   * Absent when there is none or this guardian may not see the person's location.
+   */
+  lastVehicleExit?: NonNullable<ReturnType<typeof sosVehicleExitOut>>;
 }
 
 export async function sosStatus(
@@ -598,7 +604,14 @@ export async function sosStatus(
     route: d.route ?? null,
     crewNotified: Array.isArray(d.crewNotified) ? d.crewNotified.length : 0,
     crewResponses: d.crewResponses ? await crewResponsesFor(d) : [],
+    ...withVehicleExit(d.lastVehicleExit),
   };
+}
+
+/** `lastVehicleExit` only when the SOS has one (older clients never saw the key) */
+function withVehicleExit(v: unknown): Pick<SOSStatus, "lastVehicleExit"> {
+  const exit = sosVehicleExitOut(v);
+  return exit ? { lastVehicleExit: exit } : {};
 }
 
 /** The person's unresolved SOS, newest first (there should be at most one). */

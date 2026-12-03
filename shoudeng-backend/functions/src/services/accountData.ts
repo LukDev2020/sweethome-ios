@@ -124,7 +124,7 @@ export async function applyBigQueryRetention(holds: EvidenceHold[]): Promise<voi
   }
 }
 
-/** Firestore copies of history: arrival check-ins and recorded trips. */
+/** Firestore copies of history: arrival check-ins and recorded trips (manual and automatic). */
 export async function applyFirestoreRetention(): Promise<void> {
   const paid = await paidRetentionByUser();
   const retentionFor = (uid: string) => paid.get(uid) ?? PLANS.free.ttlDays;
@@ -150,6 +150,44 @@ export async function applyFirestoreRetention(): Promise<void> {
     if (days !== -1 && ts < Date.now() - days * 86400_000) { await db.recursiveDelete(doc.ref); trips++; }
   }
   console.log(`[Retention] Firestore: ${removed} check-ins, ${trips} trips removed`);
+}
+
+/**
+ * Places stayed (automatic trips) follow location retention like trips, by arrival
+ * time: free 7 days; paid plans longer, for the subscriber and the people they look after.
+ */
+export async function applyPlaceVisitRetention(now = Date.now()): Promise<number> {
+  const paid = await paidRetentionByUser();
+  const days = (uid: string) => (paid.get(uid) ?? PLANS.free.ttlDays).location;
+  const old = await db.collection("place_visits")
+    .where("arrivalTime", "<", admin.firestore.Timestamp.fromMillis(now - PLANS.free.ttlDays.location * 86400_000))
+    .limit(2000).get();
+  const expired = old.docs.filter((doc) => {
+    const d = days(doc.data().userId);
+    const at = doc.data().arrivalTime?.toMillis?.() ?? 0;
+    return d !== -1 && at < now - d * 86400_000;
+  });
+  for (let i = 0; i < expired.length; i += 400) {
+    const batch = db.batch();
+    expired.slice(i, i + 400).forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+  }
+  console.log(`[Retention] Firestore: ${expired.length} place visits removed`);
+  return expired.length;
+}
+
+/** "Please turn on automatic trips" requests only rate-limit asking again: kept 30 days. */
+export const AUTO_TRIP_REQUEST_TTL_DAYS = 30;
+
+export async function cleanupAutoTripRequests(now = Date.now()): Promise<number> {
+  const old = await db.collection("auto_trip_requests")
+    .where("requestedAt", "<", admin.firestore.Timestamp.fromMillis(now - AUTO_TRIP_REQUEST_TTL_DAYS * 86400_000))
+    .limit(400).get();
+  if (old.empty) return 0;
+  const batch = db.batch();
+  old.docs.forEach((doc) => batch.delete(doc.ref));
+  await batch.commit();
+  return old.size;
 }
 
 // MARK: - Erasure
@@ -260,6 +298,9 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection("evidence_shares").where("createdBy", "==", uid)),
     deleteWhere(db.collection("medical_card_shares").where("userId", "==", uid)),
     deleteWhere(db.collection("trips").where("userId", "==", uid)),           // + points
+    deleteWhere(db.collection("place_visits").where("userId", "==", uid)),    // places stayed (automatic trips)
+    deleteWhere(db.collection("auto_trip_requests").where("guardianId", "==", uid)),
+    deleteWhere(db.collection("auto_trip_requests").where("personId", "==", uid)),
     deleteWhere(db.collection("sos_events").where("protectedPersonId", "==", uid)), // + voice_notes
     deleteWhere(db.collection("family_posts").where("authorId", "==", uid)), // + comments
     deleteWhere(db.collection(SUBSCRIPTION_OWNERS).where("uid", "==", uid)), // frees the Apple subscription
@@ -344,6 +385,12 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     familyPosts: await where("family_posts", "authorId"),
     sosEvents,
     trips,
+    // Automatic trips: the settings are in profile.autoTrips; rides are in trips (source "auto")
+    placeVisits: await where("place_visits", "userId"),
+    autoTripRequests: {
+      sent: await where("auto_trip_requests", "guardianId"),
+      received: await where("auto_trip_requests", "personId"),
+    },
     bluetoothTags: await sub("ble_tags"),
     bluetoothSightings: await sub("ble_sightings"),
     locationHistory: await bigQueryHistory(uid, "location_reports"),

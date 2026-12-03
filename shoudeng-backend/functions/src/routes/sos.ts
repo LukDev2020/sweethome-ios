@@ -30,7 +30,7 @@ const db = admin.firestore();
  * Trigger an SOS event from the protected person's device.
  * Creates a Firestore document which triggers the escalation state machine.
  * Body: { protectedPersonId, triggerMethod?, latitude?, longitude?, batteryLevel?,
- *         clientSOSId?, clientTriggeredAt? }
+ *         clientSOSId?, clientTriggeredAt?, lastVehicleExit? }
  */
 router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger), async (req: Request, res: Response) => {
   const {
@@ -41,6 +41,7 @@ router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger
     batteryLevel,
     clientSOSId,
     clientTriggeredAt,
+    lastVehicleExit,
   } = req.body;
 
   if (!protectedPersonId) {
@@ -57,7 +58,7 @@ router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger
   try {
     const result = await createSOSEvent({
       personId: protectedPersonId,
-      triggerMethod, latitude, longitude, batteryLevel, clientSOSId, clientTriggeredAt,
+      triggerMethod, latitude, longitude, batteryLevel, clientSOSId, clientTriggeredAt, lastVehicleExit,
     });
     if (!result.created) {
       res.json({ sosEventId: result.sosEventId, escalationState: result.escalationState, message: "SOS already active" });

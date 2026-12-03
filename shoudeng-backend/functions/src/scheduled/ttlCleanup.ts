@@ -3,7 +3,9 @@ import * as admin from "firebase-admin";
 import { cleanupRateLimits } from "../middleware/rateLimit";
 import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
-import { applyBigQueryRetention, applyFirestoreRetention, processPendingDeletions } from "../services/accountData";
+import {
+  applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests, processPendingDeletions,
+} from "../services/accountData";
 
 const db = admin.firestore();
 
@@ -60,6 +62,16 @@ export const ttlCleanup = functions
       // Per-plan retention (free 7/30 days; paid plans longer — see PLANS.ttlDays)
       await applyBigQueryRetention(holds);
       await applyFirestoreRetention();
+    });
+
+    await step("place visits", async () => {
+      // Places stayed: same retention as location history (by arrival time)
+      await applyPlaceVisitRetention();
+    });
+
+    await step("auto trip requests", async () => {
+      const removed = await cleanupAutoTripRequests();
+      console.log(`[TTL] Removed ${removed} old automatic-trip requests`);
     });
 
     await step("queued erasures", async () => {

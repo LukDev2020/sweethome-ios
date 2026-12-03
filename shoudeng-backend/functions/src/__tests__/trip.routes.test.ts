@@ -79,6 +79,12 @@ jest.mock("firebase-admin", () => {
   };
 });
 
+// The limiter has its own tests; here it lets everything through
+jest.mock("../middleware/rateLimit", () => ({
+  createRateLimiter: () => (_req: any, _res: any, next: any) => next(),
+  RATE_LIMITS: { telemetry: {} },
+}));
+
 jest.mock("uuid", () => ({
   v4: jest.fn(() => "trip-uuid-1234"),
 }));
@@ -578,7 +584,7 @@ describe("Trip routes", () => {
         .set("x-test-uid", "guardian-1");
 
       expect(res.status).toBe(403);
-      expect(res.body.error).toMatch(/Not authorized/);
+      expect(res.body.error).toBe("Not shared");
     });
   });
 

@@ -198,21 +198,38 @@ service cloud.firestore {
       allow write: if false; // Server-side only
     }
 
-    // Trips — owner reads; linked guardians read only if they may see the person's location
+    // Trips — owner reads; linked guardians read only if they may see the person's location.
+    // Automatic rides (source "auto") are guardian-readable only through the API, which
+    // also checks the person's "share with guardians" choice.
     match /trips/{tripId} {
       allow read: if isAuth() && (
         resource.data.userId == request.auth.uid ||
-        guardianSeesLocationOf(resource.data.userId)
+        (resource.data.get('source', 'manual') != 'auto' && guardianSeesLocationOf(resource.data.userId))
       );
       allow write: if false; // Server-side only
 
       match /points/{pointId} {
         allow read: if isAuth() && (
           get(/databases/$(database)/documents/trips/$(tripId)).data.userId == request.auth.uid ||
-          guardianSeesLocationOf(get(/databases/$(database)/documents/trips/$(tripId)).data.userId)
+          (get(/databases/$(database)/documents/trips/$(tripId)).data.get('source', 'manual') != 'auto' &&
+           guardianSeesLocationOf(get(/databases/$(database)/documents/trips/$(tripId)).data.userId))
         );
         allow write: if false; // Server-side only
       }
+    }
+
+    // Places stayed (automatic trips) — the person only; guardians go through the API
+    match /place_visits/{visitId} {
+      allow read: if isAuth() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Server-side only
+    }
+
+    // "Please turn on automatic trips" — the guardian who asked and the person asked
+    match /auto_trip_requests/{requestId} {
+      allow read: if isAuth() && (
+        resource.data.personId == request.auth.uid || resource.data.guardianId == request.auth.uid
+      );
+      allow write: if false; // Server-side only
     }
 
     // Default deny

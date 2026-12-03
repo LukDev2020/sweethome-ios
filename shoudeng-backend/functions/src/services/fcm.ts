@@ -60,6 +60,9 @@ const fcmStrings: Record<string, {
   /** A fall was detected and they tapped "I'm OK" (to guardians) */
   fallDismissedTitle: (name: string) => string;
   fallDismissedBody: string;
+  /** A guardian asks the person to turn on automatic trips (only they can) */
+  autoTripRequestTitle: string;
+  autoTripRequestBody: (name: string) => string;
 }> = {
   zh: {
     sosTitle: "紧急求助",
@@ -106,6 +109,8 @@ const fcmStrings: Record<string, {
     incidentReportBody: "其中包含你在所选时段的位置记录。可在「记录」中查看。",
     fallDismissedTitle: (name) => `${name}的手机检测到一次跌倒`,
     fallDismissedBody: "TA 已确认自己没事。",
+    autoTripRequestTitle: "自动行程",
+    autoTripRequestBody: (name) => `${name}请你开启自动行程。只有你自己能开启。`,
   },
   "zh-Hant": {
     sosTitle: "緊急求助",
@@ -152,6 +157,8 @@ const fcmStrings: Record<string, {
     incidentReportBody: "其中包含你在所選時段的位置紀錄。可在「紀錄」中查看。",
     fallDismissedTitle: (name) => `${name}的手機偵測到一次跌倒`,
     fallDismissedBody: "對方已確認自己沒事。",
+    autoTripRequestTitle: "自動行程",
+    autoTripRequestBody: (name) => `${name}請你開啟自動行程。只有你自己能開啟。`,
   },
   en: {
     sosTitle: "Emergency SOS",
@@ -198,6 +205,8 @@ const fcmStrings: Record<string, {
     incidentReportBody: "It includes your location history for the chosen period. See Records.",
     fallDismissedTitle: (name) => `${name}'s phone detected a fall`,
     fallDismissedBody: "They confirmed they're OK.",
+    autoTripRequestTitle: "Automatic trips",
+    autoTripRequestBody: (name) => `${name} asked you to turn on automatic trips. Only you can turn it on.`,
   },
   fr: {
     sosTitle: "SOS Urgence",
@@ -244,6 +253,8 @@ const fcmStrings: Record<string, {
     incidentReportBody: "Il contient votre historique de position pour la période choisie. Voir Historique.",
     fallDismissedTitle: (name) => `Le téléphone de ${name} a détecté une chute`,
     fallDismissedBody: "Cette personne a confirmé qu'elle va bien.",
+    autoTripRequestTitle: "Trajets automatiques",
+    autoTripRequestBody: (name) => `${name} vous demande d'activer les trajets automatiques. Vous êtes la seule personne à pouvoir les activer.`,
   },
   ja: {
     sosTitle: "緊急SOS",
@@ -290,6 +301,8 @@ const fcmStrings: Record<string, {
     incidentReportBody: "選んだ期間のあなたの位置記録が含まれます。「記録」で確認できます。",
     fallDismissedTitle: (name) => `${name}さんのスマホが転倒を検知しました`,
     fallDismissedBody: "ご本人が大丈夫だと確認しました。",
+    autoTripRequestTitle: "自動の移動記録",
+    autoTripRequestBody: (name) => `${name}さんが自動の移動記録をオンにするよう頼んでいます。オンにできるのはあなただけです。`,
   },
 };
 
@@ -690,4 +703,12 @@ export async function sendIncidentReportCreated(toId: string, reporterName: stri
 export async function sendFallDismissed(toId: string, personName: string): Promise<void> {
   const s = getStrings(await getUserLocale(toId));
   await sendSimple(toId, s.fallDismissedTitle(personName), s.fallDismissedBody, { action: "fall_dismissed" });
+}
+
+/** A guardian asks the person to turn on automatic trips; only the person can, on their phone. */
+export async function sendAutoTripRequest(toId: string, guardianName: string, guardianId: string): Promise<PushResult> {
+  const s = getStrings(await getUserLocale(toId));
+  return sendSimple(toId, s.autoTripRequestTitle, s.autoTripRequestBody(guardianName), {
+    action: "auto_trip_request", guardian_id: guardianId, guardian_name: guardianName,
+  });
 }

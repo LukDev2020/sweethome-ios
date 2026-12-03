@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { initialEscalationFields } from "./escalation";
+import { vehicleExitForSOS } from "./autoTrips";
 
 // ---------------------------------------------------------------------------
 // Creating an SOS
@@ -37,6 +38,8 @@ export interface SOSTriggerInput {
   batteryLevel?: unknown;
   clientSOSId?: unknown;
   clientTriggeredAt?: unknown;
+  /** Where the person last got out of a vehicle (automatic trips), sent by the phone */
+  lastVehicleExit?: unknown;
 }
 
 export interface SOSTriggerResult {
@@ -53,6 +56,8 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
   const method = typeof triggerMethod === "string" ? triggerMethod.slice(0, 40) : "longPress";
   const sosId = uuidv4();
   const now = admin.firestore.Timestamp.now();
+  // Outside the transaction; never throws (an SOS must not fail because of it)
+  const lastVehicleExit = await vehicleExitForSOS(personId, input.lastVehicleExit, now.toMillis());
 
   const existing = await db.runTransaction(async (tx) => {
     const active = await tx.get(
@@ -99,6 +104,7 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
       acknowledgedBy: null,
       clientSOSIds: clientId ? [clientId] : [],
       clientTriggeredAt: typeof clientTriggeredAt === "string" ? clientTriggeredAt.slice(0, 40) : null,
+      lastVehicleExit,
       ...initialEscalationFields(now),
     });
     return null;

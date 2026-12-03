@@ -97,6 +97,8 @@ async function loadPersonStatus(
 
   const sosDoc = await activeSOSDoc(personId);
   const activeSOS = sosDoc ? await sosStatus(sosDoc) : null;
+  // Where they got out of a vehicle is location too
+  if (activeSOS && link.permissions?.canSeeLocation === false) delete activeSOS.lastVehicleExit;
 
   const row = await buildPersonStatus({
     personId,
@@ -172,6 +174,7 @@ router.get("/sos/active", async (req: Request, res: Response) => {
       sos.longitude = null;
       sos.trail = [];
       sos.route = null;
+      delete sos.lastVehicleExit;
     }
     res.json({ active: true, sos });
   } catch (error) {

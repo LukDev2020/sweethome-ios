@@ -193,6 +193,50 @@ d("firestore.rules (emulator)", () => {
         await assertFails(getDoc(doc(as(uid), "trips/t1/points/p1")));
       }
     });
+    it("automatic rides: only the person reads them directly (guardians go through the API)", async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, "users/mom"), { displayName: "Mom", autoTrips: { enabled: true, shareWithGuardians: true } });
+        await setDoc(doc(db, "trips/auto_r1"), { userId: "mom", status: "completed", source: "auto", exit: { latitude: 43.7, longitude: -79.4 } });
+        await setDoc(doc(db, "trips/auto_r1/points/p1"), { latitude: 43.7, longitude: -79.4 });
+        await setDoc(doc(db, "trips/m1"), { userId: "mom", status: "completed", source: "manual" });
+      });
+      await assertSucceeds(getDoc(doc(as("mom"), "trips/auto_r1")));
+      await assertSucceeds(getDoc(doc(as("mom"), "trips/auto_r1/points/p1")));
+      for (const uid of ["sarah", "tom", "lily", "kevin", "mallory"]) {
+        await assertFails(getDoc(doc(as(uid), "trips/auto_r1")));
+        await assertFails(getDoc(doc(as(uid), "trips/auto_r1/points/p1")));
+      }
+      // An explicit "manual" source reads like a trip without the field
+      await assertSucceeds(getDoc(doc(as("sarah"), "trips/m1")));
+      await assertFails(getDoc(doc(as("lily"), "trips/m1")));
+    });
+  });
+
+  describe("automatic trips: places stayed and requests", () => {
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, "place_visits/mom_v1"), { userId: "mom", latitude: 43.7, longitude: -79.4, hidden: false });
+        await setDoc(doc(db, "auto_trip_requests/sarah_mom"), { guardianId: "sarah", personId: "mom", status: "pending" });
+      });
+    });
+    it("only the person reads their places; nobody writes them", async () => {
+      await assertSucceeds(getDoc(doc(as("mom"), "place_visits/mom_v1")));
+      for (const uid of ["sarah", "kevin", "mallory"]) {
+        await assertFails(getDoc(doc(as(uid), "place_visits/mom_v1")));
+      }
+      await assertFails(setDoc(doc(as("mom"), "place_visits/mom_v2"), { userId: "mom", latitude: 1, longitude: 2 }));
+      await assertFails(updateDoc(doc(as("mom"), "place_visits/mom_v1"), { hidden: true }));
+      await assertFails(deleteDoc(doc(as("mom"), "place_visits/mom_v1")));
+    });
+    it("a request is read by the guardian who asked and the person asked, written by nobody", async () => {
+      await assertSucceeds(getDoc(doc(as("mom"), "auto_trip_requests/sarah_mom")));
+      await assertSucceeds(getDoc(doc(as("sarah"), "auto_trip_requests/sarah_mom")));
+      await assertFails(getDoc(doc(as("mallory"), "auto_trip_requests/sarah_mom")));
+      await assertFails(setDoc(doc(as("sarah"), "auto_trip_requests/sarah_mom"), { guardianId: "sarah", personId: "mom" }));
+      await assertFails(setDoc(doc(as("tom"), "auto_trip_requests/tom_mom"), { guardianId: "tom", personId: "mom" }));
+    });
   });
 
   describe("invites", () => {

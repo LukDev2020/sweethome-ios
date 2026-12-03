@@ -63,6 +63,7 @@ import badgeRoutes from "./routes/badges";
 import widgetRoutes from "./routes/widget";
 import coverageRoutes from "./routes/coverage";
 import tripRoutes from "./routes/trip";
+import placesRoutes from "./routes/places";
 import emergencyContactRoutes from "./routes/emergencyContacts";
 import crewRoutes from "./routes/crew";
 import watchBackRoutes from "./routes/watchBack";
@@ -153,6 +154,8 @@ app.use("/v1/coverage", coverageRoutes);
 
 // Phase 15: Trip Recording & History
 app.use("/v1/trip", tripRoutes);
+// Places stayed (automatic trips, 1.1)
+app.use("/v1/places", placesRoutes);
 
 // Personal emergency contacts (SMS fallback when there are no guardians)
 app.use("/v1/emergency-contacts", emergencyContactRoutes);

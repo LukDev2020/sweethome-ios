@@ -2,11 +2,368 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { v4 as uuidv4 } from "uuid";
+import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
+import { canViewMovement, sharesAutoTrips, autoTripSettingsOf, NOT_SHARED, MovementKind } from "../services/movementAccess";
+import {
+  CLIENT_ITEM_ID_RE, ADDRESS_MAX, PLACE_NAME_MAX, MAX_RIDE_POINTS, MAX_RIDE_SEGMENTS,
+  EXIT_PRECISIONS, EXIT_CONFIDENCES, SEGMENT_MODES, LAST_EXIT_WINDOW_MS,
+  isFiniteNumber, isLatitude, isLongitude, isNonNegative, parseDate, optionalText, escapeXml, haversine,
+  exitSummary, startSummary, tripSource, lastExitSince, deleteAllRecursive, deleteAllFlat,
+} from "../services/autoTrips";
+import { sendAutoTripRequest } from "../services/fcm";
+import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { hhmm } from "../services/localTime";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+router.use(createRateLimiter(RATE_LIMITS.telemetry));
+
+/** A guardian may ask the same person once a week */
+const REQUEST_INTERVAL_DAYS = 7;
+
+// ---------------------------------------------------------------------------
+// Automatic rides (1.1). Static paths come before the /:tripId routes.
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /v1/trip/auto/settings
+ * The caller's own switch: { enabled, recordPlaces, shareWithGuardians, consentVersion, updatedAt }.
+ * With ?userId= (a person the caller looks after): only { shared }.
+ */
+router.get("/auto/settings", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const target = typeof req.query.userId === "string" && req.query.userId ? req.query.userId : uid;
+  try {
+    if (target === uid) {
+      const user = await db.collection("users").doc(uid).get();
+      res.json(autoTripSettingsOf(user.data()));
+      return;
+    }
+    const link = await db.collection("guardian_links").doc(`${uid}_${target}`).get();
+    if (!link.exists || link.data()?.status !== "active") {
+      res.status(403).json({ error: NOT_SHARED });
+      return;
+    }
+    const [visible, user] = await Promise.all([
+      canViewMovement(uid, target, "auto"),
+      db.collection("users").doc(target).get(),
+    ]);
+    res.json({ shared: visible && user.data()?.autoTrips?.enabled === true });
+  } catch (error) {
+    console.error("[Trip] auto settings read error:", error);
+    res.status(500).json({ error: "Failed to load settings" });
+  }
+});
+
+/**
+ * PUT /v1/trip/auto/settings
+ * Body: { enabled, recordPlaces?, shareWithGuardians, consentVersion? }. Only the
+ * person can turn automatic trips on (nobody can do it for them).
+ */
+router.put("/auto/settings", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { enabled, recordPlaces, shareWithGuardians, consentVersion } = req.body ?? {};
+  if (typeof enabled !== "boolean" || typeof shareWithGuardians !== "boolean") {
+    res.status(400).json({ error: "enabled and shareWithGuardians must be true or false" });
+    return;
+  }
+  if (recordPlaces !== undefined && typeof recordPlaces !== "boolean") {
+    res.status(400).json({ error: "recordPlaces must be true or false" });
+    return;
+  }
+  if (consentVersion !== undefined && consentVersion !== null &&
+      (typeof consentVersion !== "string" || consentVersion.length > 20)) {
+    res.status(400).json({ error: "consentVersion must be a short string" });
+    return;
+  }
+  try {
+    const ref = db.collection("users").doc(uid);
+    const before = autoTripSettingsOf((await ref.get()).data());
+    const now = admin.firestore.Timestamp.now();
+    const autoTrips: Record<string, unknown> = {
+      enabled,
+      recordPlaces: typeof recordPlaces === "boolean" ? recordPlaces : before.recordPlaces,
+      shareWithGuardians,
+      updatedAt: now,
+    };
+    if (typeof consentVersion === "string") autoTrips.consentVersion = consentVersion;
+    if (enabled && !before.enabled) autoTrips.enabledAt = now;
+    await ref.set({ autoTrips }, { merge: true });
+    res.json(autoTripSettingsOf((await ref.get()).data()));
+  } catch (error) {
+    console.error("[Trip] auto settings write error:", error);
+    res.status(500).json({ error: "Failed to save settings" });
+  }
+});
+
+interface RideInput {
+  clientTripId: string;
+  start: Date;
+  end: Date;
+  startPlace: Record<string, unknown>;
+  exit: Record<string, unknown>;
+  segments: Record<string, unknown>[];
+  points: Record<string, unknown>[];
+  totalDistanceMeters: number | null;
+}
+
+/** Validates POST /v1/trip/auto; returns the error message or the cleaned ride. */
+function parseRide(body: Record<string, unknown>): string | RideInput {
+  const { clientTripId, startTime, endTime, start, exit, segments, points, totalDistanceMeters } = body;
+  if (typeof clientTripId !== "string" || !CLIENT_ITEM_ID_RE.test(clientTripId)) return "Invalid clientTripId";
+  const startAt = parseDate(startTime);
+  const endAt = parseDate(endTime);
+  if (!startAt || !endAt) return "startTime and endTime must be ISO-8601 dates";
+  if (endAt.getTime() < startAt.getTime()) return "endTime is before startTime";
+
+  if (!start || typeof start !== "object") return "start is required";
+  const s = start as Record<string, unknown>;
+  if (!isLatitude(s.latitude) || !isLongitude(s.longitude) || !isNonNegative(s.accuracy)) return "Invalid start location";
+  const sAddress = optionalText(s.address, ADDRESS_MAX);
+  const sPlace = optionalText(s.placeName, PLACE_NAME_MAX);
+  if (sAddress === undefined || sPlace === undefined) return "Invalid start address";
+
+  if (!exit || typeof exit !== "object") return "exit is required";
+  const e = exit as Record<string, unknown>;
+  if (!isLatitude(e.latitude) || !isLongitude(e.longitude) || !isNonNegative(e.accuracy)) return "Invalid exit location";
+  const exitAt = parseDate(e.time);
+  if (!exitAt) return "Invalid exit time";
+  if (!(EXIT_PRECISIONS as readonly string[]).includes(e.precision as string)) return "Invalid exit precision";
+  if (!(EXIT_CONFIDENCES as readonly string[]).includes(e.confidence as string)) return "Invalid exit confidence";
+  const eAddress = optionalText(e.address, ADDRESS_MAX);
+  const ePlace = optionalText(e.placeName, PLACE_NAME_MAX);
+  if (eAddress === undefined || ePlace === undefined) return "Invalid exit address";
+  if (e.likelyOwnVehicle !== undefined && e.likelyOwnVehicle !== null && typeof e.likelyOwnVehicle !== "boolean") {
+    return "likelyOwnVehicle must be true or false";
+  }
+
+  const segs = segments === undefined || segments === null ? [] : segments;
+  if (!Array.isArray(segs) || segs.length > MAX_RIDE_SEGMENTS) return `segments: at most ${MAX_RIDE_SEGMENTS}`;
+  const cleanSegs: Record<string, unknown>[] = [];
+  for (const raw of segs) {
+    const g = (raw ?? {}) as Record<string, unknown>;
+    const gs = parseDate(g.startTime);
+    const ge = parseDate(g.endTime);
+    if (!gs || !ge) return "Invalid segment time";
+    const mode = typeof g.transportMode === "string" && (SEGMENT_MODES as readonly string[]).includes(g.transportMode)
+      ? g.transportMode : "unknown";
+    cleanSegs.push({
+      startTime: gs.toISOString(),
+      endTime: ge.toISOString(),
+      transportMode: mode,
+      distanceMeters: isNonNegative(g.distanceMeters) ? g.distanceMeters : 0,
+      pointCount: isNonNegative(g.pointCount) ? Math.round(g.pointCount) : 0,
+    });
+  }
+
+  if (!Array.isArray(points)) return "points must be an array";
+  if (points.length > MAX_RIDE_POINTS) return `points: at most ${MAX_RIDE_POINTS}`;
+  const cleanPoints: Record<string, unknown>[] = [];
+  for (const raw of points) {
+    const p = (raw ?? {}) as Record<string, unknown>;
+    const at = parseDate(p.timestamp);
+    if (!isLatitude(p.latitude) || !isLongitude(p.longitude) || !at) return "Invalid point";
+    cleanPoints.push({
+      latitude: p.latitude,
+      longitude: p.longitude,
+      accuracy: isNonNegative(p.accuracy) ? p.accuracy : 0,
+      altitude: isFiniteNumber(p.altitude) ? p.altitude : null,
+      speed: isFiniteNumber(p.speed) && p.speed >= 0 ? p.speed : null,
+      timestamp: at.toISOString(),
+      activityType: typeof p.activityType === "string" ? p.activityType.slice(0, 20) : null,
+    });
+  }
+  if (totalDistanceMeters !== undefined && totalDistanceMeters !== null && !isNonNegative(totalDistanceMeters)) {
+    return "Invalid totalDistanceMeters";
+  }
+
+  return {
+    clientTripId,
+    start: startAt,
+    end: endAt,
+    startPlace: { latitude: s.latitude, longitude: s.longitude, accuracy: s.accuracy, address: sAddress, placeName: sPlace },
+    exit: {
+      latitude: e.latitude, longitude: e.longitude, accuracy: e.accuracy,
+      time: admin.firestore.Timestamp.fromDate(exitAt),
+      precision: e.precision, confidence: e.confidence,
+      address: eAddress, placeName: ePlace,
+      parked: false,
+      likelyOwnVehicle: e.likelyOwnVehicle === true,
+    },
+    segments: cleanSegs,
+    points: cleanPoints,
+    totalDistanceMeters: isNonNegative(totalDistanceMeters) ? totalDistanceMeters : null,
+  };
+}
+
+/**
+ * POST /v1/trip/auto
+ * One whole automatic ride: { clientTripId, startTime, endTime, start, exit, segments, points }.
+ * Idempotent: the doc id is auto_<clientTripId>, so a retried upload returns 200.
+ */
+router.post("/auto", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const ride = parseRide(req.body ?? {});
+  if (typeof ride === "string") {
+    res.status(400).json({ error: ride });
+    return;
+  }
+  const tripId = `auto_${ride.clientTripId}`;
+  const ref = db.collection("trips").doc(tripId);
+
+  const existingAnswer = async (): Promise<boolean> => {
+    const existing = await ref.get();
+    if (!existing.exists) return false;
+    if (existing.data()?.userId === uid) res.status(200).json({ tripId, created: false });
+    else res.status(409).json({ error: "Trip id already used" });
+    return true;
+  };
+
+  try {
+    // A retry of a ride already saved is answered first, even if the switch is now off
+    if (await existingAnswer()) return;
+    const user = await db.collection("users").doc(uid).get();
+    if (user.data()?.autoTrips?.enabled !== true) {
+      res.status(403).json({ error: "Auto trips are off" });
+      return;
+    }
+
+    let distance = ride.totalDistanceMeters;
+    if (distance === null) {
+      distance = 0;
+      for (let i = 1; i < ride.points.length; i++) {
+        const a = ride.points[i - 1], b = ride.points[i];
+        distance += haversine(a.latitude as number, a.longitude as number, b.latitude as number, b.longitude as number);
+      }
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    const batch = db.batch();
+    batch.create(ref, {
+      userId: uid,
+      source: "auto",
+      kind: "ride",
+      clientTripId: ride.clientTripId,
+      status: "completed",
+      startTime: admin.firestore.Timestamp.fromDate(ride.start),
+      endTime: admin.firestore.Timestamp.fromDate(ride.end),
+      totalDistanceMeters: Math.round(distance),
+      pointCount: ride.points.length,
+      durationSeconds: Math.round((ride.end.getTime() - ride.start.getTime()) / 1000),
+      primaryTransportMode: "driving",
+      segments: ride.segments,
+      start: ride.startPlace,
+      exit: ride.exit,
+      detectorVersion: "1",
+      createdAt: now,
+    });
+    ride.points.forEach((p, i) => {
+      // Ordered ids keep the points readable in the console; order comes from timestamp
+      batch.set(ref.collection("points").doc(`p${String(i).padStart(3, "0")}`), p);
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
+      // Two uploads of the same ride at once: the loser answers like a retry
+      if ((error as { code?: number }).code === 6 && await existingAnswer()) return;
+      throw error;
+    }
+    res.status(201).json({ tripId, created: true });
+  } catch (error) {
+    console.error("[Trip] auto upload error:", error);
+    res.status(500).json({ error: "Failed to save the ride" });
+  }
+});
+
+/**
+ * DELETE /v1/trip/auto/all
+ * Turning automatic trips off with "delete everything": every automatic ride
+ * (with points) and every place stayed.
+ */
+router.delete("/auto/all", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  try {
+    const deletedTrips = await deleteAllRecursive(
+      db.collection("trips").where("userId", "==", uid).where("source", "==", "auto"));
+    const deletedVisits = await deleteAllFlat(db.collection("place_visits").where("userId", "==", uid));
+    res.json({ deletedTrips, deletedVisits });
+  } catch (error) {
+    console.error("[Trip] delete all auto error:", error);
+    res.status(500).json({ error: "Failed to delete automatic trips" });
+  }
+});
+
+/**
+ * GET /v1/trip/last-exit?userId=
+ * Where the person last got out of a vehicle (within 24 h), or { exit: null }.
+ */
+router.get("/last-exit", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const target = typeof req.query.userId === "string" && req.query.userId ? req.query.userId : uid;
+  try {
+    if (!(await canViewMovement(uid, target, "auto"))) {
+      res.status(403).json({ error: NOT_SHARED });
+      return;
+    }
+    const last = await lastExitSince(target, Date.now() - LAST_EXIT_WINDOW_MS);
+    const exit = last ? exitSummary(last.trip) : null;
+    res.json({ exit: last && exit ? { tripId: last.tripId, ...exit } : null });
+  } catch (error) {
+    console.error("[Trip] last exit error:", error);
+    res.status(500).json({ error: "Failed to load the last exit" });
+  }
+});
+
+/**
+ * POST /v1/trip/auto/request  { personId }
+ * A guardian asks the person to turn on automatic trips. Only a push: the person
+ * goes through consent and permissions on their own phone. Once a week per pair.
+ */
+router.post("/auto/request", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const personId = req.body?.personId;
+  if (typeof personId !== "string" || !personId || personId === uid) {
+    res.status(400).json({ error: "personId is required" });
+    return;
+  }
+  try {
+    const link = await db.collection("guardian_links").doc(`${uid}_${personId}`).get();
+    if (!link.exists || link.data()?.status !== "active") {
+      res.status(403).json({ error: "No active guardian link for this person" });
+      return;
+    }
+    const ref = db.collection("auto_trip_requests").doc(`${uid}_${personId}`);
+    const prev = await ref.get();
+    const prevMs = prev.data()?.requestedAt?.toMillis?.() as number | undefined;
+    const intervalMs = REQUEST_INTERVAL_DAYS * 86400_000;
+    if (typeof prevMs === "number" && Date.now() - prevMs < intervalMs) {
+      const retryAfterDays = Math.max(1, Math.ceil((prevMs + intervalMs - Date.now()) / 86400_000));
+      res.status(429).json({ error: "Already asked", retryAfterDays });
+      return;
+    }
+    await ref.set({
+      guardianId: uid,
+      personId,
+      requestedAt: admin.firestore.Timestamp.now(),
+      status: "pending",
+    });
+    try {
+      const [guardian, copy] = await Promise.all([
+        db.collection("users").doc(uid).get(),
+        alertCopyFor(personId),
+      ]);
+      await sendAutoTripRequest(personId, nameOr(guardian.data()?.displayName, copy), uid);
+    } catch (error) {
+      console.warn("[Trip] auto trip request push failed:", (error as Error).message);
+    }
+    res.json({ sent: true });
+  } catch (error) {
+    console.error("[Trip] auto trip request error:", error);
+    res.status(500).json({ error: "Failed to send the request" });
+  }
+});
 
 /**
  * POST /v1/trip/start
@@ -20,6 +377,7 @@ router.post("/start", async (req: Request, res: Response) => {
   try {
     await db.collection("trips").doc(tripId).set({
       userId: uid,
+      source: "manual",
       status: "recording",
       startTime: now,
       endTime: null,
@@ -199,54 +557,67 @@ router.post("/:tripId/cancel", async (req: Request, res: Response) => {
   }
 });
 
+/** One trip for the list / detail (shape decoded by iOS TripSummary) */
+function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
+  return {
+    id,
+    userId: d.userId,
+    status: d.status,
+    startTime: d.startTime?.toDate().toISOString(),
+    endTime: d.endTime?.toDate().toISOString() || null,
+    totalDistanceMeters: d.totalDistanceMeters || 0,
+    pointCount: d.pointCount || 0,
+    durationSeconds: d.durationSeconds || 0,
+    primaryTransportMode: d.primaryTransportMode || null,
+    source: tripSource(d),
+    exit: exitSummary(d),
+  };
+}
+
 /**
- * GET /v1/trip/list
- * List trips for current user or a linked protected person.
+ * GET /v1/trip/list?userId=&source=auto|manual
+ * Trips of the caller or of a person they look after. A guardian needs an active
+ * link that doesn't hide location; automatic rides also need the person to share them.
  */
 router.get("/list", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const targetUserId = (req.query.userId as string) || uid;
+  const sourceFilter = req.query.source === "auto" || req.query.source === "manual" ? req.query.source : null;
 
   try {
-    // If querying another user's trips, verify guardian relationship
-    if (targetUserId !== uid) {
-      const linkId = `${uid}_${targetUserId}`;
-      const linkDoc = await db.collection("guardian_links").doc(linkId).get();
-      // Trips are location: a guardian the person hid their location from gets none
-      if (!linkDoc.exists || linkDoc.data()?.status !== "active" || linkDoc.data()?.permissions?.canSeeLocation === false) {
-        res.status(403).json({ error: "Not authorized to view this user's trips" });
-        return;
-      }
+    const own = targetUserId === uid;
+    if (!own && !(await canViewMovement(uid, targetUserId, "manual"))) {
+      res.status(403).json({ error: NOT_SHARED });
+      return;
     }
 
     const tripsSnap = await db.collection("trips")
       .where("userId", "==", targetUserId)
       .where("status", "in", ["completed", "recording"])
       .orderBy("startTime", "desc")
-      .limit(50)
+      .limit(100)
       .get();
 
-    const trips = tripsSnap.docs.map(doc => {
-      const d = doc.data();
-      return {
-        id: doc.id,
-        userId: d.userId,
-        status: d.status,
-        startTime: d.startTime?.toDate().toISOString(),
-        endTime: d.endTime?.toDate().toISOString() || null,
-        totalDistanceMeters: d.totalDistanceMeters || 0,
-        pointCount: d.pointCount || 0,
-        durationSeconds: d.durationSeconds || 0,
-        primaryTransportMode: d.primaryTransportMode || null,
-      };
-    });
+    let docs = tripsSnap.docs;
+    if (sourceFilter) docs = docs.filter((doc) => tripSource(doc.data()) === sourceFilter);
+    // The link was checked above; automatic rides also need the person's "share" choice
+    if (!own && docs.some((doc) => tripSource(doc.data()) === "auto") && !(await sharesAutoTrips(targetUserId))) {
+      docs = docs.filter((doc) => tripSource(doc.data()) !== "auto");
+    }
 
-    res.json({ trips });
+    res.json({ trips: docs.slice(0, 50).map((doc) => tripSummaryOut(doc.id, doc.data())) });
   } catch (error) {
     console.error("[Trip] list error:", error);
     res.status(500).json({ error: "Failed to list trips" });
   }
 });
+
+/** Owner or a guardian allowed to see this kind of trip */
+async function mayView(uid: string, trip: admin.firestore.DocumentData): Promise<boolean> {
+  if (trip.userId === uid) return true;
+  const kind: MovementKind = tripSource(trip) === "auto" ? "auto" : "manual";
+  return canViewMovement(uid, trip.userId, kind);
+}
 
 /**
  * GET /v1/trip/:tripId
@@ -265,14 +636,9 @@ router.get("/:tripId", async (req: Request, res: Response) => {
 
     const tripData = tripDoc.data()!;
 
-    // Check access: owner or linked guardian
-    if (tripData.userId !== uid) {
-      const linkId = `${uid}_${tripData.userId}`;
-      const linkDoc = await db.collection("guardian_links").doc(linkId).get();
-      if (!linkDoc.exists || linkDoc.data()?.status !== "active" || linkDoc.data()?.permissions?.canSeeLocation === false) {
-        res.status(403).json({ error: "Not authorized" });
-        return;
-      }
+    if (!(await mayView(uid, tripData))) {
+      res.status(403).json({ error: NOT_SHARED });
+      return;
     }
 
     // Fetch points
@@ -284,15 +650,8 @@ router.get("/:tripId", async (req: Request, res: Response) => {
     const points = pointsSnap.docs.map(doc => doc.data());
 
     const trip = {
-      id: tripDoc.id,
-      userId: tripData.userId,
-      status: tripData.status,
-      startTime: tripData.startTime?.toDate().toISOString(),
-      endTime: tripData.endTime?.toDate().toISOString() || null,
-      totalDistanceMeters: tripData.totalDistanceMeters || 0,
-      pointCount: tripData.pointCount || 0,
-      durationSeconds: tripData.durationSeconds || 0,
-      primaryTransportMode: tripData.primaryTransportMode || null,
+      ...tripSummaryOut(tripDoc.id, tripData),
+      start: startSummary(tripData),
     };
 
     res.json({ trip, points, segments: tripData.segments || [] });
@@ -304,7 +663,8 @@ router.get("/:tripId", async (req: Request, res: Response) => {
 
 /**
  * GET /v1/trip/:tripId/export
- * Export trip as GPX format.
+ * Export trip as GPX format. Automatic rides are typed "automotive" and carry the
+ * exit point as a waypoint.
  */
 router.get("/:tripId/export", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -319,14 +679,9 @@ router.get("/:tripId/export", async (req: Request, res: Response) => {
 
     const tripData = tripDoc.data()!;
 
-    // Check access
-    if (tripData.userId !== uid) {
-      const linkId = `${uid}_${tripData.userId}`;
-      const linkDoc = await db.collection("guardian_links").doc(linkId).get();
-      if (!linkDoc.exists || linkDoc.data()?.status !== "active" || linkDoc.data()?.permissions?.canSeeLocation === false) {
-        res.status(403).json({ error: "Not authorized" });
-        return;
-      }
+    if (!(await mayView(uid, tripData))) {
+      res.status(403).json({ error: NOT_SHARED });
+      return;
     }
 
     const pointsSnap = await db.collection("trips").doc(tripId)
@@ -335,24 +690,47 @@ router.get("/:tripId/export", async (req: Request, res: Response) => {
       .get();
 
     const startDate = tripData.startTime?.toDate().toISOString().split("T")[0] || "trip";
+    const isAuto = tripSource(tripData) === "auto";
 
     let gpx = `<?xml version="1.0" encoding="UTF-8"?>\n`;
     gpx += `<gpx version="1.1" creator="Beaconify">\n`;
-    gpx += `  <trk>\n    <name>Trip ${startDate}</name>\n    <trkseg>\n`;
+
+    // GPX 1.1 lists waypoints before tracks
+    const exit = isAuto ? tripData.exit : null;
+    if (exit && isFiniteNumber(exit.latitude) && isFiniteNumber(exit.longitude)) {
+      const at: Date | null = typeof exit.time?.toDate === "function" ? exit.time.toDate() : null;
+      let tz: string | null = null;
+      if (at) {
+        const owner = await db.collection("users").doc(tripData.userId).get();
+        tz = owner.data()?.timeZone ?? null;
+      }
+      gpx += `  <wpt lat="${exit.latitude}" lon="${exit.longitude}">\n`;
+      if (at) gpx += `    <time>${at.toISOString()}</time>\n`;
+      gpx += `    <name>${escapeXml(at ? `Got out ${hhmm(at, tz)}` : "Got out")}</name>\n`;
+      const desc = typeof exit.address === "string" ? exit.address : typeof exit.placeName === "string" ? exit.placeName : null;
+      if (desc) gpx += `    <desc>${escapeXml(desc)}</desc>\n`;
+      gpx += `    <type>vehicle_exit</type>\n`;
+      gpx += `  </wpt>\n`;
+    }
+
+    gpx += `  <trk>\n    <name>${escapeXml(`${isAuto ? "Ride" : "Trip"} ${startDate}`)}</name>\n`;
+    if (isAuto) gpx += `    <type>automotive</type>\n`;
+    gpx += `    <trkseg>\n`;
 
     for (const doc of pointsSnap.docs) {
       const p = doc.data();
+      if (!isFiniteNumber(p.latitude) || !isFiniteNumber(p.longitude)) continue;
       gpx += `      <trkpt lat="${p.latitude}" lon="${p.longitude}">\n`;
-      if (p.altitude != null) gpx += `        <ele>${p.altitude}</ele>\n`;
-      if (p.timestamp) gpx += `        <time>${p.timestamp}</time>\n`;
-      if (p.speed != null) gpx += `        <speed>${p.speed}</speed>\n`;
+      if (isFiniteNumber(p.altitude)) gpx += `        <ele>${p.altitude}</ele>\n`;
+      if (p.timestamp) gpx += `        <time>${escapeXml(String(p.timestamp))}</time>\n`;
+      if (isFiniteNumber(p.speed)) gpx += `        <speed>${p.speed}</speed>\n`;
       gpx += `      </trkpt>\n`;
     }
 
     gpx += `    </trkseg>\n  </trk>\n</gpx>`;
 
     res.set("Content-Type", "application/gpx+xml");
-    res.set("Content-Disposition", `attachment; filename="trip-${startDate}.gpx"`);
+    res.set("Content-Disposition", `attachment; filename="${isAuto ? "ride" : "trip"}-${startDate}.gpx"`);
     res.send(gpx);
   } catch (error) {
     console.error("[Trip] export error:", error);
@@ -360,15 +738,78 @@ router.get("/:tripId/export", async (req: Request, res: Response) => {
   }
 });
 
-// Haversine distance in meters
-function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371000;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+/**
+ * PUT /v1/trip/:tripId/exit
+ * Body: { parked?, placeName?, address? } — the owner marks where they parked or
+ * names the exit point. Automatic rides only.
+ */
+router.put("/:tripId/exit", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { tripId } = req.params;
+  const { parked } = req.body ?? {};
+  if (parked !== undefined && typeof parked !== "boolean") {
+    res.status(400).json({ error: "parked must be true or false" });
+    return;
+  }
+  const update: Record<string, unknown> = {};
+  for (const [field, max] of [["placeName", PLACE_NAME_MAX], ["address", ADDRESS_MAX]] as const) {
+    if (!(field in (req.body ?? {}))) continue;
+    const v = optionalText(req.body[field], max);
+    if (v === undefined) {
+      res.status(400).json({ error: `${field} must be a string` });
+      return;
+    }
+    update[`exit.${field}`] = v;
+  }
+
+  try {
+    const ref = db.collection("trips").doc(tripId);
+    const doc = await ref.get();
+    if (!doc.exists || doc.data()?.userId !== uid) {
+      res.status(404).json({ error: "Trip not found" });
+      return;
+    }
+    const trip = doc.data()!;
+    if (tripSource(trip) !== "auto" || !trip.exit) {
+      res.status(400).json({ error: "Only automatic trips have an exit point" });
+      return;
+    }
+    if (typeof parked === "boolean") {
+      update["exit.parked"] = parked;
+      if (parked && trip.exit.parked !== true) update["exit.parkedMarkedAt"] = admin.firestore.Timestamp.now();
+      if (!parked) update["exit.parkedMarkedAt"] = null;
+    }
+    if (Object.keys(update).length > 0) {
+      update.updatedAt = admin.firestore.Timestamp.now();
+      await ref.update(update);
+    }
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Trip] exit update error:", error);
+    res.status(500).json({ error: "Failed to update the exit point" });
+  }
+});
+
+/**
+ * DELETE /v1/trip/:tripId
+ * The owner deletes a trip (manual or automatic) with its points.
+ */
+router.delete("/:tripId", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { tripId } = req.params;
+  try {
+    const ref = db.collection("trips").doc(tripId);
+    const doc = await ref.get();
+    if (!doc.exists || doc.data()?.userId !== uid) {
+      res.status(404).json({ error: "Trip not found" });
+      return;
+    }
+    await db.recursiveDelete(ref);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Trip] delete error:", error);
+    res.status(500).json({ error: "Failed to delete trip" });
+  }
+});
 
 export default router;
