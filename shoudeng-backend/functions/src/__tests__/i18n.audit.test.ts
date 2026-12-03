@@ -367,6 +367,8 @@ const SAME_IN_ZH = new Set([
 ]);
 const SAME_IN_FR = new Set([
   ...SAME_IN_ZH,
+  // Diagnostics category: "Notifications" is also the French word
+  "settings.diagnostics.cat.push",
   // How-to guides: the same words in French ("Pause", "Allergies", "mobile", "1 guide") and sample names
   "tut.search.count", "tut.search.one", "tut.pause", "tut.sample.family", "tut.sample.mate",
   "tut.sample.mobile", "tut.medical.allergy",
