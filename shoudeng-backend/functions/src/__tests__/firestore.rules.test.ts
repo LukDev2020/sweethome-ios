@@ -168,6 +168,33 @@ d("firestore.rules (emulator)", () => {
     });
   });
 
+  describe("trips follow the per-guardian location setting", () => {
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, "guardian_links/lily_mom"), {
+          guardianId: "lily", protectedPersonId: "mom", status: "active",
+          permissions: { canSeeLocation: false, canSeeBattery: true },
+        });
+        await setDoc(doc(db, "guardian_links/tom_mom"), { guardianId: "tom", protectedPersonId: "mom", status: "active" });
+        await setDoc(doc(db, "trips/t1"), { userId: "mom", status: "completed" });
+        await setDoc(doc(db, "trips/t1/points/p1"), { latitude: 43.7, longitude: -79.4 });
+      });
+    });
+    it("the person and a guardian who may see location can read trips and points", async () => {
+      for (const uid of ["mom", "sarah", "tom"]) {
+        await assertSucceeds(getDoc(doc(as(uid), "trips/t1")));
+        await assertSucceeds(getDoc(doc(as(uid), "trips/t1/points/p1")));
+      }
+    });
+    it("a guardian the location is hidden from, a revoked guardian and a stranger cannot", async () => {
+      for (const uid of ["lily", "kevin", "mallory"]) {
+        await assertFails(getDoc(doc(as(uid), "trips/t1")));
+        await assertFails(getDoc(doc(as(uid), "trips/t1/points/p1")));
+      }
+    });
+  });
+
   describe("invites", () => {
     it("a pending invite cannot be rewritten by someone else", async () => {
       await env.withSecurityRulesDisabled(async (ctx) => {

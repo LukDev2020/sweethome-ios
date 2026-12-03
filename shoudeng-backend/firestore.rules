@@ -18,6 +18,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/guardian_links/$(request.auth.uid + '_' + protectedPersonId)).data.status == 'active';
     }
 
+    // An active guardian the person has not hidden their location from
+    // (permissions.canSeeLocation == false hides it; missing means allowed, as in the API).
+    function guardianSeesLocationOf(protectedPersonId) {
+      return isGuardianOf(protectedPersonId)
+        && get(/databases/$(database)/documents/guardian_links/$(request.auth.uid + '_' + protectedPersonId)).data
+             .get('permissions', {}).get('canSeeLocation', true) != false;
+    }
+
     // Users — read own profile; clients may only edit profile fields.
     // Accounts are created by the server (signup); phone, role, locale-independent
     // security fields and subscriptions are server-managed.
@@ -190,18 +198,18 @@ service cloud.firestore {
       allow write: if false; // Server-side only
     }
 
-    // Trips — owner read/write, linked guardians can read
+    // Trips — owner reads; linked guardians read only if they may see the person's location
     match /trips/{tripId} {
       allow read: if isAuth() && (
         resource.data.userId == request.auth.uid ||
-        isGuardianOf(resource.data.userId)
+        guardianSeesLocationOf(resource.data.userId)
       );
       allow write: if false; // Server-side only
 
       match /points/{pointId} {
         allow read: if isAuth() && (
           get(/databases/$(database)/documents/trips/$(tripId)).data.userId == request.auth.uid ||
-          isGuardianOf(get(/databases/$(database)/documents/trips/$(tripId)).data.userId)
+          guardianSeesLocationOf(get(/databases/$(database)/documents/trips/$(tripId)).data.userId)
         );
         allow write: if false; // Server-side only
       }
