@@ -1,0 +1,29 @@
+{
+  "name": "shoudeng-synthetics",
+  "version": "0.1.0",
+  "description": "Remote verification bots for the Beaconify / ShouDeng API (runner core, GPS replay, travel reachability kit). Not part of the Functions deploy.",
+  "private": true,
+  "bin": {
+    "synth": "dist/cli.js"
+  },
+  "main": "dist/cli.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json --noEmit && jest --config jest.config.js",
+    "traces": "ts-node --transpile-only scripts/make-traces.ts",
+    "synth": "node dist/cli.js",
+    "test:unit": "jest --config jest.config.js --testPathIgnorePatterns inprocess"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.10.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.4.12",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.0"
+  }
+}

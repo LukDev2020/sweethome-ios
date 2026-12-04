@@ -1,0 +1,167 @@
+{
+  "_doc": "Emulator copy of the fleet (same uids; the emulator never reaches production). Seeded by the in-process / emulator tests.",
+  "bots": [
+    {
+      "uid": "synthbot-sh-person-1",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "journeys": [
+        "J0",
+        "J1",
+        "J2",
+        "J3",
+        "J7"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-guardian-1",
+      "role": "guardian",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "guardianOf": [
+        "synthbot-sh-person-1"
+      ],
+      "journeys": [
+        "J1",
+        "J2",
+        "J3",
+        "J7"
+      ]
+    },
+    {
+      "uid": "synthbot-to-person-1",
+      "role": "protected",
+      "city": "Toronto",
+      "tz": "America/Toronto",
+      "language": "en",
+      "journeys": [
+        "J1",
+        "J2",
+        "J3"
+      ]
+    },
+    {
+      "uid": "synthbot-to-guardian-1",
+      "role": "guardian",
+      "city": "Montreal",
+      "tz": "America/Toronto",
+      "language": "fr",
+      "guardianOf": [
+        "synthbot-to-person-1"
+      ],
+      "journeys": [
+        "J1",
+        "J2"
+      ]
+    },
+    {
+      "uid": "synthbot-pa-guardian-1",
+      "role": "guardian",
+      "city": "Paris",
+      "tz": "Europe/Paris",
+      "language": "fr",
+      "guardianOf": [
+        "synthbot-sh-person-1"
+      ],
+      "journeys": [
+        "J7"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-driver-1",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "autoTrips": {
+        "enabled": true,
+        "shareWithGuardians": true
+      },
+      "journeys": [
+        "J4"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-driver-guardian-1",
+      "role": "guardian",
+      "city": "Toronto",
+      "tz": "America/Toronto",
+      "language": "en",
+      "guardianOf": [
+        "synthbot-sh-driver-1"
+      ],
+      "journeys": [
+        "J4"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-rider-1",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "crew": "SYNTH Jing'an",
+      "journeys": [
+        "J6"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-rider-2",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "crew": "SYNTH Jing'an",
+      "journeys": [
+        "J6"
+      ]
+    },
+    {
+      "uid": "synthbot-sh-rider-3",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "crew": "SYNTH Jing'an",
+      "journeys": [
+        "J6"
+      ]
+    },
+    {
+      "uid": "synthbot-outsider-1",
+      "role": "guardian",
+      "city": "Tokyo",
+      "tz": "Asia/Tokyo",
+      "language": "en",
+      "journeys": [
+        "negative checks"
+      ]
+    },
+    {
+      "uid": "synthbot-hk-person-1",
+      "role": "protected",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "journeys": [
+        "J8"
+      ]
+    },
+    {
+      "uid": "synthbot-hk-guardian-1",
+      "role": "guardian",
+      "city": "Shanghai",
+      "tz": "Asia/Shanghai",
+      "language": "zh-Hans",
+      "guardianOf": [
+        "synthbot-hk-person-1"
+      ],
+      "journeys": [
+        "J8"
+      ]
+    }
+  ]
+}
