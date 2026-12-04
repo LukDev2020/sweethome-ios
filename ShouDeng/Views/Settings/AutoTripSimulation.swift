@@ -66,6 +66,7 @@ final class SimAutoTripLocation: NSObject, AutoTripLocationControl, CLLocationMa
     }
     func setVisitMonitoring(_ on: Bool) {}
     func setDepartureRegion(center: CLLocationCoordinate2D?) { departure = center }
+    func resumeVehicleRide() {}
     var canStartVehicleRide: Bool { true }
     var isSharingPaused: Bool { false }
 

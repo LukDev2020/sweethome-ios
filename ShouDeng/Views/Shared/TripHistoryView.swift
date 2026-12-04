@@ -60,7 +60,7 @@ struct TripHistoryView: View {
                     } trailing: {
                         TripDetailView(tripId: tripId, personName: targetUserName, embedded: true) {
                             selectedTripId = nil
-                            Task { await loadTrips() }
+                            tripDeleted(tripId)
                         }
                         .environmentObject(coordinator)
                         .id(tripId)
@@ -101,6 +101,13 @@ struct TripHistoryView: View {
             }
             .task { await loadTrips() }
         }
+    }
+
+    /// Gone from the list at once (popping back must not show it, nor open a
+    /// "not found" trip), then the list is fetched again
+    private func tripDeleted(_ id: String) {
+        trips.removeAll { $0.id == id }
+        Task { await loadTrips(quietly: true) }
     }
 
     /// The chosen trip, or the newest one shown
@@ -160,7 +167,8 @@ struct TripHistoryView: View {
                                 .accessibilityAddTraits(trip.id == activeTripId ? .isSelected : [])
                             } else {
                                 NavigationLink {
-                                    TripDetailView(tripId: trip.id, personName: targetUserName)
+                                    TripDetailView(tripId: trip.id, personName: targetUserName,
+                                                   onDeleted: { tripDeleted(trip.id) })
                                         .environmentObject(coordinator)
                                 } label: {
                                     tripLabel(trip)
@@ -301,8 +309,9 @@ struct TripHistoryView: View {
         return String(format: "%dm", max(m, 1))
     }
 
-    private func loadTrips() async {
-        isLoading = true
+    /// `quietly`: the list stays on screen while it is fetched again
+    private func loadTrips(quietly: Bool = false) async {
+        if !quietly { isLoading = true }
         do {
             var path = "/v1/trip/list"
             if let uid = targetUserId { path += "?userId=\(uid)" }

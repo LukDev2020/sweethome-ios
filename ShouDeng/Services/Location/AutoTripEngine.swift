@@ -18,6 +18,9 @@ protocol AutoTripLocationControl: AnyObject {
     func setVehicleRide(_ on: Bool)
     func setVisitMonitoring(_ on: Bool)
     func setDepartureRegion(center: CLLocationCoordinate2D?)
+    /// iOS paused vehicle GPS on its own (`pausesLocationUpdatesAutomatically`) and the
+    /// ride goes on: start it again. Apple never restarts it for us.
+    func resumeVehicleRide()
     /// No SOS, manual trip, low battery, Low Power Mode or paused sharing
     var canStartVehicleRide: Bool { get }
     /// Paused location sharing: record nothing at all
@@ -42,6 +45,9 @@ protocol PlaceNaming: AnyObject {
     func name(for coordinate: CLLocationCoordinate2D) async -> (placeName: String?, address: String?)
 }
 
+/// Used on the main thread: the location manager, CoreMotion's callbacks and the
+/// background task all call in on it, and `flush` (the uploads) is main-actor
+/// isolated, so the store is never read or changed from two threads at once.
 final class AutoTripEngine: ObservableObject {
 
     enum WakeReason: String {
@@ -78,11 +84,16 @@ final class AutoTripEngine: ObservableObject {
     /// History we look at the first time (and after a long sleep)
     static let initialLookback: TimeInterval = 6 * 3600
     static let ownVehicleRadius: CLLocationDistance = 150
+    /// After iOS paused vehicle GPS, a wake-up at least this much later that still
+    /// finds the ride under way turns it back on (the pause wake-up itself must not)
+    static let pausedGPSResumeAfter: TimeInterval = 30
 
     private var vehicleModeSince: Date?
     /// The 4 h cap ended GPS for the ride still under way: it stays off until that ride ends
     private var vehicleCapped = false
     private var exitGraceUntil: Date?
+    /// iOS paused vehicle GPS at this moment (nil: running, or not in a vehicle)
+    private(set) var vehicleGPSPausedAt: Date?
     private var isProcessing = false
     private var wakeAgain = false
     private var isFlushing = false
@@ -136,7 +147,8 @@ final class AutoTripEngine: ObservableObject {
     func ingest(_ fix: CLLocation) {
         guard isRunning, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 1500 else { return }
         if location?.isSharingPaused == true { return }
-        store.update { $0.fixes.append(LocationFix(fix)) }
+        // In memory now, on disk within a few seconds (a fix a second in a vehicle)
+        store.appendFix(LocationFix(fix))
         if isInVehicle, let until = exitGraceUntil, now() >= until { endVehicleMode() }
         // A fix is also a wake-up (significant change while suspended, vehicle GPS)
         let interval: TimeInterval = isInVehicle ? 60 : 120
@@ -169,6 +181,16 @@ final class AutoTripEngine: ObservableObject {
         handleWake(.visit)
     }
 
+    /// iOS paused location updates (vehicle mode lets it, when the car stops)
+    func locationUpdatesPaused() {
+        guard isRunning else { return }
+        if isInVehicle {
+            vehicleGPSPausedAt = now()
+            Diag.log(.gps, "vehiclePaused")
+        }
+        handleWake(.paused)
+    }
+
     // MARK: - Wake-up
 
     func handleWake(_ reason: WakeReason, completion: (() -> Void)? = nil) {
@@ -186,7 +208,7 @@ final class AutoTripEngine: ObservableObject {
                 self.wakeAgain = false
                 self.handleWake(.live, completion: completion)
             } else if self.autoFlush {
-                Task { await self.flush(); completion?() }
+                Task { @MainActor in await self.flush(); completion?() }
             } else {
                 completion?()
             }
@@ -244,7 +266,15 @@ final class AutoTripEngine: ObservableObject {
 
     private func beginVehicleMode(at t: Date) {
         exitGraceUntil = nil
-        guard !isInVehicle else { return }
+        if isInVehicle {
+            // Still riding after iOS paused the GPS (traffic, a toll): turn it back on
+            if let pausedAt = vehicleGPSPausedAt, t.timeIntervalSince(pausedAt) >= Self.pausedGPSResumeAfter {
+                vehicleGPSPausedAt = nil
+                Diag.log(.gps, "vehicleResumed", ["after": "\(Int(t.timeIntervalSince(pausedAt)))s"])
+                location?.resumeVehicleRide()
+            }
+            return
+        }
         guard !vehicleCapped, location?.canStartVehicleRide ?? false else { return }
         isInVehicle = true
         vehicleModeSince = vehicleModeSince ?? t
@@ -255,12 +285,15 @@ final class AutoTripEngine: ObservableObject {
 
     private func endVehicleMode() {
         exitGraceUntil = nil
+        vehicleGPSPausedAt = nil
         guard isInVehicle else { vehicleModeSince = nil; return }
         Diag.log(.gps, "vehicleOff", ["mins": "\(Int(now().timeIntervalSince(vehicleModeSince ?? now())) / 60)"])
         isInVehicle = false
         vehicleModeSince = nil
         activity.stopLive()
         location?.setVehicleRide(false)
+        // The ride's fixes go to disk now: the app may be suspended from here on
+        store.persistFixes(wait: false)
     }
 
     // MARK: - A finished ride
@@ -335,28 +368,30 @@ final class AutoTripEngine: ObservableObject {
     // MARK: - Upload
 
     /// Names places (when the phone gives us time), then sends rides and visits. Idempotent.
+    /// On the main actor: only the network calls run elsewhere.
+    @MainActor
     func flush() async {
-        guard !isFlushing, let server else { return }
+        guard !isFlushing, isRunning, let server else { return }
         isFlushing = true
         defer { isFlushing = false }
         await nameUnnamed()
 
         for ride in store.state.pendingRides {
+            // Turned off (or "delete everything") while we were sending: stop here
+            guard isRunning else { return }
             do {
                 let response = try await server.upload(ride)
-                await MainActor.run {
-                    store.update { s in
-                        s.pendingRides.removeAll { $0.clientTripId == ride.clientTripId }
-                        if let i = s.recentExits.firstIndex(where: { $0.tripId == "auto_\(ride.clientTripId)" }) {
-                            s.recentExits[i].tripId = response.tripId
-                        }
+                store.update { s in
+                    s.pendingRides.removeAll { $0.clientTripId == ride.clientTripId }
+                    if let i = s.recentExits.firstIndex(where: { $0.tripId == "auto_\(ride.clientTripId)" }) {
+                        s.recentExits[i].tripId = response.tripId
                     }
-                    lastExit = store.state.recentExits.first
                 }
+                lastExit = store.state.recentExits.first
             } catch AutoTripServerError.featureOff {
                 Diag.log(.upload, "autoTripFeatureOff", ["rides": "\(store.state.pendingRides.count)",
                                                           "visits": "\(store.state.pendingVisits.count)"])
-                await MainActor.run { store.update { $0.pendingRides = []; $0.pendingVisits = [] } }
+                store.update { $0.pendingRides = []; $0.pendingVisits = [] }
                 return
             } catch AutoTripServerError.rejected(let status) {
                 Diag.log(.upload, "autoTripRefused", ["kind": "ride", "status": "\(status)"])
@@ -364,9 +399,7 @@ final class AutoTripEngine: ObservableObject {
                 #if DEBUG
                 print("[AutoTrip] ride \(ride.clientTripId) refused (\(status)), dropped")
                 #endif
-                await MainActor.run {
-                    store.update { s in s.pendingRides.removeAll { $0.clientTripId == ride.clientTripId } }
-                }
+                store.update { s in s.pendingRides.removeAll { $0.clientTripId == ride.clientTripId } }
                 continue
             } catch {
                 Diag.log(.upload, "autoTripRetryLater", ["rides": "\(store.state.pendingRides.count)",
@@ -377,28 +410,28 @@ final class AutoTripEngine: ObservableObject {
         }
 
         let visits = store.state.pendingVisits
-        guard !visits.isEmpty else { return }
+        guard !visits.isEmpty, isRunning else { return }
         for chunk in stride(from: 0, to: visits.count, by: 50).map({ Array(visits[$0..<min($0 + 50, visits.count)]) }) {
             do {
                 try await server.upload(visits: chunk)
-                await removeVisits(chunk)
+                removeVisits(chunk)
                 Diag.log(.upload, "autoTripVisitsSent", ["count": "\(chunk.count)"])
             } catch AutoTripServerError.featureOff {
                 Diag.log(.upload, "autoTripFeatureOff", ["visits": "\(store.state.pendingVisits.count)"])
-                await MainActor.run { store.update { $0.pendingVisits = [] } }
+                store.update { $0.pendingVisits = [] }
                 return
             } catch AutoTripServerError.rejected {
                 // One bad visit must not hold back the rest: one at a time, drop the ones refused
                 for visit in chunk {
                     do {
                         try await server.upload(visits: [visit])
-                        await removeVisits([visit])
+                        removeVisits([visit])
                     } catch AutoTripServerError.featureOff {
-                        await MainActor.run { store.update { $0.pendingVisits = [] } }
+                        store.update { $0.pendingVisits = [] }
                         return
                     } catch AutoTripServerError.rejected(let status) {
                         Diag.log(.upload, "autoTripRefused", ["kind": "visit", "status": "\(status)"])
-                        await removeVisits([visit])
+                        removeVisits([visit])
                     } catch {
                         Diag.log(.upload, "autoTripRetryLater", ["visits": "\(store.state.pendingVisits.count)",
                                                                   "error": DiagnosticLog.describe(error)])
@@ -413,9 +446,20 @@ final class AutoTripEngine: ObservableObject {
         }
     }
 
-    private func removeVisits(_ sent: [PlaceVisitUpload]) async {
+    /// An upload already on its way finishes (a few seconds at most) — before the
+    /// server copy is erased, so nothing lands after it
+    @MainActor
+    func waitForUploads(timeout: TimeInterval = 10) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while isFlushing, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    @MainActor
+    private func removeVisits(_ sent: [PlaceVisitUpload]) {
         let keys = Set(sent.map(Self.visitKey))
-        await MainActor.run { store.update { s in s.pendingVisits.removeAll { keys.contains(Self.visitKey($0)) } } }
+        store.update { s in s.pendingVisits.removeAll { keys.contains(Self.visitKey($0)) } }
     }
 
     /// A visit is sent twice (arrival, then departure): both count
@@ -424,6 +468,7 @@ final class AutoTripEngine: ObservableObject {
     }
 
     /// Addresses / place names for what is about to be sent (Apple Maps, on the phone)
+    @MainActor
     private func nameUnnamed() async {
         guard let namer else { return }
         for ride in store.state.pendingRides where ride.exit.address == nil && ride.exit.placeName == nil {
@@ -431,33 +476,29 @@ final class AutoTripEngine: ObservableObject {
             let startName = ride.start.address == nil
                 ? await namer.name(for: CLLocationCoordinate2D(latitude: ride.start.latitude, longitude: ride.start.longitude))
                 : (ride.start.placeName, ride.start.address)
-            await MainActor.run {
-                store.update { s in
-                    guard let i = s.pendingRides.firstIndex(where: { $0.clientTripId == ride.clientTripId }) else { return }
-                    s.pendingRides[i].exit.address = exitName.address
-                    s.pendingRides[i].exit.placeName = exitName.placeName
-                    s.pendingRides[i].start.address = startName.1
-                    s.pendingRides[i].start.placeName = startName.0
-                    if let j = s.recentExits.firstIndex(where: { $0.tripId == "auto_\(ride.clientTripId)" }) {
-                        s.recentExits[j].address = exitName.address
-                        s.recentExits[j].placeName = exitName.placeName
-                    }
+            store.update { s in
+                guard let i = s.pendingRides.firstIndex(where: { $0.clientTripId == ride.clientTripId }) else { return }
+                s.pendingRides[i].exit.address = exitName.address
+                s.pendingRides[i].exit.placeName = exitName.placeName
+                s.pendingRides[i].start.address = startName.1
+                s.pendingRides[i].start.placeName = startName.0
+                if let j = s.recentExits.firstIndex(where: { $0.tripId == "auto_\(ride.clientTripId)" }) {
+                    s.recentExits[j].address = exitName.address
+                    s.recentExits[j].placeName = exitName.placeName
                 }
-                lastExit = store.state.recentExits.first
             }
+            lastExit = store.state.recentExits.first
         }
         for v in store.state.pendingVisits where v.placeName == nil && v.address == nil {
             let n = await namer.name(for: CLLocationCoordinate2D(latitude: v.latitude, longitude: v.longitude))
-            await MainActor.run {
-                store.update { s in
-                    for i in s.pendingVisits.indices where s.pendingVisits[i].clientVisitId == v.clientVisitId {
-                        s.pendingVisits[i].placeName = n.placeName
-                        s.pendingVisits[i].address = n.address
-                    }
-                    for i in s.recentVisits.indices where s.recentVisits[i].clientVisitId == v.clientVisitId {
-                        s.recentVisits[i].placeName = n.placeName
-                        s.recentVisits[i].address = n.address
-                    }
+            store.update { s in
+                for i in s.pendingVisits.indices where s.pendingVisits[i].clientVisitId == v.clientVisitId {
+                    s.pendingVisits[i].placeName = n.placeName
+                    s.pendingVisits[i].address = n.address
+                }
+                for i in s.recentVisits.indices where s.recentVisits[i].clientVisitId == v.clientVisitId {
+                    s.recentVisits[i].placeName = n.placeName
+                    s.recentVisits[i].address = n.address
                 }
             }
         }
@@ -471,6 +512,21 @@ final class AutoTripEngine: ObservableObject {
             if let i = s.recentExits.firstIndex(where: { $0.id == exitId }) { s.recentExits[i].parked = parked }
         }
         lastExit = store.state.recentExits.first
+    }
+
+    /// A ride the person deleted: its exit leaves the home card, the next SOS and the
+    /// departure fence at once (not only at the next ride or relaunch)
+    func removeExits(tripId: String) {
+        let queued = store.state.pendingRides.contains { "auto_\($0.clientTripId)" == tripId }
+        guard queued || store.state.recentExits.contains(where: { $0.tripId == tripId }) else { return }
+        store.update { s in
+            s.recentExits.removeAll { $0.tripId == tripId }
+            s.pendingRides.removeAll { "auto_\($0.clientTripId)" == tripId }
+        }
+        let newest = store.state.recentExits.first
+        let moved = newest?.id != lastExit?.id
+        lastExit = newest
+        if moved, isRunning { location?.setDepartureRegion(center: newest?.coordinate) }
     }
 
     /// The server's newest exit, when it is newer than ours (another phone, a reinstall)

@@ -223,6 +223,9 @@ final class AdaptiveLocationManager: NSObject {
     /// In a vehicle (automatic trips): continuous GPS tuned for driving, only for
     /// the ride. Ranks below SOS and a manual trip; never in low-battery mode.
     private(set) var isVehicleRide = false
+    /// iOS paused vehicle GPS on its own (the car stopped). Nothing more comes from the
+    /// standard service until the app starts it again — Apple never does.
+    private(set) var isVehicleGPSPaused = false
     /// Every fix (significant change, vehicle GPS, mode updates)
     var onAnyFix: ((CLLocation) -> Void)?
     var onVisit: ((CLVisit) -> Void)?
@@ -238,6 +241,15 @@ final class AdaptiveLocationManager: NSObject {
     func setVehicleRide(_ on: Bool) {
         guard !ExploreMode.isActive, on != isVehicleRide else { return }
         isVehicleRide = on
+        configure(for: currentMode)
+    }
+
+    /// Vehicle GPS back on after an automatic pause, while the ride goes on
+    /// (the engine saw it still under way, or the car moved far enough for a
+    /// significant-change fix)
+    func resumeVehicleRide() {
+        guard !ExploreMode.isActive, isVehicleRide, isVehicleGPSPaused else { return }
+        Diag.log(.gps, "vehicleGPSRestarted")
         configure(for: currentMode)
     }
 
@@ -286,6 +298,8 @@ final class AdaptiveLocationManager: NSObject {
     private func configure(for newMode: LocationMode) {
         // Stop current tracking
         locationManager.stopUpdatingLocation()
+        // Whatever comes next is (re)started below
+        isVehicleGPSPaused = false
         // Only vehicle mode drives these two
         locationManager.activityType = .other
         locationManager.pausesLocationUpdatesAutomatically = false
@@ -590,6 +604,10 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
 
+        // A fix while vehicle GPS is paused can only be a significant change: the car
+        // has moved on (hundreds of metres), so GPS goes back on for the rest of the ride
+        if isVehicleGPSPaused { resumeVehicleRide() }
+
         if !isTrackingPaused, let onAnyFix {
             for fix in locations where fix.horizontalAccuracy >= 0 { onAnyFix(fix) }
         }
@@ -662,7 +680,12 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     }
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
+        if isVehicleRide { isVehicleGPSPaused = true }
         onLocationUpdatesPaused?()
+    }
+
+    func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager) {
+        isVehicleGPSPaused = false
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

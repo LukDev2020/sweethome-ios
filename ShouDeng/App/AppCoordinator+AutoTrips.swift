@@ -53,7 +53,7 @@ extension AppCoordinator {
             engine?.handleVisit(arrival: visit.arrivalDate, departure: departure,
                                 coordinate: visit.coordinate, accuracy: visit.horizontalAccuracy)
         }
-        locationManager.onLocationUpdatesPaused = { [weak engine] in engine?.handleWake(.paused) }
+        locationManager.onLocationUpdatesPaused = { [weak engine] in engine?.locationUpdatesPaused() }
         locationManager.onDepartureRegionExit = { [weak engine] in engine?.handleWake(.departure) }
     }
 
@@ -121,16 +121,57 @@ extension AppCoordinator {
     }
 
     /// Turn off. `deleteAll`: also erase every automatic trip and place (server + phone).
+    /// `false`: the person is told and can try again. A "delete everything" the server
+    /// did not confirm is never reported as done, and then nothing is wiped or turned off.
     @discardableResult
     func disableAutoTrips(deleteAll: Bool) async -> Bool {
         var s = autoTripEngine.settings
         s.enabled = false
-        guard await saveAutoTripSettings(s) else { return false }
-        if deleteAll, !isDemo {
-            let _: [String: Int]? = try? await apiClient.delete("/v1/trip/auto/all")
+        let off = s
+        return await Self.turnOffAutoTrips(
+            deleteAll: deleteAll, engine: autoTripEngine,
+            eraseServerCopy: isDemo ? nil : { [weak self] in await self?.deleteAllAutoTripsOnServer() ?? false },
+            saveOff: { [weak self] in await self?.saveAutoTripSettings(off) ?? false },
+            restartIfStillOn: { [weak self] in self?.startAutoTripsIfEnabled() })
+    }
+
+    /// The order that keeps "turn off and delete everything" honest (tested on its own).
+    /// `eraseServerCopy == nil`: the demo (nothing on a server).
+    static func turnOffAutoTrips(deleteAll: Bool, engine: AutoTripEngine,
+                                 eraseServerCopy: (() async -> Bool)?,
+                                 saveOff: () async -> Bool,
+                                 restartIfStillOn: @escaping () -> Void) async -> Bool {
+        let erasesServer = deleteAll && eraseServerCopy != nil
+        if deleteAll, let eraseServerCopy {
+            // Nothing new may be sent while the server copy is erased
+            await MainActor.run { engine.stop(forget: false) }
+            await engine.waitForUploads()
+            guard await eraseServerCopy() else {
+                // Still on, still on the phone: the same button works again
+                await MainActor.run { restartIfStillOn() }
+                return false
+            }
+            // Erased on the server: the phone copy goes too, whatever happens next
+            await MainActor.run { engine.stop(forget: true) }
         }
-        await MainActor.run { autoTripEngine.stop(forget: deleteAll) }
+        guard await saveOff() else {
+            // The server didn't take "off": it keeps recording, as the switch still shows
+            if erasesServer { await MainActor.run { restartIfStillOn() } }
+            return false
+        }
+        await MainActor.run { engine.stop(forget: deleteAll) }
         return true
+    }
+
+    /// DELETE /v1/trip/auto/all, confirmed by the server
+    func deleteAllAutoTripsOnServer() async -> Bool {
+        do {
+            let _: [String: Int] = try await apiClient.delete("/v1/trip/auto/all")
+            return true
+        } catch {
+            Diag.log(.upload, "autoTripDeleteAllFailed", ["error": DiagnosticLog.describe(error)])
+            return false
+        }
     }
 
     func autoTripsSignOut() {
@@ -187,9 +228,8 @@ extension AppCoordinator {
         guard !isDemo else { return true }
         let r: SuccessResponse? = try? await apiClient.delete("/v1/trip/\(tripId)")
         if r != nil {
-            await MainActor.run {
-                autoTripEngine.store.update { $0.recentExits.removeAll { $0.tripId == tripId } }
-            }
+            // Off the home card, out of the next SOS, and no more departure fence around it
+            await MainActor.run { autoTripEngine.removeExits(tripId: tripId) }
         }
         return r != nil
     }

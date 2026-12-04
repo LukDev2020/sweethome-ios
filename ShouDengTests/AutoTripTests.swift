@@ -1,5 +1,6 @@
 import XCTest
 import CoreLocation
+import UIKit
 @testable import ShouDeng
 
 // Automatic trips (1.1): ride detection, exit point, engine, store.
@@ -154,9 +155,11 @@ final class FakeLocationControl: AutoTripLocationControl {
     var departure: CLLocationCoordinate2D?
     var canStartVehicleRide = true
     var isSharingPaused = false
+    private(set) var resumes = 0
     func setVehicleRide(_ on: Bool) { vehicleRide = on }
     func setVisitMonitoring(_ on: Bool) { visits = on }
     func setDepartureRegion(center: CLLocationCoordinate2D?) { departure = center }
+    func resumeVehicleRide() { resumes += 1 }
 }
 
 final class FakeServer: AutoTripServer {
@@ -167,7 +170,10 @@ final class FakeServer: AutoTripServer {
     /// Ids the server refuses for good (as a 400 would)
     var refuse: Set<String> = []
     var visitBatches = 0
+    /// Runs as each ride arrives (before it is accepted)
+    var onRide: ((AutoTripUpload) -> Void)?
     func upload(_ ride: AutoTripUpload) async throws -> AutoTripUploadResponse {
+        await MainActor.run { onRide?(ride) }
         if off { throw AutoTripServerError.featureOff }
         if fail { throw URLError(.notConnectedToInternet) }
         if refuse.contains(ride.clientTripId) { throw AutoTripServerError.rejected(status: 400) }
@@ -710,6 +716,7 @@ final class AutoTripStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = AutoTripStore(directory: dir)
         store.update { $0.cursor = Date(timeIntervalSince1970: 1000); $0.fixes.append(fix(0, Date().timeIntervalSince(t0))) }
+        store.persistFixes(wait: true)   // as on going to the background
         let again = AutoTripStore(directory: dir)
         XCTAssertEqual(again.state.cursor, Date(timeIntervalSince1970: 1000))
         XCTAssertEqual(again.state.fixes.count, 1)
@@ -718,6 +725,104 @@ final class AutoTripStoreTests: XCTestCase {
         if let protection = attrs[.protectionKey] as? FileProtectionType {
             XCTAssertNotEqual(protection, .complete)
         }
+        let fixAttrs = try FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent("auto_trip_fixes.json").path)
+        if let protection = fixAttrs[.protectionKey] as? FileProtectionType {
+            XCTAssertNotEqual(protection, .complete)
+        }
+    }
+
+    private func tempDir() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("autotrip-\(UUID().uuidString)")
+    }
+
+    private func liveFix(_ secondsAgo: TimeInterval) -> LocationFix {
+        LocationFix(latitude: 43.65, longitude: -79.38, accuracy: 8, timestamp: Date().addingTimeInterval(-secondsAgo))
+    }
+
+    /// A fix a second in a vehicle used to rewrite the whole state file (~700 KB) on the
+    /// main thread each time. Now fixes stay in memory and go to their own file later.
+    func testFixesAreNotWrittenOnEveryFix() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600)
+        store.update { $0.cursor = Date(timeIntervalSince1970: 1000) }
+        let main = dir.appendingPathComponent("auto_trips.json")
+        let fixes = dir.appendingPathComponent("auto_trip_fixes.json")
+        let mainBefore = try Data(contentsOf: main)
+
+        for i in 0..<300 { store.appendFix(liveFix(Double(300 - i))) }
+        XCTAssertEqual(store.state.fixes.count, 300)
+        XCTAssertTrue(store.fixesDirty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixes.path), "nothing written per fix")
+        XCTAssertEqual(try Data(contentsOf: main), mainBefore, "the main file isn't touched by fixes")
+
+        store.persistFixes(wait: true)
+        XCTAssertFalse(store.fixesDirty)
+        let mainJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: main)) as? [String: Any])
+        XCTAssertEqual((mainJSON["fixes"] as? [Any])?.count ?? 0, 0, "fixes live in their own file")
+        let again = AutoTripStore(directory: dir)
+        XCTAssertEqual(again.state.fixes.count, 300)
+        XCTAssertEqual(again.state.cursor, Date(timeIntervalSince1970: 1000))
+    }
+
+    func testFixesAreWrittenOnTheirOwnShortlyAfter() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 0.2)
+        store.appendFix(liveFix(5))
+        store.appendFix(liveFix(4))
+        let fixes = dir.appendingPathComponent("auto_trip_fixes.json")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixes.path))
+        let written = expectation(description: "debounced write")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { store.waitForWrites(); written.fulfill() }
+        wait(for: [written], timeout: 5)
+        XCTAssertFalse(store.fixesDirty)
+        XCTAssertEqual(AutoTripStore(directory: dir).state.fixes.count, 2)
+    }
+
+    func testGoingToTheBackgroundWritesTheFixes() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600)
+        store.appendFix(liveFix(1))
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertFalse(store.fixesDirty)
+        XCTAssertEqual(AutoTripStore(directory: dir).state.fixes.count, 1)
+    }
+
+    /// 1.1 (71) kept the fixes inside auto_trips.json: they still load, and move to their own file
+    func testOldSingleFileStillLoads() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var old = AutoTripState()
+        old.cursor = Date(timeIntervalSince1970: 2000)
+        old.fixes = [liveFix(30), liveFix(20)]
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        try encoder.encode(old).write(to: dir.appendingPathComponent("auto_trips.json"))
+
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600)
+        XCTAssertEqual(store.state.fixes.count, 2)
+        XCTAssertEqual(store.state.cursor, Date(timeIntervalSince1970: 2000))
+        XCTAssertTrue(store.fixesDirty, "moved to the fixes file on the next write")
+        store.persistFixes(wait: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("auto_trip_fixes.json").path))
+    }
+
+    func testClearLeavesNothingBehindEvenWithAWriteOnItsWay() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600)
+        store.update { $0.cursor = Date() }
+        store.appendFix(liveFix(1))
+        store.persistFixes(wait: false)   // queued, maybe not written yet
+        store.clear()
+        store.waitForWrites()
+        XCTAssertEqual(store.state, AutoTripState())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("auto_trips.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("auto_trip_fixes.json").path))
+        XCTAssertEqual(AutoTripStore(directory: dir).state, AutoTripState())
     }
 
     func testTrimsOldAndOversizedData() {
@@ -983,5 +1088,291 @@ final class DropOffCardTests: XCTestCase {
                 XCTAssertNotEqual(value, "␀", "\(lang): \(key) missing")
             }
         }
+    }
+}
+
+// MARK: - Reliability (pre-launch audit 2026-12-04, package P5)
+
+final class AutoTripReliabilityTests: XCTestCase {
+    var activity: FakeActivitySource!
+    var location: FakeLocationControl!
+    var server: FakeServer!
+    var clock = t0
+    var engine: AutoTripEngine!
+
+    override func setUp() {
+        activity = FakeActivitySource()
+        location = FakeLocationControl()
+        server = FakeServer()
+        clock = t0
+        engine = AutoTripEngine(activity: activity, store: AutoTripStore(directory: nil), location: location,
+                                server: server, namer: nil, now: { [unowned self] in self.clock })
+        engine.settings = AutoTripSettings(enabled: true, recordPlaces: true, shareWithGuardians: true)
+        engine.autoFlush = false
+    }
+
+    /// A ride from `s0` for `seconds`, `meters` north of `offset`, then out and walking
+    private func ride(from s0: TimeInterval, meters: Double, seconds: TimeInterval, offset: Double = 0) {
+        let n = Int(seconds / 10)
+        for i in 0...n {
+            let f = fix(offset + meters * Double(i) / Double(n), s0 + Double(i) * 10, speed: i == n ? 0.3 : 12)
+            engine.store.update { $0.fixes.append(f) }
+        }
+    }
+
+    // MARK: A deleted ride's exit (home card, SOS, departure fence)
+
+    func testDeletingARideTakesItsExitOffTheCardTheSOSAndTheFence() async throws {
+        engine.start()
+        ride(from: 0, meters: 5000, seconds: 600)
+        ride(from: 4000, meters: 3000, seconds: 600, offset: 20_000)
+        let samples = [a(0, .automotive), a(600, .walking), a(4000, .automotive), a(4600, .walking)]
+        engine.process(samples, now: at(4900))
+        await engine.flush()
+        XCTAssertEqual(server.rides.count, 2)
+        let exits = engine.store.state.recentExits
+        XCTAssertEqual(exits.count, 2)
+        let newest = try XCTUnwrap(exits.first?.tripId)
+        let older = try XCTUnwrap(exits.last)
+        XCTAssertEqual(engine.lastExit?.tripId, newest)
+        XCTAssertEqual(engine.exitForSOS(at: at(5000))?.tripId, newest)
+
+        // The person deletes the newest ride
+        engine.removeExits(tripId: newest)
+        XCTAssertEqual(engine.lastExit?.tripId, older.tripId, "the home card shows the ride before it")
+        XCTAssertEqual(engine.exitForSOS(at: at(5000))?.tripId, older.tripId, "the SOS never carries a deleted exit")
+        XCTAssertEqual(location.departure?.latitude ?? 0, older.latitude, accuracy: 1e-9, "the fence moves too")
+
+        // And the other one: nothing left anywhere
+        engine.removeExits(tripId: try XCTUnwrap(older.tripId))
+        XCTAssertNil(engine.lastExit)
+        XCTAssertNil(engine.exitForSOS(at: at(5000)))
+        XCTAssertNil(location.departure)
+        XCTAssertTrue(engine.store.state.recentExits.isEmpty)
+    }
+
+    func testDeletingAManualTripLeavesTheExitAlone() {
+        engine.start()
+        ride(from: 0, meters: 5000, seconds: 600)
+        engine.process([a(0, .automotive), a(600, .walking)], now: at(900))
+        let before = engine.lastExit
+        engine.removeExits(tripId: "manual-trip-1")
+        XCTAssertEqual(engine.lastExit, before)
+        XCTAssertNotNil(location.departure)
+    }
+
+    // MARK: iOS pausing vehicle GPS
+
+    private let drive = [a(0, .walking), a(60, .automotive)]
+
+    private func inTheCar() {
+        engine.start()
+        activity.samples = drive
+        clock = at(300)
+        engine.process(drive, now: clock)
+        XCTAssertTrue(location.vehicleRide, "precondition: vehicle GPS on")
+    }
+
+    func testGPSComesBackWhenThePausedRideGoesOn() {
+        inTheCar()
+        clock = at(400)
+        engine.locationUpdatesPaused()            // stopped at a toll
+        XCTAssertEqual(engine.vehicleGPSPausedAt, at(400))
+        XCTAssertEqual(location.resumes, 0, "the pause wake-up itself keeps the pause")
+        XCTAssertTrue(location.vehicleRide)
+
+        clock = at(400 + AutoTripEngine.pausedGPSResumeAfter + 30)
+        engine.handleWake(.live)                   // moving again, still in the car
+        XCTAssertEqual(location.resumes, 1, "GPS back on for the rest of the ride")
+        XCTAssertNil(engine.vehicleGPSPausedAt)
+
+        clock = at(600)
+        engine.handleWake(.live)
+        XCTAssertEqual(location.resumes, 1, "only once per pause")
+    }
+
+    func testGPSStaysOffWhenThePauseWasTheEndOfTheRide() {
+        inTheCar()
+        ride(from: 60, meters: 5000, seconds: 600)
+        clock = at(670)
+        engine.locationUpdatesPaused()             // parked
+        activity.samples = drive + [a(680, .walking)]
+        clock = at(760)
+        engine.handleWake(.live)
+        XCTAssertEqual(location.resumes, 0, "out of the car: no GPS restart")
+        XCTAssertEqual(engine.store.state.pendingRides.count, 1)
+        clock = at(760 + AutoTripEngine.exitGrace + 1)
+        engine.handleWake(.live)
+        XCTAssertFalse(location.vehicleRide)
+        XCTAssertNil(engine.vehicleGPSPausedAt)
+    }
+
+    func testAPauseOutsideVehicleModeIsJustAWakeUp() {
+        engine.start()
+        engine.locationUpdatesPaused()
+        XCTAssertNil(engine.vehicleGPSPausedAt)
+        XCTAssertEqual(activity.queries.count, 2, "start + the pause wake-up")
+    }
+
+    // MARK: Uploads on the main thread, and stopping mid-way
+
+    func testWakeUpUploadsOnTheMainThread() {
+        engine.autoFlush = true
+        engine.start()                              // its own wake-up flushes in the background
+        ride(from: 0, meters: 5000, seconds: 600)
+        activity.samples = [a(0, .automotive), a(600, .walking)]
+        clock = at(900)
+        var callbackOnMain = false
+        server.onRide = { _ in XCTAssertTrue(Thread.isMainThread) }
+        let done = expectation(description: "wake-up finished")
+        // Let the start-up wake-up finish first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.engine.handleWake(.foreground) {
+                callbackOnMain = Thread.isMainThread
+                done.fulfill()
+            }
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertTrue(callbackOnMain, "the wake-up's flush runs on the main actor")
+        XCTAssertEqual(server.rides.count, 1)
+        XCTAssertTrue(engine.store.state.pendingRides.isEmpty)
+    }
+
+    func testTurningOffWhileSendingStopsBeforeTheNextRide() async {
+        engine.start()
+        ride(from: 0, meters: 5000, seconds: 600)
+        ride(from: 4000, meters: 3000, seconds: 600, offset: 20_000)
+        engine.process([a(0, .automotive), a(600, .walking), a(4000, .automotive), a(4600, .walking)], now: at(4900))
+        XCTAssertEqual(engine.store.state.pendingRides.count, 2)
+        server.onRide = { [unowned self] _ in self.engine.stop(forget: false) }
+        await engine.flush()
+        XCTAssertEqual(server.rides.count, 1, "the ride already on its way lands; the next one is not sent")
+        XCTAssertEqual(engine.store.state.pendingRides.count, 1)
+    }
+
+    // MARK: "Turn off and delete everything"
+
+    private func withPendingRide() {
+        engine.start()
+        ride(from: 0, meters: 5000, seconds: 600)
+        engine.process([a(0, .automotive), a(600, .walking)], now: at(900))
+        XCTAssertEqual(engine.store.state.pendingRides.count, 1)
+    }
+
+    func testDeleteEverythingFailingOnTheServerChangesNothing() async {
+        withPendingRide()
+        var saved = false
+        var restarted = false
+        let ok = await AppCoordinator.turnOffAutoTrips(
+            deleteAll: true, engine: engine,
+            eraseServerCopy: { false },
+            saveOff: { saved = true; return true },
+            restartIfStillOn: { [unowned self] in restarted = true; self.engine.start() })
+        XCTAssertFalse(ok, "never reported as deleted")
+        XCTAssertFalse(saved, "not turned off either: the same button works again")
+        XCTAssertTrue(restarted)
+        XCTAssertTrue(engine.isRunning)
+        XCTAssertEqual(engine.store.state.pendingRides.count, 1, "the phone copy is kept")
+        XCTAssertNotNil(engine.lastExit)
+    }
+
+    func testDeleteEverythingConfirmedWipesAndTurnsOff() async {
+        withPendingRide()
+        var order: [String] = []
+        let ok = await AppCoordinator.turnOffAutoTrips(
+            deleteAll: true, engine: engine,
+            eraseServerCopy: { [unowned self] in
+                XCTAssertFalse(self.engine.isRunning, "nothing is sent while the server copy is erased")
+                order.append("erase"); return true
+            },
+            saveOff: { order.append("off"); return true },
+            restartIfStillOn: { order.append("restart") })
+        XCTAssertTrue(ok)
+        XCTAssertEqual(order, ["erase", "off"])
+        XCTAssertFalse(engine.isRunning)
+        XCTAssertEqual(engine.store.state, AutoTripState())
+        XCTAssertNil(engine.lastExit)
+    }
+
+    func testErasedButNotTurnedOffSaysSoAndKeepsRecording() async {
+        withPendingRide()
+        var restarted = false
+        let ok = await AppCoordinator.turnOffAutoTrips(
+            deleteAll: true, engine: engine,
+            eraseServerCopy: { true },
+            saveOff: { false },
+            restartIfStillOn: { [unowned self] in restarted = true; self.engine.start() })
+        XCTAssertFalse(ok)
+        XCTAssertTrue(restarted)
+        XCTAssertEqual(engine.store.state.pendingRides.count, 0, "the server copy is gone, so is the phone's")
+    }
+
+    func testTurnOffKeepingDataNeverTouchesTheServerCopy() async {
+        withPendingRide()
+        var erased = false
+        let ok = await AppCoordinator.turnOffAutoTrips(
+            deleteAll: false, engine: engine,
+            eraseServerCopy: { erased = true; return true },
+            saveOff: { true }, restartIfStillOn: {})
+        XCTAssertTrue(ok)
+        XCTAssertFalse(erased)
+        XCTAssertFalse(engine.isRunning)
+        XCTAssertEqual(engine.store.state.pendingRides.count, 1)
+    }
+
+    func testServerDeleteAllIsOnlyDoneWhenTheServerSaysSo() async {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        let coordinator = AppCoordinator(environment: .init(
+            isDemo: true, baseURL: "https://api.test", sessionConfiguration: StubURLProtocol.session(),
+            offlineQueue: OfflineQueue(fileURL: nil),
+            defaults: UserDefaults(suiteName: "autotrip-delete-\(UUID().uuidString)")!))
+        StubURLProtocol.handler = { _ in (500, Data(#"{"error":"Failed to delete automatic trips"}"#.utf8)) }
+        let failed = await coordinator.deleteAllAutoTripsOnServer()
+        XCTAssertFalse(failed)
+        StubURLProtocol.handler = { _ in (200, Data(#"{"deletedTrips":3,"deletedVisits":4}"#.utf8)) }
+        let deleted = await coordinator.deleteAllAutoTripsOnServer()
+        XCTAssertTrue(deleted)
+        XCTAssertTrue(StubURLProtocol.requests.contains { $0.path == "/v1/trip/auto/all" })
+    }
+}
+
+// MARK: - Vehicle GPS after iOS pauses it (AdaptiveLocationManager)
+
+final class VehicleGPSPauseTests: XCTestCase {
+
+    func testPausedVehicleGPSIsRestarted() {
+        let manager = AdaptiveLocationManager()
+        manager.setVehicleRide(true)
+        var paused = 0
+        manager.onLocationUpdatesPaused = { paused += 1 }
+        manager.locationManagerDidPauseLocationUpdates(manager.locationManager)
+        XCTAssertEqual(paused, 1)
+        XCTAssertTrue(manager.isVehicleGPSPaused)
+
+        manager.resumeVehicleRide()
+        XCTAssertFalse(manager.isVehicleGPSPaused)
+        XCTAssertEqual(manager.locationManager.activityType, .automotiveNavigation, "still set up for the car")
+        manager.setVehicleRide(false)
+    }
+
+    func testASignificantChangeFixWhilePausedRestartsIt() {
+        let manager = AdaptiveLocationManager()
+        manager.setVehicleRide(true)
+        manager.locationManagerDidPauseLocationUpdates(manager.locationManager)
+        XCTAssertTrue(manager.isVehicleGPSPaused)
+        let moved = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 43.66, longitude: -79.38), altitude: 0,
+                               horizontalAccuracy: 500, verticalAccuracy: -1, timestamp: Date())
+        manager.locationManager(manager.locationManager, didUpdateLocations: [moved])
+        XCTAssertFalse(manager.isVehicleGPSPaused)
+        manager.setVehicleRide(false)
+    }
+
+    func testAPauseOutsideVehicleModeIsNotTracked() {
+        let manager = AdaptiveLocationManager()
+        manager.locationManagerDidPauseLocationUpdates(manager.locationManager)
+        XCTAssertFalse(manager.isVehicleGPSPaused)
+        manager.resumeVehicleRide()   // nothing to do
+        XCTAssertFalse(manager.isVehicleRide)
     }
 }
