@@ -6,8 +6,9 @@ struct TripDetailView: View {
     /// Whose trip (a guardian looking at someone's) — the PDF report's name
     var personName: String? = nil
     /// Shown beside the trip list (iPhone Duo open): no title or toolbar of its own,
-    /// and deleting tells the list rather than closing the screen
+    /// and deleting doesn't close anything (the list picks another trip)
     var embedded = false
+    /// After a delete the server confirmed (the list drops the row and reloads)
     var onDeleted: (() -> Void)? = nil
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
@@ -23,6 +24,8 @@ struct TripDetailView: View {
     @State private var exportingPDF = false
     @State private var didFit = false
     @State private var showDeleteConfirm = false
+    @State private var deleting = false
+    @State private var deleteFailed = false
     /// Wide (iPhone Duo open): the map on one side, the details on the other
     @State private var twoColumns = false
     /// Height of the panel over the map: the route is fitted above it, not behind it
@@ -61,14 +64,14 @@ struct TripDetailView: View {
             .modifier(TripDetailChrome(apply: !embedded, title: lang.localized("trip.detail.title")) { toolbarContent })
             .confirmationDialog(lang.localized("trip.detail.delete"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button(lang.localized("trip.detail.delete"), role: .destructive) {
-                    Task {
-                        guard await coordinator.deleteTrip(tripId) else { return }
-                        if let onDeleted { onDeleted() } else { dismiss() }
-                    }
+                    Task { await deleteTrip() }
                 }
                 Button(lang.localized("common.cancel"), role: .cancel) {}
             } message: {
                 Text(lang.localized("trip.detail.delete.confirm"))
+            }
+            .alert(lang.localized("rider.crew.failed"), isPresented: $deleteFailed) {
+                Button(lang.localized("common.ok"), role: .cancel) {}
             }
             .task {
                 await loadTrip()
@@ -150,8 +153,9 @@ struct TripDetailView: View {
 
     private var deleteButton: some View {
         Button(role: .destructive) { showDeleteConfirm = true } label: {
-            Image(systemName: "trash")
+            if deleting { ProgressView() } else { Image(systemName: "trash") }
         }
+        .disabled(deleting)
         .accessibilityLabel(lang.localized("trip.detail.delete"))
         .accessibilityIdentifier("trip.delete")
     }
@@ -384,6 +388,16 @@ struct TripDetailView: View {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
         return df.string(from: point.timestamp)
+    }
+
+    /// Only what the server confirmed leaves the screen; a failure says so (it used to do nothing)
+    private func deleteTrip() async {
+        deleting = true
+        let ok = await coordinator.deleteTrip(tripId)
+        deleting = false
+        guard ok else { deleteFailed = true; return }
+        onDeleted?()
+        if !embedded { dismiss() }
     }
 
     private func loadTrip() async {
