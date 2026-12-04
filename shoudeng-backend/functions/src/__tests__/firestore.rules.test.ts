@@ -108,6 +108,11 @@ d("firestore.rules (emulator)", () => {
     it("clients cannot create links", async () => {
       await assertFails(setDoc(doc(as("mallory"), "guardian_links/mallory_mom"), { guardianId: "mallory", protectedPersonId: "mom", status: "active" }));
     });
+    it("nobody deletes a link directly (removal goes through the API)", async () => {
+      await assertFails(deleteDoc(doc(as("sarah"), "guardian_links/sarah_mom")));
+      await assertFails(deleteDoc(doc(as("mom"), "guardian_links/sarah_mom")));
+      await assertFails(deleteDoc(doc(as("kevin"), "guardian_links/kevin_mom")));
+    });
     it("strangers cannot read links", async () => {
       await assertFails(getDoc(doc(as("mallory"), "guardian_links/sarah_mom")));
       await assertSucceeds(getDoc(doc(as("sarah"), "guardian_links/sarah_mom")));
@@ -162,6 +167,31 @@ d("firestore.rules (emulator)", () => {
       await assertFails(getDoc(doc(as("kevin"), "sos_events/s1"))); // revoked
       await assertFails(getDoc(doc(as("mallory"), "sos_events/s1")));
     });
+    it("a guardian the location is hidden from cannot read the SOS doc (position, last drop-off)", async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, "guardian_links/lily_mom"), {
+          guardianId: "lily", protectedPersonId: "mom", status: "active",
+          permissions: { canSeeLocation: false },
+        });
+        await setDoc(doc(db, "sos_events/s2"), {
+          protectedPersonId: "mom", resolvedAt: null, latitude: 31.2, longitude: 121.4,
+          lastVehicleExit: { latitude: 31.2, longitude: 121.4, placeName: "Jing'an" },
+        });
+      });
+      await assertFails(getDoc(doc(as("lily"), "sos_events/s2")));
+      await assertFails(getDocs(query(collection(as("lily"), "sos_events"), where("protectedPersonId", "==", "mom"))));
+      await assertSucceeds(getDoc(doc(as("sarah"), "sos_events/s2")));
+      await assertSucceeds(getDoc(doc(as("mom"), "sos_events/s2")));
+    });
+    it("integrity proofs are served by the API only", async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), "integrity_proofs/2026-12-01"), { date: "2026-12-01", merkleRoot: "ab", recordCount: 42 });
+      });
+      await assertFails(getDoc(doc(as("mallory"), "integrity_proofs/2026-12-01")));
+      await assertFails(getDocs(collection(as("mallory"), "integrity_proofs")));
+      await assertFails(getDoc(doc(as("mom"), "integrity_proofs/2026-12-01")));
+    });
     it("unknown collections are denied", async () => {
       await assertFails(getDoc(doc(as("mom"), "anything/else")));
       await assertFails(deleteDoc(doc(as("mom"), "voice_calls/CA1")));
@@ -210,6 +240,21 @@ d("firestore.rules (emulator)", () => {
       // An explicit "manual" source reads like a trip without the field
       await assertSucceeds(getDoc(doc(as("sarah"), "trips/m1")));
       await assertFails(getDoc(doc(as("lily"), "trips/m1")));
+    });
+    it("guardians cannot list trips (a list would include automatic rides and drop-off places)", async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), "trips/auto_r2"), { userId: "mom", status: "completed", source: "auto", exit: { latitude: 43.7, longitude: -79.4 } });
+      });
+      const byMom = (uid: string) => query(collection(as(uid), "trips"), where("userId", "==", "mom"));
+      for (const uid of ["sarah", "tom", "lily", "kevin", "mallory"]) {
+        await assertFails(getDocs(byMom(uid)));
+      }
+      await assertFails(getDocs(query(collection(as("sarah"), "trips"), where("userId", "==", "mom"), where("source", "==", "manual"))));
+      const own = await assertSucceeds(getDocs(byMom("mom")));
+      expect(own.docs.map((d) => d.id).sort()).toEqual(["auto_r2", "t1"]);
+      // Single trips still work for a guardian who may see the location
+      await assertSucceeds(getDoc(doc(as("sarah"), "trips/t1")));
+      await assertFails(getDoc(doc(as("sarah"), "trips/auto_r2")));
     });
   });
 

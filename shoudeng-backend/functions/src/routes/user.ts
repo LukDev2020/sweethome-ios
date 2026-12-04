@@ -275,7 +275,7 @@ router.post("/delete", authMiddleware, createRateLimiter(RATE_LIMITS.accountDele
       if (identity.provider === "apple") await revokeAppleSignIn(identity.subject);
     }
 
-    // Everything except consent_audit and evidence_holds (see services/accountData.ts)
+    // Everything except consent records (see services/accountData.ts)
     const { bigQueryComplete } = await eraseAccount(uid);
 
     // Delete the Firebase Auth account (accounts created by phone; Apple / Alipay
@@ -322,6 +322,24 @@ router.post("/export", authMiddleware, async (req: Request, res: Response) => {
   }
 });
 
+const CRASH_TEXT_FIELDS = ["type", "name", "reason", "timestamp", "appVersion", "buildNumber", "osVersion", "deviceModel"] as const;
+
+/**
+ * Only what the app's CrashReport carries (CrashReporter.swift), with lengths capped:
+ * the report is stored 90 days, so nothing else a client sends is kept.
+ */
+export function crashReportFields(body: unknown): Record<string, unknown> {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of CRASH_TEXT_FIELDS) {
+    if (typeof b[key] === "string") out[key] = (b[key] as string).slice(0, key === "reason" ? 2000 : 200);
+  }
+  if (Array.isArray(b.callStack)) {
+    out.callStack = b.callStack.filter((f): f is string => typeof f === "string").slice(0, 200).map((f) => f.slice(0, 500));
+  }
+  return out;
+}
+
 /**
  * POST /v1/diagnostics/crash
  * Receive crash reports from iOS client.
@@ -329,7 +347,7 @@ router.post("/export", authMiddleware, async (req: Request, res: Response) => {
 router.post("/diagnostics/crash", authMiddleware, async (req: Request, res: Response) => {
   try {
     await db.collection("crash_reports").add({
-      ...req.body,
+      ...crashReportFields(req.body),
       userId: req.uid,
       receivedAt: admin.firestore.Timestamp.now(),
     });

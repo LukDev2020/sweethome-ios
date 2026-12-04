@@ -516,3 +516,40 @@ async function audit(reportId: string, action: "create" | "seal" | "verify", who
     reportId, action, who, at: admin.firestore.Timestamp.now(),
   }).catch((e) => console.warn("[IncidentReport] audit failed:", e));
 }
+
+/**
+ * Account erasure: reports about the person and reports they made, with the audit
+ * trail of those reports, and the person's own entries in other reports' trails.
+ */
+export async function eraseIncidentReportsOf(uid: string): Promise<number> {
+  const reports = db().collection("incident_reports");
+  const [about, made] = await Promise.all([
+    reports.where("personId", "==", uid).get(),
+    reports.where("createdBy", "==", uid).get(),
+  ]);
+  const refs = new Map<string, FirebaseFirestore.DocumentReference>();
+  for (const d of [...about.docs, ...made.docs]) refs.set(d.id, d.ref);
+  const ids = [...refs.keys()];
+
+  const audit = db().collection("incident_report_audit");
+  const trail: FirebaseFirestore.QueryDocumentSnapshot[] = [...(await audit.where("who", "==", uid).get()).docs];
+  for (let i = 0; i < ids.length; i += 30) {
+    trail.push(...(await audit.where("reportId", "in", ids.slice(i, i + 30)).get()).docs);
+  }
+  await Promise.all([
+    ...[...refs.values()].map((ref) => ref.delete()),
+    ...trail.map((d) => d.ref.delete()),
+  ]);
+  return refs.size;
+}
+
+/** Data export: reports about the person and the ones they made (no audit trail). */
+export async function incidentReportsFor(uid: string) {
+  const reports = db().collection("incident_reports");
+  const [about, made] = await Promise.all([
+    reports.where("personId", "==", uid).get(),
+    reports.where("createdBy", "==", uid).get(),
+  ]);
+  const row = (d: FirebaseFirestore.QueryDocumentSnapshot) => ({ id: d.id, ...d.data() });
+  return { aboutMe: about.docs.map(row), madeByMe: made.docs.map(row) };
+}

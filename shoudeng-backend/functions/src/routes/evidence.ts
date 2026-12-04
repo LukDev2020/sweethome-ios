@@ -8,7 +8,7 @@ import {
   createShareToken,
 } from "../services/evidence";
 import { queryLocations, queryHeartbeats } from "../services/bigquery";
-import { uploadEvidenceBundle, uploadGpxTrack } from "../services/storage";
+import { uploadEvidenceBundle } from "../services/storage";
 import { publicLinkBaseUrl } from "../services/twilio";
 import { toIso } from "../services/time";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
@@ -91,6 +91,7 @@ router.post("/generate", authMiddleware, requireFeature("export_pdf"), async (re
     // Upload to Cloud Storage and return download URL + inline data
     try {
       const downloadUrl = await uploadEvidenceBundle(
+        protectedPersonId,
         bundle.bundleId,
         bundle as unknown as Record<string, unknown>,
         "json"
