@@ -620,6 +620,71 @@ describe("App Store Server Notifications", () => {
     expect(sub("alice")?.lastNotificationSignedDate.toMillis()).toBe(t0 + 1000);
   });
 
+  test("a DID_RENEW retried after a later DID_CHANGE_RENEWAL_STATUS still renews (and keeps auto-renew off)", async () => {
+    await purchase();
+    const t1 = Date.now();
+    const renewEnd = t1 + 60 * DAY;
+    const renew = notification("DID_RENEW", aliceTx({ purchaseDate: t1, expiresDate: renewEnd }), {
+      uuid: "n-renew-retry", signedDate: t1, renewal: { autoRenewStatus: 1 },
+    });
+    // the DID_RENEW delivery failed (5xx); meanwhile auto-renew is turned off (signed later)
+    await webhook(notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), {
+      subtype: "AUTO_RENEW_DISABLED", signedDate: t1 + 5000, renewal: { autoRenewStatus: 0 },
+    }));
+    expect(sub("alice")?.autoRenew).toBe(false);
+    // Apple retries the DID_RENEW with its original signedDate
+    const res = await webhook(renew);
+    expect(res.body.outcome).toBe("applied");
+    expect(sub("alice")).toMatchObject({ status: "active", autoRenew: false });
+    expect(sub("alice")?.currentPeriodEnd.toMillis()).toBe(renewEnd);
+    expect(sub("alice")?.lastNotificationSignedDate.toMillis()).toBe(t1 + 5000);
+  });
+
+  test("a retried DID_RENEW keeps a pending downgrade chosen after it", async () => {
+    await purchase();
+    const t1 = Date.now();
+    const renew = notification("DID_RENEW", aliceTx({ purchaseDate: t1, expiresDate: t1 + 60 * DAY }), {
+      signedDate: t1, renewal: { autoRenewStatus: 1, autoRenewProductId: "com.shoudeng.app.family.monthly" },
+    });
+    await webhook(notification("DID_CHANGE_RENEWAL_PREF", aliceTx(), {
+      subtype: "DOWNGRADE", signedDate: t1 + 5000, renewal: { autoRenewProductId: "com.shoudeng.app.single.monthly" },
+    }));
+    await webhook(renew);
+    expect(sub("alice")).toMatchObject({ planId: "family", pendingPlanId: "single" });
+    expect(sub("alice")?.currentPeriodEnd.toMillis()).toBe(t1 + 60 * DAY);
+  });
+
+  test("a REFUND retried after a later status notification still takes access away", async () => {
+    await purchase();
+    const t1 = Date.now();
+    const refund = notification("REFUND", aliceTx({ revocationDate: t1 - 500 }), { signedDate: t1 });
+    await webhook(notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { subtype: "AUTO_RENEW_DISABLED", signedDate: t1 + 5000 }));
+    const res = await webhook(refund);
+    expect(res.body.outcome).toBe("applied");
+    expect(sub("alice")?.status).toBe("cancelled");
+    expect((await getSubscription("alice")).planId).toBe("free");
+  });
+
+  test("a REFUND signed before an applied REFUND_REVERSED is ignored (subscription)", async () => {
+    await purchase();
+    const t0 = Date.now();
+    await webhook(notification("REFUND_REVERSED", aliceTx(), { signedDate: t0 }));
+    const late = await webhook(notification("REFUND", aliceTx({ revocationDate: t0 - 1500 }), { signedDate: t0 - 1000 }));
+    expect(late.body.outcome).toBe("stale");
+    expect(sub("alice")?.status).toBe("active");
+  });
+
+  test("a REFUND for a replaced subscription does not cancel the current one", async () => {
+    await purchase();
+    await as("alice").post("/v1/payment/verify-receipt", {
+      signedTransaction: jws(aliceTx({ originalTransactionId: "OTX2", purchaseDate: Date.now() })),
+    });
+    expect(sub("alice")?.appleOriginalTransactionId).toBe("OTX2");
+    const res = await webhook(notification("REFUND", aliceTx({ revocationDate: Date.now() - 1000 })));
+    expect(res.body.outcome).toBe("ignored");
+    expect(sub("alice")?.status).toBe("active");
+  });
+
   test("lifetime purchase: a REFUND signed before an applied REFUND_REVERSED is ignored", async () => {
     const lt = (over: Record<string, unknown> = {}) => aliceTx({ productId: "com.shoudeng.app.family.lifetime", originalTransactionId: "LT1", expiresDate: undefined, ...over });
     const t0 = Date.now();

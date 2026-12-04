@@ -40,28 +40,49 @@ const isCoordinate = (lat: unknown, lng: unknown): lat is number =>
   Math.abs(lat) <= 90 && Math.abs(lng as number) <= 180;
 
 /**
- * Move the person's open SOS (if any) to this position. Returns whether an SOS was
- * updated. Never throws into the location report.
+ * How much older than the SOS's last fix a report may be and still move it. Both
+ * are phone fix times (`fixAt` is only written here), so this only absorbs small
+ * clock corrections; a report replayed from the offline queue is far older.
+ */
+export const SOS_FIX_ORDER_MARGIN_MS = 2 * 60 * 1000;
+
+/**
+ * Move the person's open SOS (if any) to this position, unless the SOS already has
+ * a clearly newer fix (a replayed offline report must not move the guardians' map
+ * back). Ordered against the SOS document's own `fixAt`, never user_telemetry: an
+ * SOS opened before this field existed always takes the report. Returns whether an
+ * SOS was updated. Never throws into the location report.
  */
 export async function recordSOSLocation(
   userId: string, latitude: unknown, longitude: unknown, at: Date = new Date()
 ): Promise<boolean> {
   if (!isCoordinate(latitude, longitude)) return false;
   try {
-    const doc = await activeSOSDoc(userId);
-    if (!doc) return false;
-    const trail: TrailPoint[] = Array.isArray(doc.data()?.trail) ? doc.data()!.trail : [];
-    const point: TrailPoint = { latitude, longitude: longitude as number, at: at.toISOString() };
-    const update: Record<string, unknown> = {
-      latitude,
-      longitude,
-      locationUpdatedAt: admin.firestore.Timestamp.fromDate(at),
-    };
-    if (shouldAppend(trail[trail.length - 1], point)) {
-      update.trail = [...trail, point].slice(-TRAIL_MAX_POINTS);
-    }
-    await doc.ref.update(update);
-    return true;
+    const open = await activeSOSDoc(userId);
+    if (!open) return false;
+    return await db().runTransaction(async (t) => {
+      const data = (await t.get(open.ref)).data() ?? {};
+      const fixAtMs = typeof data.fixAt?.toMillis === "function" ? data.fixAt.toMillis() as number : null;
+      const atMs = at.getTime();
+      if (fixAtMs !== null && atMs < fixAtMs - SOS_FIX_ORDER_MARGIN_MS) return false;
+      const trail: TrailPoint[] = Array.isArray(data.trail) ? data.trail : [];
+      const point: TrailPoint = { latitude, longitude: longitude as number, at: at.toISOString() };
+      const update: Record<string, unknown> = {
+        latitude,
+        longitude,
+        locationUpdatedAt: admin.firestore.Timestamp.fromDate(at),
+        fixAt: admin.firestore.Timestamp.fromMillis(Math.max(atMs, fixAtMs ?? atMs)),
+      };
+      // The trail stays in time order: a slightly older fix (inside the margin)
+      // moves the pin but is not added after a newer point
+      const last = trail[trail.length - 1];
+      const inOrder = fixAtMs === null || !last || Date.parse(last.at) <= atMs;
+      if (inOrder && shouldAppend(last, point)) {
+        update.trail = [...trail, point].slice(-TRAIL_MAX_POINTS);
+      }
+      t.update(open.ref, update);
+      return true;
+    });
   } catch (error) {
     console.warn("[SOS] live location update failed:", error);
     return false;

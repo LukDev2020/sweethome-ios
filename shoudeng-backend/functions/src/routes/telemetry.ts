@@ -41,32 +41,42 @@ function isCoordinatePair(latitude: unknown, longitude: unknown): latitude is nu
 }
 
 /**
- * Store a fix in user_telemetry unless a newer one is already there (an old report
- * replayed from the offline queue must not move the pin back). `extra` is written
- * either way (heartbeat time, battery). Returns false when the fix was older.
+ * How much older than the stored fix a report may be and still be applied. Both
+ * times come from the phone's clock (`fixAt` is only ever written from report
+ * timestamps), so this only absorbs small clock corrections and reports that
+ * cross on the network; an offline-queue replay is minutes or hours older.
+ */
+export const FIX_ORDER_MARGIN_MS = 2 * 60 * 1000;
+
+const millisOf = (v: unknown): number | null =>
+  v && typeof (v as { toMillis?: unknown }).toMillis === "function" ? (v as { toMillis(): number }).toMillis() : null;
+
+/**
+ * Store a report's fix in user_telemetry unless a clearly newer report fix is
+ * already there (an old report replayed from the offline queue must not move the
+ * pin back). Ordering uses `fixAt`, written only here from the phone's fix time:
+ * documents from before this field (server-time locationTimestamp) and heartbeats
+ * never refuse a report, so a phone whose clock runs behind the server is not
+ * locked out. Returns false when the fix was older.
  */
 async function storeFixIfNewer(
   userId: string,
-  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date } | null,
-  extra: Record<string, unknown> = {}
+  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date }
 ): Promise<boolean> {
   const ref = db.collection("user_telemetry").doc(userId);
   return db.runTransaction(async (t) => {
-    let newer = fix !== null;
-    if (fix) {
-      const stored = (await t.get(ref)).data()?.locationTimestamp;
-      const storedMs = stored && typeof stored.toMillis === "function" ? stored.toMillis() : null;
-      newer = storedMs === null || storedMs <= fix.at.getTime();
-    }
-    const update: Record<string, unknown> = { ...extra };
-    if (fix && newer) {
-      update.latitude = fix.latitude;
-      update.longitude = fix.longitude;
-      update.accuracy = fix.accuracy;
-      update.locationTimestamp = admin.firestore.Timestamp.fromDate(fix.at);
-    }
-    if (Object.keys(update).length > 0) t.set(ref, update, { merge: true });
-    return newer;
+    const storedMs = millisOf((await t.get(ref)).data()?.fixAt);
+    if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) return false;
+    const at = admin.firestore.Timestamp.fromDate(fix.at);
+    t.set(ref, {
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      accuracy: fix.accuracy,
+      locationTimestamp: at,
+      // never moves back (a report inside the margin may be slightly older)
+      fixAt: storedMs !== null && storedMs > fix.at.getTime() ? admin.firestore.Timestamp.fromMillis(storedMs) : at,
+    }, { merge: true });
+    return true;
   });
 }
 
@@ -100,18 +110,26 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
   // Real-time state in Firestore first (guardian dashboard, widget) — it must not
   // depend on BigQuery being reachable.
   try {
-    const hasFix = isCoordinatePair(latitude, longitude);
-    await storeFixIfNewer(
-      userId,
-      hasFix
-        ? { latitude, longitude: longitude as number, accuracy: typeof accuracy === "number" ? accuracy : null, at: fixTime(timestamp) }
-        : null,
-      {
+    // The heartbeat's timestamp is when it was sent, not when its fix was taken
+    // (on a relaunch it carries iOS's cached fix, which can be old), and the app
+    // sends it just before the /location/report for the same fix. So its position
+    // is only a fallback until the first report: it never writes fixAt and never
+    // replaces a report's position (and so can't make that report look stale).
+    const ref = db.collection("user_telemetry").doc(userId);
+    await db.runTransaction(async (t) => {
+      const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
+      t.set(ref, {
         ...(typeof batteryLevel === "number" && { batteryLevel }),
         ...(batteryState && { batteryState }),
+        ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
+          latitude,
+          longitude,
+          accuracy: typeof accuracy === "number" ? accuracy : null,
+          locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
+        }),
         lastHeartbeat: admin.firestore.Timestamp.now(),
-      }
-    );
+      }, { merge: true });
+    });
   } catch (error) {
     console.warn("[Telemetry] user_telemetry heartbeat write failed:", error);
   }
@@ -192,9 +210,10 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
     console.warn("[Telemetry] user_telemetry location write failed:", error);
   }
 
-  // During an SOS the guardians' map follows this position (an older, replayed
-  // fix would move it back)
-  if (current) await recordSOSLocation(userId, latitude, longitude, at);
+  // During an SOS the guardians' map follows this position. Ordered against the
+  // SOS's own last fix, not user_telemetry: a failed or refused telemetry write
+  // must never freeze the SOS map.
+  await recordSOSLocation(userId, latitude, longitude, at);
 
   try {
     await insertLocationReport({
@@ -454,9 +473,8 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
     .map((r: any) => ({ r, at: fixTime(r.timestamp, nowMs) }))
     .sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
   if (newest) {
-    let current = true;
     try {
-      current = await storeFixIfNewer(req.uid!, {
+      await storeFixIfNewer(req.uid!, {
         latitude: newest.r.latitude,
         longitude: newest.r.longitude,
         accuracy: typeof newest.r.accuracy === "number" ? newest.r.accuracy : null,
@@ -465,7 +483,7 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
     } catch (error) {
       console.warn("[Telemetry] user_telemetry batch write failed:", error);
     }
-    if (current) await recordSOSLocation(req.uid!, newest.r.latitude, newest.r.longitude, newest.at);
+    await recordSOSLocation(req.uid!, newest.r.latitude, newest.r.longitude, newest.at);
   }
 
   res.json({ success: true, processed: successCount, errors: errorCount });

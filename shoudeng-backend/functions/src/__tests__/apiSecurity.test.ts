@@ -140,6 +140,7 @@ describe("location report / heartbeat timestamps", () => {
     timestamp: new Date(Date.now() - minutesAgo * MIN).toISOString(), ...extra,
   });
   const telemetry = () => readDoc("user_telemetry/mom")!;
+  const resetTelemetry = () => seed("user_telemetry/mom", {});
 
   test("a late report keeps the time the fix was taken", async () => {
     const res = await as("mom").post("/v1/location/report", report(40));
@@ -160,13 +161,17 @@ describe("location report / heartbeat timestamps", () => {
 
   test("a replayed older fix does not move an open SOS", async () => {
     seed("sos_events/s1", {
-      protectedPersonId: "mom", escalationState: "initiated", triggeredAt: ts(Date.now() - 5 * MIN),
-      latitude: 43.70, longitude: -79.38, trail: [],
+      protectedPersonId: "mom", escalationState: "initiated", triggeredAt: ts(Date.now() - 5 * MIN), resolvedAt: null,
+      latitude: 43.60, longitude: -79.38, trail: [],
     });
     await as("mom").post("/v1/location/report", report(1, 43.70));
-    const before = readDoc("sos_events/s1")!;
+    expect(readDoc("sos_events/s1")!.latitude).toBe(43.70);
     await as("mom").post("/v1/location/report", report(30, 43.10));
-    expect(readDoc("sos_events/s1")!.latitude).toBe(before.latitude);
+    expect(readDoc("sos_events/s1")!.latitude).toBe(43.70);
+    // even when user_telemetry has no fix to compare with
+    resetTelemetry();
+    await as("mom").post("/v1/location/report", report(30, 43.10));
+    expect(readDoc("sos_events/s1")!.latitude).toBe(43.70);
   });
 
   test("a clock running ahead is clamped to now", async () => {
@@ -181,20 +186,69 @@ describe("location report / heartbeat timestamps", () => {
     expect((await as("mom").post("/v1/location/report", { userId: "mom", latitude: "43", longitude: 0 })).status).toBe(400);
   });
 
-  test("heartbeat: same rule; battery and lastHeartbeat are written either way", async () => {
+  test("heartbeat: its position is only a fallback until the first report; battery and lastHeartbeat always", async () => {
+    await as("mom").post("/v1/heartbeat", {
+      userId: "mom", timestamp: new Date().toISOString(), latitude: 43.50, longitude: -79.38,
+    });
+    expect(telemetry().latitude).toBe(43.50);
+    expect(telemetry().fixAt).toBeUndefined();
+
     await as("mom").post("/v1/location/report", report(1, 43.70));
     const res = await as("mom").post("/v1/heartbeat", {
-      userId: "mom", timestamp: new Date(Date.now() - 20 * MIN).toISOString(),
+      userId: "mom", timestamp: new Date().toISOString(),
       latitude: 43.10, longitude: -79.38, accuracy: 5, batteryLevel: 0.42,
     });
     expect(res.status).toBe(200);
     expect(telemetry()).toMatchObject({ latitude: 43.70, batteryLevel: 0.42 });
     expect(Date.now() - telemetry().lastHeartbeat.toMillis()).toBeLessThan(MIN);
+  });
 
-    await as("mom").post("/v1/heartbeat", {
-      userId: "mom", timestamp: new Date().toISOString(), latitude: 43.80, longitude: -79.38,
+  test("heartbeat at T, then the report for the same fix (taken at T-1s) during an SOS: both move", async () => {
+    seed("sos_events/s1", {
+      protectedPersonId: "mom", escalationState: "initiated", triggeredAt: ts(Date.now() - 5 * MIN), resolvedAt: null,
+      latitude: 43.60, longitude: -79.38, trail: [],
     });
-    expect(telemetry().latitude).toBe(43.80);
+    await as("mom").post("/v1/location/report", report(2, 43.61));
+    const t = Date.now();
+    await as("mom").post("/v1/heartbeat", {
+      userId: "mom", timestamp: new Date(t).toISOString(), latitude: 43.65, longitude: -79.38, batteryLevel: 0.5,
+    });
+    const res = await as("mom").post("/v1/location/report", {
+      userId: "mom", latitude: 43.65, longitude: -79.38, accuracy: 10, timestamp: new Date(t - 1000).toISOString(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.stale).toBeUndefined();
+    expect(telemetry().latitude).toBe(43.65);
+    const sos = readDoc("sos_events/s1")!;
+    expect(sos.latitude).toBe(43.65);
+    expect(sos.trail.map((p: any) => p.latitude)).toEqual([43.61, 43.65]);
+  });
+
+  test("a phone whose clock runs behind the server is not locked out by values stored before fixAt", async () => {
+    // written by the previous release with server time
+    seed("user_telemetry/mom", { latitude: 43.0, longitude: -79.0, locationTimestamp: ts(Date.now()) });
+    seed("sos_events/s1", {
+      protectedPersonId: "mom", escalationState: "initiated", triggeredAt: ts(Date.now() - 5 * MIN), resolvedAt: null,
+      latitude: 43.0, longitude: -79.0, locationUpdatedAt: ts(Date.now()),
+      trail: [{ latitude: 43.0, longitude: -79.0, at: new Date().toISOString() }],
+    });
+    const res = await as("mom").post("/v1/location/report", report(10, 43.2)); // clock 10 min behind
+    expect(res.body.stale).toBeUndefined();
+    expect(telemetry().latitude).toBe(43.2);
+    expect(readDoc("sos_events/s1")!.latitude).toBe(43.2);
+    // and the next fix from the same phone keeps following
+    await as("mom").post("/v1/location/report", report(9, 43.3));
+    expect(telemetry().latitude).toBe(43.3);
+    expect(readDoc("sos_events/s1")!.latitude).toBe(43.3);
+  });
+
+  test("a report a few seconds older than the stored one (clock correction) is still applied", async () => {
+    await as("mom").post("/v1/location/report", report(1, 43.70));
+    const res = await as("mom").post("/v1/location/report", report(1.5, 43.71));
+    expect(res.body.stale).toBeUndefined();
+    expect(telemetry().latitude).toBe(43.71);
+    // fixAt never moves back
+    expect(Date.now() - telemetry().fixAt.toMillis()).toBeLessThan(1.2 * MIN);
   });
 
   test("batch: the newest point becomes the position, unless a newer fix exists", async () => {
@@ -248,6 +302,16 @@ describe("POST /v1/insurance/claim-materials", () => {
     expect(res.status).toBe(200);
     expect(res.body.personName).toBe("Mom");
     expect(listDocs("claim_material_exports")[0].data.protectedPersonId).toBeUndefined();
+  });
+
+  test("a guardian without protectedPersonId gets their own records under their own name (what app builds up to 1.1 (71) send)", async () => {
+    // Not refused: a guardian may also have their own SOS/check-ins, and refusing
+    // would break every released build. The app has to send protectedPersonId
+    // (iOS ClaimMaterialRequest, package P6); personName says whose export it is.
+    const res = await as("sarah").post("/v1/insurance/claim-materials", body());
+    expect(res.status).toBe(200);
+    expect(res.body.personName).toBe("Sarah");
+    expect(res.body.sosEvents).toEqual([expect.objectContaining({ latitude: 1 })]);
   });
 
   test("a guardian the location is hidden from gets no coordinates or places", async () => {
