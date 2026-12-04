@@ -11,6 +11,7 @@ import { loginBot, AuthError } from "../src/auth";
 import { resolveEnv } from "../src/env";
 import { serverTripSummary, traceExpectations, reportStats, reportStatsProblems, relativeError } from "../src/expected";
 import { canary } from "../src/journeys/j0-canary";
+import { isoInstant } from "../src/journeys/util";
 import { parseGpx, replayTrip, resample, virtualClock, BUFFER_FLUSH_SIZE, MAX_POINTS_PER_REQUEST } from "../src/replay";
 import { collectingEmitter } from "../src/report";
 import { main } from "../src/cli";
@@ -203,7 +204,8 @@ describe("GPX replay through /v1/trip at the app's cadence", () => {
     expect(detail.body.trip.status).toBe("recording");
     const ts = detail.body.points.map((p) => p.timestamp);
     expect(ts).toEqual([...ts].sort());
-    expect(ts[ts.length - 1]).toBe(result.sentPoints[result.sentPoints.length - 1].timestamp);
+    // Same instant; the server stores canonical ISO ("…Z" -> "….000Z")
+    expect(isoInstant(ts[ts.length - 1])).toBe(isoInstant(result.sentPoints[result.sentPoints.length - 1].timestamp));
     expect((await outsider.client.tripGet(tripId)).status).toBe(403);
 
     const end = await person.client.tripEnd(tripId);

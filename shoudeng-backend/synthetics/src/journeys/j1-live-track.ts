@@ -23,7 +23,7 @@ import { check } from "../assert";
 import { relativeError, reportStats, reportStatsProblems, serverTripSummary, traceExpectations } from "../expected";
 import { parseGpx, replayTrip, resample, TripPointJson } from "../replay";
 import type { Journey, JourneyContext } from "./types";
-import { clockOf, fleetOf, guardianFor, optionsOf, OUTSIDER, pollUntil, recorderFor, signIn } from "./util";
+import { clockOf, fleetOf, guardianFor, isoInstant, optionsOf, OUTSIDER, pollUntil, recorderFor, signIn } from "./util";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,7 +147,7 @@ async function runLiveTrack(v: Variant, ctx: JourneyContext) {
         const p0 = performance.now();
         const seen = await pollUntil(clock, () => guardian.client.tripGet(id),
           (g) => g.status === 200 && g.body.points.length >= accepted &&
-            g.body.points[g.body.points.length - 1]?.timestamp === f.lastTimestamp,
+            isoInstant(g.body.points[g.body.points.length - 1]?.timestamp) === isoInstant(f.lastTimestamp),
           { timeoutMs: 10_000, intervalMs: 500 });
         const g = seen.value;
         const pts = g.body?.points ?? [];
@@ -163,7 +163,7 @@ async function runLiveTrack(v: Variant, ctx: JourneyContext) {
             check.status(g, 200),
             check.equals("trip.status", g.body?.trip?.status, "recording"),
             check.equals("points visible", pts.length, accepted),
-            check.equals("newest timestamp", pts[pts.length - 1]?.timestamp, f.lastTimestamp),
+            check.equals("newest timestamp", isoInstant(pts[pts.length - 1]?.timestamp), isoInstant(f.lastTimestamp)),
             check.ascending("points ascending", pts.map((p) => p.timestamp)),
             check.truthy("never shrinks", !shrank),
           ],

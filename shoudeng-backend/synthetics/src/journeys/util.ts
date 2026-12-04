@@ -13,6 +13,17 @@ import type { JourneyContext } from "./types";
 
 export const OUTSIDER = "synthbot-outsider-1";
 
+/**
+ * A timestamp as canonical ISO (`toISOString`), so instants compare equal whatever
+ * the spelling: the backend stores Live Track points as ISO with milliseconds
+ * ("…:30.000Z") while the app and the traces send "…:30Z". Unreadable: as given.
+ */
+export function isoInstant(s: string | null | undefined): string | null | undefined {
+  if (typeof s !== "string") return s;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : s;
+}
+
 export function clockOf(ctx: JourneyContext): Clock {
   return ctx.clock ?? realClock;
 }
