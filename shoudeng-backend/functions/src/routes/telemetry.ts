@@ -12,6 +12,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
+import { syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -204,6 +205,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
         latitude: latitude || null,
         longitude: longitude || null,
         note: note || null,
+        ...syntheticTag(userId),
       });
 
     // Write to BigQuery for history (non-blocking — table may not exist yet)
@@ -226,6 +228,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
       type: "checkIn",
       description: note || "报平安",
       detail: null,
+      ...syntheticTag(userId),
     });
 
     // Tell the guardians ("Mom is home safe · Chengdu 18:58"), at most once per

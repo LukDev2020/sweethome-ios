@@ -427,7 +427,7 @@ async function notifyWithoutGuardians(
       const key = `contact:${c.id}`;
       if (sent[key]) { texted++; continue; }
       // The only way anyone hears of this SOS: counted, never capped
-      const ok = await sendEmergencyContactSms(c.phone, personName, userLang(user), url);
+      const ok = await sendEmergencyContactSms(c.phone, personName, userLang(user), url, personId);
       if (ok) {
         texted++;
         await recordSms(personId, 1, now);

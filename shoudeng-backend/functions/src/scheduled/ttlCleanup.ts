@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { cleanupRateLimits } from "../middleware/rateLimit";
 import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
+import { purgeSyntheticData } from "../services/synthetic";
 import {
   applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests, processPendingDeletions,
 } from "../services/accountData";
@@ -128,6 +129,12 @@ export const ttlCleanup = functions
     await step("rate limits", async () => {
       const rateLimitsCleaned = await cleanupRateLimits();
       console.log(`[TTL] Cleaned ${rateLimitsCleaned} rate limit entries`);
+    });
+
+    await step("synthetic purge", async () => {
+      // Remote verification bots (synthbot-*): their data older than 2 days
+      const removed = await purgeSyntheticData();
+      console.log(`[TTL] Synthetic purge: ${JSON.stringify(removed)}`);
     });
 
     await step("evidence files", async () => {

@@ -7,6 +7,7 @@
  */
 import * as admin from "firebase-admin";
 import { sendApns, apnsEnvironment, ApnsEnvironment, ApnsNotification, ApnsResult, APNS_MAX_PAYLOAD_BYTES } from "./apns";
+import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
 
 /**
  * Result of a push send attempt. Used by callers to decide whether
@@ -110,6 +111,8 @@ async function afterSend(userId: string, label: string, device: Device, r: ApnsR
  * `allFailed` is true when nothing was delivered (including "no device").
  */
 export async function sendPushToUser(userId: string, msg: PushMessage, label = "push"): Promise<PushResult> {
+  // Bot accounts (synthbot-*): record the push in their inbox, never call Apple
+  if (isSyntheticUid(userId)) return sinkSyntheticPush(userId, msg, label);
   let devices: Device[];
   try {
     devices = await devicesForUser(userId);
@@ -130,4 +133,26 @@ export async function sendPushToUser(userId: string, msg: PushMessage, label = "
       failures.map((r) => `${r.status || "-"} ${r.reason ?? ""}`.trim()).join("; ") + ")");
   }
   return { successCount, failureCount: failures.length, allFailed: successCount === 0 };
+}
+
+/**
+ * A bot's push goes to synthetic_inbox (services/synthetic.ts) and counts as
+ * delivered, so callers (SOS escalation) take the same path as for a reachable
+ * phone and never fall back to SMS.
+ */
+async function sinkSyntheticPush(userId: string, msg: PushMessage, label: string): Promise<PushResult> {
+  const alert = msg.aps?.alert as { title?: unknown; body?: unknown } | undefined;
+  const title = msg.notification?.title ?? (typeof alert?.title === "string" ? alert.title : null);
+  const body = msg.notification?.body ?? (typeof alert?.body === "string" ? alert.body : null);
+  const { alert: _alert, ...apsRest } = msg.aps ?? {};
+  const ok = await recordSyntheticDelivery(userId, {
+    channel: "push",
+    label,
+    title,
+    body,
+    data: { ...(msg.data ?? {}), ...(Object.keys(apsRest).length > 0 ? { aps: apsRest } : {}) },
+  });
+  return ok
+    ? { successCount: 1, failureCount: 0, allFailed: false }
+    : { successCount: 0, failureCount: 1, allFailed: true };
 }

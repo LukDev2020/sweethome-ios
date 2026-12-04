@@ -10,6 +10,7 @@ import { activeSOSDoc } from "./escalation";
 import { localTime } from "./localTime";
 import { getDocsById } from "./batchRead";
 import { randomInt } from "crypto";
+import { sameSyntheticWorld } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Rider crews
@@ -146,11 +147,15 @@ export async function joinCrew(uid: string, rawCode: unknown): Promise<string> {
   const snap = await db().collection("crews").where("inviteCode", "==", code).limit(1).get();
   if (snap.empty) throw new CrewError(404, "no crew with that code");
   const crew = snap.docs[0];
+  const sameWorld = (members: unknown) => (Array.isArray(members) ? members : []).every((m) => sameSyntheticWorld(uid, m));
+  if (!sameWorld(crew.data().memberIds)) throw new CrewError(404, "no crew with that code");
   if (current === crew.id) return crew.id;
   if (current) throw new CrewError(409, "already in a crew");
   await db().runTransaction(async (tx) => {
     const fresh = await tx.get(crew.ref);
     const members: string[] = fresh.data()?.memberIds ?? [];
+    // Bots (synthbot-*) only ride with bots: to everyone else a bot crew does not exist
+    if (!sameWorld(members)) throw new CrewError(404, "no crew with that code");
     if (members.length >= CREW_MAX_MEMBERS) throw new CrewError(409, "crew is full");
     tx.update(crew.ref, { memberIds: [...members, uid] });
     tx.set(db().collection("users").doc(uid), { crewId: crew.id }, { merge: true });

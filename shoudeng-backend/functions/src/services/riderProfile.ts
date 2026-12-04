@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import { isSyntheticUid } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Rider profile (docs/rider-onboarding-plan.md)
@@ -141,6 +142,7 @@ export async function riderFunnel(since: Date, until: Date = new Date()) {
     .get();
   const counts = { started: 0, crew: 0, watcher: 0, lockCard: 0, setupDone: 0, firstShift: 0, firstShiftWithin7dFullyWatched: 0 };
   for (const doc of snap.docs) {
+    if (isSyntheticUid(doc.id)) continue; // remote verification bots are not riders
     const d = doc.data();
     const m = d.riderProfile?.milestones ?? {};
     counts.started++;

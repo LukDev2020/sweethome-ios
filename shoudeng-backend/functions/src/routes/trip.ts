@@ -13,6 +13,7 @@ import {
 import { sendAutoTripRequest } from "../services/fcm";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { hhmm } from "../services/localTime";
+import { syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -258,6 +259,7 @@ router.post("/auto", async (req: Request, res: Response) => {
       exit: ride.exit,
       detectorVersion: "1",
       createdAt: now,
+      ...syntheticTag(uid),
     });
     ride.points.forEach((p, i) => {
       // Ordered ids keep the points readable in the console; order comes from timestamp
@@ -387,6 +389,7 @@ router.post("/start", async (req: Request, res: Response) => {
       primaryTransportMode: null,
       segments: [],
       createdAt: now,
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({

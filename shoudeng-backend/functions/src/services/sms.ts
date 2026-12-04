@@ -1,6 +1,7 @@
 import { localeFromPhone, normalizeLocale } from "./locale";
 import * as admin from "firebase-admin";
 import { twilioConfig, missingTwilioParams, reportMissingConfig } from "../config/params";
+import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
 
 const db = admin.firestore();
 
@@ -102,6 +103,13 @@ export async function sendSOSSms(
   sosEventId: string,
   shareUrl?: string
 ): Promise<boolean> {
+  // Bot accounts (synthbot-*): never call Twilio; record the text in their inbox
+  if (isSyntheticUid(guardianId)) {
+    return recordSyntheticDelivery(guardianId, {
+      channel: "sms", label: "sos_sms", body: protectedPersonName,
+      data: { sosEventId, withShareLink: !!shareUrl }, // the link itself is a secret: not stored
+    });
+  }
   const client = getClient();
   if (!client) return false;
 
@@ -134,14 +142,22 @@ export async function sendSOSSms(
 
 /**
  * SOS text to an emergency contact (a phone number, not an app user), in the
- * protected person's language.
+ * protected person's language. `forUserId`: the person whose contact this is
+ * (a bot's contacts are never texted).
  */
 export async function sendEmergencyContactSms(
   phone: string,
   protectedPersonName: string,
   locale: string,
-  shareUrl?: string
+  shareUrl?: string,
+  forUserId?: string
 ): Promise<boolean> {
+  if (isSyntheticUid(forUserId)) {
+    return recordSyntheticDelivery(forUserId, {
+      channel: "sms", label: "contact_sms", body: protectedPersonName,
+      data: { locale, withShareLink: !!shareUrl }, // no number, no link
+    });
+  }
   const client = getClient();
   if (!client) return false;
   const fromNumber = twilioConfig().smsFrom;
@@ -166,6 +182,9 @@ export async function sendCheckinReminderSms(
   guardianId: string,
   protectedPersonName: string
 ): Promise<boolean> {
+  if (isSyntheticUid(guardianId)) {
+    return recordSyntheticDelivery(guardianId, { channel: "sms", label: "checkin_sms", body: protectedPersonName });
+  }
   const client = getClient();
   if (!client) return false;
 

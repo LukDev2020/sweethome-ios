@@ -3,6 +3,7 @@ import * as crypto from "crypto";
 import { Lang, userLang } from "./locale";
 import type { VoiceReservation } from "./fairUse";
 import { twilioConfig, missingTwilioParams, reportMissingConfig } from "../config/params";
+import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
 
 const db = admin.firestore();
 
@@ -219,6 +220,16 @@ export async function initiateVoiceCall(
   protectedPersonName: string,
   opts: { round: number; isLastRound: boolean; fairUse?: VoiceReservation } = { round: 1, isLastRound: false }
 ): Promise<string | null> {
+  // Bot accounts (synthbot-*): never call Twilio. The call is recorded in the
+  // bot's inbox and reported as not placed (null), so the caller releases the
+  // fair-use minute and reminds by push (also to the inbox), as when Twilio is down.
+  if (isSyntheticUid(guardianId)) {
+    await recordSyntheticDelivery(guardianId, {
+      channel: "voice", label: `voice_round_${opts.round}`, body: protectedPersonName,
+      data: { sosEventId, round: opts.round, isLastRound: opts.isLastRound },
+    });
+    return null;
+  }
   const client = getClient();
   if (!client) return null; // not configured — reported once by createTwilioClient
 

@@ -4,6 +4,7 @@ import * as admin from "firebase-admin";
 import { Timestamp } from "firebase-admin/firestore";
 import jwt from "jsonwebtoken";
 import { authMiddleware } from "../middleware/auth";
+import { syntheticTag } from "../services/synthetic";
 import { generateTokens, getJwtSecret, readSignupToken, signupTokenFor, VerifiedIdentity } from "../services/session";
 import { identitiesOf, linkIdentity, LinkResult, userForIdentity, userForPhoneSignIn } from "../services/identity";
 import { AppleSignInError, keepAppleRefreshToken, verifyAppleIdentityToken } from "../services/appleSignIn";
@@ -558,6 +559,7 @@ router.post("/signup", async (req: Request, res: Response) => {
       cityName: "",
       createdAt: now,
       updatedAt: now,
+      ...syntheticTag(uid),
     };
     if (email && typeof email === "string" && email.includes("@")) {
       userDoc.email = email;
