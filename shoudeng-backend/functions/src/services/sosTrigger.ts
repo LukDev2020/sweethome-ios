@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { initialEscalationFields } from "./escalation";
 import { vehicleExitForSOS } from "./autoTrips";
+import { syntheticTag } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Creating an SOS
@@ -106,6 +107,7 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
       clientTriggeredAt: typeof clientTriggeredAt === "string" ? clientTriggeredAt.slice(0, 40) : null,
       lastVehicleExit,
       ...initialEscalationFields(now),
+      ...syntheticTag(personId),
     });
     return null;
   });
@@ -135,6 +137,7 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
     type: "sosTriggered",
     description: `SOS triggered (${method})`,
     detail: null,
+    ...syntheticTag(personId),
   });
   return { sosEventId: sosId, escalationState: "initiated", created: true };
 }

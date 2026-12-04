@@ -72,6 +72,7 @@ import safetyEventRoutes from "./routes/safetyEvents";
 import safetyTimerRoutes from "./routes/safetyTimer";
 import incidentReportRoutes from "./routes/incidentReports";
 import nearbyRoutes from "./routes/nearby";
+import syntheticRoutes from "./routes/synthetic";
 import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
 
 // --- Mount Routes ---
@@ -169,6 +170,8 @@ app.use("/v1/safety-events", safetyEventRoutes);
 app.use("/v1/incident-reports", incidentReportRoutes);
 // Disasters, traffic and crime around a point (public sources)
 app.use("/v1/nearby", nearbyRoutes);
+// Remote verification bots (synthbot-* accounts only): their recorded pushes / SMS / calls
+app.use("/v1/synthetic", syntheticRoutes);
 
 // --- Health check ---
 app.get("/health", (_req, res) => {

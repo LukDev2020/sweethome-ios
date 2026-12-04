@@ -1,9 +1,13 @@
 import { BigQuery } from "@google-cloud/bigquery";
 import * as crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
+import { isSyntheticUid } from "./synthetic";
 
 const bigquery = new BigQuery();
 const DATASET = "shoudeng";
+
+/** Bot accounts (synthbot-*) never reach BigQuery: analytics and integrity proofs stay real-only. */
+const skip = (userId: string) => isSyntheticUid(userId);
 
 /**
  * Compute SHA-256 hash of all fields for tamper-proof integrity.
@@ -29,6 +33,7 @@ export async function insertHeartbeat(data: {
   longitude?: number;
   accuracy?: number;
 }): Promise<void> {
+  if (skip(data.userId)) return;
   const row: Record<string, unknown> = {
     id: uuidv4(),
     user_id: data.userId,
@@ -83,6 +88,7 @@ export async function insertLocationReport(data: {
   safeZoneName?: string;
   activityType?: string;
 }): Promise<void> {
+  if (skip(data.userId)) return;
   const row: Record<string, unknown> = {
     id: uuidv4(),
     user_id: data.userId,
@@ -123,6 +129,7 @@ export async function insertCheckin(data: {
   longitude?: number;
   note?: string;
 }): Promise<void> {
+  if (skip(data.userId)) return;
   const row: Record<string, unknown> = {
     id: uuidv4(),
     user_id: data.userId,
@@ -148,6 +155,7 @@ export async function insertConsentAudit(data: {
   ipAddress?: string;
   deviceInfo?: string;
 }): Promise<void> {
+  if (skip(data.userId)) return;
   const row: Record<string, unknown> = {
     id: uuidv4(),
     user_id: data.userId,
