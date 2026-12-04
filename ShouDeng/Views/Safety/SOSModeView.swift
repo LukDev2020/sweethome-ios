@@ -855,8 +855,9 @@ struct SOSMapPanel: View {
             HStack(spacing: 8) {
                 Button {
                     Task {
-                        // The server keeps WGS-84, like every other position
-                        let ok = await coordinator.shareSOSRoute(name: p.name, coordinate: p.coordinate.fromMap,
+                        // Sent in map space, unconverted: guardian apps already in use
+                        // (1.0 included) draw it as-is on Apple Maps (see SOSRouteRequest)
+                        let ok = await coordinator.shareSOSRoute(name: p.name, mapCoordinate: p.coordinate,
                                                                  mode: walking ? "walking" : "driving")
                         routeShared = ok
                     }

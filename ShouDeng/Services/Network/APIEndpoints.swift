@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 
 // MARK: - API Endpoints
 //
@@ -94,6 +95,7 @@ struct SOSTrailPoint: Codable, Equatable {
     var at: String? = nil
 }
 
+/// Coordinates in map space, as sent in SOSRouteRequest (not WGS-84 in mainland China).
 struct SOSSharedRoute: Codable, Equatable {
     let name: String
     let latitude: Double
@@ -102,11 +104,28 @@ struct SOSSharedRoute: Codable, Equatable {
     var sharedAt: String? = nil
 }
 
+/// POST /v1/sos/route. The destination is in MapKit map space (GCJ-02 in mainland
+/// China, WGS-84 elsewhere), NOT WGS-84 like every other position we send. Shipped
+/// guardian apps (1.0 build 69 included) draw `latitude`/`longitude` as-is on Apple
+/// Maps, so converting here would move their "heading to" marker ~500 m in China.
+/// Readers must not apply `.onMap` to it. Pinned by ChinaCoordinatesTests.
 struct SOSRouteRequest: Codable {
     let name: String
     let latitude: Double
     let longitude: Double
     let mode: String
+
+    init(name: String, latitude: Double, longitude: Double, mode: String) {
+        self.name = name
+        self.latitude = latitude
+        self.longitude = longitude
+        self.mode = mode
+    }
+
+    /// From a MapKit result (`MKMapItem.placemark.coordinate`), sent unchanged.
+    init(name: String, mapCoordinate: CLLocationCoordinate2D, mode: String) {
+        self.init(name: name, latitude: mapCoordinate.latitude, longitude: mapCoordinate.longitude, mode: mode)
+    }
 }
 
 struct ActiveSOSResponse: Decodable {

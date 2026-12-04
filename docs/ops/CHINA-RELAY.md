@@ -422,9 +422,12 @@ Explore Mode writes none of these (its sample server says nothing about the netw
   Maps in mainland China draws in GCJ-02, about 100-700 m apart (≈480 m at the Bund). The app
   converts at the display layer (`Core/Geo/ChinaCoordinates.swift`: WGS-84 → GCJ-02 only for
   points inside mainland China, not Hong Kong, Macau or Taiwan; MapKit results go back to WGS-84
-  before distances are measured or a place is sent to the server). Converted so far: the home map
+  before distances are measured). One exception: the SOS shared destination (`POST /v1/sos/route`)
+  is sent and stored in map space (GCJ-02 in mainland China), unconverted, because guardian apps
+  already shipped (1.0 build 69 included) draw it as-is; readers must not convert it again.
+  Converted so far: the home map
   card and full-screen map (pins, trails, recentre, search region, route start, result
-  distances), the SOS map (me, trail, nearby search and distances, route start, shared route),
+  distances), the SOS map (me, trail, nearby search and distances, route start),
   Live Track, the drop-off map preview and the guardian's member detail map. Not yet: trip detail,
   the guardian SOS alert map, the rider maps, the globe, the trip PDF map snapshot and automatic
   place names (`AutoTripEngine`). Stored data and the diagnostic log stay WGS-84. The launch

@@ -131,4 +131,30 @@ final class ChinaCoordinatesTests: XCTestCase {
         XCTAssertGreaterThan(meters(me, placeOnMap), 350)                      // naive: wrong
         XCTAssertEqual(meters(me, ChinaCoordinates.fromMap(placeOnMap, enabled: true)), 100, accuracy: 1)
     }
+
+    // MARK: - SOS shared destination contract (POST /v1/sos/route)
+
+    /// The destination goes out in map space (GCJ-02 in mainland China), unconverted:
+    /// shipped guardian apps (1.0 build 69) draw latitude/longitude as-is on Apple Maps.
+    /// If this ever sends WGS-84, their "heading to" marker moves ~500 m in China.
+    func testSOSRouteRequestSendsTheMapKitCoordinateUnchanged() throws {
+        let onMap = ChinaCoordinates.wgs84ToGCJ02(c(31.2400, 121.4900)) // as MapKit returns it at the Bund
+        let req = SOSRouteRequest(name: "Hospital", mapCoordinate: onMap, mode: "walking")
+        XCTAssertEqual(req.latitude, onMap.latitude)
+        XCTAssertEqual(req.longitude, onMap.longitude)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(req)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["name", "latitude", "longitude", "mode"])  // the keys 1.0 guardians read
+        XCTAssertEqual(json["latitude"] as? Double, onMap.latitude)
+        XCTAssertEqual(json["longitude"] as? Double, onMap.longitude)
+    }
+
+    /// What the guardian receives back draws on the same spot the person picked.
+    func testSOSSharedRouteRoundTripsInMapSpace() throws {
+        let onMap = ChinaCoordinates.wgs84ToGCJ02(c(39.9087, 116.3975))
+        let data = try JSONEncoder().encode(SOSRouteRequest(name: "Police", mapCoordinate: onMap, mode: "driving"))
+        let route = try JSONDecoder().decode(SOSSharedRoute.self, from: data)
+        XCTAssertEqual(route.latitude, onMap.latitude)
+        XCTAssertEqual(route.longitude, onMap.longitude)
+    }
 }
