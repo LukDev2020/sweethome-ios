@@ -12,6 +12,7 @@ import {
   sosStatus,
 } from "../services/escalation";
 import { createSOSEvent } from "../services/sosTrigger";
+import { sameSyntheticWorld } from "../services/synthetic";
 
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
@@ -177,7 +178,8 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     let isGuardian = false;
     if (!isProtected) {
       const linkDoc = await db.collection("guardian_links").doc(`${uid}_${sosData.protectedPersonId}`).get();
-      isGuardian = linkDoc.exists && linkDoc.data()?.status === "active";
+      // Across the bot / real boundary a link does not count (see services/synthetic.ts)
+      isGuardian = linkDoc.exists && linkDoc.data()?.status === "active" && sameSyntheticWorld(uid, sosData.protectedPersonId);
     }
     if (!isProtected && !isGuardian) {
       res.status(403).json({ error: "Not authorized to resolve this SOS event" });
@@ -293,14 +295,14 @@ router.post("/voice-call", authMiddleware, createRateLimiter(RATE_LIMITS.voiceCa
     const isProtected = personId === uid;
     if (!isProtected) {
       const callerLink = await db.collection("guardian_links").doc(`${uid}_${personId}`).get();
-      if (!callerLink.exists || callerLink.data()?.status !== "active") {
+      if (!callerLink.exists || callerLink.data()?.status !== "active" || !sameSyntheticWorld(uid, personId)) {
         res.status(403).json({ error: "Not authorized for this SOS event" });
         return;
       }
     }
     // Callee: must be an active guardian of THIS SOS's person — never an arbitrary user
     const targetLink = await db.collection("guardian_links").doc(`${guardianId}_${personId}`).get();
-    if (!targetLink.exists || targetLink.data()?.status !== "active") {
+    if (!targetLink.exists || targetLink.data()?.status !== "active" || !sameSyntheticWorld(guardianId, personId)) {
       res.status(403).json({ error: "guardianId is not an active guardian of this person" });
       return;
     }

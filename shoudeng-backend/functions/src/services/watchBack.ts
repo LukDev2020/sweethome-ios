@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { sendFamilyWatchRequest, sendFamilyWatchStarted } from "./fcm";
 import { DEFAULT_LINK_PERMISSIONS } from "./guardianList";
+import { sameSyntheticWorld } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Watch back (family)
@@ -33,6 +34,8 @@ const forwardRef = (guardianId: string, personId: string) => db().collection("gu
 const backRef = (guardianId: string, personId: string) => db().collection("guardian_links").doc(`${personId}_${guardianId}`);
 
 async function cares(guardianId: string, personId: string): Promise<boolean> {
+  // Bots only link to bots: a mixed link never grows a watch-back link (nor its pushes)
+  if (!sameSyntheticWorld(guardianId, personId)) return false;
   const link = (await forwardRef(guardianId, personId).get()).data();
   return link?.status === "active" && link.watchBack !== true;
 }
@@ -96,6 +99,7 @@ export async function respondWatchBack(guardianId: string, personId: unknown, ac
     await ref.delete();
     return "none";
   }
+  if (!sameSyntheticWorld(guardianId, personId)) throw new WatchBackError(404, "no request from them");
   await ref.update({ status: "active", activatedAt: admin.firestore.Timestamp.now() });
   await sendFamilyWatchStarted(personId, await nameOf(guardianId)).catch(() => undefined);
   return "active";

@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { chunk, getDocsById, IN_LIMIT } from "./batchRead";
+import { isSyntheticUid, orgIsSynthetic } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Partner organisations for riders (docs/rider-onboarding-plan.md, phases 2–3)
@@ -49,13 +50,18 @@ export async function partnerCodeFor(uid: string): Promise<{ code: string; name:
   throw new PartnerError(500, "Could not create a partner code");
 }
 
+/** Bots only link to bots: a bot sees only bot organisations, a real rider only real ones. */
+const sameWorldAsOrg = (uid: string, org: FirebaseFirestore.DocumentData | undefined): boolean =>
+  isSyntheticUid(uid) === orgIsSynthetic(org);
+
 /** Name shown during sign-up ("Joining through Riders Union"). */
-export async function previewPartner(rawCode: unknown): Promise<{ name: string }> {
+export async function previewPartner(uid: string, rawCode: unknown): Promise<{ name: string }> {
   const code = normalizePartnerCode(rawCode);
   if (!code) throw new PartnerError(400, "invalid partner code");
   const link = (await db().collection("partner_codes").doc(code).get()).data();
   const org = link ? (await db().collection("organizations").doc(link.orgId).get()).data() : undefined;
-  if (!org) throw new PartnerError(404, "no partner with that code");
+  // Across the bot / real boundary the code does not exist
+  if (!org || !sameWorldAsOrg(uid, org)) throw new PartnerError(404, "no partner with that code");
   return { name: org.name as string };
 }
 
@@ -73,7 +79,7 @@ export async function joinPartner(uid: string, rawCode: unknown, shareStats: unk
   const memberRef = db().collection("org_members").doc(`${link.orgId}_${uid}`);
   const name = await db().runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
-    if (!org.exists) throw new PartnerError(404, "no partner with that code");
+    if (!org.exists || !sameWorldAsOrg(uid, org.data())) throw new PartnerError(404, "no partner with that code");
     const member = await tx.get(memberRef);
     if (member.exists) {
       tx.update(memberRef, { shareStats: share });
@@ -98,7 +104,11 @@ export async function riderStats(uid: string, at: Date = new Date()) {
   const org = await adminOrg(uid);
   const members = await db().collection("org_members")
     .where("orgId", "==", org.id).where("role", "==", "rider").get();
-  const counted = members.docs.filter((d) => d.data().shareStats === true);
+  // Riders of the org's own world only: a bot's shifts and SOS drills never show in a
+  // real partner's totals (nor real riders in a bot org's), even if one got linked
+  const orgSynthetic = orgIsSynthetic(org.data());
+  const sameWorld = members.docs.filter((d) => isSyntheticUid(d.data().userId) === orgSynthetic);
+  const counted = sameWorld.filter((d) => d.data().shareStats === true);
   const weekAgo = at.getTime() - 7 * 24 * 3600_000;
   const monthAgo = admin.firestore.Timestamp.fromMillis(at.getTime() - 30 * 24 * 3600_000);
   let activeLast7d = 0, onShiftNow = 0, sosLast30d = 0;
@@ -120,7 +130,7 @@ export async function riderStats(uid: string, at: Date = new Date()) {
     orgName: org.data().name as string,
     partnerCode: (org.data().partnerCode as string) ?? null,
     riders: counted.length,
-    notCounted: members.size - counted.length,
+    notCounted: sameWorld.length - counted.length,
     activeLast7d,
     onShiftNow,
     sosLast30d,

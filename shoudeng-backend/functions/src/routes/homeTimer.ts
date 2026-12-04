@@ -4,7 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { getDocsById } from "../services/batchRead";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
-import { syntheticTag } from "../services/synthetic";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -178,6 +178,7 @@ router.post("/dismiss", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
       const copy = await alertCopyFor(guardianId);
       await sendPushToUser(guardianId, {
         notification: {
@@ -243,6 +244,7 @@ router.post("/expire", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
       const copy = await alertCopyFor(guardianId);
       let body = copy.homeTimerOverdueBody(nameOr(userName, copy));
       if (destination) body += `\n${copy.destinationLine(destination)}`;

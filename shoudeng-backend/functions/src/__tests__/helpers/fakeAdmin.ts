@@ -403,14 +403,17 @@ function installFakeApns() {
 }
 installFakeApns();
 
-/** Map of bearer token -> uid accepted by verifyIdToken. */
-export const validTokens = new Map<string, string>();
+/**
+ * Map of bearer token -> what verifyIdToken returns: a uid (→ `{ uid }`), or the
+ * whole decoded token, e.g. `{ uid, firebase: { sign_in_provider: "custom" } }`.
+ */
+export const validTokens = new Map<string, string | { uid: string; [claim: string]: unknown }>();
 
 const auth = {
   verifyIdToken: async (token: string) => {
-    const uid = validTokens.get(token);
-    if (!uid) throw new Error("invalid token");
-    return { uid };
+    const v = validTokens.get(token);
+    if (!v) throw new Error("invalid token");
+    return typeof v === "string" ? { uid: v } : { ...v };
   },
   createCustomToken: async (uid: string) => `custom_${uid}`,
   getUser: async (uid: string) => ({ uid }),

@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { chunk, getDocsById, IN_LIMIT } from "../services/batchRead";
 import { sendPushToUser } from "../services/push";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
 
 import { partnerCodeFor, previewPartner, joinPartner, riderStats, PartnerError } from "../services/partners";
 
@@ -49,7 +50,7 @@ router.post("/partner-code", async (req: Request, res: Response) => {
   } catch (e) { partnerFail(res, "create the partner code", e); }
 });
 router.get("/partner/:code", async (req: Request, res: Response) => {
-  try { res.json(await previewPartner(req.params.code)); } catch (e) { partnerFail(res, "find the partner", e); }
+  try { res.json(await previewPartner(req.uid!, req.params.code)); } catch (e) { partnerFail(res, "find the partner", e); }
 });
 router.post("/partner/:code/join", async (req: Request, res: Response) => {
   try { res.json(await joinPartner(req.uid!, req.params.code, req.body?.shareStats)); } catch (e) { partnerFail(res, "join the partner", e); }
@@ -86,6 +87,7 @@ router.post("/", async (req: Request, res: Response) => {
       activatedCount: 0,
       createdAt: now,
       updatedAt: now,
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({ orgId: orgRef.id, success: true });
@@ -348,6 +350,7 @@ router.post("/alert", async (req: Request, res: Response) => {
     for (const memberDoc of membersSnapshot.docs) {
       const member = memberDoc.data();
       if (!member.userId || isPartnerRider(member)) continue;
+      if (!deliverableTo(uid, member.userId, "org alert")) continue;
 
       // Filter by country if specified
       if (countryCode) {

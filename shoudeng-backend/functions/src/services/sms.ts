@@ -142,15 +142,16 @@ export async function sendSOSSms(
 
 /**
  * SOS text to an emergency contact (a phone number, not an app user), in the
- * protected person's language. `forUserId`: the person whose contact this is
- * (a bot's contacts are never texted).
+ * protected person's language. `forUserId`: the person whose contact this is —
+ * required, so the bot guard cannot be skipped by leaving it out (a bot's contacts
+ * are never texted).
  */
 export async function sendEmergencyContactSms(
   phone: string,
   protectedPersonName: string,
   locale: string,
-  shareUrl?: string,
-  forUserId?: string
+  shareUrl: string | undefined,
+  forUserId: string
 ): Promise<boolean> {
   if (isSyntheticUid(forUserId)) {
     return recordSyntheticDelivery(forUserId, {
@@ -211,12 +212,18 @@ export async function sendCheckinReminderSms(
 }
 
 /**
- * Send a verification code SMS (for custom SMS provider flow).
+ * Send a verification code SMS (for custom SMS provider flow). `forUserId`: the
+ * account it is for, or null before there is one — required, so a bot's code is
+ * recorded in its inbox (without the code) instead of texted.
  */
 export async function sendVerificationSms(
   phone: string,
-  code: string
+  code: string,
+  forUserId: string | null
 ): Promise<boolean> {
+  if (isSyntheticUid(forUserId)) {
+    return recordSyntheticDelivery(forUserId, { channel: "sms", label: "verification_sms" }); // no number, no code
+  }
   const client = getClient();
   if (!client) return false;
 

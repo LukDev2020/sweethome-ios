@@ -4,6 +4,7 @@ import { activeGuardianIds } from "./sosTracking";
 import { sendFallDismissed, sendCrashReported } from "./fcm";
 import { watchersOf, crewIdOf } from "./crew";
 import { getDocsById } from "./batchRead";
+import { sameWorldRecipients } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Safety events: detected falls
@@ -246,9 +247,11 @@ export async function reportCrash(uid: string, body: Record<string, unknown>): P
     }
   }
   recipients.delete(uid);
+  // Watchers saved earlier and crew mates: only those in the rider's world (bots ↔ bots)
+  const reachable = sameWorldRecipients(uid, recipients, "crash report");
   const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
-  await Promise.all([...recipients].map((to) => sendCrashReported(to, name, uid).catch(() => undefined)));
-  return { id: docRef.id, notified: recipients.size };
+  await Promise.all(reachable.map((to) => sendCrashReported(to, name, uid).catch(() => undefined)));
+  return { id: docRef.id, notified: reachable.length };
 }
 
 /** Falls in a window, oldest first (incident reports). */

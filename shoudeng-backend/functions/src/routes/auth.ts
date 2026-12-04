@@ -4,7 +4,7 @@ import * as admin from "firebase-admin";
 import { Timestamp } from "firebase-admin/firestore";
 import jwt from "jsonwebtoken";
 import { authMiddleware } from "../middleware/auth";
-import { syntheticTag } from "../services/synthetic";
+import { isSyntheticUid, syntheticsEnabled, syntheticTag } from "../services/synthetic";
 import { generateTokens, getJwtSecret, readSignupToken, signupTokenFor, VerifiedIdentity } from "../services/session";
 import { identitiesOf, linkIdentity, LinkResult, userForIdentity, userForPhoneSignIn } from "../services/identity";
 import { AppleSignInError, keepAppleRefreshToken, verifyAppleIdentityToken } from "../services/appleSignIn";
@@ -15,29 +15,67 @@ import {
 const router = Router();
 const db = admin.firestore();
 
+/** A verified Firebase sign-in this backend will not accept (an `auth/` code: answered 401). */
+class SignInRefused extends Error {
+  constructor(public code: string, message: string) { super(message); }
+}
+
+/**
+ * Which Firebase sign-ins may become a session. The app only ever signs in with a
+ * phone number (Apple and Alipay go through their own endpoints, never Firebase);
+ * custom tokens are minted only by the remote verification runner, for its
+ * synthbot-* accounts. So:
+ *  - a custom-token sign-in must be a synthbot-* uid (anyone able to mint a custom
+ *    token must not be able to sign in as a real user), and
+ *  - a synthbot-* uid must come from a custom token (never a phone sign-in).
+ */
+export function checkFirebaseSignIn(uid: string, provider: string | undefined): void {
+  if (provider === "custom" && !isSyntheticUid(uid)) {
+    throw new SignInRefused("auth/custom-token-not-allowed", "custom-token sign-in for a non-bot uid");
+  }
+  if (isSyntheticUid(uid) && provider !== "custom") {
+    throw new SignInRefused("auth/synthetic-uid-not-allowed", `bot uid from a ${provider ?? "unknown"} sign-in`);
+  }
+}
+
+/** Kill switch (SYNTHETICS_ENABLED=false): bots get no new session either. */
+function syntheticsDisabledFor(uid: string, res: Response): boolean {
+  if (!isSyntheticUid(uid) || syntheticsEnabled()) return false;
+  res.status(403).json({ error: "Synthetic accounts are disabled", code: "SYNTHETICS_DISABLED" });
+  return true;
+}
+
 /**
  * Decode Firebase idToken. In emulator mode, decodes JWT payload directly
  * to accept tokens from any Firebase project (e.g. production iOS tokens).
  * In production, uses Firebase Admin SDK's full verification.
+ * Either way the sign-in method is checked (checkFirebaseSignIn).
  */
 async function decodeIdToken(
   idToken: string
 ): Promise<{ uid: string; phone: string }> {
+  let uid: string;
+  let phone: string;
+  let provider: string | undefined;
   if (process.env.FUNCTIONS_EMULATOR === "true") {
     try {
       const payload = JSON.parse(
         Buffer.from(idToken.split(".")[1], "base64").toString()
       );
-      return {
-        uid: payload.user_id || payload.sub || payload.uid,
-        phone: payload.phone_number || "",
-      };
+      uid = payload.user_id || payload.sub || payload.uid;
+      phone = payload.phone_number || "";
+      provider = payload.firebase?.sign_in_provider;
     } catch {
       throw new Error("Invalid token format");
     }
+  } else {
+    const decoded = await admin.auth().verifyIdToken(idToken);
+    uid = decoded.uid;
+    phone = decoded.phone_number || "";
+    provider = decoded.firebase?.sign_in_provider;
   }
-  const decoded = await admin.auth().verifyIdToken(idToken);
-  return { uid: decoded.uid, phone: decoded.phone_number || "" };
+  checkFirebaseSignIn(uid, provider);
+  return { uid, phone };
 }
 
 /**
@@ -229,6 +267,7 @@ router.post("/login", async (req: Request, res: Response) => {
 
   try {
     const { uid: phoneUid } = await decodeIdToken(idToken);
+    if (syntheticsDisabledFor(phoneUid, res)) return;
 
     // An account created by phone, or an Apple / Alipay account this number was added to
     const uid = await userForPhoneSignIn(phoneUid);
@@ -537,11 +576,18 @@ router.post("/signup", async (req: Request, res: Response) => {
       const decoded = await decodeIdToken(idToken);
       uid = decoded.uid;
       phone = decoded.phone;
+      if (syntheticsDisabledFor(uid, res)) return;
       // An account of its own, or a number already added to an Apple / Alipay account
       if (await userForPhoneSignIn(uid)) {
         res.status(409).json({ error: "User already exists" });
         return;
       }
+    }
+
+    // A bot account only ever comes from the runner's custom token (checked above)
+    if (isSyntheticUid(uid) && identity) {
+      res.status(401).json({ error: "Invalid credentials" });
+      return;
     }
 
     const now = Timestamp.now();
@@ -600,6 +646,10 @@ router.post("/signup", async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("[Auth] signup error:", error);
+    if (error instanceof SignInRefused) {
+      res.status(401).json({ error: "Invalid credentials" });
+      return;
+    }
     res.status(500).json({ error: "Failed to create account" });
   }
 });
@@ -625,6 +675,7 @@ router.post("/refresh", async (req: Request, res: Response) => {
       res.status(401).json({ error: "Invalid refresh token" });
       return;
     }
+    if (syntheticsDisabledFor(payload.uid, res)) return;
     // A deleted account's refresh token must not keep minting sessions
     const user = await db.collection("users").doc(payload.uid).get();
     if (!user.exists) {
