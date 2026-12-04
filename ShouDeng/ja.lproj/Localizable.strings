@@ -2473,6 +2473,11 @@
 "sos.method.crashReport" = "事故の報告";
 "guardian.alert.trigger.crashReport" = "事故の報告（けがあり）";
 "report.event.crashReported" = "事故の報告";
+"sos.resolution.guardianConfirmedSafe" = "見守る人が無事を確認";
+"sos.resolution.protectedCancelled" = "本人が取り消し";
+"sos.resolution.responderHandled" = "救助・対応者が対応";
+"sos.resolution.falseAlarm" = "誤報";
+"sos.resolution.timeout" = "自動で終了";
 "rider.settings.title" = "ライダー設定";
 "rider.settings.vehicle" = "乗り物";
 "rider.vehicle.bicycle" = "自転車";

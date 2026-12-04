@@ -6,6 +6,85 @@ import CryptoKit
 // Generates a structured PDF from a ClaimMaterialExport.
 // The PDF is reference-only — disclaimers on every page.
 
+// MARK: - Claim formatting (PDF and preview)
+//
+// The server sends times as UTC ISO strings and SOS fields as enum names
+// ("2026-12-04T02:10:00.000Z", "longPress", "guardianConfirmedSafe"). The claim
+// document shows them as local times, with the zone printed, and as words.
+
+struct ClaimFormat {
+    let timeZone: TimeZone
+    private let dateTimeFormatter: DateFormatter
+    private let timeFormatter: DateFormatter
+
+    init(timeZone: TimeZone = .current) {
+        self.timeZone = timeZone
+        dateTimeFormatter = DateFormatter()
+        dateTimeFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateTimeFormatter.timeZone = timeZone
+        dateTimeFormatter.dateFormat = "yyyy-MM-dd HH:mm"
+        timeFormatter = DateFormatter()
+        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
+        timeFormatter.timeZone = timeZone
+        timeFormatter.dateFormat = "HH:mm"
+    }
+
+    private static let iso = ISO8601DateFormatter()
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    static func date(_ iso: String) -> Date? { isoFractional.date(from: iso) ?? self.iso.date(from: iso) }
+
+    func dateTime(_ date: Date) -> String { dateTimeFormatter.string(from: date) }
+    /// "2026-12-04 10:10" in the zone; "—" when the server sent something unreadable
+    func dateTime(iso: String) -> String { Self.date(iso).map { dateTime($0) } ?? "—" }
+    func time(iso: String) -> String { Self.date(iso).map(timeFormatter.string(from:)) ?? "—" }
+
+    /// "America/Toronto (GMT-5)"
+    func zoneLabel(at date: Date) -> String { TripReportPDF.zoneLabel(timeZone, at: date) }
+
+    private static func L(_ key: String) -> String { LanguageManager.shared.localized(key) }
+    private static func known(_ key: String) -> String? {
+        let s = LanguageManager.shared.localized(key, fallback: "")
+        return s.isEmpty ? nil : s
+    }
+
+    /// "long press" → "Long press"; nil for a method this build doesn't know
+    static func method(_ raw: String?) -> String? {
+        guard let raw, let s = known("sos.method.\(raw)") else { return nil }
+        return s.prefix(1).uppercased() + s.dropFirst()
+    }
+
+    static func resolution(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        return known("sos.resolution.\(raw)")
+    }
+
+    /// A timeline entry in the app's language. The server's descriptions mix
+    /// languages and carry enum names ("SOS resolved (guardianConfirmedSafe)").
+    static func event(type: String?, description: String?) -> String {
+        switch type {
+        case "sosTriggered":
+            return "SOS"
+        case "fallDetected":
+            return L("report.event.fall")
+        case "checkIn":
+            // The description is the person's note, or the server's default text
+            let label = L("report.event.checkIn")
+            guard let note = description, !note.isEmpty, note != "报平安" else { return label }
+            return "\(label) · \(note)"
+        case let type?:
+            if let label = known("report.event.\(type)") { return label }
+        case nil:
+            break
+        }
+        return description.flatMap { $0.isEmpty ? nil : $0 } ?? L("claim.pdf.event")
+    }
+}
+
 enum ClaimPDFGenerator {
 
     private static func L(_ key: String) -> String { LanguageManager.shared.localized(key) }
@@ -14,7 +93,8 @@ enum ClaimPDFGenerator {
         export: ClaimMaterialExport,
         insuranceType: InsuranceType?,
         policyNumber: String?,
-        userDescription: String?
+        userDescription: String?,
+        format fmt: ClaimFormat = ClaimFormat()
     ) -> URL? {
         let pageWidth: CGFloat = 595.0  // A4
         let pageHeight: CGFloat = 842.0
@@ -72,13 +152,14 @@ enum ClaimPDFGenerator {
             _ = drawText(String(format: L("claim.pdf.person"), export.personName), font: .systemFont(ofSize: 10))
             yOffset += 2
 
-            let df = DateFormatter()
-            df.dateFormat = "yyyy-MM-dd HH:mm"
-            _ = drawText(String(format: L("claim.pdf.incidentDate"), df.string(from: export.incidentDate)), font: .systemFont(ofSize: 10))
+            _ = drawText(String(format: L("claim.pdf.incidentDate"), fmt.dateTime(export.incidentDate)), font: .systemFont(ofSize: 10))
             yOffset += 2
-            _ = drawText(String(format: L("claim.pdf.exportedAt"), df.string(from: export.exportedAt)), font: .systemFont(ofSize: 10))
+            _ = drawText(String(format: L("claim.pdf.exportedAt"), fmt.dateTime(export.exportedAt)), font: .systemFont(ofSize: 10))
             yOffset += 2
-            _ = drawText(String(format: L("claim.pdf.window"), df.string(from: export.window.start), df.string(from: export.window.end)), font: .systemFont(ofSize: 10))
+            _ = drawText(String(format: L("claim.pdf.window"), fmt.dateTime(export.window.start), fmt.dateTime(export.window.end)), font: .systemFont(ofSize: 10))
+            yOffset += 2
+            // Every time in this document is in this zone
+            _ = drawText("\(L("report.field.timeZone")): \(fmt.zoneLabel(at: export.incidentDate))", font: .systemFont(ofSize: 10))
             yOffset += 2
 
             if let policy = policyNumber, !policy.isEmpty {
@@ -98,9 +179,9 @@ enum ClaimPDFGenerator {
                 yOffset += 6
                 for event in sos {
                     beginPageIfNeeded(need: 20)
-                    var line = event.triggeredAt
-                    if let method = event.triggerMethod { line += String(format: L("claim.pdf.method"), method) }
-                    if let res = event.resolution { line += String(format: L("claim.pdf.resolution"), res) }
+                    var line = fmt.dateTime(iso: event.triggeredAt)
+                    if let method = ClaimFormat.method(event.triggerMethod) { line += String(format: L("claim.pdf.method"), method) }
+                    if let res = ClaimFormat.resolution(event.resolution) { line += String(format: L("claim.pdf.resolution"), res) }
                     if let lat = event.latitude, let lng = event.longitude {
                         line += String(format: L("claim.pdf.location"), lat, lng)
                     }
@@ -117,7 +198,7 @@ enum ClaimPDFGenerator {
                 yOffset += 6
                 for ci in checkIns {
                     beginPageIfNeeded(need: 20)
-                    var line = ci.timestamp
+                    var line = fmt.dateTime(iso: ci.timestamp)
                     if let lat = ci.latitude, let lng = ci.longitude {
                         line += String(format: L("claim.pdf.location"), lat, lng)
                     }
@@ -135,8 +216,8 @@ enum ClaimPDFGenerator {
                 yOffset += 6
                 for entry in timeline {
                     beginPageIfNeeded(need: 20)
-                    let desc = entry.description ?? entry.type ?? L("claim.pdf.event")
-                    _ = drawText("\(entry.timestamp)  \(desc)", font: .monospacedSystemFont(ofSize: 9, weight: .regular))
+                    let desc = ClaimFormat.event(type: entry.type, description: entry.description)
+                    _ = drawText("\(fmt.dateTime(iso: entry.timestamp))  \(desc)", font: .monospacedSystemFont(ofSize: 9, weight: .regular))
                     yOffset += 2
                 }
                 yOffset += 10
@@ -215,7 +296,9 @@ enum ClaimPDFGenerator {
             try data.write(to: url)
             return url
         } catch {
+            #if DEBUG
             print("[ClaimPDF] write error: \(error)")
+            #endif
             return nil
         }
     }

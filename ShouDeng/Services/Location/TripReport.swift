@@ -235,6 +235,29 @@ struct TripReportInput {
     var rides: [DayRide] = []
     /// A guardian exported someone else's data: named in the footer
     var exportedBy: String?
+    /// The zone every time in the report is shown in (and printed on it).
+    /// nil: the zone of the place the trip started (looked up when the map is
+    /// drawn), else the phone's. A Shanghai ride exported on a Toronto phone
+    /// used to show Toronto times, unlabelled — the previous evening.
+    var timeZone: TimeZone?
+
+    /// The zone the report is drawn in
+    var reportTimeZone: TimeZone { timeZone ?? .current }
+
+    /// Day report: the window the rides and places were picked from (a calendar day
+    /// in `timeZone`), printed as the report's date and period. nil: the date of
+    /// the first ride (or place).
+    var dayWindow: DateInterval?
+
+    /// Each ride is its own line: the day report used to join one ride's end to
+    /// the next ride's start with a straight line across the map
+    var tracks: [[TripPoint]] {
+        if kind == .day {
+            let rides = rides.map(\.points).filter { !$0.isEmpty }
+            if !rides.isEmpty { return rides }
+        }
+        return points.isEmpty ? [] : [points]
+    }
 
     struct DayRide {
         let start: Date
@@ -342,20 +365,92 @@ enum TripReportPDF {
 
     /// The PDF, with an Apple Maps picture of the route (`includeMap`; falls back
     /// to a plain drawing of the line when the map can't be loaded, e.g. offline).
+    /// With `includeMap` (the online path) and no `input.timeZone`, the zone of the
+    /// first position is looked up too; otherwise the phone's zone is used.
     static func render(_ input: TripReportInput, includeMap: Bool = true) async -> Data {
+        var input = input
+        let first = input.tracks.first?.first
+        if input.timeZone == nil, includeMap, let first {
+            input.timeZone = await placeTimeZone(latitude: first.latitude, longitude: first.longitude)
+        }
+        if input.timeZone == nil { input.timeZone = .current }
         var mapImage: UIImage?
         let markers = input.markers
         if includeMap, input.points.count > 1 || !markers.isEmpty {
-            mapImage = await snapshot(input.points, markers: markers,
+            mapImage = await snapshot(input.tracks, markers: markers,
                                       size: CGSize(width: pageSize.width - 2 * margin, height: 330))
         }
         return input.kind == .day ? drawDay(input, mapImage: mapImage) : draw(input, mapImage: mapImage)
     }
 
+    /// The time zone at a place (reverse geocoding), nil offline or after `timeout` s
+    static func placeTimeZone(latitude: Double, longitude: Double, timeout: TimeInterval = 4) async -> TimeZone? {
+        let geocoder = CLGeocoder()
+        let location = CLLocation(latitude: latitude, longitude: longitude)
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            if !Task.isCancelled { geocoder.cancelGeocode() }
+        }
+        defer { timer.cancel() }
+        return (try? await geocoder.reverseGeocodeLocation(location))?.first?.timeZone
+    }
+
+    /// The calendar day the person picked on the phone (`day` read with the phone's
+    /// calendar), as that same date where the person was (`zone`). "Dec 4" exported
+    /// on a Toronto phone for someone in Shanghai is Shanghai's Dec 4, 00:00–24:00,
+    /// not Toronto's (which is Shanghai's Dec 4 13:00 to Dec 5 13:00).
+    static func dayWindow(_ day: Date, pickedIn phone: Calendar = .current, zone: TimeZone) -> DateInterval? {
+        let date = phone.dateComponents([.era, .year, .month, .day], from: day)
+        var cal = phone
+        cal.timeZone = zone
+        guard let picked = cal.date(from: date) else { return nil }
+        let from = cal.startOfDay(for: picked)
+        guard let to = cal.date(byAdding: .day, value: 1, to: from) else { return nil }
+        return DateInterval(start: from, end: to)
+    }
+
+    /// Every instant that is `day`'s date in some time zone (UTC−12 … UTC+14), on
+    /// the phone's calendar: where to look for the rides that tell which zone it is
+    static func dayWindowAnyZone(_ day: Date, pickedIn phone: Calendar = .current) -> DateInterval? {
+        guard let utc = TimeZone(identifier: "UTC"), let w = dayWindow(day, pickedIn: phone, zone: utc) else { return nil }
+        return DateInterval(start: w.start.addingTimeInterval(-14 * 3600), end: w.end.addingTimeInterval(12 * 3600))
+    }
+
+    /// The position closest in time to `date` (for looking up the day's zone)
+    static func nearest(_ fixes: [(time: Date, latitude: Double, longitude: Double)],
+                        to date: Date) -> (latitude: Double, longitude: Double)? {
+        fixes.min { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) }
+            .map { ($0.latitude, $0.longitude) }
+    }
+
+    /// "Asia/Shanghai (GMT+8)", the offset at `date` (summer time included)
+    static func zoneLabel(_ zone: TimeZone, at date: Date) -> String {
+        let seconds = zone.secondsFromGMT(for: date)
+        let sign = seconds < 0 ? "-" : "+"
+        let h = abs(seconds) / 3600, m = (abs(seconds) % 3600) / 60
+        let offset = m == 0 ? "GMT\(sign)\(h)" : String(format: "GMT%@%d:%02d", sign, h, m)
+        return "\(zone.identifier) (\(offset))"
+    }
+
+    /// A formatter in the report's zone and language
+    private static func formatter(_ input: TripReportInput, format: String? = nil,
+                                  date: DateFormatter.Style = .none, time: DateFormatter.Style = .none) -> DateFormatter {
+        let df = DateFormatter()
+        df.timeZone = input.reportTimeZone
+        if let format {
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = format
+        } else {
+            df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+            df.dateStyle = date
+            df.timeStyle = time
+        }
+        return df
+    }
+
     /// Writes the report to a file named after the person and date (for sharing).
     static func write(_ data: Data, input: TripReportInput) throws -> URL {
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd_HHmm"
+        let df = formatter(input, format: "yyyy-MM-dd_HHmm")
         let stamp = df.string(from: input.points.first?.timestamp ?? input.rides.first?.start ?? input.generatedAt)
         let name = input.personName.isEmpty ? LanguageManager.shared.current.brandName : input.personName
         let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
@@ -398,7 +493,7 @@ enum TripReportPDF {
             y = statGrid(stats, pointCount: input.points.count, y: y + 6)
             if let exit = input.exit {
                 y = section(L("report.ride.section"), y: y + 14)
-                y = rideRows(start: input.start, startTime: input.points.first?.timestamp, exit: exit, y: y + 6)
+                y = rideRows(input, start: input.start, startTime: input.points.first?.timestamp, exit: exit, y: y + 6)
             }
             if y > pageSize.height - 420 { y = newPage() }
             y = section(L("report.trip.route"), y: y + 18)
@@ -406,7 +501,7 @@ enum TripReportPDF {
             if let mapImage {
                 mapImage.draw(in: mapRect)
             } else {
-                drawPlainTrack(input.points, markers: input.markers, in: mapRect)
+                drawPlainTrack(input.tracks, markers: input.markers, in: mapRect)
             }
             UIColor.clear.setFill()
             rule.setStroke()
@@ -425,7 +520,7 @@ enum TripReportPDF {
                           color: TrackSpeedBand.slow.uiColor, y: y + 6)
             }
             y = section(L("report.trip.stops"), y: y + 18)
-            y = stopsTable(stops, y: y + 6) { newPage() }
+            y = stopsTable(stops, input: input, y: y + 6) { newPage() }
 
             // GPS log (sampled), on as many pages as it needs
             y = newPage()
@@ -433,7 +528,7 @@ enum TripReportPDF {
             let sampled = sample(input.points, max: maxLogRows)
             let note = String(format: L("report.trip.log.note"), sampled.count, input.points.count)
             y = text(note, at: CGPoint(x: margin, y: y + 4), font: .systemFont(ofSize: 9), color: muted) + 6
-            y = logTable(sampled, y: y) { newPage() }
+            y = logTable(sampled, input: input, y: y) { newPage() }
         }
     }
 
@@ -471,10 +566,7 @@ enum TripReportPDF {
         text(L("report.trip.title"), at: CGPoint(x: margin, y: 38), font: .boldSystemFont(ofSize: 22), color: .white)
 
         var y = band.maxY + 16
-        let df = DateFormatter()
-        df.dateStyle = .medium
-        df.timeStyle = .short
-        df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        let df = formatter(input, date: .medium, time: .short)
         let from = input.points.first.map { df.string(from: $0.timestamp) } ?? "—"
         var to = input.points.last.map { df.string(from: $0.timestamp) } ?? "—"
         if input.inProgress { to += " (\(L("report.trip.inProgress")))" }
@@ -482,6 +574,8 @@ enum TripReportPDF {
             y = row(L("report.trip.person"), input.personName, y: y)
         }
         y = row(L("report.trip.period"), "\(from) → \(to)", y: y + 2)
+        let at = input.points.first?.timestamp ?? input.generatedAt
+        y = row(L("report.field.timeZone"), zoneLabel(input.reportTimeZone, at: at), y: y + 2)
         return y
     }
 
@@ -576,12 +670,11 @@ enum TripReportPDF {
         return rect.maxY + 16
     }
 
-    private static func stopsTable(_ stops: [TripStop], y: CGFloat, newPage: () -> CGFloat) -> CGFloat {
+    private static func stopsTable(_ stops: [TripStop], input: TripReportInput, y: CGFloat, newPage: () -> CGFloat) -> CGFloat {
         guard !stops.isEmpty else {
             return text(L("report.trip.noStops"), at: CGPoint(x: margin, y: y), font: .systemFont(ofSize: 10), color: muted)
         }
-        let tf = DateFormatter()
-        tf.dateFormat = "HH:mm"
+        let tf = formatter(input, format: "HH:mm")
         var y = y
         for (i, stop) in stops.enumerated() {
             if y > pageSize.height - 90 { y = newPage() }
@@ -593,14 +686,13 @@ enum TripReportPDF {
         return y
     }
 
-    private static func logTable(_ points: [TripPoint], y: CGFloat, newPage: () -> CGFloat) -> CGFloat {
+    private static func logTable(_ points: [TripPoint], input: TripReportInput, y: CGFloat, newPage: () -> CGFloat) -> CGFloat {
         let cols: [(String, CGFloat)] = [
             ("#", 30), (L("report.trip.col.time"), 70), (L("report.trip.col.lat"), 85),
             (L("report.trip.col.lon"), 90), (L("report.trip.col.acc"), 70),
             (L("report.trip.col.speed"), 80), (L("report.trip.col.alt"), 90),
         ]
-        let tf = DateFormatter()
-        tf.dateFormat = "HH:mm:ss"
+        let tf = formatter(input, format: "HH:mm:ss")
         let mono = UIFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .regular)
         func headerRow(_ y: CGFloat) -> CGFloat {
             var x = margin
@@ -633,10 +725,7 @@ enum TripReportPDF {
     }
 
     private static func footer(_ input: TripReportInput, page: Int) {
-        let df = DateFormatter()
-        df.dateStyle = .medium
-        df.timeStyle = .short
-        df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        let df = formatter(input, date: .medium, time: .short)
         let y = pageSize.height - 50
         rule.setFill()
         UIRectFill(CGRect(x: margin, y: y, width: pageSize.width - 2 * margin, height: 0.5))
@@ -670,9 +759,9 @@ enum TripReportPDF {
         return MKCoordinateRegion(center: center, span: span)
     }
 
-    private static func snapshot(_ points: [TripPoint], markers: [ReportMarker] = [], size: CGSize) async -> UIImage? {
+    private static func snapshot(_ tracks: [[TripPoint]], markers: [ReportMarker] = [], size: CGSize) async -> UIImage? {
         let options = MKMapSnapshotter.Options()
-        options.region = region(for: points, markers: markers)
+        options.region = region(for: tracks.flatMap { $0 }, markers: markers)
         options.size = size
         options.scale = 2
         options.pointOfInterestFilter = .excludingAll
@@ -682,15 +771,16 @@ enum TripReportPDF {
         format.scale = 2
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             snap.image.draw(at: .zero)
-            drawTrack(points) { snap.point(for: $0) }
+            for track in tracks { drawTrack(track) { snap.point(for: $0) } }
             drawMarkers(markers) { snap.point(for: $0) }
         }
     }
 
     /// No map available: the line on a plain background, north up
-    private static func drawPlainTrack(_ points: [TripPoint], markers: [ReportMarker] = [], in rect: CGRect) {
+    private static func drawPlainTrack(_ tracks: [[TripPoint]], markers: [ReportMarker] = [], in rect: CGRect) {
         UIColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1).setFill()
         UIBezierPath(roundedRect: rect, cornerRadius: 6).fill()
+        let points = tracks.flatMap { $0 }
         guard points.count > 1 || !markers.isEmpty else { return }
         let r = region(for: points, markers: markers)
         let cosLat = cos(r.center.latitude * .pi / 180)
@@ -700,7 +790,7 @@ enum TripReportPDF {
             CGPoint(x: rect.midX + CGFloat((c.longitude - r.center.longitude) * cosLat) * scale,
                     y: rect.midY - CGFloat(c.latitude - r.center.latitude) * scale)
         }
-        drawTrack(points, project: project)
+        for track in tracks { drawTrack(track, project: project) }
         drawMarkers(markers, project: project)
     }
 
@@ -743,9 +833,8 @@ enum TripReportPDF {
 
     // MARK: Automatic rides
 
-    private static func rideRows(start: RideEndpoint?, startTime: Date?, exit: VehicleExit, y: CGFloat) -> CGFloat {
-        let tf = DateFormatter()
-        tf.dateFormat = "HH:mm"
+    private static func rideRows(_ input: TripReportInput, start: RideEndpoint?, startTime: Date?, exit: VehicleExit, y: CGFloat) -> CGFloat {
+        let tf = formatter(input, format: "HH:mm")
         var y = y
         let startPlace = start.flatMap { $0.placeName ?? $0.address }
             ?? start.map { String(format: "%.5f, %.5f", $0.latitude, $0.longitude) } ?? "—"
@@ -761,8 +850,7 @@ enum TripReportPDF {
     private static func drawDay(_ input: TripReportInput, mapImage: UIImage?) -> Data {
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize), format: pdfFormat(input))
         var pageNumber = 0
-        let tf = DateFormatter()
-        tf.dateFormat = "HH:mm"
+        let tf = formatter(input, format: "HH:mm")
         return renderer.pdfData { ctx in
             func newPage() -> CGFloat {
                 ctx.beginPage()
@@ -781,7 +869,7 @@ enum TripReportPDF {
             y = row(L("report.day.places"), "\(input.visits.filter { !$0.hidden }.count)", y: y + 2)
             y = section(L("report.trip.route"), y: y + 18)
             let mapRect = CGRect(x: margin, y: y + 6, width: pageSize.width - 2 * margin, height: 330)
-            if let mapImage { mapImage.draw(in: mapRect) } else { drawPlainTrack(input.points, markers: input.markers, in: mapRect) }
+            if let mapImage { mapImage.draw(in: mapRect) } else { drawPlainTrack(input.tracks, markers: input.markers, in: mapRect) }
             rule.setStroke()
             UIBezierPath(roundedRect: mapRect, cornerRadius: 6).stroke()
             y = markerLegend(y: mapRect.maxY + 8)
@@ -810,7 +898,8 @@ enum TripReportPDF {
             }
             for v in places {
                 if y > pageSize.height - 90 { y = newPage() }
-                var line = AutoTripFormat.range(v)
+                var line = v.departureTime.map { "\(tf.string(from: v.arrivalTime)) – \(tf.string(from: $0))" }
+                    ?? String(format: L("autotrip.places.since"), tf.string(from: v.arrivalTime))
                 if let d = v.duration { line += "  ·  " + TripFormat.duration(d) }
                 line += "  ·  " + (v.displayName ?? L("autotrip.places.unnamed"))
                 y = text(line, at: CGPoint(x: margin, y: y + 6), font: .systemFont(ofSize: 10))
@@ -827,12 +916,16 @@ enum TripReportPDF {
              color: UIColor.white.withAlphaComponent(0.8))
         text(L("report.day.title"), at: CGPoint(x: margin, y: 38), font: .boldSystemFont(ofSize: 22), color: .white)
         var y = band.maxY + 16
-        let df = DateFormatter()
-        df.dateStyle = .full
-        df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        let df = formatter(input, date: .full)
         if !input.personName.isEmpty { y = row(L("report.trip.person"), input.personName, y: y) }
-        let day = input.rides.first?.start ?? input.visits.first?.arrivalTime ?? input.generatedAt
-        return row(L("report.day.date"), df.string(from: day), y: y + 2)
+        let day = input.dayWindow?.start ?? input.rides.first?.start ?? input.visits.first?.arrivalTime ?? input.generatedAt
+        y = row(L("report.day.date"), df.string(from: day), y: y + 2)
+        if let window = input.dayWindow {
+            // The exact window the rides and places were picked from, in the report's zone
+            let pf = formatter(input, date: .medium, time: .short)
+            y = row(L("report.trip.period"), "\(pf.string(from: window.start)) → \(pf.string(from: window.end))", y: y + 2)
+        }
+        return row(L("report.field.timeZone"), zoneLabel(input.reportTimeZone, at: day), y: y + 2)
     }
 
     private static func drawTrack(_ points: [TripPoint], project: (CLLocationCoordinate2D) -> CGPoint) {

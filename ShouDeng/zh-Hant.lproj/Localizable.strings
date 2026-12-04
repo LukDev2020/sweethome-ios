@@ -2473,6 +2473,11 @@
 "sos.method.crashReport" = "報告車禍";
 "guardian.alert.trigger.crashReport" = "報告車禍（受傷）";
 "report.event.crashReported" = "報告車禍";
+"sos.resolution.guardianConfirmedSafe" = "守護者確認已安全";
+"sos.resolution.protectedCancelled" = "本人取消";
+"sos.resolution.responderHandled" = "已由救援人員處理";
+"sos.resolution.falseAlarm" = "誤報";
+"sos.resolution.timeout" = "自動結束";
 "rider.settings.title" = "騎手設置";
 "rider.settings.vehicle" = "我的交通工具";
 "rider.vehicle.bicycle" = "自行車";

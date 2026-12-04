@@ -280,10 +280,10 @@ extension AppCoordinator {
 
     /// One day's automatic rides, exits and places for someone (nil = me), as a file to share.
     /// Guardians get only what the person shares with them (the server checks).
+    /// `day` is the date picked on the phone; the report covers that date where the
+    /// person was (the zone of their rides or places that day, else the phone's), so
+    /// the window it is cut from and the times printed on it are in the same zone.
     func exportAutoTripDay(_ day: Date, of userId: String?, personName: String, format: DayExportFormat) async -> URL? {
-        let cal = Calendar.current
-        let from = cal.startOfDay(for: day)
-        guard let to = cal.date(byAdding: .day, value: 1, to: from) else { return nil }
         var path = "/v1/trip/list?source=auto"
         if let userId { path += "&userId=\(userId)" }
         let list: TripListResponse? = try? await apiClient.get(path)
@@ -291,6 +291,28 @@ extension AppCoordinator {
         let isoFrac = ISO8601DateFormatter()
         isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         func date(_ s: String?) -> Date? { s.flatMap { isoFrac.date(from: $0) ?? iso.date(from: $0) } }
+
+        // Which zone: where the person was around that date (any zone's version of it)
+        guard let anyZone = TripReportPDF.dayWindowAnyZone(day) else { return nil }
+        let middle = anyZone.start.addingTimeInterval(anyZone.duration / 2)
+        var fixes: [(time: Date, latitude: Double, longitude: Double)] = (list?.trips ?? []).compactMap { t in
+            guard let start = date(t.startTime), anyZone.contains(start) else { return nil }
+            if let p = t.start { return (start, p.latitude, p.longitude) }
+            if let e = t.exit { return (e.time, e.latitude, e.longitude) }
+            return nil
+        }
+        if fixes.isEmpty {
+            fixes = (await fetchPlaceVisits(of: userId, from: anyZone.start, to: anyZone.end) ?? [])
+                .map { ($0.arrivalTime, $0.latitude, $0.longitude) }
+        }
+        var zone = TimeZone.current
+        if let here = TripReportPDF.nearest(fixes, to: middle),
+           let placeZone = await TripReportPDF.placeTimeZone(latitude: here.latitude, longitude: here.longitude) {
+            zone = placeZone
+        }
+        guard let window = TripReportPDF.dayWindow(day, zone: zone) else { return nil }
+        let from = window.start, to = window.end
+
         let dayTrips = (list?.trips ?? []).filter { t in
             guard let start = date(t.startTime) else { return false }
             return start >= from && start < to
@@ -308,9 +330,15 @@ extension AppCoordinator {
         switch format {
         case .gpx:
             let name = LanguageManager.shared.localized("trip.gpx.ride")
-            let gpx = TripGPX.buildDay(rides: rides.map { ("\(name) \(AutoTripFormat.time($0.start))", $0.points, $0.exit) },
+            let tf = DateFormatter()
+            tf.locale = Locale(identifier: "en_US_POSIX")
+            tf.timeZone = zone
+            tf.dateFormat = "HH:mm"
+            let gpx = TripGPX.buildDay(rides: rides.map { ("\(name) \(tf.string(from: $0.start))", $0.points, $0.exit) },
                                        visits: visits)
             let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = zone
             df.dateFormat = "yyyy-MM-dd"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("rides-\(df.string(from: from)).gpx")
             return (try? gpx.write(to: url, atomically: true, encoding: .utf8)) == nil ? nil : url
@@ -319,6 +347,8 @@ extension AppCoordinator {
             input.kind = .day
             input.rides = rides
             input.visits = visits
+            input.timeZone = zone
+            input.dayWindow = window
             if userId != nil { input.exportedBy = currentUser?.displayName }
             let data = await TripReportPDF.render(input)
             return try? TripReportPDF.write(data, input: input)

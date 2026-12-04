@@ -20,6 +20,32 @@ struct ReportPDF {
 
     private func L(_ key: String) -> String { LanguageManager.shared.localized(key) }
 
+    /// A key that may not exist for a value this build doesn't know: never print the raw key
+    private func L(_ key: String, or fallback: String) -> String {
+        LanguageManager.shared.localized(key, fallback: fallback)
+    }
+
+    /// "Fall detected" for a known method; "SOS" when it's missing or unknown
+    static func method(_ raw: String?) -> String {
+        ClaimFormat.method(raw ?? "longPress") ?? "SOS"
+    }
+
+    /// How an SOS ended, in words ("guardianConfirmedSafe" → "A guardian confirmed they're safe")
+    static func resolution(_ raw: String?) -> String? {
+        ClaimFormat.resolution(raw)
+    }
+
+    /// The server writes "SOS resolved (guardianConfirmedSafe)" into the timeline:
+    /// the enum name in brackets becomes words
+    static func eventDetail(type: String, description: String) -> String {
+        guard type == "sosResolved",
+              let open = description.lastIndex(of: "("), let close = description.lastIndex(of: ")"), open < close else {
+            return description
+        }
+        let token = String(description[description.index(after: open)..<close])
+        return resolution(token) ?? description
+    }
+
     func render() -> Data {
         let fmt = ReportFormat(data)
         let renderer = UIGraphicsPDFRenderer(bounds: page, format: {
@@ -115,23 +141,28 @@ struct ReportPDF {
 
     private func eventsSection(_ w: inout Writer, _ fmt: ReportFormat) {
         var rows: [(String, String, String)] = []
-        for s in data.sos { rows.append((s.triggeredAt ?? "", "SOS", L("sos.method.\(s.triggerMethod ?? "longPress")").capitalizedFirst)) }
-        for f in data.falls { rows.append((f.detectedAt ?? "", L("report.event.fall"), L("report.fall.outcome.\(f.outcome ?? "pending")"))) }
+        for s in data.sos { rows.append((s.triggeredAt ?? "", "SOS", Self.method(s.triggerMethod))) }
+        for f in data.falls { rows.append((f.detectedAt ?? "", L("report.event.fall"), fallOutcome(f.outcome))) }
         for c in data.checkins { rows.append((c.at ?? "", L("report.event.checkIn"), c.note ?? "")) }
         for e in data.events where e.type != "checkIn" && e.type != "sosTriggered" && e.type != "fallDetected" {
-            rows.append((e.at ?? "", L("report.event.\(e.type)"), e.description))
+            rows.append((e.at ?? "", L("report.event.\(e.type)", or: L("claim.event")), Self.eventDetail(type: e.type, description: e.description)))
         }
         guard !rows.isEmpty else { return }
         w.heading(L("report.h.events"))
+        // By time, not by string: "…:00Z" and "…:00.000Z" sorted wrongly within a second
+        let ordered = rows.enumerated().sorted { a, b in
+            let da = ReportTime.date(a.element.0) ?? .distantPast, db = ReportTime.date(b.element.0) ?? .distantPast
+            return da == db ? a.offset < b.offset : da < db
+        }.map(\.element)
         w.table(header: [L("report.col.time"), L("report.col.event"), L("report.col.detail")], widths: [0.26, 0.24, 0.5],
-                rows: rows.sorted { $0.0 < $1.0 }.map { [fmt.short($0.0), $0.1, $0.2] })
+                rows: ordered.map { [fmt.short($0.0), $0.1, $0.2] })
     }
 
     private func activitySection(_ w: inout Writer, _ fmt: ReportFormat) {
         guard !data.activity.isEmpty else { return }
         w.heading(L("report.h.activity"))
         w.table(header: [L("report.col.from"), L("report.col.to"), L("report.col.activity"), L("report.col.distance")], widths: [0.27, 0.27, 0.26, 0.2],
-                rows: data.activity.map { [fmt.short($0.start), fmt.short($0.end), L("report.activity.\($0.activity)"), ReportFormat.distance($0.distanceMeters)] })
+                rows: data.activity.map { [fmt.short($0.start), fmt.short($0.end), activity($0.activity), ReportFormat.distance($0.distanceMeters)] })
         w.small(L("report.activity.note"))
     }
 
@@ -140,7 +171,7 @@ struct ReportPDF {
         w.heading(L("report.h.falls"))
         for f in data.falls {
             w.subheading("\(fmt.full(f.detectedAt)) · \(ReportFormat.coord(f.latitude, f.longitude))")
-            var pairs: [(String, String)] = [(L("report.fall.outcome"), L("report.fall.outcome.\(f.outcome ?? "pending")"))]
+            var pairs: [(String, String)] = [(L("report.fall.outcome"), fallOutcome(f.outcome))]
             if let s = f.respondedAfterSec {
                 let escalated = f.outcome != "dismissed" && f.outcome != "pending"
                 pairs.append((L(escalated ? "report.fall.sentAfter" : "report.fall.responded"), "\(Int(s.rounded())) s"))
@@ -163,10 +194,12 @@ struct ReportPDF {
         guard !data.sos.isEmpty else { return }
         w.heading(L("report.h.sos"))
         for s in data.sos {
-            w.subheading("\(fmt.full(s.triggeredAt)) · \(L("sos.method.\(s.triggerMethod ?? "longPress")").capitalizedFirst)")
+            w.subheading("\(fmt.full(s.triggeredAt)) · \(Self.method(s.triggerMethod))")
             var pairs: [(String, String)] = [(L("report.sos.place"), ReportFormat.coord(s.latitude, s.longitude))]
             if let who = s.acknowledgedBy { pairs.append((L("report.sos.ack"), "\(who) · \(fmt.short(s.acknowledgedAt))")) }
-            pairs.append((L("report.sos.ended"), s.resolvedAt.map { "\(fmt.short($0)) · \(s.resolution ?? "")" } ?? L("report.sos.open")))
+            pairs.append((L("report.sos.ended"), s.resolvedAt.map { at in
+                [fmt.short(at), Self.resolution(s.resolution)].compactMap { $0 }.joined(separator: " · ")
+            } ?? L("report.sos.open")))
             if let trail = s.trail, !trail.isEmpty { pairs.append((L("report.sos.trail"), String(format: L("report.sos.trailPoints"), trail.count))) }
             w.keyValues(pairs)
         }
@@ -182,7 +215,8 @@ struct ReportPDF {
                 widths: [0.24, 0.32, 0.1, 0.17, 0.17],
                 rows: shown.map { p in
                     [fmt.short(p.at), ReportFormat.coord(p.latitude, p.longitude), p.accuracy.map { "\(Int($0))" } ?? "—",
-                     L("report.activity.\(p.activity.map { $0 == "automotive" ? "driving" : $0 } ?? "unknown")"), L("report.source.\(p.source)")]
+                     activity(p.activity.map { $0 == "automotive" ? "driving" : $0 } ?? "unknown"),
+                     L("report.source.\(p.source)", or: p.source)]
                 }, size: 7.5)
         if step > 1 { w.small(String(format: L("report.locations.sampled"), shown.count, data.locations.count)) }
     }
@@ -205,14 +239,17 @@ struct ReportPDF {
         w.small(L("report.disclaimer"))
     }
 
+    private func activity(_ raw: String) -> String {
+        L("report.activity.\(raw.lowercased())", or: L("report.activity.unknown"))
+    }
+
+    private func fallOutcome(_ raw: String?) -> String {
+        L("report.fall.outcome.\(raw ?? "pending")", or: "—")
+    }
+
     private func minutes(_ m: Int) -> String {
         m >= 120 ? String(format: L("report.hours"), Double(m) / 60) : String(format: L("report.minutes"), m)
     }
-}
-
-private extension String {
-    /// "fall detected" → "Fall detected" (no change for Chinese / Japanese)
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 // MARK: - Page writer

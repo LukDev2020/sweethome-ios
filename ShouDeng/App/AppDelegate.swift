@@ -63,7 +63,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // the SOS if it expired while the app was dead)
         DeadManSwitchService.shared.restoreIfNeeded()
 
-        // Install crash reporter immediately
+        // Install the crash reporter after FirebaseApp.configure(): it records a line
+        // and then chains to Crashlytics' exception and signal handlers (never replaces them)
         appCoordinator.crashReporter.install()
         appCoordinator.crashReporter.uploadPendingCrashes(using: appCoordinator.apiClient)
 
