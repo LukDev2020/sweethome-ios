@@ -414,7 +414,7 @@ router.post("/roll-call/respond", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { alertId } = req.body;
 
-  if (!alertId) {
+  if (!alertId || typeof alertId !== "string" || alertId.includes("/")) {
     res.status(400).json({ error: "alertId is required" });
     return;
   }
@@ -433,20 +433,24 @@ router.post("/roll-call/respond", async (req: Request, res: Response) => {
     }
 
     const rollCallRef = rollCallSnapshot.docs[0].ref;
-    await rollCallRef.update({
-      status: "confirmed",
-      respondedAt: admin.firestore.Timestamp.now(),
+    const alertRef = db.collection("org_alerts").doc(alertId);
+
+    // Counted once per member: a second tap or a retried request confirms again
+    // without raising confirmedCount.
+    const counted = await db.runTransaction(async (t) => {
+      const [entry, alert] = await Promise.all([t.get(rollCallRef), t.get(alertRef)]);
+      if (entry.data()?.status === "confirmed") return false;
+      t.update(rollCallRef, {
+        status: "confirmed",
+        respondedAt: admin.firestore.Timestamp.now(),
+      });
+      if (alert.exists) {
+        t.update(alertRef, { confirmedCount: admin.firestore.FieldValue.increment(1) });
+      }
+      return true;
     });
 
-    // Update alert confirmed count
-    await db
-      .collection("org_alerts")
-      .doc(alertId)
-      .update({
-        confirmedCount: admin.firestore.FieldValue.increment(1),
-      });
-
-    res.json({ success: true });
+    res.json({ success: true, ...(!counted && { alreadyConfirmed: true }) });
   } catch (error) {
     console.error("[Org] roll-call respond error:", error);
     res.status(500).json({ error: "Failed to respond" });

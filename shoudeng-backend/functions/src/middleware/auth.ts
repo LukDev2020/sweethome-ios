@@ -24,19 +24,38 @@ async function decodeToken(token: string): Promise<string> {
       const payload = JSON.parse(
         Buffer.from(token.split(".")[1], "base64").toString()
       );
-      return payload.uid || payload.user_id || payload.sub;
+      const uid = payload.uid || payload.user_id || payload.sub;
+      if (typeof uid !== "string" || !uid) throw new Error("no uid");
+      return uid;
     } catch {
       throw new Error("Invalid token format");
     }
   }
-  const payload = jwt.verify(token, getJwtSecret()) as {
-    uid: string;
-    type: string;
+  // Only the algorithm session.ts signs with: a token can't pick its own
+  const payload = jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"] }) as {
+    uid?: unknown;
+    type?: unknown;
   };
   if (payload.type !== "access") {
     throw new Error("Not an access token");
   }
+  if (typeof payload.uid !== "string" || !payload.uid) {
+    throw new Error("Token has no user");
+  }
   return payload.uid;
+}
+
+/**
+ * One log line per refused token, without the token or a stack trace. An expired
+ * access token is routine (the app refreshes it), so it is logged as info.
+ */
+function logRefusedToken(error: unknown): void {
+  const e = error as { name?: string; message?: string };
+  if (e?.name === "TokenExpiredError") {
+    console.info("[Auth] Access token expired");
+    return;
+  }
+  console.warn(`[Auth] Token refused: ${e?.name ?? "Error"}: ${e?.message ?? String(error)}`);
 }
 
 /**
@@ -55,15 +74,19 @@ export async function authMiddleware(
     return;
   }
 
-  const token = authHeader.split("Bearer ")[1];
+  const token = authHeader.slice("Bearer ".length).trim();
 
+  let uid: string;
   try {
-    req.uid = await decodeToken(token);
-    // "Who's online" for the family (throttled, never blocks the request)
-    touchLastActive(req.uid);
-    next();
+    uid = await decodeToken(token);
   } catch (error) {
-    console.error("[Auth] Token verification failed:", error);
+    logRefusedToken(error);
     res.status(401).json({ error: "Invalid or expired token" });
+    return;
   }
+  req.uid = uid;
+  // "Who's online" for the family (throttled, never blocks the request)
+  touchLastActive(uid);
+  // Outside the try: an error thrown by a later handler is not an auth failure
+  next();
 }

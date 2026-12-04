@@ -104,11 +104,16 @@ function tx(over: Record<string, unknown> = {}) {
   };
 }
 
-function notification(type: string, transaction: object, opts: { subtype?: string; renewal?: object; environment?: string; appAppleId?: number | null } = {}) {
+function notification(type: string, transaction: object, opts: {
+  subtype?: string; renewal?: object; environment?: string; appAppleId?: number | null;
+  uuid?: string; signedDate?: number;
+} = {}) {
   const environment = opts.environment ?? "Production";
   return jws({
     notificationType: type,
     subtype: opts.subtype,
+    notificationUUID: opts.uuid,
+    signedDate: opts.signedDate,
     data: {
       bundleId: BUNDLE,
       environment,
@@ -124,6 +129,7 @@ function buildApp() {
   app.use(express.json());
   app.use("/v1/payment", require("../routes/payment").default);
   app.use("/v1/user", require("../routes/user").default);
+  app.use("/v1/webhooks", require("../routes/webhooks").default);
   app.get("/gated", (req, _res, next) => { req.uid = String(req.query.uid); next(); },
     requireFeature("export_pdf"), (_req, res) => { res.json({ ok: true }); });
   return app;
@@ -564,6 +570,78 @@ describe("App Store Server Notifications", () => {
 
   test("missing signedPayload → 400", async () => {
     expect((await request(app).post("/v1/payment/apple-webhook").send({})).status).toBe(400);
+  });
+
+  test("the same notificationUUID is applied once (Apple retries / re-sends)", async () => {
+    await purchase();
+    const expired = notification("EXPIRED", aliceTx(), { uuid: "n-expired-1", signedDate: Date.now() });
+    expect((await webhook(expired)).body.outcome).toBe("applied");
+    expect(sub("alice")?.status).toBe("expired");
+    // the person resubscribes in the app; then Apple re-sends the old EXPIRED
+    await as("alice").post("/v1/payment/verify-receipt", { signedTransaction: jws(aliceTx({ purchaseDate: Date.now() + 1000 })) });
+    expect(sub("alice")?.status).toBe("active");
+    const again = await webhook(expired);
+    expect(again.status).toBe(200);
+    expect(again.body.outcome).toBe("duplicate");
+    expect(sub("alice")?.status).toBe("active");
+    expect(readDoc("apple_notifications/n-expired-1")).toMatchObject({ notificationType: "EXPIRED", outcome: "applied" });
+  });
+
+  test("a notification signed before one already applied is ignored (late EXPIRED after DID_RENEW)", async () => {
+    await purchase();
+    const t0 = Date.now();
+    const renewEnd = t0 + 60 * DAY;
+    await webhook(notification("DID_RENEW", aliceTx({ purchaseDate: t0, expiresDate: renewEnd }), { uuid: "n-renew", signedDate: t0 }));
+    // same transaction as the renewal, so only signedDate can tell it is older
+    const late = await webhook(notification("EXPIRED", aliceTx({ purchaseDate: t0, expiresDate: renewEnd }), { uuid: "n-exp", signedDate: t0 - 1000 }));
+    expect(late.body.outcome).toBe("stale");
+    expect(sub("alice")).toMatchObject({ status: "active" });
+    expect(sub("alice")?.currentPeriodEnd.toMillis()).toBe(renewEnd);
+  });
+
+  test("an EXPIRED for an earlier period is ignored even without signedDate (renewal reported by the app)", async () => {
+    await purchase();
+    // the app reports the renewal first
+    await as("alice").post("/v1/payment/verify-receipt", {
+      signedTransaction: jws(aliceTx({ purchaseDate: Date.now(), expiresDate: Date.now() + 30 * DAY })),
+    });
+    const res = await webhook(notification("EXPIRED", aliceTx({ purchaseDate: Date.now() - 31 * DAY, expiresDate: Date.now() - DAY })));
+    expect(res.body.outcome).toBe("stale");
+    expect(sub("alice")?.status).toBe("active");
+    expect((await getSubscription("alice")).planId).toBe("family");
+  });
+
+  test("newer notifications still apply in order", async () => {
+    await purchase();
+    const t0 = Date.now();
+    await webhook(notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { subtype: "AUTO_RENEW_DISABLED", signedDate: t0 }));
+    await webhook(notification("EXPIRED", aliceTx(), { subtype: "VOLUNTARY", signedDate: t0 + 1000 }));
+    expect(sub("alice")).toMatchObject({ status: "expired", autoRenew: false });
+    expect(sub("alice")?.lastNotificationSignedDate.toMillis()).toBe(t0 + 1000);
+  });
+
+  test("lifetime purchase: a REFUND signed before an applied REFUND_REVERSED is ignored", async () => {
+    const lt = (over: Record<string, unknown> = {}) => aliceTx({ productId: "com.shoudeng.app.family.lifetime", originalTransactionId: "LT1", expiresDate: undefined, ...over });
+    const t0 = Date.now();
+    await webhook(notification("ONE_TIME_CHARGE", lt(), { signedDate: t0 - 2000 }));
+    await webhook(notification("REFUND_REVERSED", lt(), { signedDate: t0 }));
+    const late = await webhook(notification("REFUND", lt({ revocationDate: t0 - 1500 }), { signedDate: t0 - 1000 }));
+    expect(late.body.outcome).toBe("stale");
+    expect(sub("alice")?.lifetime?.revokedAt).toBeFalsy();
+  });
+
+  test("POST /v1/webhooks/apple/subscription: forged → 401, Apple unreachable → 503, valid → applied", async () => {
+    await purchase();
+    const forged = jws({ notificationType: "REFUND", data: { bundleId: BUNDLE, environment: "Production", appAppleId: APP_ID, signedTransactionInfo: jws(aliceTx()) } }, "forged");
+    expect((await request(app).post("/v1/webhooks/apple/subscription").send({ signedPayload: forged })).status).toBe(401);
+    const ocsp = jws({ notificationType: "REFUND", data: { bundleId: BUNDLE, environment: "Production", appAppleId: APP_ID, signedTransactionInfo: jws(aliceTx()) } }, "ocsp");
+    expect((await request(app).post("/v1/webhooks/apple/subscription").send({ signedPayload: ocsp })).status).toBe(503);
+    expect(sub("alice")?.status).toBe("active");
+    const ok = await request(app).post("/v1/webhooks/apple/subscription")
+      .send({ signedPayload: notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { subtype: "AUTO_RENEW_DISABLED" }) });
+    expect(ok.status).toBe(200);
+    expect(ok.body.outcome).toBe("applied");
+    expect((await request(app).post("/v1/webhooks/apple/subscription").send({})).status).toBe(400);
   });
 });
 

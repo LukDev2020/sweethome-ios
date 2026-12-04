@@ -8,4 +8,7 @@ module.exports = {
   moduleFileExtensions: ["ts", "js", "json"],
   clearMocks: true,
   forceExit: true,
+  // Route suites spin up Express + the fake store; under load (parallel runs,
+  // several agents on one machine) 5 s gave false timeouts.
+  testTimeout: 15000,
 };

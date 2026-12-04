@@ -22,6 +22,55 @@ const db = admin.firestore();
 const telemetryLimit = createRateLimiter(RATE_LIMITS.telemetry);
 
 /**
+ * When a fix was taken. Reports reach us late through the phone's offline queue
+ * (tunnel, flight, no signal), so the client's own timestamp is what the guardian
+ * must see — never the time it arrived. A clock running ahead is clamped to now;
+ * a missing or unreadable timestamp falls back to the server time.
+ */
+export function fixTime(raw: unknown, nowMs: number = Date.now()): Date {
+  if (typeof raw === "string" || typeof raw === "number") {
+    const ms = new Date(raw).getTime();
+    if (Number.isFinite(ms)) return new Date(Math.min(ms, nowMs));
+  }
+  return new Date(nowMs);
+}
+
+function isCoordinatePair(latitude: unknown, longitude: unknown): latitude is number {
+  return typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
+    typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+}
+
+/**
+ * Store a fix in user_telemetry unless a newer one is already there (an old report
+ * replayed from the offline queue must not move the pin back). `extra` is written
+ * either way (heartbeat time, battery). Returns false when the fix was older.
+ */
+async function storeFixIfNewer(
+  userId: string,
+  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date } | null,
+  extra: Record<string, unknown> = {}
+): Promise<boolean> {
+  const ref = db.collection("user_telemetry").doc(userId);
+  return db.runTransaction(async (t) => {
+    let newer = fix !== null;
+    if (fix) {
+      const stored = (await t.get(ref)).data()?.locationTimestamp;
+      const storedMs = stored && typeof stored.toMillis === "function" ? stored.toMillis() : null;
+      newer = storedMs === null || storedMs <= fix.at.getTime();
+    }
+    const update: Record<string, unknown> = { ...extra };
+    if (fix && newer) {
+      update.latitude = fix.latitude;
+      update.longitude = fix.longitude;
+      update.accuracy = fix.accuracy;
+      update.locationTimestamp = admin.firestore.Timestamp.fromDate(fix.at);
+    }
+    if (Object.keys(update).length > 0) t.set(ref, update, { merge: true });
+    return newer;
+  });
+}
+
+/**
  * POST /v1/heartbeat
  * Record a heartbeat signal from the iOS client.
  * Written to BigQuery for time-series analysis.
@@ -51,19 +100,17 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
   // Real-time state in Firestore first (guardian dashboard, widget) — it must not
   // depend on BigQuery being reachable.
   try {
-    await db.collection("user_telemetry").doc(userId).set(
+    const hasFix = isCoordinatePair(latitude, longitude);
+    await storeFixIfNewer(
+      userId,
+      hasFix
+        ? { latitude, longitude: longitude as number, accuracy: typeof accuracy === "number" ? accuracy : null, at: fixTime(timestamp) }
+        : null,
       {
         ...(typeof batteryLevel === "number" && { batteryLevel }),
         ...(batteryState && { batteryState }),
-        ...(typeof latitude === "number" && typeof longitude === "number" && {
-          latitude,
-          longitude,
-          accuracy: typeof accuracy === "number" ? accuracy : null,
-          locationTimestamp: admin.firestore.Timestamp.now(),
-        }),
         lastHeartbeat: admin.firestore.Timestamp.now(),
-      },
-      { merge: true }
+      }
     );
   } catch (error) {
     console.warn("[Telemetry] user_telemetry heartbeat write failed:", error);
@@ -127,22 +174,27 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
     return;
   }
 
+  if (!isCoordinatePair(latitude, longitude)) {
+    res.status(400).json({ error: "latitude must be -90..90 and longitude -180..180" });
+    return;
+  }
+
+  const at = fixTime(timestamp);
+  let current = true;
   try {
-    await db.collection("user_telemetry").doc(userId).set(
-      {
-        latitude,
-        longitude,
-        accuracy: typeof accuracy === "number" ? accuracy : null,
-        locationTimestamp: admin.firestore.Timestamp.now(),
-      },
-      { merge: true }
-    );
+    current = await storeFixIfNewer(userId, {
+      latitude,
+      longitude: longitude as number,
+      accuracy: typeof accuracy === "number" ? accuracy : null,
+      at,
+    });
   } catch (error) {
     console.warn("[Telemetry] user_telemetry location write failed:", error);
   }
 
-  // During an SOS the guardians' map follows this position
-  await recordSOSLocation(userId, latitude, longitude);
+  // During an SOS the guardians' map follows this position (an older, replayed
+  // fix would move it back)
+  if (current) await recordSOSLocation(userId, latitude, longitude, at);
 
   try {
     await insertLocationReport({
@@ -152,14 +204,14 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
       accuracy: accuracy || 0,
       altitude,
       speed,
-      timestamp: timestamp || new Date().toISOString(),
+      timestamp: at.toISOString(),
       isInSafeZone,
       safeZoneName,
       ...(activityType && { activityType }),
       ...(encryptedPayload && { encryptedPayload }),
     });
 
-    res.json({ success: true });
+    res.json({ success: true, ...(!current && { stale: true }) });
   } catch (error) {
     console.error("[Telemetry] location insert error:", error);
     if (bigQueryErrorIsTransient(error)) {
@@ -368,7 +420,7 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
       continue;
     }
 
-    if (latitude === undefined || longitude === undefined) {
+    if (!isCoordinatePair(latitude, longitude)) {
       errorCount++;
       continue;
     }
@@ -377,11 +429,11 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
       await insertLocationReport({
         userId,
         latitude,
-        longitude,
+        longitude: longitude as number,
         accuracy: accuracy || 0,
         altitude,
         speed,
-        timestamp: timestamp || new Date().toISOString(),
+        timestamp: fixTime(timestamp).toISOString(),
         isInSafeZone,
         safeZoneName,
         ...(activityType && { activityType }),
@@ -394,12 +446,26 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
     }
   }
 
-  // The newest point of the batch moves an open SOS (sent after a dead zone)
-  const newest = batch.filter((r: any) => r.userId === req.uid && typeof r.latitude === "number")
-    .sort((a: any, b: any) => Date.parse(a.timestamp ?? 0) - Date.parse(b.timestamp ?? 0)).pop();
+  // The newest point of the batch is the person's position (sent after a dead
+  // zone) and moves an open SOS, unless a newer fix already arrived.
+  const nowMs = Date.now();
+  const newest = batch
+    .filter((r: any) => r.userId === req.uid && isCoordinatePair(r.latitude, r.longitude))
+    .map((r: any) => ({ r, at: fixTime(r.timestamp, nowMs) }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
   if (newest) {
-    const at = Date.parse(newest.timestamp);
-    await recordSOSLocation(req.uid!, newest.latitude, newest.longitude, Number.isFinite(at) ? new Date(at) : new Date());
+    let current = true;
+    try {
+      current = await storeFixIfNewer(req.uid!, {
+        latitude: newest.r.latitude,
+        longitude: newest.r.longitude,
+        accuracy: typeof newest.r.accuracy === "number" ? newest.r.accuracy : null,
+        at: newest.at,
+      });
+    } catch (error) {
+      console.warn("[Telemetry] user_telemetry batch write failed:", error);
+    }
+    if (current) await recordSOSLocation(req.uid!, newest.r.latitude, newest.r.longitude, newest.at);
   }
 
   res.json({ success: true, processed: successCount, errors: errorCount });
