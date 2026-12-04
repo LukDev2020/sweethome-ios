@@ -11,10 +11,15 @@ import UIKit
 // - auto_trips.json: everything but the fixes (cursor, queued rides and visits,
 //   recent exits). Small; written at once on every change.
 // - auto_trip_fixes.json: the recent fixes. In a vehicle a fix arrives every
-//   second or so, and the list can hold 6000 of them (~700 KB), so fixes are
-//   kept in memory and written at most every `fixSaveDelay`, off the main
-//   thread, and at once when the app goes to the background, is closing, or a
-//   ride's GPS stretch ends.
+//   second or so, and the list can hold 6000 of them (~700 KB), so in a vehicle
+//   fixes are kept in memory and written at most every `fixSaveDelay`, off the
+//   main thread. Outside a vehicle (sparse fixes, and often a background wake-up
+//   of a few seconds before iOS suspends the app) they are written within
+//   `urgentFixSaveDelay`. Also at once when the app goes to the background, is
+//   closing, a wake-up has been processed, or a ride's GPS stretch ends.
+//
+//   While a fix is only in memory the store holds a UIKit background task, so
+//   iOS does not suspend the app (and then end it) before the fix is on disk.
 
 struct AutoTripState: Codable, Equatable {
     /// Activity before this time is fully processed
@@ -44,6 +49,12 @@ final class AutoTripStore {
     static let maxPendingAge: TimeInterval = 7 * 24 * 3600
     /// Fixes are written at most this often while new ones arrive
     static let defaultFixSaveDelay: TimeInterval = 30
+    /// Outside a vehicle: a background wake-up gives the app only a few seconds
+    static let urgentFixSaveDelay: TimeInterval = 2
+
+    /// Starts something that keeps the app from being suspended; `expired` runs (main
+    /// thread) when iOS is about to end it anyway. Returns the call that ends it.
+    typealias BackgroundTaskStarter = (_ expired: @escaping () -> Void) -> () -> Void
 
     private let fileURL: URL?
     private let fixesURL: URL?
@@ -52,15 +63,23 @@ final class AutoTripStore {
 
     /// Fixes changed since they were last written
     private(set) var fixesDirty = false
-    private var fixSaveScheduled = false
+    /// When the planned write of the fixes is due (nil: none planned)
+    private var fixSaveDueAt: Date?
+    /// Identifies the planned write: an older timer that fires finds a newer token and does nothing
+    private var fixSaveToken = 0
+    /// Ends the background task held while fixes are only in memory
+    private var endFixSaveTask: (() -> Void)?
+    private let beginBackgroundTask: BackgroundTaskStarter
     /// Bumped by `clear()`: a write planned before it never lands after it
     private var generation = 0
     private let ioQueue = DispatchQueue(label: "com.shoudeng.autotrip.store", qos: .utility)
     private var observers: [NSObjectProtocol] = []
 
     /// `directory == nil`: memory only (tests, the demo)
-    init(directory: URL?, fixSaveDelay: TimeInterval = AutoTripStore.defaultFixSaveDelay) {
+    init(directory: URL?, fixSaveDelay: TimeInterval = AutoTripStore.defaultFixSaveDelay,
+         beginBackgroundTask: @escaping BackgroundTaskStarter = AutoTripStore.systemBackgroundTask) {
         self.fixSaveDelay = fixSaveDelay
+        self.beginBackgroundTask = beginBackgroundTask
         if let directory {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
@@ -85,6 +104,22 @@ final class AutoTripStore {
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
+        endFixSaveTask?()
+    }
+
+    /// UIKit background task (main thread)
+    static func systemBackgroundTask(expired: @escaping () -> Void) -> () -> Void {
+        var id = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = UIApplication.shared.beginBackgroundTask(withName: "AutoTripFixes") {
+            expired()
+            end()
+        }
+        return end
     }
 
     static func defaultDirectory() -> URL? {
@@ -114,7 +149,7 @@ final class AutoTripStore {
             state.fixes = fixes
         } else if !state.fixes.isEmpty {
             // Written by 1.1 (71) or earlier, fixes inside the main file: move them to their own file
-            markFixesChanged()
+            markFixesChanged(within: fixSaveDelay)
         }
     }
 
@@ -126,19 +161,22 @@ final class AutoTripStore {
         trim(now: Date())
         saveMain()
         let after = (state.fixes.count, state.fixes.first?.timestamp, state.fixes.last?.timestamp)
-        if after != before { markFixesChanged() }
+        if after != before { markFixesChanged(within: fixSaveDelay) }
     }
 
-    /// A new fix (many per minute in a vehicle): kept in memory, written later
-    func appendFix(_ fix: LocationFix) {
+    /// A new fix, kept in memory and written later. `urgent` (outside a vehicle: sparse
+    /// fixes, short background wake-ups): within `urgentFixSaveDelay`; otherwise (a fix
+    /// a second in a vehicle, the app kept running by the GPS) within `fixSaveDelay`.
+    func appendFix(_ fix: LocationFix, urgent: Bool = false) {
         state.fixes.append(fix)
         trimFixes(now: Date())
-        markFixesChanged()
+        markFixesChanged(within: urgent ? Self.urgentFixSaveDelay : fixSaveDelay)
     }
 
     func clear() {
         state = AutoTripState()
         fixesDirty = false
+        takeFixSaveTask()?()
         let urls = [fileURL, fixesURL].compactMap { $0 }
         // After any write already queued (so nothing comes back); a write planned
         // before this, but not queued yet, sees the new generation and skips
@@ -151,7 +189,8 @@ final class AutoTripStore {
     /// Writes the fixes now if they changed. `wait`: return only once they are on disk
     /// (going to the background, closing).
     func persistFixes(wait: Bool) {
-        guard fixesDirty, let fixesURL else { return }
+        let endTask = takeFixSaveTask()
+        guard fixesDirty, let fixesURL else { endTask?(); return }
         fixesDirty = false
         let snapshot = state.fixes
         let generation = self.generation
@@ -160,8 +199,20 @@ final class AutoTripStore {
             guard let data = try? Self.encoder().encode(snapshot) else { return }
             try? data.write(to: fixesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
-        if wait { ioQueue.sync(execute: write) } else { ioQueue.async(execute: write) }
+        if wait {
+            ioQueue.sync(execute: write)
+            endTask?()
+        } else {
+            // The background task ends only once the fixes are on disk
+            ioQueue.async {
+                write()
+                if let endTask { DispatchQueue.main.async(execute: endTask) }
+            }
+        }
     }
+
+    /// True while fixes are only in memory and the app is kept from being suspended (tests)
+    var holdsBackgroundTask: Bool { endFixSaveTask != nil }
 
     /// Tests: wait for writes already queued
     func waitForWrites() { ioQueue.sync {} }
@@ -170,16 +221,35 @@ final class AutoTripStore {
     // queue never races with that change
     private func isCurrent(_ g: Int) -> Bool { g == generation }
 
-    private func markFixesChanged() {
+    /// The fixes changed: written within `delay` (sooner if a write is already planned
+    /// sooner). Until then a background task keeps iOS from suspending the app.
+    private func markFixesChanged(within delay: TimeInterval) {
         guard fixesURL != nil else { return }
         fixesDirty = true
-        guard !fixSaveScheduled else { return }
-        fixSaveScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + fixSaveDelay) { [weak self] in
-            guard let self else { return }
-            self.fixSaveScheduled = false
+        if endFixSaveTask == nil {
+            endFixSaveTask = beginBackgroundTask { [weak self] in
+                // iOS is about to suspend the app: write what is only in memory now
+                self?.persistFixes(wait: true)
+            }
+        }
+        let due = Date().addingTimeInterval(delay)
+        if let planned = fixSaveDueAt, planned <= due { return }
+        fixSaveDueAt = due
+        fixSaveToken += 1
+        let token = fixSaveToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, token == self.fixSaveToken else { return }
             self.persistFixes(wait: false)
         }
+    }
+
+    /// Cancels the planned write and hands over the end of the background task
+    private func takeFixSaveTask() -> (() -> Void)? {
+        fixSaveDueAt = nil
+        fixSaveToken += 1
+        let end = endFixSaveTask
+        endFixSaveTask = nil
+        return end
     }
 
     private func saveMain() {

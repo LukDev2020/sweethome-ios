@@ -825,6 +825,132 @@ final class AutoTripStoreTests: XCTestCase {
         XCTAssertEqual(AutoTripStore(directory: dir).state, AutoTripState())
     }
 
+    // MARK: Background wake-ups (a fix must be on disk before iOS may suspend and end the app)
+
+    /// Counts background tasks; `expire()` plays iOS about to suspend the app
+    private final class FakeBackgroundTasks {
+        var begun = 0
+        var ended = 0
+        var expired: [() -> Void] = []
+        var open: Int { begun - ended }
+        func start(_ onExpire: @escaping () -> Void) -> () -> Void {
+            begun += 1
+            expired.append(onExpire)
+            var done = false
+            return { [weak self] in
+                guard !done else { return }
+                done = true
+                self?.ended += 1
+            }
+        }
+        func expire() { expired.forEach { $0() } }
+    }
+
+    /// Lets main-queue work already queued (ending a background task) run
+    private func drainMain() {
+        let e = expectation(description: "main drained")
+        DispatchQueue.main.async { e.fulfill() }
+        wait(for: [e], timeout: 5)
+    }
+
+    private func fileFixCount(_ dir: URL) -> Int {
+        AutoTripStore(directory: dir, beginBackgroundTask: { _ in {} }).state.fixes.count
+    }
+
+    /// Relaunched for a significant change (not in a vehicle): the fix is on disk once the
+    /// wake-up is done, with no write asked for by hand and no background task left open.
+    func testAFixFromABackgroundWakeIsOnDiskWhenTheWakeEnds() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = FakeBackgroundTasks()
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600, beginBackgroundTask: tasks.start)
+        var clock = t0
+        let engine = AutoTripEngine(activity: FakeActivitySource(), store: store, location: FakeLocationControl(),
+                                    server: FakeServer(), namer: nil, now: { clock })
+        engine.settings = AutoTripSettings(enabled: true, recordPlaces: true, shareWithGuardians: true)
+        engine.autoFlush = false
+        engine.start()
+        clock = at(600)
+
+        let here = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 43.65, longitude: -79.38), altitude: 0,
+                              horizontalAccuracy: 500, verticalAccuracy: -1, timestamp: Date())
+        engine.ingest(here)   // runs a wake-up (first fix in a while)
+        XCTAssertFalse(engine.isInVehicle)
+        XCTAssertFalse(store.fixesDirty, "written as the wake-up ends")
+        store.waitForWrites()
+        drainMain()
+        XCTAssertEqual(fileFixCount(dir), 1)
+        XCTAssertEqual(tasks.open, 0, "the background task ends once the fix is on disk")
+        XCTAssertGreaterThan(tasks.begun, 0, "the app was kept awake until then")
+    }
+
+    /// A second fix right after (no new wake-up): written within seconds, not 30 s,
+    /// and the app is kept from being suspended until it is
+    func testAFixOutsideAVehicleIsWrittenWithinSeconds() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = FakeBackgroundTasks()
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600, beginBackgroundTask: tasks.start)
+        store.appendFix(liveFix(1), urgent: true)
+        XCTAssertTrue(store.holdsBackgroundTask)
+        XCTAssertEqual(tasks.open, 1)
+        let written = expectation(description: "urgent write")
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutoTripStore.urgentFixSaveDelay + 0.5) {
+            store.waitForWrites()
+            DispatchQueue.main.async { written.fulfill() }
+        }
+        wait(for: [written], timeout: 10)
+        XCTAssertFalse(store.fixesDirty)
+        XCTAssertFalse(store.holdsBackgroundTask)
+        XCTAssertEqual(tasks.open, 0)
+        XCTAssertEqual(fileFixCount(dir), 1)
+    }
+
+    /// An urgent fix after a vehicle fix moves the planned write earlier
+    func testAnUrgentFixBringsThePlannedWriteForward() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = FakeBackgroundTasks()
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600, beginBackgroundTask: tasks.start)
+        store.appendFix(liveFix(2))
+        store.appendFix(liveFix(1), urgent: true)
+        XCTAssertEqual(tasks.begun, 1, "one background task for all fixes in memory")
+        let written = expectation(description: "write")
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutoTripStore.urgentFixSaveDelay + 0.5) {
+            store.waitForWrites()
+            DispatchQueue.main.async { written.fulfill() }
+        }
+        wait(for: [written], timeout: 10)
+        XCTAssertEqual(fileFixCount(dir), 2)
+        XCTAssertEqual(tasks.open, 0)
+    }
+
+    /// In a vehicle (writes every 30 s): if iOS is about to suspend the app first, the
+    /// fixes still in memory are written then
+    func testFixesAreWrittenWhenTheBackgroundTimeRunsOut() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = FakeBackgroundTasks()
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600, beginBackgroundTask: tasks.start)
+        for i in 0..<10 { store.appendFix(liveFix(Double(10 - i))) }
+        XCTAssertEqual(tasks.begun, 1)
+        tasks.expire()
+        XCTAssertFalse(store.fixesDirty)
+        XCTAssertEqual(tasks.open, 0)
+        XCTAssertEqual(fileFixCount(dir), 10)
+    }
+
+    func testClearEndsTheBackgroundTask() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tasks = FakeBackgroundTasks()
+        let store = AutoTripStore(directory: dir, fixSaveDelay: 3600, beginBackgroundTask: tasks.start)
+        store.appendFix(liveFix(1), urgent: true)
+        store.clear()
+        XCTAssertEqual(tasks.open, 0)
+        XCTAssertFalse(store.holdsBackgroundTask)
+    }
+
     func testTrimsOldAndOversizedData() {
         let store = AutoTripStore(directory: nil)
         let now = Date()

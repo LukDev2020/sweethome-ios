@@ -147,8 +147,11 @@ final class AutoTripEngine: ObservableObject {
     func ingest(_ fix: CLLocation) {
         guard isRunning, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 1500 else { return }
         if location?.isSharingPaused == true { return }
-        // In memory now, on disk within a few seconds (a fix a second in a vehicle)
-        store.appendFix(LocationFix(fix))
+        // In memory now. In a vehicle (a fix a second, the GPS keeps the app running) on
+        // disk within `fixSaveDelay`; otherwise within seconds: a fix outside a vehicle
+        // often comes with a short background wake-up, then iOS suspends the app and may
+        // end it, and the exit of a ride must not be lost with it
+        store.appendFix(LocationFix(fix), urgent: !isInVehicle)
         if isInVehicle, let until = exitGraceUntil, now() >= until { endVehicleMode() }
         // A fix is also a wake-up (significant change while suspended, vehicle GPS)
         let interval: TimeInterval = isInVehicle ? 60 : 120
@@ -204,6 +207,10 @@ final class AutoTripEngine: ObservableObject {
             guard let self else { return }
             self.process(samples, now: t)
             self.isProcessing = false
+            // Before any upload, and before iOS gets the wake-up back (it may suspend the
+            // app right after): the fixes go to disk (the store holds a background task
+            // until they are written)
+            self.store.persistFixes(wait: false)
             if self.wakeAgain {
                 self.wakeAgain = false
                 self.handleWake(.live, completion: completion)
