@@ -3493,6 +3493,7 @@
 "settings.diagnostics.cat.permission" = "權限";
 "settings.diagnostics.cat.gps" = "定位";
 "settings.diagnostics.cat.push" = "通知";
+"settings.diagnostics.cat.network" = "網路連線";
 
 /* Overseas edition in mainland China */
 "china.notice.title" = "你在中國大陸";

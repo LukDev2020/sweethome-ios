@@ -175,14 +175,14 @@ struct DropOffMapPreview: View {
     var body: some View {
         Map(initialPosition: camera, interactionModes: []) {
             if exit.precision != .precise {
-                MapCircle(center: exit.coordinate, radius: max(exit.accuracy, 40))
+                MapCircle(center: exit.coordinate.onMap, radius: max(exit.accuracy, 40))
                     .foregroundStyle(DropOffPin.tint.opacity(0.14))
                     .stroke(DropOffPin.tint.opacity(0.5), lineWidth: 1.5)
             }
             if showsHere, let here {
-                Annotation("", coordinate: here) { HereDot() }
+                Annotation("", coordinate: here.onMap) { HereDot() }
             }
-            Annotation("", coordinate: exit.coordinate, anchor: .bottom) {
+            Annotation("", coordinate: exit.coordinate.onMap, anchor: .bottom) {
                 DropOffPin(parked: exit.parked,
                            pulsing: Date().timeIntervalSince(exit.time) < AutoTripFormat.freshSeconds)
             }
@@ -197,7 +197,7 @@ struct DropOffMapPreview: View {
     private var camera: MapCameraPosition {
         if showsHere, let here {
             // Both in view, with room for the pin above its point
-            let a = MKMapPoint(exit.coordinate), b = MKMapPoint(here)
+            let a = MKMapPoint(exit.coordinate.onMap), b = MKMapPoint(here.onMap)
             var rect = MKMapRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
             let minSide = MKMapPointsPerMeterAtLatitude(exit.latitude) * 300
             rect = rect.insetBy(dx: -max(minSide - rect.width, 0) / 2, dy: -max(minSide - rect.height, 0) / 2)
@@ -210,7 +210,8 @@ struct DropOffMapPreview: View {
         }
         let span = exit.precision == .precise ? 450 : max(exit.accuracy * 4, 600)
         // Centre a little north of the exit, so the pin sits below the chip
-        let center = CLLocationCoordinate2D(latitude: exit.latitude + span * 0.22 / 111_000, longitude: exit.longitude)
+        let pin = exit.coordinate.onMap
+        let center = CLLocationCoordinate2D(latitude: pin.latitude + span * 0.22 / 111_000, longitude: pin.longitude)
         return .region(MKCoordinateRegion(center: center, latitudinalMeters: span, longitudinalMeters: span))
     }
 

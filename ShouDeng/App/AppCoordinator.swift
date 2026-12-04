@@ -2159,11 +2159,12 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// "Send this route to my family" during an SOS (POST /v1/sos/route).
-    func shareSOSRoute(name: String, coordinate: CLLocationCoordinate2D, mode: String) async -> Bool {
+    /// `mapCoordinate` is the MapKit result as-is (map space, see SOSRouteRequest).
+    func shareSOSRoute(name: String, mapCoordinate: CLLocationCoordinate2D, mode: String) async -> Bool {
         if isDemo { return true }   // the sample family: nothing leaves the phone
         do {
             let _: SuccessResponse = try await apiClient.post("/v1/sos/route", body: SOSRouteRequest(
-                name: name, latitude: coordinate.latitude, longitude: coordinate.longitude, mode: mode))
+                name: name, mapCoordinate: mapCoordinate, mode: mode))
             return true
         } catch {
             #if DEBUG

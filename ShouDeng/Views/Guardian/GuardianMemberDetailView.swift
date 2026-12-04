@@ -194,7 +194,8 @@ struct GuardianMemberDetailView: View {
     @ViewBuilder
     private func mapPane(_ person: ProtectedPerson) -> some View {
         if let loc = person.lastKnownLocation {
-            let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude)
+            // Their WGS-84 fix where Apple Maps draws it (GCJ-02 in mainland China)
+            let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude).onMap
             Map(initialPosition: .region(MKCoordinateRegion(
                 center: coord,
                 span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
@@ -324,7 +325,8 @@ struct GuardianMemberDetailView: View {
     private func locationMapSection(_ person: ProtectedPerson) -> some View {
         Group {
             if let loc = person.lastKnownLocation {
-                let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude)
+                // Their WGS-84 fix where Apple Maps draws it (GCJ-02 in mainland China)
+                let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude).onMap
                 Map(initialPosition: .region(MKCoordinateRegion(
                     center: coord,
                     span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
@@ -354,7 +356,9 @@ struct GuardianMemberDetailView: View {
                             .padding(6)
                     }
                 }
-                OpenInAppleMapsButton(coordinate: coord, name: person.user.displayName)
+                // WGS-84 like every other Apple Maps hand-off (unverified in mainland China: field test)
+                OpenInAppleMapsButton(coordinate: CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude),
+                                      name: person.user.displayName)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)

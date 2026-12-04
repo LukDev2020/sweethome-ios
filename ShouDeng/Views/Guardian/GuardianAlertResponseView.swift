@@ -256,6 +256,8 @@ struct GuardianAlertResponseView: View {
                             .stroke(alert.opacity(0.7), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                     }
                     if let route = sos?.route {
+                        // Already in map space (GCJ-02 in mainland China, see SOSRouteRequest):
+                        // draw as-is, never `.onMap`. The person's dot and trail are WGS-84.
                         Marker(route.name, systemImage: routeIcon(route.mode),
                                coordinate: CLLocationCoordinate2D(latitude: route.latitude, longitude: route.longitude))
                             .tint(safe)

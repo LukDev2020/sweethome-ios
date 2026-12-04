@@ -357,6 +357,23 @@ How the app picks a route, for support questions:
 - The choice is stored (`api.relayPreferredUntil` in UserDefaults) and survives restarts for 24 h.
   It is renewed while the primary stays unreachable.
 
+**Seeing which route was used (field tests, support).** Every route decision is written to the
+on-device diagnostic log, category **Connection** (`network`): Settings → About → Diagnostics,
+filter "Connection", then "Send to support". Only route names (`primary` / `relay`), error
+domain + code and the API path are recorded: no host, position or body.
+
+| Event | When | Fields |
+|---|---|---|
+| `routes` | app start | `relay` on/off, `current` primary/relay |
+| `reached` | first answer from a route since launch | `route`, `status`, `sinceLaunchMs` (time to reach the server on this network) |
+| `transportFailed` | a request did not get through (not logged for cancellations or HTTP errors) | `route`, `failure` (offline / neverSent / ambiguous), `error` (e.g. `NSURLErrorDomain -1004`), `path` |
+| `failover` / `failoverFailed` | the same request was resent on the other route | `from`, `to`, `path`, `status` or `error` |
+| `routeCheck` | background GET /health on both routes | `trigger` (afterFailure / hourly), `primary` ok/failed, `relay` ok/failed |
+| `switchedRoute` | the preferred route changed (not logged when the 24 h is only renewed) | `to`, `reason` (primaryFailed / relayFailed / routeCheck), `stickyHours` |
+| `sosHedged` / `sosDelivered` | SOS sent on the second route after 2.5 s / which route delivered it | `from`, `to` / `route`, `hedged` |
+
+Explore Mode writes none of these (its sample server says nothing about the network).
+
 ## 8. What you must do: checklist
 
 1. Rent a HK server (§1), harden it, and note its egress IP.
@@ -369,6 +386,8 @@ How the app picks a route, for support questions:
 7. Test from a mainland network: Sign in with Apple, a check-in, an SOS (in a Beta build with
    simulated SOS, or with a guardian who knows it's a test). Also try a phone sign-in with +86 to
    see the hint.
+   Afterwards send the Diagnostics log (filter "Connection", §7) to see which route each request
+   took and how long the first answer took on each network.
 
 ## 9. Known limits
 
@@ -386,14 +405,35 @@ How the app picks a route, for support questions:
 - **Still blocked on mainland networks, even with the relay:**
   - *Phone sign-in*: Firebase phone auth (`identitytoolkit.googleapis.com`). The login screen
     points to Apple / Alipay instead.
-  - *Push notifications*: the app cannot get an FCM token (`fcmregistrations.googleapis.com`). The
-    separate "push straight to APNs" task fixes this. Until then, guardians in China see alerts
-    only when they open the app.
+  - *Push notifications* are **not** blocked any more: the backend sends straight to APNs
+    (`services/push.ts`, `services/apns.ts`; no FCM), and `api.push.apple.com` is reachable from
+    the mainland. The device token still reaches the server through the API, so a phone on a
+    mainland network needs the relay (or another route) once to register for push.
   - *Photos, voice notes, evidence files*: these are served from `storage.googleapis.com` signed
     URLs.
   - *Crash reports and analytics* (Firebase) from mainland devices are lost.
   - *Twilio SMS and calls to +86 numbers* are delivered unreliably (carrier filtering), separate
-    from the relay.
+    from the relay. Twilio's China rules also forbid URLs in SMS, and our SOS SMS bodies contain
+    one (`services/sms.ts`).
+  - *Web pages on `omni-webb.web.app`* (invite links, start page, hosted privacy/terms): Firebase
+    Hosting (`*.web.app`) is commonly blocked, and the relay forwards only the API. The in-app
+    privacy policy and terms are bundled, so they still open.
+- **Maps are offset in mainland China (GCJ-02).** CoreLocation and the backend use WGS-84; Apple
+  Maps in mainland China draws in GCJ-02, about 100-700 m apart (≈480 m at the Bund). The app
+  converts at the display layer (`Core/Geo/ChinaCoordinates.swift`: WGS-84 → GCJ-02 only for
+  points inside mainland China, not Hong Kong, Macau or Taiwan; MapKit results go back to WGS-84
+  before distances are measured). One exception: the SOS shared destination (`POST /v1/sos/route`)
+  is sent and stored in map space (GCJ-02 in mainland China), unconverted, because guardian apps
+  already shipped (1.0 build 69 included) draw it as-is; readers must not convert it again.
+  Converted so far: the home map
+  card and full-screen map (pins, trails, recentre, search region, route start, result
+  distances), the SOS map (me, trail, nearby search and distances, route start),
+  Live Track, the drop-off map preview and the guardian's member detail map. Not yet: trip detail,
+  the guardian SOS alert map, the rider maps, the globe, the trip PDF map snapshot and automatic
+  place names (`AutoTripEngine`). Stored data and the diagnostic log stay WGS-84. The launch
+  argument `-geo.gcj02Display NO` turns the correction off to compare in the field.
+  `maps.apple.com/?ll=` links and "Open in Apple Maps" still hand over WGS-84: check in the field
+  whether Apple Maps shifts them.
 - **SOS may cross Hong Kong outside China too.** If Google does not answer within 2.5 s (for
   example a cold start), the SOS also goes out through the relay. The server keeps only one, but
   that copy did pass through Hong Kong.
@@ -411,7 +451,6 @@ How the app picks a route, for support questions:
 - **A `files.<domain>` relay for Cloud Storage**: proxy to `storage.googleapis.com` with
   `Host: storage.googleapis.com` (V4 signed URLs sign that host, so signatures still verify), and
   have the app rewrite signed-URL hosts while on the relay.
-- **Push straight to APNs** (separate task).
 - **A second relay** (another provider or region) and an IP-rotation runbook.
 - **Real China deployment**: a Chinese company, an ICP filing, PIPL (personal information
   protection assessment, data localisation), and mainland hosting such as Alibaba Cloud

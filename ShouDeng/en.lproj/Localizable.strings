@@ -3493,6 +3493,7 @@
 "settings.diagnostics.cat.permission" = "Permissions";
 "settings.diagnostics.cat.gps" = "Location";
 "settings.diagnostics.cat.push" = "Notifications";
+"settings.diagnostics.cat.network" = "Connection";
 
 /* Overseas edition in mainland China */
 "china.notice.title" = "You're in mainland China";
