@@ -3484,3 +3484,4 @@
 "settings.diagnostics.cat.permission" = "Autorisations";
 "settings.diagnostics.cat.gps" = "Position";
 "settings.diagnostics.cat.push" = "Notifications";
+"settings.diagnostics.cat.network" = "Connexion";

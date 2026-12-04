@@ -40,12 +40,14 @@ final class RelayFailoverTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeClient(relayURL: String? = "https://relay.test", hedge: TimeInterval = 2.5) -> APIClient {
+    private func makeClient(relayURL: String? = "https://relay.test", hedge: TimeInterval = 2.5,
+                            log: RouteLogRecorder? = nil) -> APIClient {
         let c = APIClient(
             config: .init(baseURL: primary, maxRetries: 1, sosTimeoutInterval: 4, relayBaseURL: relayURL, sosHedgeDelay: hedge),
             offlineQueue: queue,
             sessionConfiguration: StubURLProtocol.session(),
-            defaults: defaults
+            defaults: defaults,
+            routeLog: (log ?? RouteLogRecorder()).sink
         )
         c.currentOwnerId = { "mom" }
         return c
@@ -360,4 +362,160 @@ final class RelayFailoverTests: XCTestCase {
         XCTAssertEqual(hosts("/v1/checkin"), ["primary.test", "relay.test"], "queued items are delivered at least once anyway")
         XCTAssertTrue(queue.peekAll().isEmpty)
     }
+
+    // MARK: - Diagnostic log (network category)
+
+    func testRouteConfigurationIsLoggedAtLaunch() {
+        let log = RouteLogRecorder()
+        _ = makeClient(log: log)
+        XCTAssertEqual(log.events.first?.0, "routes")
+        XCTAssertEqual(log.events.first?.1, ["relay": "on", "current": "primary"])
+
+        let noRelay = RouteLogRecorder()
+        _ = makeClient(relayURL: "", log: noRelay)
+        XCTAssertEqual(noRelay.events.first?.1["relay"], "off")
+    }
+
+    func testFailoverIsLoggedWithRoutesNotHosts() async throws {
+        let log = RouteLogRecorder()
+        client = makeClient(log: log)
+        blocked = ["primary.test": .cannotConnectToHost]
+        let _: OK = try await client.get("/v1/user/me?limit=5")
+
+        let failed = try XCTUnwrap(log.first("transportFailed"))
+        XCTAssertEqual(failed["route"], "primary")
+        XCTAssertEqual(failed["failure"], "neverSent")
+        XCTAssertEqual(failed["error"], "NSURLErrorDomain \(URLError.Code.cannotConnectToHost.rawValue)")
+        XCTAssertEqual(failed["path"], "/v1/user/me", "relative to the base, no query")
+
+        XCTAssertEqual(log.first("failover"), ["from": "primary", "to": "relay", "path": "/v1/user/me", "status": "200"])
+        XCTAssertEqual(log.first("switchedRoute")?["to"], "relay")
+        XCTAssertEqual(log.first("switchedRoute")?["reason"], "primaryFailed")
+        XCTAssertEqual(log.first("reached")?["route"], "relay")
+
+        // Nothing that names a server
+        for (_, fields) in log.events {
+            for value in fields.values {
+                XCTAssertFalse(value.contains("primary.test") || value.contains("relay.test"), value)
+            }
+        }
+    }
+
+    func testFirstAnswerPerRouteIsLoggedOnce() async throws {
+        let log = RouteLogRecorder()
+        client = makeClient(log: log)
+        let _: OK = try await client.get("/v1/user/me")
+        let _: OK = try await client.get("/v1/timeline")
+        XCTAssertEqual(log.count("reached"), 1)
+        let reached = try XCTUnwrap(log.first("reached"))
+        XCTAssertEqual(reached["route"], "primary")
+        XCTAssertEqual(reached["status"], "200")
+        XCTAssertNotNil(Int(reached["sinceLaunchMs"] ?? ""))
+        XCTAssertEqual(log.count("transportFailed"), 0, "successes write nothing else")
+    }
+
+    func testFailedFailoverIsLogged() async {
+        let log = RouteLogRecorder()
+        client = makeClient(log: log)
+        blocked = ["primary.test": .cannotConnectToHost, "relay.test": .secureConnectionFailed]
+        do {
+            let _: OK = try await client.get("/v1/user/me")
+            XCTFail("both down")
+        } catch {}
+        let failed = log.first("failoverFailed")
+        XCTAssertEqual(failed?["to"], "relay")
+        XCTAssertEqual(failed?["error"], "NSURLErrorDomain \(URLError.Code.secureConnectionFailed.rawValue)")
+        XCTAssertNil(log.first("switchedRoute"))
+    }
+
+    func testRouteCheckAfterAFailureIsLogged() async {
+        let log = RouteLogRecorder()
+        client = makeClient(log: log)
+        blocked = ["primary.test": .timedOut]
+        do {
+            let _: OK = try await client.post("/v1/auth/refresh", body: Body())
+            XCTFail("timed out")
+        } catch {}
+        XCTAssertEqual(log.first("transportFailed")?["failure"], "ambiguous")
+        XCTAssertNil(log.first("failover"), "a POST that may have arrived is not resent")
+        await waitUntil { log.first("switchedRoute") != nil }
+        XCTAssertEqual(log.first("routeCheck"), ["trigger": "afterFailure", "primary": "failed", "relay": "ok"])
+        XCTAssertEqual(log.first("switchedRoute")?["reason"], "routeCheck")
+    }
+
+    func testHourlyRecheckAndSwitchBackAreLogged() async throws {
+        let log = RouteLogRecorder()
+        client = makeClient(log: log)
+        blocked = ["primary.test": .cannotConnectToHost]
+        let _: OK = try await client.get("/v1/user/me")
+        XCTAssertEqual(log.first("switchedRoute")?["to"], "relay")
+
+        blocked = [:]
+        let _: OK = try await client.get("/v1/timeline")
+        await waitUntil { log.count("switchedRoute") >= 2 }
+        XCTAssertEqual(log.first("routeCheck"), ["trigger": "hourly", "primary": "ok", "relay": "ok"])
+        XCTAssertEqual(log.all("switchedRoute").last, ["to": "primary", "reason": "routeCheck"])
+    }
+
+    func testSOSRouteIsLogged() async {
+        let log = RouteLogRecorder()
+        client = makeClient(hedge: 0.3, log: log)
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 3 : 0 }
+        let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
+        XCTAssertEqual(response?.sosEventId, "srv-1")
+        XCTAssertEqual(log.first("sosHedged"), ["from": "primary", "to": "relay"])
+        XCTAssertEqual(log.first("sosDelivered"), ["route": "relay", "hedged": "yes"])
+    }
+
+    func testStickyRelayRenewalIsNotLoggedAsASwitch() {
+        let log = RouteLogRecorder()
+        let r = BaseURLFailover(primary: primary, relay: relay, defaults: defaults, log: log.sink)
+        r.failedInTransit(on: primary, thenAnswered: relay)
+        r.recordCheck(primaryAnswered: false, relayAnswered: true)
+        XCTAssertEqual(log.count("switchedRoute"), 1)
+        XCTAssertEqual(log.first("switchedRoute")?["stickyHours"], "24")
+        r.recordCheck(primaryAnswered: true, relayAnswered: true)
+        XCTAssertEqual(log.count("switchedRoute"), 2)
+        r.recordCheck(primaryAnswered: true, relayAnswered: false)
+        XCTAssertEqual(log.count("switchedRoute"), 2, "already on the primary")
+    }
+
+    func testCancelledRequestsAreNotLoggedAsNetworkFailures() {
+        let log = RouteLogRecorder()
+        let r = BaseURLFailover(primary: primary, relay: relay, defaults: defaults, log: log.sink)
+        r.noteTransportFailure(primary, error: URLError(.cancelled), path: "/v1/x")
+        r.noteTransportFailure(primary, error: APIError.serverError(500), path: "/v1/x")
+        XCTAssertTrue(log.events.isEmpty)
+        r.noteTransportFailure(primary, error: URLError(.notConnectedToInternet), path: "/v1/x")
+        XCTAssertEqual(log.first("transportFailed")?["failure"], "offline")
+    }
+
+    func testRouteEventsReachTheDiagnosticLogRedacted() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("route-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diag = DiagnosticLog(directory: dir, mirror: false)
+        let r = BaseURLFailover(primary: primary, relay: relay, defaults: defaults,
+                                log: { diag.log(.network, $0, $1) })
+        r.logConfiguration()
+        r.noteTransportFailure(primary, error: URLError(.cannotFindHost), path: "/v1/location/report")
+        diag.waitForWrites()
+        let entries = diag.entries()
+        XCTAssertEqual(entries.map(\.category), [.network, .network])
+        XCTAssertEqual(entries.first?.event, "transportFailed")
+        XCTAssertEqual(entries.first?.fields["path"], "/v1/location/report")
+        XCTAssertTrue(DiagnosticCategory.allCases.contains(.network))
+    }
+}
+
+/// Collects route events (the APIClient / BaseURLFailover `log` sink) for assertions.
+final class RouteLogRecorder {
+    private let lock = NSLock()
+    private var _events: [(String, [String: String])] = []
+
+    var events: [(String, [String: String])] { lock.withLock { _events } }
+    var sink: BaseURLFailover.Log { { [self] event, fields in lock.withLock { _events.append((event, fields)) } } }
+
+    func all(_ event: String) -> [[String: String]] { events.filter { $0.0 == event }.map(\.1) }
+    func first(_ event: String) -> [String: String]? { all(event).first }
+    func count(_ event: String) -> Int { all(event).count }
 }

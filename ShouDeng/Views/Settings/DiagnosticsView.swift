@@ -138,6 +138,7 @@ struct DiagnosticsView: View {
         case .push: return ("bell.fill", SettingsTint.pro)
         case .auth: return ("person.crop.circle.fill", SettingsTint.gray)
         case .app: return ("app.badge", SettingsTint.gray)
+        case .network: return ("network", SettingsTint.blue)
         }
     }
 }

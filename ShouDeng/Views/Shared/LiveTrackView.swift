@@ -100,20 +100,20 @@ struct LiveTrackView: View {
     private var map: some View {
         Map(position: $position) {
             ForEach(Array(TrackRun.runs(points).enumerated()), id: \.offset) { _, run in
-                MapPolyline(coordinates: run.coordinates)
+                MapPolyline(coordinates: run.coordinates.onMap)
                     .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: run.coordinates)
+                MapPolyline(coordinates: run.coordinates.onMap)
                     .stroke(Color(uiColor: run.band.uiColor),
                             style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
             if let first = points.first {
-                Annotation(lang.localized("trip.detail.start"), coordinate: first.coordinate) {
+                Annotation(lang.localized("trip.detail.start"), coordinate: first.coordinate.onMap) {
                     Circle().fill(green).frame(width: 14, height: 14)
                         .overlay(Circle().stroke(.white, lineWidth: 2.5))
                 }
             }
             if let last = points.last, points.count > 1 {
-                Annotation("", coordinate: last.coordinate) {
+                Annotation("", coordinate: last.coordinate.onMap) {
                     if recorder.isRecording {
                         HeadingArrow(bearing: heading)
                     } else {
@@ -152,7 +152,7 @@ struct LiveTrackView: View {
 
     private func follow(animated: Bool) {
         guard following, let last = points.last else { return }
-        let camera = MapCamera(centerCoordinate: last.coordinate, distance: Self.followDistance,
+        let camera = MapCamera(centerCoordinate: last.coordinate.onMap, distance: Self.followDistance,
                                heading: 0, pitch: Self.followPitch)
         if animated {
             withAnimation(.easeInOut(duration: 0.8)) { position = .camera(camera) }
@@ -169,7 +169,8 @@ struct LiveTrackView: View {
 
     private func fitRoute(animated: Bool) {
         guard points.count > 1 else { return }
-        let region = TripReportPDF.region(for: points)
+        var region = TripReportPDF.region(for: points)
+        region.center = region.center.onMap
         if animated {
             withAnimation(.easeInOut(duration: 0.8)) { position = .region(region) }
         } else {

@@ -13,6 +13,11 @@ import Foundation
 //   and used again as soon as it answers.
 // - Being offline is not a reason to switch: the preference only changes when the
 //   other base actually answered.
+// - Every route decision goes to the diagnostic log (category `network`): the routes
+//   at launch, the first answer from each, transport failures, failovers, route
+//   checks and switches. Only route names, error codes and API paths: never a host
+//   the person typed, a position or a body. That is what a field test in mainland
+//   China reads afterwards (Settings → About → Diagnostics → Send to support).
 
 final class BaseURLFailover {
 
@@ -51,20 +56,31 @@ final class BaseURLFailover {
     static let eventCheckInterval: TimeInterval = 60
     static let defaultsKey = "api.relayPreferredUntil"
 
+    /// Where route events go: the diagnostic log, or a test's recorder.
+    typealias Log = (_ event: String, _ fields: [String: String]) -> Void
+    static let diagnosticLog: Log = { event, fields in Diag.log(.network, event, fields) }
+
     let primary: String
     /// nil = no relay configured.
     let relay: String?
     private let defaults: UserDefaults
     private let now: () -> Date
+    private let log: Log
     private let lock = NSLock()
     private var lastCheck: Date?
+    /// Routes that have answered since launch (logged once each)
+    private var reached: Set<String> = []
+    private let started: Date
 
-    init(primary: String, relay: String?, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+    init(primary: String, relay: String?, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
+         log: @escaping Log = BaseURLFailover.diagnosticLog) {
         self.primary = Self.trimmed(primary)
         let r = relay.map(Self.trimmed)
         self.relay = (r?.isEmpty ?? true) || r == self.primary ? nil : r
         self.defaults = defaults
         self.now = now
+        self.log = log
+        self.started = now()
     }
 
     private static func trimmed(_ s: String) -> String {
@@ -105,6 +121,14 @@ final class BaseURLFailover {
             .first { s.hasPrefix($0) }
     }
 
+    /// "/v1/user/me": the part after our base, without the query (which can hold ids).
+    func apiPath(of url: URL?) -> String {
+        guard let url else { return "" }
+        let s = url.absoluteString
+        let rest = base(of: url).map { String(s.dropFirst($0.count)) } ?? url.path
+        return DiagnosticLog.pathOnly(rest)
+    }
+
     /// The same request sent to `target` instead of the base it was built for.
     func rebased(_ request: URLRequest, to target: String) -> URLRequest? {
         guard let from = base(of: request.url), from != target,
@@ -115,34 +139,88 @@ final class BaseURLFailover {
         return copy
     }
 
+    /// "primary" / "relay" for the log; never the host itself.
+    func routeName(_ base: String?) -> String {
+        if base == primary { return "primary" }
+        if let relay, base == relay { return "relay" }
+        return "unknown"
+    }
+
     // MARK: - Learning
 
     /// A request failed in transit on `base` and `other` answered (any HTTP status).
     func failedInTransit(on base: String, thenAnswered other: String) {
         if other == relay, base == primary {
-            preferRelay()
+            preferRelay(reason: "primaryFailed")
         } else if other == primary {
-            preferPrimary()
+            preferPrimary(reason: "relayFailed")
         }
     }
 
-    /// Result of a route check (GET /health on each base).
-    func recordCheck(primaryAnswered: Bool, relayAnswered: Bool) {
+    /// Result of a route check (GET /health on each base). `trigger`: why it ran.
+    func recordCheck(primaryAnswered: Bool, relayAnswered: Bool, trigger: String = "check") {
+        log("routeCheck", ["trigger": trigger,
+                           "primary": primaryAnswered ? "ok" : "failed",
+                           "relay": relayAnswered ? "ok" : "failed"])
         if primaryAnswered {
-            preferPrimary()
+            preferPrimary(reason: "routeCheck")
         } else if relayAnswered {
-            preferRelay()
+            preferRelay(reason: "routeCheck")
         }
     }
 
-    private func preferRelay() {
+    private func preferRelay(reason: String) {
         guard relay != nil else { return }
+        let was = isUsingRelay
         lock.withLock { defaults.set(now().addingTimeInterval(Self.relayStickyInterval), forKey: Self.defaultsKey) }
+        if !was {
+            log("switchedRoute", ["to": "relay", "reason": reason,
+                                  "stickyHours": String(Int(Self.relayStickyInterval / 3600))])
+        }
     }
 
-    private func preferPrimary() {
+    private func preferPrimary(reason: String) {
+        let was = isUsingRelay
         lock.withLock { defaults.removeObject(forKey: Self.defaultsKey) }
+        if was { log("switchedRoute", ["to": "primary", "reason": reason]) }
     }
+
+    // MARK: - Diagnostics
+
+    /// At launch: is a relay configured, and which route goes first.
+    func logConfiguration() {
+        log("routes", ["relay": relay == nil ? "off" : "on", "current": routeName(current)])
+    }
+
+    /// The first answer (any HTTP status) from a route since launch, with the time
+    /// since launch: how long it took to reach the server on this network.
+    func noteAnswered(_ base: String?, status: Int?) {
+        guard let base else { return }
+        let first = lock.withLock { reached.insert(base).inserted }
+        guard first else { return }
+        let ms = Int(max(0, now().timeIntervalSince(started)) * 1000)
+        log("reached", ["route": routeName(base), "status": status.map(String.init) ?? "-",
+                        "sinceLaunchMs": String(ms)])
+    }
+
+    /// A request did not get through on `base`.
+    func noteTransportFailure(_ base: String?, error: Error, path: String) {
+        let failure = Self.classify(error)
+        guard failure != .other else { return } // cancelled, or not the network
+        log("transportFailed", ["route": routeName(base), "failure": "\(failure)",
+                                "error": DiagnosticLog.describe(error), "path": DiagnosticLog.pathOnly(path)])
+    }
+
+    /// The same request was sent again on the other route.
+    func noteFailover(from: String, to: String, path: String, status: Int?, error: Error?) {
+        var fields = ["from": routeName(from), "to": routeName(to), "path": DiagnosticLog.pathOnly(path)]
+        if let status { fields["status"] = String(status) }
+        if let error { fields["error"] = DiagnosticLog.describe(error) }
+        log(error == nil ? "failover" : "failoverFailed", fields)
+    }
+
+    /// Any other route event (SOS on both routes).
+    func note(_ event: String, _ fields: [String: String]) { log(event, fields) }
 
     /// Claims the next route check. `afterFailure`: a request just failed in transit
     /// (checked at most once a minute); otherwise the hourly re-check of the primary

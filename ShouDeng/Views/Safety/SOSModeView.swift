@@ -630,7 +630,7 @@ struct SOSMapPanel: View {
     private var map: some View {
         Map(position: $position) {
             if showsTrail, coordinator.sosLocalTrail.count > 1 {
-                MapPolyline(coordinates: coordinator.sosLocalTrail)
+                MapPolyline(coordinates: coordinator.sosLocalTrail.onMap)
                     .stroke(alert, style: StrokeStyle(lineWidth: 3, dash: [4, 4]))
             }
             if let route {
@@ -641,7 +641,7 @@ struct SOSMapPanel: View {
                     .tint(p == selected ? .black : blue)
             }
             if let me {
-                Annotation(lang.localized("protected.home.me"), coordinate: me) {
+                Annotation(lang.localized("protected.home.me"), coordinate: me.onMap) {
                     ZStack {
                         Circle().fill(alert.opacity(0.25)).frame(width: 34, height: 34)
                         Circle().fill(alert).frame(width: 16, height: 16)
@@ -704,12 +704,12 @@ struct SOSMapPanel: View {
     private func recenter() {
         guard let me else { return }
         if camera == .showAll, !places.isEmpty || route != nil {
-            var rect = MKMapRect(origin: MKMapPoint(me), size: MKMapSize(width: 1, height: 1))
+            var rect = MKMapRect(origin: MKMapPoint(me.onMap), size: MKMapSize(width: 1, height: 1))
             for p in places { rect = rect.union(MKMapRect(origin: MKMapPoint(p.coordinate), size: MKMapSize(width: 1, height: 1))) }
             if let route { rect = rect.union(route.polyline.boundingMapRect) }
             withAnimation { position = .rect(rect.insetBy(dx: -rect.width * 0.25 - 300, dy: -rect.height * 0.25 - 300)) }
         } else {
-            withAnimation { position = .region(MKCoordinateRegion(center: me, latitudinalMeters: 900, longitudinalMeters: 900)) }
+            withAnimation { position = .region(MKCoordinateRegion(center: me.onMap, latitudinalMeters: 900, longitudinalMeters: 900)) }
         }
     }
 
@@ -763,7 +763,7 @@ struct SOSMapPanel: View {
         guard let me else { places = []; return }
         searching = true
         Task {
-            let region = MKCoordinateRegion(center: me, latitudinalMeters: 5000, longitudinalMeters: 5000)
+            let region = MKCoordinateRegion(center: me.onMap, latitudinalMeters: 5000, longitudinalMeters: 5000)
             var items: [MKMapItem] = []
             if c.poi.isEmpty {
                 let request = MKLocalSearch.Request()
@@ -771,7 +771,7 @@ struct SOSMapPanel: View {
                 request.region = region
                 items = (try? await MKLocalSearch(request: request).start())?.mapItems ?? []
             } else {
-                let request = MKLocalPointsOfInterestRequest(center: me, radius: 3000)
+                let request = MKLocalPointsOfInterestRequest(center: me.onMap, radius: 3000)
                 request.pointOfInterestFilter = MKPointOfInterestFilter(including: c.poi)
                 items = (try? await MKLocalSearch(request: request).start())?.mapItems ?? []
                 // Category lookup can come back empty (mainland China map data); search by name
@@ -784,8 +784,9 @@ struct SOSMapPanel: View {
             }
             let here = CLLocation(latitude: me.latitude, longitude: me.longitude)
             let found = items.map { item in
-                Place(item: item, distance: here.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude,
-                                                                           longitude: item.placemark.coordinate.longitude)))
+                // MapKit answers in map space (GCJ-02 in mainland China); `me` is WGS-84
+                let at = item.placemark.coordinate.fromMap
+                return Place(item: item, distance: here.distance(from: CLLocation(latitude: at.latitude, longitude: at.longitude)))
             }
             // The region is only a hint to search; keep what is actually near
             .filter { $0.distance <= 15_000 }
@@ -810,7 +811,7 @@ struct SOSMapPanel: View {
     private func calculateRoute() {
         guard let p = selected, let me else { return }
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: me))
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: me.onMap))
         request.destination = p.item
         request.transportType = walking ? .walking : .automobile
         Task {
@@ -854,7 +855,8 @@ struct SOSMapPanel: View {
             HStack(spacing: 8) {
                 Button {
                     Task {
-                        let ok = await coordinator.shareSOSRoute(name: p.name, coordinate: p.coordinate,
+                        // The server keeps WGS-84, like every other position
+                        let ok = await coordinator.shareSOSRoute(name: p.name, coordinate: p.coordinate.fromMap,
                                                                  mode: walking ? "walking" : "driving")
                         routeShared = ok
                     }

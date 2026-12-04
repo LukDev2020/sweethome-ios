@@ -21,6 +21,8 @@ import FirebaseCrashlytics
 
 enum DiagnosticCategory: String, Codable, CaseIterable {
     case app, auth, sos, upload, permission, gps, push
+    /// Which server route answered: primary or the Hong Kong relay (BaseURLFailover)
+    case network
 }
 
 struct DiagnosticEntry: Codable, Equatable {

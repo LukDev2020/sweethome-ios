@@ -3484,3 +3484,4 @@
 "settings.diagnostics.cat.permission" = "権限";
 "settings.diagnostics.cat.gps" = "位置情報";
 "settings.diagnostics.cat.push" = "通知";
+"settings.diagnostics.cat.network" = "通信";

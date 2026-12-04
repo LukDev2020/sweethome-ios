@@ -44,7 +44,7 @@ struct LocationCardView: View {
             ?? CLLocationCoordinate2D(latitude: 39.9, longitude: 116.4)
         let span = pins.count > 1 ? Self.spanForPins(pins) : 0.05
         _position = State(initialValue: .region(MKCoordinateRegion(
-            center: center,
+            center: center.onMap,
             span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
         )))
     }
@@ -282,7 +282,7 @@ struct LocationCardView: View {
                 isFollowing = false
                 withAnimation(.easeInOut(duration: 0.5)) {
                     position = .region(MKCoordinateRegion(
-                        center: pin.coordinate,
+                        center: pin.coordinate.onMap,
                         span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
                     ))
                 }
@@ -296,7 +296,7 @@ struct LocationCardView: View {
                 let span = currentPins.count > 1 ? Self.spanForPins(currentPins) : 0.02
                 withAnimation(.easeInOut(duration: 0.5)) {
                     position = .region(MKCoordinateRegion(
-                        center: center,
+                        center: center.onMap,
                         span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
                     ))
                 }
@@ -310,7 +310,7 @@ struct LocationCardView: View {
         let style: MapStyle = .standard(pointsOfInterest: .excludingAll)
         return Map(position: $position, interactionModes: [.pan, .zoom]) {
             ForEach(currentPins) { pin in
-                Annotation(pin.name, coordinate: pin.coordinate) {
+                Annotation(pin.name, coordinate: pin.coordinate.onMap) {
                     pinView(pin, isFocused: pin.id == focusedPinId)
                         .onTapGesture {
                             withAnimation(.easeInOut(duration: 0.3)) {
@@ -336,7 +336,7 @@ struct LocationCardView: View {
                   let coord = locationService.currentLocation else { return }
             withAnimation(.easeInOut(duration: 0.5)) {
                 position = .region(MKCoordinateRegion(
-                    center: coord,
+                    center: coord.onMap,
                     span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
                 ))
             }
@@ -352,7 +352,7 @@ struct LocationCardView: View {
         let span = currentPins.count > 1 ? Self.spanForPins(currentPins) : 0.02
         withAnimation(.easeInOut(duration: 0.5)) {
             position = .region(MKCoordinateRegion(
-                center: center,
+                center: center.onMap,
                 span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
             ))
             mapDragged = false
@@ -631,7 +631,7 @@ struct FullScreenMapView: View {
             ?? CLLocationCoordinate2D(latitude: 39.9, longitude: 116.4)
         let span = pins.count > 1 ? LocationCardView.spanForPins(pins) : 0.05
         _position = State(initialValue: .region(MKCoordinateRegion(
-            center: center,
+            center: center.onMap,
             span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
         )))
     }
@@ -662,13 +662,13 @@ struct FullScreenMapView: View {
             Map(position: $position, interactionModes: [.pan, .zoom, .rotate, .pitch], selection: $selectedResultIndex) {
                 // Pins
                 ForEach(currentPins) { pin in
-                    Annotation(pin.name, coordinate: pin.coordinate) {
+                    Annotation(pin.name, coordinate: pin.coordinate.onMap) {
                         fullPinView(pin)
                             .onTapGesture {
                                 withAnimation(.easeInOut(duration: 0.3)) {
                                     selectedPin = selectedPin?.id == pin.id ? nil : pin
                                     position = .region(MKCoordinateRegion(
-                                        center: pin.coordinate,
+                                        center: pin.coordinate.onMap,
                                         span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
                                     ))
                                     isFollowing = false
@@ -682,7 +682,7 @@ struct FullScreenMapView: View {
                 // Trail polylines
                 ForEach(currentPins) { pin in
                     if let trail = trailCoordinates[pin.id], trail.count > 1 {
-                        MapPolyline(coordinates: trail)
+                        MapPolyline(coordinates: trail.onMap)
                             .stroke(pin.color.opacity(0.6), lineWidth: 3)
                     }
                 }
@@ -725,7 +725,7 @@ struct FullScreenMapView: View {
                       let coord = locationService.currentLocation else { return }
                 withAnimation(.easeInOut(duration: 0.5)) {
                     position = .region(MKCoordinateRegion(
-                        center: coord,
+                        center: coord.onMap,
                         span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
                     ))
                 }
@@ -833,7 +833,7 @@ struct FullScreenMapView: View {
                                 withAnimation(.easeInOut(duration: 0.5)) {
                                     selectedPin = pin
                                     position = .region(MKCoordinateRegion(
-                                        center: pin.coordinate,
+                                        center: pin.coordinate.onMap,
                                         span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
                                     ))
                                 }
@@ -865,7 +865,7 @@ struct FullScreenMapView: View {
                 selectedPin = pin
                 isFollowing = false
                 position = .region(MKCoordinateRegion(
-                    center: pin.coordinate,
+                    center: pin.coordinate.onMap,
                     span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
                 ))
             }
@@ -965,7 +965,7 @@ struct FullScreenMapView: View {
         let span = currentPins.count > 1 ? LocationCardView.spanForPins(currentPins) : 0.02
         withAnimation(.easeInOut(duration: 0.5)) {
             position = .region(MKCoordinateRegion(
-                center: center,
+                center: center.onMap,
                 span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
             ))
             fullMapDragged = false
@@ -1079,9 +1079,10 @@ struct FullScreenMapView: View {
     }
 
     private func distanceFromMe(_ item: MKMapItem) -> CLLocationDistance? {
-        guard let location = item.placemark.location,
+        guard let place = item.placemark.location?.coordinate.fromMap,
               let me = locationService.currentLocation ?? pins.first(where: \.isMe)?.coordinate else { return nil }
-        return location.distance(from: CLLocation(latitude: me.latitude, longitude: me.longitude))
+        return CLLocation(latitude: place.latitude, longitude: place.longitude)
+            .distance(from: CLLocation(latitude: me.latitude, longitude: me.longitude))
     }
 
     // MARK: - Map Style
@@ -1261,7 +1262,7 @@ struct FullScreenMapView: View {
 
         isCalculatingRoute = true
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: myCoord))
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: myCoord.onMap))
         request.destination = item
         request.transportType = routeTransportMode.mkType
 
@@ -1499,7 +1500,7 @@ struct FullScreenMapView: View {
             return region
         }
         guard let me = locationService.currentLocation ?? pins.first?.coordinate else { return nil }
-        return MKCoordinateRegion(center: me, span: MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.06))
+        return MKCoordinateRegion(center: me.onMap, span: MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.06))
     }
 
     private func performSearch() {
@@ -1549,7 +1550,7 @@ struct FullScreenMapView: View {
     /// Show me and the closest results together
     private func fitResults() {
         let coords = searchResults.prefix(5).compactMap { $0.placemark.location?.coordinate }
-            + [locationService.currentLocation].compactMap { $0 }
+            + [locationService.currentLocation].compactMap { $0?.onMap }
         guard !coords.isEmpty else { return }
         var rect = MKMapRect.null
         for c in coords {

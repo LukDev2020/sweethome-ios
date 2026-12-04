@@ -63,11 +63,15 @@ final class APIClient {
 
     /// - Parameter sessionConfiguration: inject a configuration with custom
     ///   `protocolClasses` (Explore Mode's DemoURLProtocol, tests).
+    /// - Parameter routeLog: where route events go (default: the diagnostic log;
+    ///   nothing for Explore Mode, whose sample server says nothing about the network).
     init(config: Config, offlineQueue: OfflineQueue, sessionConfiguration: URLSessionConfiguration = .default,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, routeLog: BaseURLFailover.Log? = nil) {
         self.config = config
         self.offlineQueue = offlineQueue
-        self.route = BaseURLFailover(primary: config.baseURL, relay: config.relayBaseURL, defaults: defaults)
+        let log = routeLog ?? (config.baseURL == DemoURLProtocol.baseURL ? { _, _ in } : BaseURLFailover.diagnosticLog)
+        self.route = BaseURLFailover(primary: config.baseURL, relay: config.relayBaseURL, defaults: defaults, log: log)
+        route.logConfiguration()
 
         let sessionConfig = sessionConfiguration
         sessionConfig.timeoutIntervalForRequest = config.timeoutInterval
@@ -212,6 +216,7 @@ final class APIClient {
         let attempt: (String) async -> SOSAttempt = { [self] base in
             do {
                 let (data, http) = try await self.sendSOSOnce(base: base, path: path, body: body, timeout: timeout)
+                self.route.noteAnswered(base, status: http.statusCode)
                 switch Self.disposition(for: http.statusCode) {
                 case .delivered:
                     self.offlineQueue.removeItems(withIds: [itemId])
@@ -223,6 +228,7 @@ final class APIClient {
                     return .answered
                 }
             } catch {
+                self.route.noteTransportFailure(base, error: error, path: path)
                 return .failedInTransit
             }
         }
@@ -247,10 +253,14 @@ final class APIClient {
                 switch outcome {
                 case .hedgeTimer:
                     // The first route answered already (e.g. 5xx): the server is reachable
-                    if !anyAnswer { startSecond() }
+                    if !anyAnswer, !secondStarted {
+                        route.note("sosHedged", ["from": route.routeName(first), "to": route.routeName(second)])
+                        startSecond()
+                    }
                     continue
                 case .delivered(let data):
                     group.cancelAll()
+                    route.note("sosDelivered", ["route": route.routeName(base), "hedged": secondStarted ? "yes" : "no"])
                     if base == second {
                         if firstFailedInTransit {
                             route.failedInTransit(on: first, thenAnswered: second)
@@ -466,11 +476,14 @@ final class APIClient {
             request = moved
         }
         let base = route.base(of: request.url)
+        let path = route.apiPath(of: request.url)
         do {
             let result = try await session.data(for: request)
+            route.noteAnswered(base, status: (result.1 as? HTTPURLResponse)?.statusCode)
             if let base, base == route.relay { checkRoutesInBackground(afterFailure: false) }
             return result
         } catch {
+            route.noteTransportFailure(base, error: error, path: path)
             let failure = BaseURLFailover.classify(error)
             guard let base, let other = route.alternate(to: base),
                   failure == .neverSent || failure == .ambiguous else { throw error }
@@ -481,9 +494,18 @@ final class APIClient {
                 throw error
             }
             triedOtherRoute = true
-            let result = try await session.data(for: moved)
+            let result: (Data, URLResponse)
+            do {
+                result = try await session.data(for: moved)
+            } catch let second {
+                route.noteFailover(from: base, to: other, path: path, status: nil, error: second)
+                throw second
+            }
+            let status = (result.1 as? HTTPURLResponse)?.statusCode
+            route.noteFailover(from: base, to: other, path: path, status: status, error: nil)
+            route.noteAnswered(other, status: status)
             // A gateway error is the relay answering without reaching the backend
-            if let status = (result.1 as? HTTPURLResponse)?.statusCode, !Self.isGatewayError(status) {
+            if let status, !Self.isGatewayError(status) {
                 route.failedInTransit(on: base, thenAnswered: other)
             }
             return result
@@ -500,7 +522,8 @@ final class APIClient {
             async let p = self.answersHealth(primary)
             async let r = self.answersHealth(relay)
             let (primaryAnswered, relayAnswered) = await (p, r)
-            self.route.recordCheck(primaryAnswered: primaryAnswered, relayAnswered: relayAnswered)
+            self.route.recordCheck(primaryAnswered: primaryAnswered, relayAnswered: relayAnswered,
+                                   trigger: afterFailure ? "afterFailure" : "hourly")
         }
     }
 

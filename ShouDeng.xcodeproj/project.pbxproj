@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		E826437A0F1C4F8D818500F2 /* RelayFailoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */; };
 		E2BA3050943B46FB92AA753C /* BaseURLFailover.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D5128EA0A745439AAC297D /* BaseURLFailover.swift */; };
+		A8C0E0010000000000000002 /* ChinaCoordinates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0E0010000000000000001 /* ChinaCoordinates.swift */; };
+		A8C0E0010000000000000005 /* ChinaCoordinatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0E0010000000000000004 /* ChinaCoordinatesTests.swift */; };
 		86888C2702D39D17F8B69BB2 /* ExploreModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5BF90CA6138F02A40F58E3 /* ExploreModeTests.swift */; };
 		64F29A9239D7FEBD1E5E4B41 /* EmergencyNumbersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D38DDE6B29CE9A8D22A44916 /* EmergencyNumbersTests.swift */; };
 		8C6C2B5E24A918CFB87CF5F0 /* ExploreModeFixesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC581DC301E315BCC23B2430 /* ExploreModeFixesTests.swift */; };
@@ -334,6 +336,8 @@
 /* Begin PBXFileReference section */
 		7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayFailoverTests.swift; sourceTree = "<group>"; };
 		F4D5128EA0A745439AAC297D /* BaseURLFailover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseURLFailover.swift; sourceTree = "<group>"; };
+		A8C0E0010000000000000001 /* ChinaCoordinates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinaCoordinates.swift; sourceTree = "<group>"; };
+		A8C0E0010000000000000004 /* ChinaCoordinatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinaCoordinatesTests.swift; sourceTree = "<group>"; };
 		5F5BF90CA6138F02A40F58E3 /* ExploreModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreModeTests.swift; sourceTree = "<group>"; };
 		D38DDE6B29CE9A8D22A44916 /* EmergencyNumbersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyNumbersTests.swift; sourceTree = "<group>"; };
 		EC581DC301E315BCC23B2430 /* ExploreModeFixesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreModeFixesTests.swift; sourceTree = "<group>"; };
@@ -1006,11 +1010,20 @@
 			isa = PBXGroup;
 			children = (
 				F1C3E65E036E4050F0B17429 /* Algorithms */,
+				A8C0E0010000000000000003 /* Geo */,
 				C1D2E3F4A5B6C7D8E9F0A1B2 /* ML */,
 				4FB38713875861E0C84246EA /* StateMachine */,
 				8852CB21F0E5BF467313F73F /* Storage */,
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		A8C0E0010000000000000003 /* Geo */ = {
+			isa = PBXGroup;
+			children = (
+				A8C0E0010000000000000001 /* ChinaCoordinates.swift */,
+			);
+			path = Geo;
 			sourceTree = "<group>";
 		};
 		945AF55BCB541D240DB491D4 /* Products */ = {
@@ -1094,6 +1107,7 @@
 				DD44EE010000000D /* DisclaimerTests.swift */,
 				D221832EF096E7D1E27553C4 /* StubURLProtocol.swift */,
 				7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */,
+				A8C0E0010000000000000004 /* ChinaCoordinatesTests.swift */,
 				1A3FBDFE830D15DFC6912B40 /* GlobeLabelTests.swift */,
 				DA7279309955F51A69BEB3C8 /* TripReportTests.swift */,
 				02875D1C7B137931AD752965 /* LocalizationCompletenessTests.swift */,
@@ -1628,6 +1642,7 @@
 				AA11BB2200001005 /* BLETrackerSettingsView.swift in Sources */,
 				FD27D57BCFCB4A4640B7864C /* OfflineQueue.swift in Sources */,
 				E2BA3050943B46FB92AA753C /* BaseURLFailover.swift in Sources */,
+				A8C0E0010000000000000002 /* ChinaCoordinates.swift in Sources */,
 				647CECC1E71D0A4EF094D5C7 /* OnboardingView.swift in Sources */,
 				91B694B65DF0CB555CA4C950 /* OrgDashboardView.swift in Sources */,
 				6AC917981978E3093AAC36EC /* ProfileEditView.swift in Sources */,
@@ -1713,6 +1728,7 @@
 				DD44EE010000000E /* DisclaimerTests.swift in Sources */,
 				B85E897C516D23FA3207CAE3 /* StubURLProtocol.swift in Sources */,
 				E826437A0F1C4F8D818500F2 /* RelayFailoverTests.swift in Sources */,
+				A8C0E0010000000000000005 /* ChinaCoordinatesTests.swift in Sources */,
 				CC43ECAB20D34828CF0CC677 /* GlobeLabelTests.swift in Sources */,
 				06EFE3CFF211E38500E5B928 /* TripReportTests.swift in Sources */,
 				B30EB6602DA702F7A6D20086 /* LocalizationCompletenessTests.swift in Sources */,
