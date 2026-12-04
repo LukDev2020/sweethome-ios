@@ -92,7 +92,9 @@ export async function startIdentityToolkit(): Promise<FakeIdentityToolkit> {
       if (!(claims.iat <= now + 5 && claims.exp > now && claims.exp - claims.iat <= 3600)) return fail(400, "INVALID_CUSTOM_TOKEN : time");
       call.uid = claims.uid;
       const idToken = "idt_" + crypto.randomBytes(12).toString("hex");
-      fake.validTokens.set(idToken, claims.uid);
+      // What Firebase puts in an ID token minted from a custom token (the backend
+      // accepts custom-token sign-ins for synthbot-* uids only)
+      fake.validTokens.set(idToken, { uid: claims.uid, firebase: { sign_in_provider: "custom" } });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ kind: "identitytoolkit#VerifyCustomTokenResponse", idToken, refreshToken: "fb-refresh", expiresIn: "3600" }));
     });

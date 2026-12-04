@@ -12,7 +12,7 @@ Design: `.claude/audit-2026-12-04/remote-bots.md`. The safety model in short:
 
 ## 0. Before the first run (once)
 
-1. **Deploy the guard (WP1) first.** Production must run a Functions build that includes branch `claude/synth-guard` (commit 4bbd540). Until it does, a `synthbot-*` account is treated like any other user.
+1. **Deploy the guard (WP1) first.** Production must run a Functions build that includes branch `claude/synth-guard` (commit 379e1c0: the guard 4bbd540 plus its review fixes). Until it does, a `synthbot-*` account is treated like any other user. From 379e1c0 on, the backend accepts a Firebase custom-token sign-in only for a `synthbot-*` uid, and a `synthbot-*` uid only from a custom token.
    - This deploy is a production change, so the owner runs it:
      ```
      cd ../functions && npm ci && npm run build
@@ -56,6 +56,8 @@ What `--apply` does, all through the public API (the same calls the app makes):
 6. `PUT /v1/trip/auto/settings` for sh-driver-1: on, shared, places off.
 7. Crew "SYNTH Jing'an": rider-1 creates it, and riders 2 and 3 join it with its code. A rider who is already in another crew is reported as failed. Provisioning never makes a bot leave a crew.
 8. `GET /v1/auth/methods` must show `phone: null` for every bot.
+
+No admin step: the runner's service account needs no Firestore (`roles/datastore.*`) role. The backend sets `synthetic: true` on each bot's user doc at sign-up, and the `synthbot-` uid prefix is the real marker. (The design doc's old step 6, an admin write of that flag with a temporary `datastore.user` grant, is not needed and not done.)
 
 What to expect:
 
@@ -153,7 +155,7 @@ Known findings. These show as `KNOWN`, not `FAIL`:
 ## 4. Stop the bots
 
 - **Pause the runner.** Stop the scheduler (Cloud Scheduler / cron), or just do not run the CLI.
-- **Kill switch (backend).** Setting `SYNTHETICS_ENABLED=false` in the Functions environment makes every authenticated call by a `synthbot-*` account answer 403 `SYNTHETICS_DISABLED`. Changing the Functions environment is a production change, so it needs the owner. The guard itself (sink, no SMS or voice) does not depend on this switch.
+- **Kill switch (backend).** Setting `SYNTHETICS_ENABLED=false` in the Functions environment makes every authenticated call by a `synthbot-*` account answer 403 `SYNTHETICS_DISABLED`, and so do bot `/v1/auth/signup`, `/login` and `/refresh` (no new sessions either). Changing the Functions environment is a production change, so it needs the owner. The guard itself (sink, no SMS or voice) does not depend on this switch.
 
 ## 5. Deprovision
 
