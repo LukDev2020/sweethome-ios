@@ -252,20 +252,6 @@ struct GuardianRecordsView: View {
             )
             .padding(.horizontal, 16)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text(langManager.localized("guardian.records.export"))
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
-                exportRow(langManager.localized("guardian.records.export.pdf"), value: langManager.localized("guardian.records.export.upgrade"))
-                exportRow(langManager.localized("guardian.records.export.gpx"), value: langManager.localized("guardian.records.export.upgrade"))
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-            )
-            .padding(.horizontal, 16)
-
             // Emergency Yellow Pages
             sectionHeader(langManager.localized("coverage_emergency", fallback: "Emergency Yellow Pages"))
                 .padding(.horizontal, 16)
@@ -343,22 +329,7 @@ struct GuardianRecordsView: View {
                 .padding(.horizontal, 16)
             EmergencyYellowPagesView(country: coordinator.emergencyCountryCode)
                 .padding(.horizontal, 16)
-
-            // Export
-            VStack(alignment: .leading, spacing: 8) {
-                Text(langManager.localized("guardian.records.export"))
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
-                exportRow(langManager.localized("guardian.records.export.pdf"), value: langManager.localized("guardian.records.export.upgrade"))
-                exportRow(langManager.localized("guardian.records.export.gpx"), value: langManager.localized("guardian.records.export.upgrade"))
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+                .padding(.bottom, 24)
         }
         .padding(.top, 4)
     }
@@ -469,17 +440,6 @@ struct GuardianRecordsView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
-    }
-
-    private func exportRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Text(value)
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
     }
 
     // MARK: - Schedule Content

@@ -182,7 +182,10 @@ struct GuardianPlanBillingView: View {
                 .foregroundStyle(.secondary)
 
             // Safety floor: never behind the paywall
-            Label(langManager.localized("guardian.billing.safetyFloor"), systemImage: "sos.circle.fill")
+            // Texts and calls only while they are switched on (Twilio); else the per-person line
+            Label(langManager.localized(DisclaimerCopy.EscalationChannels.phoneEnabled
+                                        ? "guardian.billing.safetyFloor" : "seats.safetyFloor"),
+                  systemImage: "sos.circle.fill")
                 .font(.scaled(size: 12))
                 .foregroundStyle(safe)
                 .multilineTextAlignment(.center)
@@ -546,15 +549,18 @@ struct GuardianPlanBillingView: View {
                 Text(langManager.localized("guardian.billing.free"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .frame(width: 40)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
                 Text(langManager.localized("guardian.billing.single"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(safe)
-                    .frame(width: 40)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
                 Text(langManager.localized("guardian.billing.family"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(accent)
-                    .frame(width: 40)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
@@ -567,9 +573,12 @@ struct GuardianPlanBillingView: View {
             comparisonRow(langManager.localized("guardian.billing.row.sos"), free: true, single: true, family: true)
             comparisonRow(langManager.localized("guardian.billing.row.checkin"), free: true, single: true, family: true)
             comparisonRow(langManager.localized("guardian.billing.row.duty"), free: false, single: true, family: true)
-            // Safety floor: SMS fallback and voice escalation on every plan (fair use)
-            comparisonRow(langManager.localized("guardian.billing.row.voice"), free: true, single: true, family: true)
-            comparisonRow(langManager.localized("guardian.billing.row.sms"), free: true, single: true, family: true)
+            // Safety floor: SMS fallback and voice escalation on every plan (fair use),
+            // listed only while texts and calls are switched on
+            if DisclaimerCopy.EscalationChannels.phoneEnabled {
+                comparisonRow(langManager.localized("guardian.billing.row.voice"), free: true, single: true, family: true)
+                comparisonRow(langManager.localized("guardian.billing.row.sms"), free: true, single: true, family: true)
+            }
             comparisonRow(langManager.localized("guardian.billing.row.pdf"), free: false, single: true, family: true)
             comparisonRow(langManager.localized("guardian.billing.row.gpx"), free: false, single: false, family: true)
             comparisonRow(langManager.localized("guardian.billing.row.dashboard"), free: false, single: false, family: true)
@@ -577,6 +586,10 @@ struct GuardianPlanBillingView: View {
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
+
+    /// Plan columns: wide enough for "Essentiel" / "90 days" on one line; longer
+    /// labels and larger text sizes shrink instead of breaking mid-word
+    static let planColumnWidth: CGFloat = 60
 
     private func comparisonRow(_ feature: String, free: String, single: String, family: String) -> some View {
         HStack(spacing: 0) {
@@ -587,15 +600,18 @@ struct GuardianPlanBillingView: View {
             Text(free)
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
             Text(single)
                 .font(.scaled(size: 12, weight: .medium))
                 .foregroundStyle(safe)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
             Text(family)
                 .font(.scaled(size: 12, weight: .medium))
                 .foregroundStyle(accent)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -607,9 +623,9 @@ struct GuardianPlanBillingView: View {
                 .font(.scaled(size: 12))
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            checkmark(free, color: .secondary).frame(width: 40)
-            checkmark(single, color: safe).frame(width: 40)
-            checkmark(family, color: accent).frame(width: 40)
+            checkmark(free, color: .secondary).frame(width: Self.planColumnWidth)
+            checkmark(single, color: safe).frame(width: Self.planColumnWidth)
+            checkmark(family, color: accent).frame(width: Self.planColumnWidth)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)

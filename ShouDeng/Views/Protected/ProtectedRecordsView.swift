@@ -90,7 +90,6 @@ struct ProtectedRecordsView: View {
                     timelineSection
                     IncidentReportButton(personId: coordinator.currentUser?.id)
                         .environmentObject(coordinator)
-                    exportPanel
                     upsellCard
                 }
                 .padding(.horizontal, 16)
@@ -176,7 +175,6 @@ struct ProtectedRecordsView: View {
                     .padding(.top, 16)
                 EmergencyYellowPagesView(country: coordinator.emergencyCountryCode)
 
-                exportPanel
                 upsellCard
             }
             .padding(.horizontal, 16)
@@ -377,34 +375,6 @@ struct ProtectedRecordsView: View {
                 .frame(height: 1),
             alignment: .bottom
         )
-    }
-
-    // MARK: - Export Panel
-
-    private var exportPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(langManager.localized("protected.records.export"))
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            exportRow(langManager.localized("protected.records.exportPDF"), value: langManager.localized("protected.records.needUpgrade"))
-            exportRow(langManager.localized("protected.records.exportGPX"), value: langManager.localized("protected.records.needUpgrade"))
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(border, lineWidth: 1)
-        )
-    }
-
-    private func exportRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Text(value)
-                .font(.scaled(size: 11.5))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
     }
 
     // MARK: - Upsell

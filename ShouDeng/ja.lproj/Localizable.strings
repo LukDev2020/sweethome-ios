@@ -2212,7 +2212,7 @@
 "protected.settings.detection.fallSensitive" = "高感度の転倒検知（高齢の方向け）";
 "protected.settings.detection.fallSensitiveDesc" = "ゆっくり床に崩れ落ちる場合や軽い転倒にも気づきます。ホーム画面を「シンプル」にすると自動でオンになります。「大丈夫ですか？」の確認が少し増えることがあります。";
 "report.entry" = "警察向けの報告書";
-"report.entry.subtitle" = "選んだ期間の位置・地図・行動・転倒・SOS をまとめて警察に渡せます";
+"report.entry.subtitle" = "選んだ期間の位置・地図・行動・SOS をまとめて警察に渡せます";
 "report.sheet.title" = "警察向けの報告書";
 "report.sheet.intro" = "地図付き PDF と GPX・CSV・データファイルを作成します。警察や救急にだけ渡してください。各ファイルは照合コードで確認できます。";
 "report.field.person" = "対象の人";
@@ -2594,7 +2594,7 @@
 "auth.methods.connected" = "連携済み";
 "auth.methods.alipay" = "Alipay";
 "auth.methods.connect" = "連携";
-"auth.methods.phoneWhy" = "電話番号があれば、プッシュ通知が届かないときも SOS の SMS や電話が届き、サインインにも使えます。";
+"auth.methods.phoneWhy" = "電話番号があれば、家族がアプリから電話やSMSで連絡でき、サインインにも使えます。";
 "auth.methods.footer" = "どれでも同じアカウントにサインインできます。";
 "auth.methods.loadFailed" = "サインイン方法を読み込めませんでした。接続を確認してください。";
 "signup.identity.apple" = "Apple で確認できました。プロフィールを入力してアカウントを作成します。";
@@ -2699,7 +2699,7 @@
 "degradation.notifications.detail" = "通知がオフのままだと、緊急時に Beaconify からお知らせできません。\n\n「設定 > 通知 > Beaconify」で通知をオンにしてください。";
 "degradation.noGuardian.protected" = "今は当番の家族がいません · SOS はプッシュ通知のみになります";
 "degradation.noGuardian.guardian" = "当番の家族がいません · スケジュールを調整するか、別のタイムゾーンの家族を招待しましょう";
-"degradation.noGuardian.detail" = "この時間帯は当番の家族がいません。今 SOS が送られると、見守る家族全員にプッシュ通知が届きますが、深夜は気づかれないことがあります。\n\n上位プランでは、誰も応答しないときに自動で音声電話をかけられます。";
+"degradation.noGuardian.detail" = "この時間帯は当番の家族がいません。今 SOS が送られると、見守る家族全員にプッシュ通知が届きますが、深夜は気づかれないことがあります。";
 "degradation.serverFault.protected" = "サービスに問題が発生しています · 一部の機能が使えないことがあります";
 "degradation.serverFault.guardian" = "サービスに問題が発生しています · 情報が不完全な可能性があります";
 "degradation.serverFault.detail" = "Beaconify のサーバーで問題が発生しており、一部の機能が一時的に使えないことがあります。現在対応中です。\n\n緊急時は、現地の緊急番号に直接電話してください。";
@@ -3500,3 +3500,28 @@
 "china.notice.body" = "このアプリは海外版です。中国本土からはサーバーに接続できない場合があり、地図・位置情報の共有・家族への通知が使えないことがあります。緊急時は現地の番号に電話してください。";
 "china.notice.police" = "警察";
 "china.notice.ambulance" = "救急";
+
+/* Report and block (family feed, rider crew) — App Store guideline 1.2 */
+"seats.legal.planName" = "合計（%@）";
+"moderation.report" = "通報";
+"moderation.block" = "ブロック";
+"moderation.blockPerson" = "%@をブロック";
+"moderation.unblockPerson" = "%@のブロックを解除";
+"moderation.blockedCount" = "ブロック中：%d人";
+"moderation.hide" = "非表示";
+"moderation.cancel" = "キャンセル";
+"moderation.ok" = "OK";
+"moderation.more" = "その他の操作";
+"moderation.report.title" = "通報の理由";
+"moderation.report.message" = "通報した内容はこの端末ですぐに非表示になります。通報は「メール」で開き、Beaconify サポート宛てに送られます。24時間以内に確認し、ルールに反する内容や利用者を削除します。";
+"moderation.reason.abuse" = "嫌がらせ・差別";
+"moderation.reason.sexual" = "性的・暴力的な内容";
+"moderation.reason.spam" = "スパム・詐欺";
+"moderation.reason.other" = "その他";
+"moderation.block.title" = "%@をブロックしますか？";
+"moderation.block.message" = "この端末では相手の投稿・返信・クルー情報が表示されなくなります。相手からの SOS は引き続き届きます。共有をやめるには、家族から削除するかクルーを抜けてください。";
+"moderation.noMail.title" = "メールで通報してください";
+"moderation.noMail.message" = "この端末でメールが設定されていません。通報内容をコピーしました。%@ 宛てのメールに貼り付けて送ってください。";
+"moderation.thanks.title" = "ご報告ありがとうございます";
+"moderation.thanks.message" = "これはサンプルなので何も送信されません。この内容は非表示になりました。";
+"moderation.mail.intro" = "補足があれば記入してください（任意）：";

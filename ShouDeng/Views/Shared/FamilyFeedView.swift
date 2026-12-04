@@ -34,6 +34,9 @@ struct FamilyFeedView: View {
     @State private var selectedImages: [UIImage] = []
     @State private var selectedImageData: [Data] = []
     @State private var isSending = false
+    @State private var reportTarget: ReportTarget?
+    @State private var blockTarget: BlockTarget?
+    @ObservedObject private var moderation = ContentModeration.shared
     @FocusState private var isInputFocused: Bool
     /// The SOS button, handed over by the tab container (see DuoTabItem.placesOwnAccessory)
     @Environment(\.tabBottomAccessory) private var sosAccessory
@@ -77,7 +80,13 @@ struct FamilyFeedView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await loadPosts() } }
             }
+            .contentModerationFlow(report: $reportTarget, block: $blockTarget)
         }
+    }
+
+    /// The feed without posts and replies from people this account blocked or reported
+    private var visiblePosts: [FamilyPost] {
+        moderation.visiblePosts(coordinator.familyPosts, owner: coordinator.currentUser?.id)
     }
 
     private static let refreshInterval: UInt64 = 30_000_000_000
@@ -85,8 +94,8 @@ struct FamilyFeedView: View {
     /// Messages, a load error, or the empty state.
     @ViewBuilder
     private var feedContent: some View {
-        if coordinator.familyPosts.isEmpty && !isLoading {
-            if coordinator.familyFeedRefreshFailed {
+        if visiblePosts.isEmpty && !isLoading {
+            if coordinator.familyFeedRefreshFailed && coordinator.familyPosts.isEmpty {
                 loadErrorState
             } else {
                 emptyState
@@ -307,6 +316,7 @@ struct FamilyFeedView: View {
                 Text(langManager.localized("familyFeed.retry"))
                     .font(.scaled(size: 14, weight: .semibold))
             }
+            BlockedPeopleRow(owner: coordinator.currentUser?.id)
             #if BETA || DEBUG
             if let diagnostic = coordinator.familyFeedDiagnostic {
                 Text(diagnostic)
@@ -388,11 +398,14 @@ struct FamilyFeedView: View {
                             .padding(.vertical, 8)
 
                         ForEach(group.posts) { post in
-                            MessageBubbleView(post: post)
+                            MessageBubbleView(post: post, reportTarget: $reportTarget, blockTarget: $blockTarget)
                                 .environmentObject(coordinator)
                                 .id(post.id)
                         }
                     }
+
+                    BlockedPeopleRow(owner: coordinator.currentUser?.id)
+                        .padding(.vertical, 6)
 
                     if isLoading {
                         ProgressView()
@@ -422,7 +435,7 @@ struct FamilyFeedView: View {
         var currentPosts: [FamilyPost] = []
 
         // Posts are newest-first from API, reverse for chat order
-        for post in coordinator.familyPosts.reversed() {
+        for post in visiblePosts.reversed() {
             let label = dateLabel(for: post.createdAt, cal: cal)
             if label != currentLabel {
                 if !currentPosts.isEmpty {
@@ -596,6 +609,9 @@ struct FamilyFeedView: View {
 struct MessageBubbleView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     let post: FamilyPost
+    /// Report / Block (someone else's post or reply); the feed shows the dialogs
+    @Binding var reportTarget: ReportTarget?
+    @Binding var blockTarget: BlockTarget?
 
     private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
@@ -641,6 +657,8 @@ struct MessageBubbleView: View {
                                 .font(.scaled(size: 11))
                                 .foregroundStyle(.tertiary)
                         }
+                        ModerationMenu(target: postReportTarget, blockTarget: authorBlockTarget(post.authorId, post.authorName),
+                                       report: $reportTarget, block: $blockTarget)
                     }
                 }
 
@@ -685,7 +703,7 @@ struct MessageBubbleView: View {
                 .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
                 .opacity(post.isUnsent ? 0.6 : 1)
                 .onLongPressGesture {
-                    if isOwnMessage { showActions = true }
+                    if isOwnMessage { showActions = true } else { reportTarget = postReportTarget }
                 }
                 .confirmationDialog(LanguageManager.shared.localized("familyFeed.messageActions"), isPresented: $showActions) {
                     if post.isUnsent {
@@ -762,6 +780,20 @@ struct MessageBubbleView: View {
             if !isOwnMessage { Spacer(minLength: 48) }
         }
         .padding(.vertical, 2)
+    }
+
+    // MARK: - Report / Block
+
+    private var postReportTarget: ReportTarget {
+        // Photos by count only (their links are signed and expire); support finds them by post ID
+        let photos = post.mediaURLs.isEmpty ? "" : " [\(post.mediaURLs.count) photo(s)]"
+        return ReportTarget(kind: .post, contentId: post.id, authorId: post.authorId,
+                            authorName: post.authorName, excerpt: post.text + photos)
+    }
+
+    private func authorBlockTarget(_ userId: String, _ name: String) -> BlockTarget? {
+        guard !userId.isEmpty, userId != coordinator.currentUser?.id else { return nil }
+        return BlockTarget(userId: userId, name: name.isEmpty ? "?" : name)
     }
 
     // MARK: - Delivery
@@ -888,6 +920,13 @@ struct MessageBubbleView: View {
                             Text(timeString(comment.createdAt))
                                 .font(.scaled(size: 11))
                                 .foregroundStyle(.tertiary)
+                            if comment.authorId != coordinator.currentUser?.id {
+                                ModerationMenu(
+                                    target: ReportTarget(kind: .comment, contentId: comment.id, authorId: comment.authorId,
+                                                         authorName: comment.authorName, excerpt: comment.text),
+                                    blockTarget: authorBlockTarget(comment.authorId, comment.authorName),
+                                    report: $reportTarget, block: $blockTarget)
+                            }
                         }
                         Text(comment.text)
                             .font(.scaled(size: 13))

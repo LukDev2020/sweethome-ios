@@ -549,13 +549,21 @@ struct CrewView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The SOS button from the tab container: under the list only, so the map runs to the bottom
     @Environment(\.tabBottomAccessory) private var sosAccessory
+    @State private var reportTarget: ReportTarget?
+    @State private var blockTarget: BlockTarget?
+    @ObservedObject private var moderation = ContentModeration.shared
+
+    private var myId: String? { coordinator.currentUser?.id }
 
     var body: some View {
         Group {
             // Open iPhone Duo with a crew: the crew map fills one side, the rest beside it
             if sizeClass == .regular, let crew = coordinator.crew {
                 FoldSplitView(dividerColor: RC.ink.opacity(0.08)) {
-                    CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "")
+                    CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "",
+                                // Without people this account blocked and notes it reported or hid
+                                members: moderation.visibleMembers(crew.members, owner: myId),
+                                cautions: moderation.visibleCautions(crew.cautions, owner: myId))
                         // The tab's SOS clearance belongs to the list, not the map
                         .contentMargins(.bottom, 0, for: .scrollContent)
                         .ignoresSafeArea(.container, edges: .bottom)
@@ -585,6 +593,7 @@ struct CrewView: View {
                 Task { try? await coordinator.leaveCrew() }
             }
         }
+        .contentModerationFlow(report: $reportTarget, block: $blockTarget)
     }
 
     private func crewColumn(showMap: Bool) -> some View {
@@ -639,6 +648,9 @@ struct CrewView: View {
 
     @ViewBuilder
     private func crewContent(_ crew: Crew, showMap: Bool) -> some View {
+        // Without people this account blocked and notes it reported or hid
+        let members = moderation.visibleMembers(crew.members, owner: myId)
+        let cautions = moderation.visibleCautions(crew.cautions, owner: myId)
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(crew.name).font(.scaled(size: 18, weight: .semibold))
@@ -655,16 +667,37 @@ struct CrewView: View {
             .buttonStyle(.plain)
         }
         if showMap {
-            CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "")
+            CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "", members: members, cautions: cautions)
                 .frame(height: 260)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
         }
-        if !crew.cautions.isEmpty {
-            Label(String(format: lang.localized("rider.crew.cautions"), crew.cautions.count), systemImage: "exclamationmark.triangle.fill")
+        if !cautions.isEmpty {
+            Label(String(format: lang.localized("rider.crew.cautions"), cautions.count), systemImage: "exclamationmark.triangle.fill")
                 .font(.scaled(size: 13)).foregroundStyle(RC.lamp)
+            VStack(spacing: 0) {
+                ForEach(cautions) { caution in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(RC.lamp)
+                        Text(caution.note).font(.scaled(size: 14)).foregroundStyle(RC.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        ModerationMenu(
+                            target: ReportTarget(kind: .crewCaution, contentId: caution.id, authorId: nil,
+                                                 authorName: nil, excerpt: caution.note),
+                            blockTarget: nil, report: $reportTarget, block: $blockTarget,
+                            hideTitleKey: "moderation.hide",
+                            onHide: {
+                                moderation.hide(ReportTarget(kind: .crewCaution, contentId: caution.id, authorId: nil,
+                                                             authorName: nil, excerpt: caution.note), owner: myId)
+                            })
+                    }
+                    .padding(.vertical, 6)
+                    Divider()
+                }
+            }
         }
         VStack(spacing: 0) {
-            ForEach(crew.members) { member in
+            ForEach(members) { member in
                 HStack(spacing: 10) {
                     Text(member.initial).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 32, height: 32).background(Circle().fill(member.onShift ? RC.safe : .gray))
@@ -681,11 +714,19 @@ struct CrewView: View {
                         }
                         watchBadge(member)
                     }
+                    if member.id != myId {
+                        ModerationMenu(
+                            target: ReportTarget(kind: .crewMember, contentId: member.id, authorId: member.id,
+                                                 authorName: member.name, excerpt: "\(member.name) — \(crew.name) (\(crew.id))"),
+                            blockTarget: BlockTarget(userId: member.id, name: member.name),
+                            report: $reportTarget, block: $blockTarget)
+                    }
                 }
                 .padding(.vertical, 8)
                 Divider()
             }
         }
+        BlockedPeopleRow(owner: myId)
         if coordinator.isDemo {
             // Demo only: see what a crew mate's SOS looks like on your phone
             Button { coordinator.demoCrewSOS() } label: {
@@ -772,11 +813,14 @@ struct CrewView: View {
 struct CrewMapView: View {
     let crew: Crew
     let myId: String
+    /// What to show (the crew without blocked people and hidden notes)
+    var members: [CrewMember]? = nil
+    var cautions: [CrewCaution]? = nil
     @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
         Map(position: $position) {
-            ForEach(crew.members) { m in
+            ForEach(members ?? crew.members) { m in
                 if let c = m.coordinate {
                     Annotation(m.name, coordinate: c) {
                         Text(m.initial).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
@@ -786,7 +830,7 @@ struct CrewMapView: View {
                     }
                 }
             }
-            ForEach(crew.cautions) { c in
+            ForEach(cautions ?? crew.cautions) { c in
                 Annotation(c.note, coordinate: c.coordinate) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 18))
                         .foregroundStyle(RC.lamp).padding(4).background(Circle().fill(.white))

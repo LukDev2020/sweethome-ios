@@ -2212,7 +2212,7 @@
 "protected.settings.detection.fallSensitive" = "Détection de chute sensible (personnes âgées)";
 "protected.settings.detection.fallSensitiveDesc" = "Repère aussi un affaissement lent au sol et les chutes plus douces. Activée automatiquement avec l'accueil « Simplifié ». Peut demander « Ça va ? » un peu plus souvent.";
 "report.entry" = "Rapport pour la police";
-"report.entry.subtitle" = "Positions, cartes, activité, chutes et SOS sur une période — prêt à remettre";
+"report.entry.subtitle" = "Positions, cartes, activité et SOS sur une période — prêt à remettre";
 "report.sheet.title" = "Rapport pour la police";
 "report.sheet.intro" = "Crée un PDF avec cartes, plus des fichiers GPX, CSV et données. À remettre uniquement à la police ou aux secours. Chaque fichier se vérifie avec le code.";
 "report.field.person" = "Personne";
@@ -2594,7 +2594,7 @@
 "auth.methods.connected" = "Connecté";
 "auth.methods.alipay" = "Alipay";
 "auth.methods.connect" = "Connecter";
-"auth.methods.phoneWhy" = "Avec un numéro, les SMS et appels SOS vous joignent quand les notifications ne passent pas, et vous pouvez vous connecter avec.";
+"auth.methods.phoneWhy" = "Avec un numéro, vos proches peuvent vous appeler ou vous écrire depuis Beaconify, et vous pouvez vous connecter avec.";
 "auth.methods.footer" = "Chacune ouvre le même compte.";
 "auth.methods.loadFailed" = "Impossible de charger vos méthodes de connexion. Vérifiez la connexion.";
 "signup.identity.apple" = "Connecté avec Apple. Complétez votre profil pour créer votre compte.";
@@ -2699,7 +2699,7 @@
 "degradation.notifications.detail" = "Sans notifications, Beaconify ne peut pas vous alerter en cas d'urgence.\n\nAllez dans Réglages > Notifications > Beaconify pour les activer.";
 "degradation.noGuardian.protected" = "Personne n'est de garde · un SOS n'enverra que des notifications";
 "degradation.noGuardian.guardian" = "Aucun proche n'est de garde · ajustez le planning ou invitez des proches dans d'autres fuseaux horaires";
-"degradation.noGuardian.detail" = "Aucun proche n'est prévu sur ce créneau. Si un SOS est déclenché maintenant, tous vos proches reçoivent une notification, mais la nuit, elle risque de ne réveiller personne.\n\nUne formule supérieure ajoute des appels vocaux automatiques quand personne ne répond.";
+"degradation.noGuardian.detail" = "Aucun proche n'est prévu sur ce créneau. Si un SOS est déclenché maintenant, tous vos proches reçoivent une notification, mais la nuit, elle risque de ne réveiller personne.";
 "degradation.serverFault.protected" = "Problème de service · certaines fonctions peuvent être indisponibles";
 "degradation.serverFault.guardian" = "Problème de service · les données peuvent être incomplètes";
 "degradation.serverFault.detail" = "Les serveurs de Beaconify rencontrent un problème ; certaines fonctions peuvent être momentanément indisponibles. Nous y travaillons.\n\nEn cas d'urgence, appelez directement le numéro d'urgence local.";
@@ -3500,3 +3500,28 @@
 "china.notice.body" = "Ceci est la version internationale. Ses serveurs peuvent être inaccessibles depuis la Chine continentale : la carte, le partage de position et les alertes à votre famille peuvent ne pas fonctionner. En cas d'urgence, appelez les numéros locaux.";
 "china.notice.police" = "Police";
 "china.notice.ambulance" = "Ambulance";
+
+/* Report and block (family feed, rider crew) — App Store guideline 1.2 */
+"seats.legal.planName" = "Total pour %@";
+"moderation.report" = "Signaler";
+"moderation.block" = "Bloquer";
+"moderation.blockPerson" = "Bloquer %@";
+"moderation.unblockPerson" = "Débloquer %@";
+"moderation.blockedCount" = "Personnes bloquées : %d";
+"moderation.hide" = "Masquer";
+"moderation.cancel" = "Annuler";
+"moderation.ok" = "OK";
+"moderation.more" = "Plus";
+"moderation.report.title" = "Pourquoi signalez-vous ceci ?";
+"moderation.report.message" = "Le contenu est masqué tout de suite sur ce téléphone. Le signalement s'ouvre dans Mail, adressé au support Beaconify. Nous traitons les signalements sous 24 heures et retirons les contenus ou les personnes qui enfreignent nos règles.";
+"moderation.reason.abuse" = "Harcèlement ou haine";
+"moderation.reason.sexual" = "Contenu sexuel ou violent";
+"moderation.reason.spam" = "Spam ou arnaque";
+"moderation.reason.other" = "Autre chose";
+"moderation.block.title" = "Bloquer %@ ?";
+"moderation.block.message" = "Vous ne verrez plus ses messages, réponses ni infos d'équipe sur ce téléphone. Ses SOS vous parviennent toujours. Pour ne plus rien partager, retirez cette personne de votre famille ou quittez l'équipe.";
+"moderation.noMail.title" = "Envoyez le signalement par e-mail";
+"moderation.noMail.message" = "Mail n'est pas configuré sur ce téléphone. Le signalement est copié : collez-le dans un e-mail à %@.";
+"moderation.thanks.title" = "Merci de nous l'avoir signalé";
+"moderation.thanks.message" = "Contenu d'exemple : rien n'a été envoyé. Il est maintenant masqué pour vous.";
+"moderation.mail.intro" = "Autre chose à nous dire (facultatif) :";
