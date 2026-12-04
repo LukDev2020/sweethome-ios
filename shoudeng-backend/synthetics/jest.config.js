@@ -15,6 +15,8 @@ module.exports = {
   moduleNameMapper: {
     "^firebase-admin$": path.join(__dirname, "test/helpers/fakeAdminShim.ts"),
     "^firebase-admin/firestore$": path.join(__dirname, "test/helpers/fakeFirestoreShim.ts"),
+    // ...and never at BigQuery (bots are skipped there anyway; reads return no rows)
+    "^@google-cloud/bigquery$": path.join(__dirname, "test/helpers/fakeBigQuery.ts"),
   },
   moduleFileExtensions: ["ts", "js", "json"],
   clearMocks: true,

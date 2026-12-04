@@ -13,7 +13,8 @@
     "test": "tsc -p tsconfig.test.json --noEmit && jest --config jest.config.js",
     "traces": "ts-node --transpile-only scripts/make-traces.ts",
     "synth": "node dist/cli.js",
-    "test:unit": "jest --config jest.config.js --testPathIgnorePatterns inprocess"
+    "test:unit": "jest --config jest.config.js --testPathIgnorePatterns inprocess",
+    "synth:sim": "jest --config jest.config.js --runInBand test/journeys.sim.test.ts"
   },
   "engines": {
     "node": ">=22"

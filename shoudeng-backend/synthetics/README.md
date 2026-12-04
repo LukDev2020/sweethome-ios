@@ -7,11 +7,17 @@ Built so far:
 | WP | What | Where |
 |---|---|---|
 | WP2 runner core | sign-in (§4), typed API client, assertions, reports, CLI, emulator/prod config | `src/auth.ts` `src/api.ts` `src/assert.ts` `src/report.ts` `src/cli.ts` `src/env.ts` `config/` |
-| WP2 J0 | canary: health, sign-in, Firestore read, session refresh | `src/journeys/j0-canary.ts` |
 | WP3 | WGS-84 GPX traces for Shanghai, Toronto, Montréal, Paris and Tokyo, replay at the app's upload cadence, GCJ-02 conversion, expected-value calculator | `traces/` `src/traces.ts` `src/replay.ts` `src/geo.ts` `src/expected.ts` |
-| WP8 (part) | `synth travel`, a reachability matrix that needs no account | `src/journeys/j8-reachability.ts` |
+| WP4–6 journeys | J0 canary, J1 Live Track (+ Toronto), J2 location (+ Toronto), J3 check-in + home timer, J4 automatic trip / drop-off, J5 nearby, J6 crew, J7 SOS drill (hard guards), J9 cleanup + daily summary | `src/journeys/` |
+| WP8 | `synth travel` reachability matrix (no account) and J8 `reach` (matrix + J0/J2 through the HK relay) | `src/journeys/j8-*.ts` |
+| WP9 | `synth provision` / `deprovision` for the bot fleet (dry run by default, idempotent, `synthbot-*` only) | `src/provision.ts` `src/fleet.ts` `config/bots.*.json` |
+| WP11 | `npm run synth:sim`: every journey + provisioning against the real backend in-process, scheduled jobs on a simulated clock | `test/journeys.sim.test.ts` `test/helpers/sim.ts` |
 
-Later packages: J1–J7 and J9 (WP4–6), Dockerfile and `infra/` (WP7), `provision.ts` (WP9) and the HK systemd units (WP8, rest).
+Shared pieces: `src/pool.ts` (one sign-in per bot per run, waits out the auth limiter), `src/options.ts` (cadence switches), `src/journeys/util.ts`.
+
+Still to come: Dockerfile and `infra/` (WP7), the HK systemd units (WP8, rest).
+
+**Production: follow [RUNBOOK.md](RUNBOOK.md)** (deploy the guard, provision, run, read, deprovision).
 
 ## Use
 
@@ -20,6 +26,8 @@ npm ci && npm run build
 node dist/cli.js list
 node dist/cli.js traces                                   # traces and their expected values
 node dist/cli.js run canary --dry-run                     # plan only, sends nothing
+node dist/cli.js run hourly --target prod --dry-run       # a suite's plan (see `list`)
+node dist/cli.js provision --target prod                  # the fleet plan (add --apply to do it)
 node dist/cli.js run canary --target prod --dry-run       # prod plan, still sends nothing
 SYNTH_ALLOW_PROD=1 node dist/cli.js run canary --target prod   # real prod run (needs bots + a signer, see below)
 node dist/cli.js travel --label "hotel Wi-Fi Shanghai" --out ~/Desktop/sh-probe.json
@@ -124,10 +132,26 @@ Replay (`src/replay.ts`) works like this:
 ## Tests
 
 ```
-(cd ../functions && npm ci)   # the in-process test mounts the real backend
-npm test                      # typecheck + 98 tests, ~3 s
+(cd ../functions && npm ci)   # the in-process tests mount the real backend
+npm test                      # typecheck + 121 tests, ~10 s
+npm run synth:sim             # only the journey simulation (WP11)
 ```
 
-`test/inprocess.test.ts` runs the real `functions/src/app.ts` (the 1.1 code) on an ephemeral loopback port. It uses the backend's in-memory `fakeAdmin`, mapped in by `jest.config.js` `moduleNameMapper`. A fake Identity Toolkit verifies RS256 custom tokens. The test covers sign-in, J0 and full GPX replays through `/v1/trip/*`.
+`test/inprocess.test.ts` runs the real `functions/src/app.ts` (the 1.1 code with the WP1 guard) on an ephemeral loopback port. It uses the backend's in-memory `fakeAdmin`, mapped in by `jest.config.js` `moduleNameMapper` (BigQuery is a no-network stub). A fake Identity Toolkit verifies RS256 custom tokens. The test covers sign-in, J0 and full GPX replays through `/v1/trip/*`.
 
-The Firebase emulator was not used. The Functions emulator stops to prompt for the `defineString` params (TWILIO_FROM_NUMBER, …) unless a `functions/.env.<project>` provides them, and there is also a known e2e blocker.
+`test/journeys.sim.test.ts` (`npm run synth:sim`) does the following:
+
+- provisions the emulator fleet with `provision --apply`
+- runs every journey with every cadence switch on
+- runs the SOS drill twice (closed by the person, then by the guardian)
+- checks that J7 refuses when the drill is off
+- checks the guard (no APNs, no network, inboxes filled)
+- deprovisions
+
+The scheduled jobs run on their production cadence on a simulated clock (`test/helpers/sim.ts`): SOS escalation, home timers and overdue shifts, heartbeat, silent alarm, and check-in overdue. External fetches get canned empty answers for the nearby upstreams and throw for anything else.
+
+The Firebase emulator was not used:
+
+- This Mac has no Java runtime.
+- The Functions emulator stops to prompt for the `defineString` params (TWILIO_FROM_NUMBER, …) unless a `functions/.env.<project>` provides them.
+- There is a known e2e blocker: `admin.firestore.Timestamp` is undefined in the emulator.

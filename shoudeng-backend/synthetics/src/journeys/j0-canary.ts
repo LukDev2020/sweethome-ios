@@ -10,6 +10,7 @@ import { check, JourneyRecorder } from "../assert";
 import { describeLoginPath, loginBot, BotSession } from "../auth";
 import type { ApiClient } from "../api";
 import type { Journey } from "./types";
+import { poolOf } from "./util";
 
 export const DEFAULT_CANARY_BOT = "synthbot-sh-person-1";
 
@@ -46,6 +47,8 @@ export const canary: Journey = {
       const out = await loginBot(uid, ctx.env, ctx.api, ctx.authDeps);
       session = out.session;
       client = out.client;
+      // The rest of the run (J2 in the canary suite) reuses this sign-in
+      poolOf(ctx).adopt({ uid, session: out.session, client: out.client, timing: out.timing, waitedMs: 0 });
       rec.record("login", {
         latencyMs: Math.round(performance.now() - t0),
         slo: "auth",

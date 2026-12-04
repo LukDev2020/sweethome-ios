@@ -2,6 +2,11 @@ import type { ApiClient } from "../api";
 import type { Emit, JourneyResult } from "../assert";
 import type { AuthDeps } from "../auth";
 import type { RunnerEnv } from "../env";
+import type { Fleet } from "../fleet";
+import type { JourneyOptions } from "../options";
+import type { BotPool } from "../pool";
+import type { Clock } from "../replay";
+import type { ProbeDeps, ProbeTarget } from "./j8-reachability";
 
 export interface JourneyContext {
   env: RunnerEnv;
@@ -12,6 +17,15 @@ export interface JourneyContext {
   authDeps?: AuthDeps;
   /** Bot override (--bot) */
   bot?: string;
+  /** Wall clock for waits and timestamps (the sim test passes a simulated one) */
+  clock?: Clock;
+  /** Shared sign-ins for the run (created on demand) */
+  pool?: BotPool;
+  /** The fleet (config/bots.<target>.json by default) */
+  fleet?: Fleet;
+  options?: Partial<JourneyOptions>;
+  /** J8: probe targets / socket seams (tests) */
+  probe?: { targets?: ProbeTarget[]; deps?: ProbeDeps; samples?: number; timeoutMs?: number };
 }
 
 export interface Journey {

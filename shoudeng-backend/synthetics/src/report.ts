@@ -57,7 +57,7 @@ export function summarize(lines: Array<StepLine | JourneyResult>): Summary {
   for (const [journey, { results, steps }] of by) {
     const lat = steps.map((s) => s.latency_ms).filter((n): n is number => typeof n === "number");
     const failed: Record<string, number> = {};
-    for (const s of steps) if (!s.ok && !s.known_failing) failed[s.step] = (failed[s.step] ?? 0) + 1;
+    for (const s of steps) if (!s.ok && !s.known_failing && !s.advisory) failed[s.step] = (failed[s.step] ?? 0) + 1;
     journeys.push({
       journey,
       runs: results.length,
@@ -99,7 +99,7 @@ export function renderSteps(steps: StepLine[]): string {
     ["step", "result", "status", "latency", "slo", "note"],
     steps.map((s) => [
       s.step,
-      s.ok ? "PASS" : s.known_failing ? "KNOWN" : "FAIL",
+      s.ok ? "PASS" : s.known_failing ? "KNOWN" : s.advisory ? "WARN" : "FAIL",
       s.status != null ? String(s.status) : "",
       s.latency_ms != null ? `${s.latency_ms} ms` : "",
       s.slo_ms != null ? (s.slo_met ? `<= ${s.slo_ms}` : `> ${s.slo_ms}`) : "",
@@ -114,6 +114,7 @@ function noteFor(s: StepLine): string {
     return s.checks.map((c) => `${c.name}: got ${short(c.actual)}${c.expected !== undefined ? `, want ${short(c.expected)}` : ""}`).join("; ").slice(0, 100);
   }
   if (s.known_failing) return s.known_failing;
+  if (s.advisory) return s.advisory;
   return "";
 }
 

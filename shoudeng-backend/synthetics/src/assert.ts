@@ -34,6 +34,8 @@ export interface StepLine {
   slo_met?: boolean;
   /** Known product bug: the failure is reported but does not fail the journey */
   known_failing?: string;
+  /** Informational (an upstream or an optional dependency): reported, never fails the journey */
+  advisory?: string;
   checks?: Check[];
   error?: string;
   detail?: Record<string, unknown>;
@@ -49,6 +51,8 @@ export interface JourneyResult {
   steps: number;
   failed_steps: string[];
   known_failing: string[];
+  /** Advisory steps that did not pass */
+  advisories: string[];
   slo_breaches: string[];
   detail?: Record<string, unknown>;
 }
@@ -144,6 +148,7 @@ export interface StepInput {
   /** Measured latency when there is no single response (e.g. freshness) */
   latencyMs?: number;
   knownFailing?: string;
+  advisory?: string;
   detail?: Record<string, unknown>;
   error?: string;
 }
@@ -175,6 +180,7 @@ export class JourneyRecorder {
       ...(input.res ? { status: input.res.status, attempts: input.res.attempts } : {}),
       ...(sloLimit != null && latency != null ? { slo_ms: sloLimit, slo_met: latency <= sloLimit } : {}),
       ...(input.knownFailing ? { known_failing: input.knownFailing } : {}),
+      ...(input.advisory ? { advisory: input.advisory } : {}),
       ...(failed.length ? { checks: failed } : {}),
       ...(input.error || transportError ? { error: input.error ?? transportError } : {}),
       ...(input.detail ? { detail: input.detail } : {}),
@@ -197,7 +203,7 @@ export class JourneyRecorder {
   }
 
   get failed(): boolean {
-    return this.steps.some((s) => !s.ok && !s.known_failing);
+    return this.steps.some((s) => !s.ok && !s.known_failing && !s.advisory);
   }
 
   finish(detail?: Record<string, unknown>): JourneyResult {
@@ -209,8 +215,9 @@ export class JourneyRecorder {
       started_at: new Date(this.started).toISOString(),
       duration_ms: Date.now() - this.started,
       steps: this.steps.length,
-      failed_steps: this.steps.filter((s) => !s.ok && !s.known_failing).map((s) => s.step),
+      failed_steps: this.steps.filter((s) => !s.ok && !s.known_failing && !s.advisory).map((s) => s.step),
       known_failing: this.steps.filter((s) => !s.ok && s.known_failing).map((s) => s.step),
+      advisories: this.steps.filter((s) => !s.ok && s.advisory && !s.known_failing).map((s) => s.step),
       slo_breaches: this.steps.filter((s) => s.slo_met === false).map((s) => s.step),
       ...(detail ? { detail } : {}),
     };

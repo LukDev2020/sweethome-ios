@@ -416,6 +416,44 @@ export async function makeSigner(env: RunnerEnv, deps: AuthDeps = {}): Promise<C
   }
 }
 
+export interface IdTokenResult {
+  idToken: string;
+  mintMs?: number;
+  idTokenMs?: number;
+  path: "custom-token" | "emulator-idtoken";
+}
+
+/**
+ * Steps 1–2 of the sign-in: a Firebase ID token for a bot uid (custom token →
+ * Identity Toolkit, or an unsigned emulator token). Used by `loginBot` and by
+ * `synth provision`, which needs the ID token for POST /v1/auth/signup.
+ * Note: on production, the first signInWithCustomToken for a uid creates its
+ * Firebase Auth account, so only provisioning (and runs after it) may call this.
+ */
+export async function obtainIdToken(uid: string, env: RunnerEnv, deps: AuthDeps = {}): Promise<IdTokenResult> {
+  if (!uid.startsWith(BOT_UID_PREFIX)) throw new AuthError(`"${uid}" is not a bot uid`, "config");
+  if (env.signer === "refresh") {
+    throw new AuthError("SYNTH_SIGNER=refresh has no Google credentials and cannot make an ID token", "config");
+  }
+  if (env.signer === "emulator" && !env.identityToolkitBase) {
+    return { idToken: emulatorIdToken(uid), path: "emulator-idtoken" };
+  }
+  const signer = await makeSigner(env, deps);
+  const t0 = performance.now();
+  const customToken = await signer!.mint(uid);
+  const mintMs = Math.round(performance.now() - t0);
+  const apiKey = deps.apiKey ?? env.firebaseApiKey ??
+    (env.signer === "emulator" ? "fake-api-key" : readFirebaseApiKey(env.googleServiceInfoPath, {}));
+  const r = await signInWithCustomToken(customToken, {
+    base: env.identityToolkitBase,
+    apiKey,
+    iosBundleId: env.iosBundleId,
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: env.timeoutMs,
+  });
+  return { idToken: r.idToken, mintMs, idTokenMs: r.latencyMs, path: "custom-token" };
+}
+
 /**
  * Sign a bot in and return a session-carrying client. The plain client (no session)
  * is used for the auth calls themselves.
@@ -441,32 +479,7 @@ export async function loginBot(
     return { session, client: api.withSession(session), timing: { loginMs: Math.round(performance.now() - t0), path: "refresh-file" } };
   }
 
-  const signer = await makeSigner(env, deps);
-  let idToken: string;
-  let mintMs: number | undefined;
-  let idTokenMs: number | undefined;
-  let pathKind: LoginTiming["path"] = "custom-token";
-
-  if (env.signer === "emulator" && !env.identityToolkitBase) {
-    idToken = emulatorIdToken(uid);
-    pathKind = "emulator-idtoken";
-  } else {
-    const t0 = performance.now();
-    const customToken = await signer!.mint(uid);
-    mintMs = Math.round(performance.now() - t0);
-    const apiKey = deps.apiKey ?? env.firebaseApiKey ??
-      (env.signer === "emulator" ? "fake-api-key" : readFirebaseApiKey(env.googleServiceInfoPath, {}));
-    const r = await signInWithCustomToken(customToken, {
-      base: env.identityToolkitBase,
-      apiKey,
-      iosBundleId: env.iosBundleId,
-      fetchImpl: deps.fetchImpl,
-      timeoutMs: env.timeoutMs,
-    });
-    idToken = r.idToken;
-    idTokenMs = r.latencyMs;
-  }
-
+  const { idToken, mintMs, idTokenMs, path: pathKind } = await obtainIdToken(uid, env, deps);
   const login = await api.login(idToken);
   if (!login.ok || !login.body?.accessToken) {
     const why = login.status === 404 ? " (bot not provisioned: run `synth provision` first)" : "";

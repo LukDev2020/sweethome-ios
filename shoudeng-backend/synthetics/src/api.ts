@@ -219,8 +219,70 @@ export class ApiClient {
   locationReport(body: Record<string, unknown>) { return this.post("/v1/location/report", body); }
   checkin(body: Record<string, unknown>) { return this.post("/v1/checkin", body); }
 
+  locationPause(body: Record<string, unknown>) { return this.post("/v1/location/pause", body); }
+
+  // --- Auth / account (routes/auth.ts, routes/user.ts) ---------------------
+  signup(body: Record<string, unknown>) { return this.post<SessionBody>("/v1/auth/signup", body, { auth: false }); }
+  /** { phone, apple, alipay }: the only API answer that shows the account's phone */
+  authMethods() { return this.get<{ phone: string | null; apple: boolean; alipay: boolean }>("/v1/auth/methods"); }
+  updateMe(body: Record<string, unknown>) { return this.put("/v1/user/me", body); }
+  deleteAccount() { return this.post("/v1/user/delete", {}); }
+  emergencyContacts() { return this.get<unknown[]>("/v1/emergency-contacts"); }
+
+  // --- Links (routes/invite.ts) --------------------------------------------
+  inviteCreate(inviterRole: "guardian" | "protected") {
+    return this.post<{ inviteId: string; code: string; inviterRole: string }>("/v1/invite/create", { inviterRole });
+  }
+  inviteAccept(body: { inviteId?: string; code?: string }) { return this.post("/v1/invite/accept", body); }
+
   // --- Guardian -----------------------------------------------------------
-  protectedPersons() { return this.get("/v1/guardian/protected-persons"); }
+  protectedPersons() { return this.get<PersonStatus[]>("/v1/guardian/protected-persons"); }
+  guardianCircle(personId: string) { return this.get<Array<{ id: string }>>("/v1/guardian/circle", { query: { personId } }); }
+  guardianSosActive(personId: string) { return this.get<{ active: boolean; sos: SosStatusBody | null }>("/v1/guardian/sos/active", { query: { personId } }); }
+  timeline(personId?: string, limit = 20) {
+    return this.get<{ entries: TimelineEntry[] }>("/v1/timeline", { query: { personId, limit } });
+  }
+
+  // --- Home timer (routes/homeTimer.ts) ------------------------------------
+  homeTimerSet(body: Record<string, unknown>) { return this.post("/v1/home-timer", body); }
+  homeTimerGet() { return this.get<{ status: string; deadline: string } | null>("/v1/home-timer"); }
+  homeTimerDismiss() { return this.post("/v1/home-timer/dismiss", {}); }
+  homeTimersAsGuardian() { return this.get<Array<{ userId: string; status: string; deadline: string }>>("/v1/home-timer/guardian"); }
+
+  // --- SOS (routes/sos.ts) -------------------------------------------------
+  sosTrigger(body: Record<string, unknown>) { return this.post<{ sosEventId: string; escalationState: string; message?: string }>("/v1/sos/trigger", body); }
+  sosActive() { return this.get<{ active: boolean; sos: SosStatusBody | null }>("/v1/sos/active"); }
+  sosAcknowledge(sosEventId: string) {
+    return this.post<{ success: boolean; acknowledgedBy: string; alreadyAcknowledged: boolean }>("/v1/sos/acknowledge", { sosEventId });
+  }
+  sosResolve(sosEventId: string, resolution: string) { return this.post("/v1/sos/resolve", { sosEventId, resolution }); }
+
+  // --- Automatic trips (routes/trip.ts, 1.1) -------------------------------
+  autoSettings(userId?: string) { return this.get<Record<string, unknown>>("/v1/trip/auto/settings", { query: { userId } }); }
+  autoSettingsPut(body: Record<string, unknown>) { return this.put<Record<string, unknown>>("/v1/trip/auto/settings", body); }
+  autoRide(body: Record<string, unknown>) { return this.post<{ tripId: string; created: boolean }>("/v1/trip/auto", body); }
+  autoDeleteAll() { return this.delete<{ deletedTrips: number; deletedVisits: number }>("/v1/trip/auto/all"); }
+  lastExit(userId?: string) { return this.get<{ exit: (ExitSummary & { tripId: string }) | null }>("/v1/trip/last-exit", { query: { userId } }); }
+  tripExit(tripId: string, body: Record<string, unknown>) { return this.put(`/v1/trip/${encodeURIComponent(tripId)}/exit`, body); }
+  autoRequest(personId: string) { return this.post("/v1/trip/auto/request", { personId }); }
+
+  // --- Nearby (routes/nearby.ts) -------------------------------------------
+  nearby(lat: number, lng: number, radiusKm = 30) {
+    return this.get<NearbyBody>("/v1/nearby/alerts", { query: { lat, lng, radiusKm }, timeoutMs: 20_000 });
+  }
+
+  // --- Crew (routes/crew.ts) -----------------------------------------------
+  crew() { return this.get<{ crew: CrewBody | null }>("/v1/crew"); }
+  crewCreate(name: string) { return this.post<{ crew: CrewBody }>("/v1/crew", { name }); }
+  crewJoin(code: string) { return this.post<{ crew: CrewBody }>("/v1/crew/join", { code }); }
+  crewShift(body: Record<string, unknown>) { return this.post("/v1/crew/shift", body); }
+  crewShiftOk() { return this.post<{ success: boolean; answered: boolean }>("/v1/crew/shift/ok", {}); }
+  crewCaution(body: Record<string, unknown>) { return this.post<{ id: string }>("/v1/crew/caution", body); }
+
+  // --- Synthetic guard (WP1) -----------------------------------------------
+  syntheticInbox(since?: string, limit = 200) {
+    return this.get<{ userId: string; items: InboxItem[] }>("/v1/synthetic/inbox", { query: { since, limit } });
+  }
 }
 
 function describeNetworkError(e: unknown): string {
@@ -252,10 +314,80 @@ export interface TripSummary {
   durationSeconds: number;
   primaryTransportMode: string | null;
   source?: string;
+  exit?: ExitSummary | null;
 }
 export interface TripEndBody { tripId: string; totalDistanceMeters: number; pointCount: number; durationSeconds: number }
 export interface TripDetailBody {
   trip: TripSummary;
   points: Array<{ latitude: number; longitude: number; accuracy: number; altitude: number | null; speed: number | null; timestamp: string; activityType: string | null }>;
   segments: unknown[];
+}
+
+export interface PersonStatus {
+  personId: string;
+  displayName: string;
+  status: string;
+  latitude: number | null;
+  longitude: number | null;
+  locationTimestamp: string | null;
+  locationAddress: string | null;
+  batteryLevel: number | null;
+  lastCheckIn: string | null;
+  phone: string | null;
+  activeSOS?: SosStatusBody | null;
+  [k: string]: unknown;
+}
+export interface SosStatusBody {
+  sosEventId: string;
+  protectedPersonId: string;
+  latitude: number | null;
+  longitude: number | null;
+  escalationState: string;
+  acknowledgedBy: string | null;
+  trail: Array<{ latitude: number; longitude: number; at: string }>;
+  [k: string]: unknown;
+}
+export interface TimelineEntry { id: string; type: string; description: string; detail: string | null; timestamp: string }
+export interface ExitSummary {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  time: string | null;
+  precision: string;
+  confidence: string;
+  parked: boolean;
+  placeName: string | null;
+  [k: string]: unknown;
+}
+export interface NearbyBody {
+  radiusKm: number;
+  updatedAt: string;
+  coverage: Record<"disaster" | "traffic" | "crime", { status: "found" | "clear" | "noData"; sources: string[] }>;
+  alerts: Array<{ id: string; category: string; kind: string; severity: number; distanceKm: number; source: string }>;
+}
+export interface CrewMember {
+  id: string;
+  name: string;
+  onShift: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  locationAt: string | null;
+  distanceM: number | null;
+}
+export interface CrewBody {
+  id: string;
+  name: string;
+  inviteCode: string;
+  isOwner: boolean;
+  members: CrewMember[];
+  cautions: Array<{ id: string; latitude: number; longitude: number; note: string; createdAt: string | null }>;
+}
+export interface InboxItem {
+  id: string;
+  channel: "push" | "sms" | "voice";
+  label: string;
+  title: string | null;
+  body: string | null;
+  data: Record<string, unknown> | null;
+  at: string;
 }
