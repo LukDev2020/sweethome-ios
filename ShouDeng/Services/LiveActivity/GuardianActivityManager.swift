@@ -1,10 +1,14 @@
 import ActivityKit
 import Foundation
+import os
 
 /// Manages Live Activities for both roles.
 /// - Protected Person: shows guardians watching you + SOS/check-in
 /// - Guardian: shows protected persons' status + call button
 final class GuardianActivityManager {
+
+    /// Unified log (was NSLog in every build): nothing personal, ids and errors private
+    private static let log = Logger(subsystem: "com.shoudeng.app", category: "liveActivity")
 
     private var startedProtected: Activity<ProtectedActivityAttributes>?
     private var startedGuardian: Activity<GuardianActivityAttributes>?
@@ -65,10 +69,10 @@ final class GuardianActivityManager {
         // During the demo only the demo's own (sample) card may start — never the real one
         guard !ExploreMode.isActive || demo else { return }
         let authInfo = ActivityAuthorizationInfo()
-        NSLog("[LiveActivity] Protected — areActivitiesEnabled: \(authInfo.areActivitiesEnabled)")
+        Self.log.debug("Protected — areActivitiesEnabled: \(authInfo.areActivitiesEnabled, privacy: .public)")
 
         guard authInfo.areActivitiesEnabled else {
-            NSLog("[LiveActivity] Protected — not authorized, aborting")
+            Self.log.info("Protected — not authorized, aborting")
             return
         }
 
@@ -103,10 +107,10 @@ final class GuardianActivityManager {
                 pushType: Self.pushType
             )
             protectedActivity = activity
-            NSLog("[LiveActivity] Protected started: \(activity.id)")
+            Self.log.info("Protected started: \(activity.id, privacy: .private)")
             observePushToken(activity)
         } catch {
-            NSLog("[LiveActivity] Protected start FAILED: \(error)")
+            Self.log.error("Protected start failed: \(String(describing: error), privacy: .private)")
         }
     }
 
@@ -121,10 +125,10 @@ final class GuardianActivityManager {
     ) {
         guard !ExploreMode.isActive || demo else { return }
         let authInfo = ActivityAuthorizationInfo()
-        NSLog("[LiveActivity] Guardian — areActivitiesEnabled: \(authInfo.areActivitiesEnabled)")
+        Self.log.debug("Guardian — areActivitiesEnabled: \(authInfo.areActivitiesEnabled, privacy: .public)")
 
         guard authInfo.areActivitiesEnabled else {
-            NSLog("[LiveActivity] Guardian — not authorized, aborting")
+            Self.log.info("Guardian — not authorized, aborting")
             return
         }
 
@@ -149,10 +153,10 @@ final class GuardianActivityManager {
                 pushType: Self.pushType
             )
             guardianActivity = activity
-            NSLog("[LiveActivity] Guardian started: \(activity.id)")
+            Self.log.info("Guardian started: \(activity.id, privacy: .private)")
             observePushToken(activity)
         } catch {
-            NSLog("[LiveActivity] Guardian start FAILED: \(error)")
+            Self.log.error("Guardian start failed: \(String(describing: error), privacy: .private)")
         }
     }
 

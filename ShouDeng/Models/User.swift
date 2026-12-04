@@ -9,15 +9,19 @@ enum UserRole: String, Codable {
 
 // MARK: - Avatar initial
 
-/// What goes in an avatar circle. For Chinese / Japanese / Korean names it is the
-/// given name — 陈思雅 → 思雅, 王芳 → 芳 — because a family shares its surname and every
-/// circle used to read 陈. Other names keep their first letter.
+/// What goes in an avatar circle. For Chinese and Korean names (and Japanese names
+/// in kanji) it is the given name — 陈思雅 → 思雅, 王芳 → 芳 — because a family shares
+/// its surname and every circle used to read 陈. Other names keep their first letter,
+/// and so do names with kana (サクラ → サ: the last kana alone means nothing) and the
+/// app's own "Me" label (ja 自分 showed 分).
 enum AvatarInitial {
     static func make(for name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = trimmed.first else { return "?" }
         let chars = trimmed.filter { !$0.isWhitespace }
-        guard !chars.isEmpty, chars.allSatisfy(isCJK) else { return String(first).uppercased() }
+        guard !chars.isEmpty, chars.allSatisfy(isHanOrHangul), !isSelfLabel(trimmed) else {
+            return String(first).uppercased()
+        }
         switch chars.count {
         case 1: return String(chars)
         case 2: return String(chars.suffix(1))
@@ -25,10 +29,16 @@ enum AvatarInitial {
         }
     }
 
-    private static func isCJK(_ c: Character) -> Bool {
+    /// The labels the app puts on "my" pin / clock instead of a name
+    static let selfLabelKeys = ["location.roleMe", "guardian.home.me", "protected.home.me", "guardian.home.you"]
+
+    private static func isSelfLabel(_ label: String) -> Bool {
+        label == "自分" || selfLabelKeys.contains { LanguageManager.shared.localized($0) == label }
+    }
+
+    private static func isHanOrHangul(_ c: Character) -> Bool {
         c.unicodeScalars.allSatisfy { s in
             (0x4E00...0x9FFF).contains(s.value) || (0x3400...0x4DBF).contains(s.value)   // CJK ideographs
-                || (0x3040...0x30FF).contains(s.value)                                   // hiragana, katakana
                 || (0xAC00...0xD7AF).contains(s.value)                                   // hangul
         }
     }

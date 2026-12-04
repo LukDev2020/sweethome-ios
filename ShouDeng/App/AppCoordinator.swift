@@ -148,6 +148,10 @@ final class AppCoordinator: ObservableObject {
     /// link, `shoudeng://sos`). The user must confirm before anything is sent so that an
     /// arbitrary web link can never raise an SOS on its own.
     @Published var pendingSOSConfirmation: SOSTriggerMethod?
+    /// Set by `shoudeng://checkin`: any web page or app can open that link, so it only
+    /// asks — the "I'm OK" goes to the family once the person confirms (a spoofed
+    /// reassurance is as bad as a spoofed alarm in a safety app).
+    @Published var pendingCheckInConfirmation = false
 
     // Tracking pause (protected person privacy)
     @Published var isTrackingPaused = false
@@ -649,6 +653,7 @@ final class AppCoordinator: ObservableObject {
         signupPhoneVerified = false
         showInviteAccept = false
         pendingInviteCode = nil
+        pendingCheckInConfirmation = false
         isTrackingPaused = false
         trackingPauseExpiresAt = nil
         trackingPauseTimer?.invalidate()
@@ -825,7 +830,8 @@ final class AppCoordinator: ObservableObject {
                 }
                 return
             case "checkin":
-                performCheckIn()
+                // Never send from a URL — ask the user first (like shoudeng://sos)
+                if authManager.isLoggedIn { pendingCheckInConfirmation = true }
                 return
             case "share-location":
                 shareCurrentLocation()
@@ -1930,10 +1936,12 @@ final class AppCoordinator: ObservableObject {
 
     /// The server deleted the account: sign out and leave nothing of it on this
     /// phone (keychain secrets survive a plain sign-out on purpose; not this).
-    func accountWasDeleted() {
+    func accountWasDeleted(diagnostics: DiagnosticLog = .shared) {
         guard !isDemo else { authManager.logout(); return }
         authManager.logout()
         KeychainHelper.shared.wipeForDeletedAccount()
+        // The deleted account's app events (masked, but still its history) go too
+        diagnostics.clear()
     }
 
     /// The running home timer, for the widgets (set by HomeTimerView)
@@ -2114,6 +2122,13 @@ final class AppCoordinator: ObservableObject {
             latitude: location?.coordinate.latitude,
             longitude: location?.coordinate.longitude
         )) { _ in }
+    }
+
+    /// "Send" in the check-in confirmation that `shoudeng://checkin` asked for
+    func confirmPendingCheckIn() {
+        guard pendingCheckInConfirmation else { return }
+        pendingCheckInConfirmation = false
+        performCheckIn()
     }
 
     func confirmPendingSOS() {

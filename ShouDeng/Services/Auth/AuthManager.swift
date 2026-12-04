@@ -114,24 +114,78 @@ final class AuthManager: ObservableObject {
 
     // MARK: - Session Restore
 
+    /// What to do with the saved session at launch (pure, for tests).
+    enum RestoreStep: Equatable {
+        case signIn(token: String, userId: String)
+        /// A dev token left over from a debug build
+        case rejectDevToken
+        /// Locked until the first unlock: stay `.unknown` until protected data is available
+        case waitForUnlock
+        /// Another keychain error: stay `.unknown` and read again shortly
+        case retry(after: TimeInterval)
+        case signedOut
+    }
+
+    /// Re-reads after a keychain error that isn't "locked until unlock" (then signed out)
+    static let restoreRetryDelays: [TimeInterval] = [0.5, 2]
+
+    static func restoreStep(token: KeychainHelper.ReadResult, userId: KeychainHelper.ReadResult,
+                            protectedDataAvailable: Bool, attempt: Int) -> RestoreStep {
+        if case .value(let t) = token, case .value(let u) = userId, !t.isEmpty {
+            return t.hasPrefix("dev_token_") ? .rejectDevToken : .signIn(token: t, userId: u)
+        }
+        guard token.isUnavailable || userId.isUnavailable else { return .signedOut }
+        // Background launch before the first unlock after a reboot. NOT .loggedOut,
+        // which would wipe local data: the session is there, just not readable yet.
+        if (token.isLockedUntilUnlock || userId.isLockedUntilUnlock) && !protectedDataAvailable {
+            return .waitForUnlock
+        }
+        // Protected data is available yet the read failed (missing entitlement, a
+        // damaged item, a lock that already ended): no unlock notification will come,
+        // so waiting for one left the app on the splash screen for good. Try again a
+        // couple of times, then show sign-in.
+        if attempt < restoreRetryDelays.count { return .retry(after: restoreRetryDelays[attempt]) }
+        return .signedOut
+    }
+
+    /// `UIApplication.isProtectedDataAvailable` (tests replace it)
+    var protectedDataAvailable: () -> Bool = {
+        Thread.isMainThread ? UIApplication.shared.isProtectedDataAvailable : false
+    }
+
+    private var restoreAttempt = 0
+    private var restoreRetryWork: DispatchWorkItem?
+
     private func restoreSession() {
-        switch (keychain.readResult(.accessToken), keychain.readResult(.userId)) {
-        case (.value(let token), .value(let userId)) where !token.isEmpty:
-            // Reject dev tokens left over from debug builds
-            if token.hasPrefix("dev_token_") {
-                logout()
-                return
-            }
+        restoreRetryWork?.cancel()
+        restoreRetryWork = nil
+        let step = Self.restoreStep(token: keychain.readResult(.accessToken),
+                                    userId: keychain.readResult(.userId),
+                                    protectedDataAvailable: protectedDataAvailable(),
+                                    attempt: restoreAttempt)
+        switch step {
+        case .signIn(let token, let userId):
+            restoreAttempt = 0
             api.setAccessToken(token)
             state = .loggedIn(userId: userId)
             defaults.set(userId, forKey: "currentUserId")
-        case (.unavailable, _), (_, .unavailable):
-            // Keychain locked (background launch before first unlock). Stay
-            // .unknown — NOT .loggedOut, which would wipe local data — and retry
-            // once protected data becomes available.
+        case .rejectDevToken:
+            restoreAttempt = 0
+            logout()
+        case .waitForUnlock:
             state = .unknown
             waitForProtectedData()
-        default:
+        case .retry(let delay):
+            state = .unknown
+            restoreAttempt += 1
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.state == .unknown else { return }
+                self.restoreSession()
+            }
+            restoreRetryWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        case .signedOut:
+            restoreAttempt = 0
             state = .loggedOut
         }
     }
@@ -145,13 +199,19 @@ final class AuthManager: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            if let observer = self.protectedDataObserver {
-                NotificationCenter.default.removeObserver(observer)
-            }
-            self.protectedDataObserver = nil
-            self.restoreSession()
+            self?.protectedDataBecameAvailable()
         }
+        // Unlocked between the read and now: the notification has already gone
+        if protectedDataAvailable() {
+            DispatchQueue.main.async { [weak self] in self?.protectedDataBecameAvailable() }
+        }
+    }
+
+    private func protectedDataBecameAvailable() {
+        guard let observer = protectedDataObserver else { return }
+        NotificationCenter.default.removeObserver(observer)
+        protectedDataObserver = nil
+        restoreSession()
     }
 
     // MARK: - Step 1: Request OTP Code

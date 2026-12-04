@@ -179,7 +179,7 @@ struct OnboardingView: View {
             HStack(spacing: 2) {
                 Image(systemName: "globe")
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.white.opacity(0.75))
                     .accessibilityLabel(lang.localized("settings.language"))
                 ForEach(AppLanguage.allCases, id: \.self) { language in
                     Button {
@@ -187,7 +187,8 @@ struct OnboardingView: View {
                     } label: {
                         Text(language.displayName)
                             .font(.scaled(size: 12))
-                            .foregroundStyle(lang.current == language ? .white : .white.opacity(0.35))
+                            // 0.35 white measured about 3:1 on the dark page; 0.75 is over 7:1
+                            .foregroundStyle(lang.current == language ? .white : .white.opacity(0.75))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
                             .background(

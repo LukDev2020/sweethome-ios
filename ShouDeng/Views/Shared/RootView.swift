@@ -146,6 +146,20 @@ private struct AuthenticatedRootView: View {
                             } message: {
                                 Text(LanguageManager.shared.localized("sos.confirmExternal.message"))
                             }
+                            // shoudeng://checkin: a link may ask, only the person sends
+                            .alert(
+                                LanguageManager.shared.localized("checkin.confirmExternal.title"),
+                                isPresented: $coordinator.pendingCheckInConfirmation
+                            ) {
+                                Button(LanguageManager.shared.localized("checkin.confirmExternal.send")) {
+                                    coordinator.confirmPendingCheckIn()
+                                }
+                                Button(LanguageManager.shared.localized("common.cancel"), role: .cancel) {
+                                    coordinator.pendingCheckInConfirmation = false
+                                }
+                            } message: {
+                                Text(LanguageManager.shared.localized("checkin.confirmExternal.message"))
+                            }
                             .sheet(isPresented: $showBiometricPrompt) {
                                 BiometricEnablePromptView(isPresented: $showBiometricPrompt)
                             }

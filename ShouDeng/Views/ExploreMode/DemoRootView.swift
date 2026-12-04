@@ -66,6 +66,12 @@ struct DemoRootView: View {
 
 struct DemoBannerView: View {
     @ObservedObject var explore: ExploreModeController
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The sample family is the Chens; Kai the rider has his own line
+    static func subtitleKey(for role: DemoRole) -> String {
+        role == .kai ? "explore.banner.subtitle.rider" : "explore.banner.subtitle"
+    }
     private let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
     private let ink = Color.inkSolid // on the fixed orange demo banner
 
@@ -77,24 +83,38 @@ struct DemoBannerView: View {
                 .foregroundStyle(lamp)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.inkSolid))
-            Text(lm.localized("explore.banner.subtitle"))
+                .fixedSize()
+            // Kai is a rider in Melbourne, not one of the Chens
+            Text(lm.localized(Self.subtitleKey(for: explore.role)))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(ink)
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 84, alignment: .leading)
             Spacer(minLength: 4)
             // Kai's rider phone has no "other side" to switch to
             if explore.role.hasOtherSide {
+                let title = lm.localized(explore.role == .mom ? "explore.switch.toSarah" : "explore.switch.toMom")
                 Button {
                     explore.switchRole(to: explore.role.other)
                 } label: {
-                    Text(lm.localized(explore.role == .mom ? "explore.switch.toSarah" : "explore.switch.toMom"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.inkSolid))
-                        .lineLimit(1)
+                    // The whole "See Sarah's side" (it was cut to "See Sarah's s…" in
+                    // English, French and Japanese); a switch icon at larger text sizes
+                    Group {
+                        if dynamicTypeSize > .large {
+                            Image(systemName: "arrow.left.arrow.right")
+                        } else {
+                            Text(title).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.inkSolid))
                 }
+                .accessibilityLabel(title)
+                .layoutPriority(1)
             }
             Button(lm.localized("explore.exit")) { explore.exit() }
                 .font(.footnote.weight(.semibold))

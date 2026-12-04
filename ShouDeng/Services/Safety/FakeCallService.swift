@@ -303,8 +303,24 @@ final class FakeCallService: NSObject, ObservableObject {
         // The app bundle should include "fake_call_audio.m4a" — a ~60-second
         // ambient conversation clip.  We loop it for the duration of the call.
         // If the file is absent (e.g. during unit tests) we degrade gracefully.
-        configureAudioSession()
+        //
+        // Activating the audio session blocks (it waits for the audio server), so it
+        // runs on its own queue, never the main thread; playback starts once it's done
+        // — if this call is still on.
+        audioGeneration += 1
+        let generation = audioGeneration
+        let viaCallKit = self.viaCallKit
+        let activate = Self.activateAudioSession
+        Self.audioSessionQueue.async {
+            activate(viaCallKit)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.audioGeneration == generation, self.callState == .active else { return }
+                self.startPlayback()
+            }
+        }
+    }
 
+    private func startPlayback() {
         // No recorded clip in the bundle: the caller speaks (text-to-speech, in the
         // app's language), with pauses for the person to answer
         guard let url = Bundle.main.url(forResource: "fake_call_audio", withExtension: "m4a") else {
@@ -325,21 +341,40 @@ final class FakeCallService: NSObject, ObservableObject {
         }
     }
 
-    private func configureAudioSession() {
+    /// Serial: activation and deactivation keep their order, off the main thread
+    static let audioSessionQueue = DispatchQueue(label: "com.shoudeng.fakecall.audiosession", qos: .userInitiated)
+    /// Bumped by every start and tear-down: a late activation doesn't start audio
+    /// for a call that has already ended
+    private var audioGeneration = 0
+
+    /// Runs on `audioSessionQueue` (tests replace it to check the thread)
+    static var activateAudioSession: (_ viaCallKit: Bool) -> Void = { viaCallKit in
         let session = AVAudioSession.sharedInstance()
         do {
             if viaCallKit {
+                // CallKit activates the session itself (provider(_:didActivate:))
                 try session.setCategory(.playAndRecord,
                                         mode: .voiceChat,
                                         options: [.defaultToSpeaker, .allowBluetoothHFP])
             } else {
                 // The app's own screen: play only (no microphone prompt)
                 try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try session.setActive(true)
             }
-            try session.setActive(true)
         } catch {
             #if DEBUG
             print("[FakeCall] AVAudioSession error: \(error)")
+            #endif
+        }
+    }
+
+    /// Runs on `audioSessionQueue`
+    static var deactivateAudioSessionWork: () -> Void = {
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            #if DEBUG
+            print("[FakeCall] AVAudioSession deactivate error: \(error)")
             #endif
         }
     }
@@ -378,14 +413,9 @@ final class FakeCallService: NSObject, ObservableObject {
     }
 
     private func deactivateAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(false,
-                options: .notifyOthersOnDeactivation)
-        } catch {
-            #if DEBUG
-            print("[FakeCall] AVAudioSession deactivate error: \(error)")
-            #endif
-        }
+        audioGeneration += 1
+        let deactivate = Self.deactivateAudioSessionWork
+        Self.audioSessionQueue.async { deactivate() }
     }
 
     // MARK: - Silent SOS Escalation

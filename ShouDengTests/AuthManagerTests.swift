@@ -1,4 +1,5 @@
 import XCTest
+import Security
 @testable import ShouDeng
 
 final class AuthManagerTests: XCTestCase {
@@ -231,6 +232,73 @@ final class AuthManagerTests: XCTestCase {
             exp.fulfill()
         }
         wait(for: [exp], timeout: 2)
+    }
+}
+
+// MARK: - Session restore after a keychain error
+
+/// A keychain read that fails for any reason other than "locked until first unlock"
+/// used to leave the app on the splash screen for good (waiting for an unlock
+/// notification that never comes).
+final class AuthRestoreStepTests: XCTestCase {
+    private typealias R = KeychainHelper.ReadResult
+    private let locked = R.unavailable(errSecInteractionNotAllowed)
+    private let entitlement = R.unavailable(-34018)   // errSecMissingEntitlement
+
+    func testSavedSessionSignsIn() {
+        XCTAssertEqual(AuthManager.restoreStep(token: .value("t"), userId: .value("u"),
+                                               protectedDataAvailable: true, attempt: 0),
+                       .signIn(token: "t", userId: "u"))
+        XCTAssertEqual(AuthManager.restoreStep(token: .value("dev_token_x"), userId: .value("u"),
+                                               protectedDataAvailable: true, attempt: 0), .rejectDevToken)
+    }
+
+    func testNothingSavedIsSignedOut() {
+        XCTAssertEqual(AuthManager.restoreStep(token: .notFound, userId: .notFound,
+                                               protectedDataAvailable: true, attempt: 0), .signedOut)
+        XCTAssertEqual(AuthManager.restoreStep(token: .value(""), userId: .value("u"),
+                                               protectedDataAvailable: true, attempt: 0), .signedOut)
+    }
+
+    func testLockedBeforeFirstUnlockWaitsWithoutLimit() {
+        for attempt in 0..<5 {
+            XCTAssertEqual(AuthManager.restoreStep(token: locked, userId: .notFound,
+                                                   protectedDataAvailable: false, attempt: attempt),
+                           .waitForUnlock, "never signs out (that would wipe local data)")
+        }
+    }
+
+    func testOtherKeychainErrorsRetryThenShowSignIn() {
+        let delays = AuthManager.restoreRetryDelays
+        XCTAssertFalse(delays.isEmpty)
+        for (attempt, delay) in delays.enumerated() {
+            XCTAssertEqual(AuthManager.restoreStep(token: entitlement, userId: entitlement,
+                                                   protectedDataAvailable: true, attempt: attempt),
+                           .retry(after: delay))
+        }
+        XCTAssertEqual(AuthManager.restoreStep(token: entitlement, userId: entitlement,
+                                               protectedDataAvailable: true, attempt: delays.count),
+                       .signedOut, "no splash forever")
+        // Not a lock: waiting for an unlock would never end, even with protected data off
+        XCTAssertEqual(AuthManager.restoreStep(token: entitlement, userId: .notFound,
+                                               protectedDataAvailable: false, attempt: 0),
+                       .retry(after: delays[0]))
+    }
+
+    func testLockedButProtectedDataAvailableRetries() {
+        // The notification may already have fired: read again instead of waiting
+        XCTAssertEqual(AuthManager.restoreStep(token: .value("t"), userId: locked,
+                                               protectedDataAvailable: true, attempt: 0),
+                       .retry(after: AuthManager.restoreRetryDelays[0]))
+    }
+
+    func testReadResultFlags() {
+        XCTAssertTrue(locked.isLockedUntilUnlock)
+        XCTAssertTrue(locked.isUnavailable)
+        XCTAssertFalse(entitlement.isLockedUntilUnlock)
+        XCTAssertTrue(entitlement.isUnavailable)
+        XCTAssertFalse(R.notFound.isUnavailable)
+        XCTAssertFalse(R.value("x").isLockedUntilUnlock)
     }
 }
 

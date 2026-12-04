@@ -1131,6 +1131,9 @@
 "sos.confirmExternal.title" = "发送紧急求助？";
 "sos.confirmExternal.message" = "将立即通知你的守护者并发送你的位置。";
 "sos.confirmExternal.send" = "发送求助";
+"checkin.confirmExternal.title" = "告诉家人你平安？";
+"checkin.confirmExternal.message" = "一个链接请求发送“我平安”签到，家人会立即看到。";
+"checkin.confirmExternal.send" = "发送我平安";
 
 /* Keys used in code but previously missing (W1 sweep) */
 "aqi_good_advice" = "适合户外活动，无健康隐患。";
@@ -1323,6 +1326,7 @@
 "explore.picker.sarah.detail" = "我是守护者——照看家人、响应提醒";
 "explore.picker.footnote" = "可随时切换视角 · 约 4 分钟";
 "explore.banner.subtitle" = "陈家示例 · 不会发送任何信息";
+"explore.banner.subtitle.rider" = "示例骑手 · 不会发送任何信息";
 "explore.banner.a11y" = "体验模式。示例家庭，不会发送任何信息。";
 "explore.switch.toMom" = "看妈妈这边";
 "explore.switch.toSarah" = "看 Sarah 这边";
@@ -2835,7 +2839,7 @@
 
 /* One onboarding: family care, work, looking after family (any together) */
 "intro.invite" = "家人发了邀请给我";
-"intro.care.title" = "家人关怀";
+"intro.care.title" = "被关注的家人朋友";
 "intro.care.tagline" = "家人随时知道你平安";
 "intro.work.title" = "工作安全";
 "intro.work.tagline" = "上班时同事和家人一起照应你";

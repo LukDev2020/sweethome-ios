@@ -575,11 +575,15 @@ struct ProtectedHomeView: View {
                         Text(layersText)
                             .font(.scaled(size: 14, weight: .semibold, design: .serif))
                             .foregroundStyle(lamp)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(subtitleText)
                             .font(.scaled(size: 12))
                             .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(2)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
+                    // Clear of the globe's "Open map" button at large text sizes
+                    GlobeMapView.expandButtonSpace
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 10)

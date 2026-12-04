@@ -57,6 +57,19 @@ final class KeychainHelper {
         case value(String)
         case notFound
         case unavailable(OSStatus)
+
+        /// The keychain is locked until the first unlock (errSecInteractionNotAllowed):
+        /// the only failure that ends by itself. Others (missing entitlement -34018,
+        /// a damaged item, …) don't, so waiting for an unlock would wait forever.
+        var isLockedUntilUnlock: Bool {
+            if case .unavailable(let status) = self { return status == errSecInteractionNotAllowed }
+            return false
+        }
+
+        var isUnavailable: Bool {
+            if case .unavailable = self { return true }
+            return false
+        }
     }
 
     @discardableResult
