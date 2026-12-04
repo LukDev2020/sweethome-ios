@@ -418,6 +418,16 @@ export interface SubscriptionDoc {
   pendingPlanId?: PlanId | null;
   /** purchaseDate of the newest transaction applied — older ones don't overwrite it */
   latestPurchaseDate?: FirebaseFirestore.Timestamp | null;
+  /**
+   * signedDate of the newest App Store notification applied to the subscription.
+   * Orders the notifications that only change status or renewal settings
+   * (STATUS_ONLY); ones carrying a newer transaction are ordered by purchaseDate.
+   */
+  lastNotificationSignedDate?: FirebaseFirestore.Timestamp | null;
+  /** signedDate of the newest REFUND / REVOKE / REFUND_REVERSED applied to the subscription */
+  refundNotificationSignedDate?: FirebaseFirestore.Timestamp | null;
+  /** signedDate of the newest App Store notification applied to the lifetime purchase */
+  lifetimeNotificationSignedDate?: FirebaseFirestore.Timestamp | null;
   cancelledAt: FirebaseFirestore.Timestamp | null;
   autoRenew: boolean;
   createdAt: FirebaseFirestore.Timestamp;
@@ -537,6 +547,11 @@ export async function applyTransaction(params: {
   transaction: AppleTransaction;
   environment?: string | null;
   renewal?: AppleRenewalInfo | null;
+  /**
+   * The renewal info is older than what is stored (a retried notification): apply
+   * the transaction but keep the stored auto-renew and pending-plan settings.
+   */
+  keepRenewalSettings?: boolean;
 }): Promise<{ applied: boolean; planId: PlanId | null }> {
   const { userId, transaction: tx } = params;
   const planId = mapProductToPlan(tx.productId);
@@ -576,7 +591,8 @@ export async function applyTransaction(params: {
   const now = admin.firestore.Timestamp.now();
   const expiresMs = tx.expiresDate ?? nowMs + 30 * 24 * 60 * 60 * 1000;
   const status: SubscriptionStatus = tx.revocationDate ? "cancelled" : expiresMs <= nowMs ? "expired" : "active";
-  const renewal = params.renewal;
+  const keepSettings = params.keepRenewalSettings === true && sameSubscription && existing !== null;
+  const renewal = keepSettings ? null : params.renewal;
   const pendingPlan = renewal?.autoRenewProductId ? mapProductToPlan(renewal.autoRenewProductId) : null;
 
   const subDoc: Partial<SubscriptionDoc> = {
@@ -590,7 +606,9 @@ export async function applyTransaction(params: {
     currentPeriodStart: tx.purchaseDate ? admin.firestore.Timestamp.fromDate(new Date(tx.purchaseDate)) : now,
     currentPeriodEnd: admin.firestore.Timestamp.fromDate(new Date(expiresMs)),
     gracePeriodEnd: null,
-    pendingPlanId: pendingPlan && pendingPlan !== planId ? pendingPlan : null,
+    pendingPlanId: keepSettings
+      ? (existing!.pendingPlanId && existing!.pendingPlanId !== planId ? existing!.pendingPlanId : null)
+      : (pendingPlan && pendingPlan !== planId ? pendingPlan : null),
     latestPurchaseDate: tx.purchaseDate ? admin.firestore.Timestamp.fromDate(new Date(tx.purchaseDate)) : null,
     cancelledAt: tx.revocationDate ? admin.firestore.Timestamp.fromDate(new Date(tx.revocationDate)) : null,
     autoRenew: renewal?.autoRenewStatus !== undefined
@@ -676,11 +694,18 @@ export async function getSubscription(userId: string): Promise<{
 // App Store Server Notifications V2
 // ---------------------------------------------------------------------------
 
-export type NotificationOutcome = "applied" | "ignored" | "unmatched";
+/**
+ * "duplicate": this notificationUUID was already handled (Apple retries and re-sends);
+ * "stale": older than a notification or transaction already applied to the subscription.
+ */
+export type NotificationOutcome = "applied" | "ignored" | "unmatched" | "duplicate" | "stale";
 
 interface DecodedNotification {
   notificationType?: string;
   subtype?: string;
+  notificationUUID?: string;
+  /** ms since epoch, when the App Store signed it: the order notifications apply in */
+  signedDate?: number;
   data?: { signedTransactionInfo?: string; signedRenewalInfo?: string; environment?: string };
 }
 
@@ -705,6 +730,97 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
   userId?: string;
 }> {
   const { payload, environment } = await decodeNotification(signedPayload);
+
+  // Apple re-sends a notification until it gets a 2xx (and may send it twice):
+  // each notificationUUID is applied once.
+  const uuid = typeof payload.notificationUUID === "string" && NOTIFICATION_UUID_RE.test(payload.notificationUUID)
+    ? payload.notificationUUID : null;
+  const seenRef = uuid ? db.collection("apple_notifications").doc(uuid) : null;
+  if (seenRef && (await seenRef.get()).exists) {
+    console.log(`[Payment] Notification ${uuid} already handled`);
+    return { outcome: "duplicate", notificationType: payload.notificationType };
+  }
+
+  const result = await applyAppleNotification(payload, environment);
+
+  if (seenRef) {
+    const now = Date.now();
+    await seenRef.set({
+      notificationType: result.notificationType ?? null,
+      outcome: result.outcome,
+      processedAt: admin.firestore.Timestamp.fromMillis(now),
+      // For a Firestore TTL policy on apple_notifications.expireAt
+      expireAt: admin.firestore.Timestamp.fromMillis(now + NOTIFICATION_SEEN_TTL_MS),
+    });
+  }
+  return result;
+}
+
+const NOTIFICATION_UUID_RE = /^[A-Za-z0-9-]{1,64}$/;
+/** Apple retries for up to about 3 days; keep the record well past that */
+const NOTIFICATION_SEEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Notifications that take access away. They describe the transaction they were
+ * sent for, so one that is older than the transaction already applied (a renewal
+ * the app reported first, or a DID_RENEW that overtook it) must not expire the
+ * newer period.
+ */
+const ACCESS_ENDING = new Set(["EXPIRED", "GRACE_PERIOD_EXPIRED", "DID_FAIL_TO_RENEW"]);
+
+/** Refund state: ordered among themselves (a retried REFUND after a REFUND_REVERSED) */
+const REFUND_STATE = new Set(["REFUND", "REVOKE", "REFUND_REVERSED"]);
+
+/**
+ * Notifications that change status or renewal settings without bringing a newer
+ * transaction. Only these are ordered by signedDate: Apple retries a failed
+ * notification with its original signedDate, so a DID_RENEW or SUBSCRIBED retried
+ * after a later DID_CHANGE_RENEWAL_STATUS must still apply (applyTransaction's
+ * purchaseDate check keeps an old transaction from overwriting a newer one).
+ */
+function isStatusOnly(notificationType: string, subtype: string): boolean {
+  if (ACCESS_ENDING.has(notificationType) || notificationType === "DID_CHANGE_RENEWAL_STATUS") return true;
+  if (notificationType === "DID_CHANGE_RENEWAL_PREF") return subtype !== "UPGRADE";
+  if (notificationType === "OFFER_REDEEMED") return subtype === "DOWNGRADE";
+  return false;
+}
+
+/** signedDate of the notification, when it carries a usable one */
+function signedDateOf(payload: DecodedNotification): number | null {
+  return typeof payload.signedDate === "number" && Number.isFinite(payload.signedDate) && payload.signedDate > 0
+    ? payload.signedDate : null;
+}
+
+type SignedDateField = "lastNotificationSignedDate" | "lifetimeNotificationSignedDate" | "refundNotificationSignedDate";
+
+/** True when a newer notification was already applied to this field */
+function isOlderThanApplied(doc: SubscriptionDoc | undefined, field: SignedDateField, signedAt: number | null): boolean {
+  if (signedAt === null) return false;
+  const applied = toDate(doc?.[field])?.getTime();
+  return applied !== undefined && signedAt < applied;
+}
+
+/** Records the signedDate (never moves it back: a retried older notification may apply) */
+async function markApplied(
+  ref: FirebaseFirestore.DocumentReference,
+  doc: SubscriptionDoc | undefined,
+  fields: SignedDateField[],
+  signedAt: number | null
+): Promise<void> {
+  if (signedAt === null) return;
+  const update: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (!isOlderThanApplied(doc, field, signedAt)) update[field] = admin.firestore.Timestamp.fromMillis(signedAt);
+  }
+  if (Object.keys(update).length > 0) await ref.set(update, { merge: true });
+}
+
+async function applyAppleNotification(payload: DecodedNotification, environment: Environment | undefined): Promise<{
+  outcome: NotificationOutcome;
+  notificationType?: string;
+  userId?: string;
+}> {
+  const signedAt = signedDateOf(payload);
   const notificationType = payload.notificationType ?? "";
   const subtype = payload.subtype ?? "";
   const transactionInfo = payload.data?.signedTransactionInfo;
@@ -747,8 +863,13 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
     await applyTransaction({ userId, transaction: tx, environment: envName, renewal });
   }
   const now = admin.firestore.Timestamp.now();
+  const current = (await subRef.get()).data() as SubscriptionDoc | undefined;
 
   if (isLifetimeProduct(tx.productId)) {
+    if (isOlderThanApplied(current, "lifetimeNotificationSignedDate", signedAt)) {
+      console.log(`[Payment] ${notificationType} for lifetime ${otid} is older than one already applied — ignored`);
+      return { outcome: "stale", notificationType, userId };
+    }
     switch (notificationType) {
       case "ONE_TIME_CHARGE":
         await applyTransaction({ userId, transaction: tx, environment: envName });
@@ -768,11 +889,32 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
         console.log(`[Payment] Lifetime purchase: unhandled notification ${notificationType}`);
         return { outcome: "ignored", notificationType, userId };
     }
+    await markApplied(subRef, current, ["lifetimeNotificationSignedDate"], signedAt);
     console.log(`[Payment] ${notificationType} applied to lifetime purchase ${otid}`);
     return { outcome: "applied", notificationType, userId };
   }
 
-  const fromTransaction = () => applyTransaction({ userId: userId!, transaction: tx, environment: envName, renewal });
+  const statusOnly = isStatusOnly(notificationType, subtype);
+  const refundState = REFUND_STATE.has(notificationType);
+  const olderThanApplied = isOlderThanApplied(current, "lastNotificationSignedDate", signedAt);
+  if ((statusOnly && olderThanApplied) ||
+      (refundState && isOlderThanApplied(current, "refundNotificationSignedDate", signedAt))) {
+    console.log(`[Payment] ${notificationType} for tx ${otid} is older than one already applied — ignored`);
+    return { outcome: "stale", notificationType, userId };
+  }
+  const appliedPurchase = toDate(current?.latestPurchaseDate)?.getTime();
+  if (ACCESS_ENDING.has(notificationType) &&
+      current?.appleOriginalTransactionId === otid &&
+      appliedPurchase !== undefined && typeof tx.purchaseDate === "number" && tx.purchaseDate < appliedPurchase) {
+    console.log(`[Payment] ${notificationType} for an earlier period of ${otid} — a newer one is applied, ignored`);
+    return { outcome: "stale", notificationType, userId };
+  }
+
+  // A retried notification carrying a transaction still applies (purchaseDate
+  // decides), but its renewal info is older than settings already stored
+  const fromTransaction = () => applyTransaction({
+    userId: userId!, transaction: tx, environment: envName, renewal, keepRenewalSettings: olderThanApplied,
+  });
   const pendingFromRenewal = (): PlanId | null =>
     renewal?.autoRenewProductId ? mapProductToPlan(renewal.autoRenewProductId) : null;
 
@@ -785,6 +927,7 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
     case "REFUND_REVERSED": // the refunded transaction is valid again
       await applyTransaction({
         userId, transaction: { ...tx, revocationDate: undefined }, environment: envName, renewal,
+        keepRenewalSettings: olderThanApplied,
       });
       break;
 
@@ -833,6 +976,12 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
 
     case "REFUND":
     case "REVOKE":          // Family Sharing access revoked
+      // Always applied when it is for the subscription on file (whatever its
+      // signedDate); a refund of an older, replaced subscription changes nothing
+      if (current?.appleOriginalTransactionId && current.appleOriginalTransactionId !== otid) {
+        console.log(`[Payment] ${notificationType} for ${otid}, not the subscription on file — ignored`);
+        return { outcome: "ignored", notificationType, userId };
+      }
       await subRef.update({
         status: "cancelled",
         cancelledAt: tx.revocationDate ? admin.firestore.Timestamp.fromDate(new Date(tx.revocationDate)) : now,
@@ -845,6 +994,10 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
       return { outcome: "ignored", notificationType, userId };
   }
 
+  await markApplied(
+    subRef, current,
+    refundState ? ["lastNotificationSignedDate", "refundNotificationSignedDate"] : ["lastNotificationSignedDate"],
+    signedAt);
   console.log(`[Payment] ${notificationType}${subtype ? `/${subtype}` : ""} applied for tx ${otid}`);
   return { outcome: "applied", notificationType, userId };
 }

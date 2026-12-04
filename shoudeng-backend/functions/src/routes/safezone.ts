@@ -8,6 +8,10 @@ const db = admin.firestore();
 
 router.use(authMiddleware);
 
+const NAME_MAX = 100;
+/** Zone ids are UUIDs made here; older clients may hold other plain ids */
+const ZONE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
 /**
  * POST /v1/safe-zone/save
  * Create or update a safe zone for the current user.
@@ -23,6 +27,17 @@ router.post("/save", async (req: Request, res: Response) => {
     return;
   }
 
+  if (typeof name !== "string" || name.trim().length === 0 || name.length > NAME_MAX) {
+    res.status(400).json({ error: `name must be text of at most ${NAME_MAX} characters` });
+    return;
+  }
+
+  if (existingId !== undefined && existingId !== null &&
+      (typeof existingId !== "string" || !ZONE_ID_RE.test(existingId))) {
+    res.status(400).json({ error: "Invalid zone id" });
+    return;
+  }
+
   if (typeof latitude !== "number" || latitude < -90 || latitude > 90 ||
       typeof longitude !== "number" || longitude < -180 || longitude > 180) {
     res.status(400).json({ error: "latitude must be -90..90, longitude must be -180..180" });
@@ -35,28 +50,39 @@ router.post("/save", async (req: Request, res: Response) => {
   }
 
   try {
-    const zoneId = existingId || uuidv4();
+    const zoneId: string = existingId || uuidv4();
+    const ref = db.collection("safe_zones").doc(zoneId);
+    const now = admin.firestore.Timestamp.now();
 
-    await db
-      .collection("safe_zones")
-      .doc(zoneId)
-      .set(
+    // Update only your own zone: someone who learns a zone id must not be able
+    // to move (or take over) another person's zone.
+    const owned = await db.runTransaction(async (t) => {
+      const existing = await t.get(ref);
+      if (existing.exists && existing.data()?.userId !== uid) return false;
+      t.set(
+        ref,
         {
           userId: uid,
-          name,
+          name: name.trim(),
           latitude,
           longitude,
           radiusMeters: radius || 100,
           type: "custom",
           isActive: true,
-          createdAt: admin.firestore.Timestamp.now(),
+          ...(existing.exists ? { updatedAt: now } : { createdAt: now }),
         },
         { merge: true }
       );
+      return true;
+    });
+    if (!owned) {
+      res.status(404).json({ error: "Safe zone not found" });
+      return;
+    }
 
     res.json({
       id: zoneId,
-      name,
+      name: name.trim(),
       latitude,
       longitude,
       radius: radius || 100,

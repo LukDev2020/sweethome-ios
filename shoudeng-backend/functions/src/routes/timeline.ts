@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { toIso } from "../services/time";
+import { withoutPlaces } from "../services/timelinePrivacy";
 
 const router = Router();
 const db = admin.firestore();
@@ -18,18 +19,28 @@ router.get("/", async (req: Request, res: Response) => {
   const caller = req.uid!;
   const personId = typeof req.query.personId === "string" ? req.query.personId : "";
   let uid = caller;
-  if (personId && personId !== caller) {
-    const link = await db.collection("guardian_links").doc(`${caller}_${personId}`).get();
-    if (!link.exists || link.data()?.status !== "active") {
-      res.status(403).json({ error: "Not authorized to view this person's timeline" });
-      return;
-    }
-    uid = personId;
-  }
-  const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
-  const before = req.query.before as string | undefined;
-
+  let hideLocation = false;
+  // Everything below runs inside try: a Firestore error (or a personId Firestore
+  // rejects as a document path) must answer 500, never leave the request hanging.
   try {
+    if (personId && personId !== caller) {
+      if (personId.includes("/") || personId.length > 128) {
+        res.status(403).json({ error: "Not authorized to view this person's timeline" });
+        return;
+      }
+      const link = await db.collection("guardian_links").doc(`${caller}_${personId}`).get();
+      if (!link.exists || link.data()?.status !== "active") {
+        res.status(403).json({ error: "Not authorized to view this person's timeline" });
+        return;
+      }
+      uid = personId;
+      // The person hid their location from this guardian: events stay visible,
+      // the places in them do not.
+      hideLocation = link.data()?.permissions?.canSeeLocation === false;
+    }
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
+    const before = typeof req.query.before === "string" ? req.query.before : undefined;
+
     let query = db
       .collection("timeline_entries")
       .where("userId", "==", uid)
@@ -56,13 +67,14 @@ router.get("/", async (req: Request, res: Response) => {
       // iOS TimelineEntry requires a timestamp — skip malformed rows instead of
       // failing the whole page.
       if (!timestamp || typeof data.type !== "string") return [];
-      return [{
+      const entry = {
         id: doc.id,
-        type: data.type,
+        type: data.type as string,
         description: typeof data.description === "string" ? data.description : "",
-        detail: data.detail || null,
+        detail: (data.detail || null) as unknown,
         timestamp,
-      }];
+      };
+      return [hideLocation ? withoutPlaces(entry) : entry];
     });
 
     res.json({

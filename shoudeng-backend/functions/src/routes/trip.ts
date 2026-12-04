@@ -403,6 +403,35 @@ router.post("/start", async (req: Request, res: Response) => {
   }
 });
 
+/** Longest activity label kept (CoreMotion names are short) */
+const ACTIVITY_MAX = 32;
+
+/**
+ * A Live Track point as stored, or null when it can't be used: latitude/longitude
+ * must be in range; a timestamp, when sent, must be a readable date (stored as
+ * ISO so string order is time order). Missing timestamp = arrival time.
+ */
+export function cleanTripPoint(raw: unknown, nowIso: string): Record<string, unknown> | null {
+  const p = (raw ?? {}) as Record<string, unknown>;
+  if (!isLatitude(p.latitude) || !isLongitude(p.longitude)) return null;
+  let timestamp = nowIso;
+  if (p.timestamp !== undefined && p.timestamp !== null) {
+    const at = parseDate(p.timestamp);
+    if (!at) return null;
+    timestamp = at.toISOString();
+  }
+  const activity = optionalText(p.activityType, ACTIVITY_MAX);
+  return {
+    latitude: p.latitude,
+    longitude: p.longitude,
+    accuracy: isNonNegative(p.accuracy) ? p.accuracy : 0,
+    altitude: isFiniteNumber(p.altitude) ? p.altitude : null,
+    speed: isNonNegative(p.speed) ? p.speed : null,
+    timestamp,
+    activityType: activity ?? null,
+  };
+}
+
 /**
  * POST /v1/trip/:tripId/points
  * Add GPS points to an active trip.
@@ -429,29 +458,33 @@ router.post("/:tripId/points", async (req: Request, res: Response) => {
       return;
     }
 
-    // Batch write points (cap at 100 per request)
+    // Batch write points (cap at 100 per request). Points are ordered by their
+    // timestamp and /end sums distances between them, so only real coordinates
+    // and readable times are stored; the rest are skipped and counted.
     const batch = db.batch();
     const capped = points.slice(0, 100);
-    for (const point of capped) {
+    const nowIso = new Date().toISOString();
+    let added = 0;
+    for (const raw of capped) {
+      const point = cleanTripPoint(raw, nowIso);
+      if (!point) continue;
       const pointRef = db.collection("trips").doc(tripId).collection("points").doc();
-      batch.set(pointRef, {
-        latitude: point.latitude,
-        longitude: point.longitude,
-        accuracy: point.accuracy || 0,
-        altitude: point.altitude || null,
-        speed: point.speed || null,
-        timestamp: point.timestamp || new Date().toISOString(),
-        activityType: point.activityType || null,
-      });
+      batch.set(pointRef, point);
+      added++;
+    }
+    const rejected = capped.length - added;
+    if (added === 0) {
+      res.status(400).json({ error: "Invalid point", rejected });
+      return;
     }
 
     // Update point count on trip doc
     batch.update(db.collection("trips").doc(tripId), {
-      pointCount: admin.firestore.FieldValue.increment(capped.length),
+      pointCount: admin.firestore.FieldValue.increment(added),
     });
 
     await batch.commit();
-    res.json({ success: true, added: capped.length });
+    res.json({ success: true, added, ...(rejected > 0 && { rejected }) });
   } catch (error) {
     console.error("[Trip] add points error:", error);
     res.status(500).json({ error: "Failed to add points" });
@@ -492,15 +525,21 @@ router.post("/:tripId/end", async (req: Request, res: Response) => {
     let prevLat = 0, prevLng = 0;
     const speeds: number[] = [];
 
-    pointsSnap.docs.forEach((doc, i) => {
+    // Points stored before validation existed may be unusable: skip them so one
+    // bad point can't turn the whole distance into NaN.
+    let havePrev = false;
+    let usable = 0;
+    pointsSnap.docs.forEach((doc) => {
       const p = doc.data();
-      if (i > 0) {
-        const d = haversine(prevLat, prevLng, p.latitude, p.longitude);
-        totalDistance += d;
+      if (!isLatitude(p.latitude) || !isLongitude(p.longitude)) return;
+      usable++;
+      if (havePrev) {
+        totalDistance += haversine(prevLat, prevLng, p.latitude, p.longitude);
       }
       prevLat = p.latitude;
       prevLng = p.longitude;
-      if (p.speed != null && p.speed >= 0) speeds.push(p.speed);
+      havePrev = true;
+      if (isNonNegative(p.speed)) speeds.push(p.speed);
     });
 
     // Infer primary transport mode from average speed
@@ -524,7 +563,7 @@ router.post("/:tripId/end", async (req: Request, res: Response) => {
     res.json({
       tripId,
       totalDistanceMeters: Math.round(totalDistance),
-      pointCount: pointsSnap.size,
+      pointCount: usable,
       durationSeconds: Math.round(durationSeconds),
     });
   } catch (error) {
@@ -579,14 +618,24 @@ function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
 }
 
 /**
- * GET /v1/trip/list?userId=&source=auto|manual
+ * GET /v1/trip/list?userId=&source=auto|manual&from=ISO&to=ISO
  * Trips of the caller or of a person they look after. A guardian needs an active
  * link that doesn't hide location; automatic rides also need the person to share them.
+ * from/to (optional) keep trips that started in [from, to): a day report or an
+ * older day of history is then not limited to the newest 50 trips.
  */
 router.get("/list", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const targetUserId = (req.query.userId as string) || uid;
+  const targetUserId = typeof req.query.userId === "string" && req.query.userId ? req.query.userId : uid;
   const sourceFilter = req.query.source === "auto" || req.query.source === "manual" ? req.query.source : null;
+
+  const from = req.query.from === undefined ? undefined : parseDate(req.query.from);
+  const to = req.query.to === undefined ? undefined : parseDate(req.query.to);
+  if ((req.query.from !== undefined && !from) || (req.query.to !== undefined && !to) ||
+      (from && to && from.getTime() >= to.getTime())) {
+    res.status(400).json({ error: "from and to must be ISO 8601 dates, from before to" });
+    return;
+  }
 
   try {
     const own = targetUserId === uid;
@@ -595,9 +644,12 @@ router.get("/list", async (req: Request, res: Response) => {
       return;
     }
 
-    const tripsSnap = await db.collection("trips")
+    let query = db.collection("trips")
       .where("userId", "==", targetUserId)
-      .where("status", "in", ["completed", "recording"])
+      .where("status", "in", ["completed", "recording"]);
+    if (from) query = query.where("startTime", ">=", admin.firestore.Timestamp.fromDate(from));
+    if (to) query = query.where("startTime", "<", admin.firestore.Timestamp.fromDate(to));
+    const tripsSnap = await query
       .orderBy("startTime", "desc")
       .limit(100)
       .get();

@@ -118,22 +118,30 @@ router.post("/twilio/sms-status", async (req: Request, res: Response) => {
 
 /**
  * POST /v1/webhooks/apple/subscription
- * Apple App Store Server Notification v2 — alternative webhook endpoint.
- * Delegates to the payment service handler.
+ * Apple App Store Server Notification v2 — alternative webhook endpoint (App Store
+ * Connect should point at /v1/payment/apple-webhook). Same handler and the same
+ * answers: a payload that fails verification gets 401 (forged) or 503 (Apple's
+ * certificate checks unreachable, retry), never a generic 500.
  */
 router.post("/apple/subscription", async (req: Request, res: Response) => {
-  const { signedPayload } = req.body;
+  const { signedPayload } = req.body ?? {};
 
-  if (!signedPayload) {
+  if (!signedPayload || typeof signedPayload !== "string") {
     res.status(400).json({ error: "signedPayload is required" });
     return;
   }
 
+  // Loaded on first use: the Apple verification library is only needed here
+  let payment: typeof import("../services/payment") | undefined;
   try {
-    const { handleAppleNotification } = await import("../services/payment");
-    await handleAppleNotification(signedPayload);
-    res.json({ success: true });
+    payment = await import("../services/payment");
+    const result = await payment.handleAppleNotification(signedPayload);
+    res.json({ success: true, outcome: result.outcome });
   } catch (error) {
+    if (payment && error instanceof payment.AppleVerificationError) {
+      res.status(error.retryable ? 503 : 401).json({ error: "Notification could not be verified" });
+      return;
+    }
     console.error("[Webhook] Apple subscription error:", error);
     res.status(500).json({ error: "Webhook processing failed" });
   }
