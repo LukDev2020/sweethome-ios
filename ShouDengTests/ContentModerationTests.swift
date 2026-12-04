@@ -102,6 +102,61 @@ final class ContentModerationTests: XCTestCase {
         XCTAssertTrue(m.isHidden(.crewCaution, id: "k2", owner: "me"))
     }
 
+    /// A mistaken Report on a crew mate must not take their live location off the map;
+    /// only Block hides a person.
+    func testReportingACrewMemberDoesNotHideThem() throws {
+        let d = defaults()
+        let m = ContentModeration(defaults: d, persists: { true })
+        let members = [member("me"), member("kai")]
+        XCTAssertFalse(ReportTarget.Kind.crewMember.hidesOnReport)
+        m.hide(ReportTarget(kind: .crewMember, contentId: "kai", authorId: "kai", authorName: "Kai", excerpt: "Kai"), owner: "me")
+        XCTAssertEqual(m.visibleMembers(members, owner: "me").map(\.id), ["me", "kai"])
+        XCTAssertFalse(m.isHidden(.crewMember, id: "kai", owner: "me"))
+        XCTAssertEqual(m.hiddenCount(kinds: Set(ReportTarget.Kind.allCases), owner: "me"), 0)
+
+        // An earlier build stored the member as hidden: they still show
+        var legacy = ContentModeration.Lists()
+        legacy.hidden = ["crew_member:kai"]
+        d.set(try JSONEncoder().encode(legacy), forKey: "moderation.v1.me")
+        let relaunched = ContentModeration(defaults: d, persists: { true })
+        XCTAssertEqual(relaunched.visibleMembers(members, owner: "me").map(\.id), ["me", "kai"])
+    }
+
+    // MARK: - Show hidden items again
+
+    func testHiddenPostsAndRepliesCanBeShownAgain() {
+        let d = defaults()
+        let m = ContentModeration(defaults: d, persists: { true })
+        let posts = [post("p1", by: "aunt", comments: [comment("c1", by: "uncle")]), post("p2", by: "aunt")]
+        m.hide(ReportTarget(kind: .post, contentId: "p2", authorId: "aunt", authorName: "Aunt", excerpt: ""), owner: "me")
+        m.hide(ReportTarget(kind: .comment, contentId: "c1", authorId: "uncle", authorName: "Uncle", excerpt: ""), owner: "me")
+        m.hide(ReportTarget(kind: .crewCaution, contentId: "k1", authorId: nil, authorName: nil, excerpt: ""), owner: "me")
+        m.block(userId: "uncle", name: "Uncle", owner: "me")
+        XCTAssertEqual(m.hiddenCount(kinds: [.post, .comment], owner: "me"), 2)
+        XCTAssertEqual(m.hiddenCount(kinds: [.crewCaution], owner: "me"), 1)
+
+        m.unblock(userId: "uncle", owner: "me")
+        m.showHidden(kinds: [.post, .comment], owner: "me")
+        XCTAssertEqual(m.visiblePosts(posts, owner: "me"), posts, "the feed is back as it was")
+        XCTAssertEqual(m.hiddenCount(kinds: [.post, .comment], owner: "me"), 0)
+        XCTAssertTrue(m.isHidden(.crewCaution, id: "k1", owner: "me"), "the feed's Show again leaves crew notes alone")
+
+        let relaunched = ContentModeration(defaults: d, persists: { true })
+        XCTAssertFalse(relaunched.isHidden(.post, id: "p2", owner: "me"), "stays shown after a relaunch")
+        relaunched.showHidden(kinds: [.crewCaution], owner: "me")
+        XCTAssertEqual(relaunched.hiddenCount(kinds: Set(ReportTarget.Kind.allCases), owner: "me"), 0)
+        XCTAssertFalse(relaunched.isBlocked("uncle", owner: "me"))
+    }
+
+    func testBlockingStillHidesSomeoneAfterShowAgain() {
+        let m = ContentModeration(defaults: defaults(), persists: { true })
+        let posts = [post("p1", by: "uncle"), post("p2", by: "aunt")]
+        m.block(userId: "uncle", name: "Uncle", owner: "me")
+        m.hide(ReportTarget(kind: .post, contentId: "p2", authorId: "aunt", authorName: "Aunt", excerpt: ""), owner: "me")
+        m.showHidden(kinds: [.post, .comment], owner: "me")
+        XCTAssertEqual(m.visiblePosts(posts, owner: "me").map(\.id), ["p2"], "Show again doesn't unblock anyone")
+    }
+
     // MARK: - Storage
 
     func testListsAreKeptPerAccount() {
@@ -129,16 +184,10 @@ final class ContentModerationTests: XCTestCase {
     func testReportMailIsAddressedToSupportAndCarriesTheDetails() throws {
         let target = ReportTarget(kind: .comment, contentId: "c42", authorId: "uid-7", authorName: "Uncle Bob",
                                   excerpt: "buy now & win = ?money# " + String(repeating: "x", count: 600))
-        let url = try XCTUnwrap(ContentModeration.reportMailURL(target: target, reason: .spam, reporterId: "uid-me",
-                                                                intro: "Notes:", date: Date(timeIntervalSince1970: 0),
-                                                                appVersion: "1.0.0 (72)"))
-        XCTAssertEqual(url.scheme, "mailto")
-        let comps = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        XCTAssertEqual(comps.path, ContentModeration.reportEmail)
-        let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        XCTAssertEqual(Set(items.keys), ["subject", "body"], "& and = in the content must not split the query")
-        XCTAssertEqual(items["subject"], "Beaconify report: comment (spam)")
-        let body = try XCTUnwrap(items["body"])
+        XCTAssertEqual(ContentModeration.reportSubject(target: target, reason: .spam), "Beaconify report: comment (spam)")
+        XCTAssertTrue(ContentModeration.reportEmail.contains("@"))
+        let body = ContentModeration.reportBody(target: target, reason: .spam, reporterId: "uid-me", intro: "Notes:",
+                                                date: Date(timeIntervalSince1970: 0), appVersion: "1.0.0 (72)")
         XCTAssertTrue(body.hasPrefix("Notes:"))
         for expected in ["Type: comment", "Reason: spam", "Item ID: c42", "Author: Uncle Bob (uid-7)",
                          "Reported by: uid-me", "Time: 1970-01-01T00:00:00Z", "App: 1.0.0 (72)",
@@ -147,6 +196,16 @@ final class ContentModerationTests: XCTestCase {
         }
         XCTAssertFalse(body.contains(String(repeating: "x", count: ContentModeration.excerptLimit)),
                        "long content is cut to the limit")
+    }
+
+    /// A mailto: link "opens" even with no mail account (Mail's setup screen), so the
+    /// report would go nowhere: the flow must check for an account and use the in-app form.
+    func testReportUsesTheInAppMailFormNotAMailtoLink() throws {
+        let file = repoRoot.appendingPathComponent("ShouDeng/Views/Components/ContentModerationViews.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("MFMailComposeViewController.canSendMail()"))
+        XCTAssertFalse(text.contains("mailto:"))
+        XCTAssertFalse(text.contains("UIApplication.shared.open("))
     }
 
     func testEveryReportKindAndReasonHasAStableCode() {

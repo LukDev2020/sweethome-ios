@@ -3351,7 +3351,7 @@
 "moderation.ok" = "OK";
 "moderation.more" = "その他の操作";
 "moderation.report.title" = "通報の理由";
-"moderation.report.message" = "通報した内容はこの端末ですぐに非表示になります。通報は「メール」で開き、Beaconify サポート宛てに送られます。24時間以内に確認し、ルールに反する内容や利用者を削除します。";
+"moderation.report.message" = "通報した投稿・返信・メモはこの端末ですぐに非表示になります（あとで再表示できます）。通報は Beaconify サポート宛てのメールで送られます。24時間以内に確認し、ルールに反する内容や利用者を削除します。";
 "moderation.reason.abuse" = "嫌がらせ・差別";
 "moderation.reason.sexual" = "性的・暴力的な内容";
 "moderation.reason.spam" = "スパム・詐欺";
@@ -3359,7 +3359,12 @@
 "moderation.block.title" = "%@をブロックしますか？";
 "moderation.block.message" = "この端末では相手の投稿・返信・クルー情報が表示されなくなります。相手からの SOS は引き続き届きます。共有をやめるには、家族から削除するかクルーを抜けてください。";
 "moderation.noMail.title" = "メールで通報してください";
-"moderation.noMail.message" = "この端末でメールが設定されていません。通報内容をコピーしました。%@ 宛てのメールに貼り付けて送ってください。";
+"moderation.noMail.message" = "この端末にはメールアカウントが設定されていません。通報内容をコピーしました。%@ 宛てのメールに貼り付けて送ってください。";
 "moderation.thanks.title" = "ご報告ありがとうございます";
 "moderation.thanks.message" = "これはサンプルなので何も送信されません。この内容は非表示になりました。";
 "moderation.mail.intro" = "補足があれば記入してください（任意）：";
+"moderation.report.messageMember" = "通報は Beaconify サポート宛てのメールで送られ、24時間以内に確認します。この人はクルーの地図に表示されたままなので、居場所は引き続き確認できます。非表示にするにはブロックしてください。";
+"moderation.thanks.messageMember" = "これはサンプルなので何も送信されません。この人を表示したくない場合はブロックしてください。";
+"moderation.sent.message" = "通報を Beaconify サポートに送りました。24時間以内に確認します。";
+"moderation.hiddenCount" = "非表示：%d件";
+"moderation.showHidden" = "再表示する";

@@ -3351,7 +3351,7 @@
 "moderation.ok" = "好";
 "moderation.more" = "更多";
 "moderation.report.title" = "檢舉原因";
-"moderation.report.message" = "檢舉後，這則內容會立即在本機隱藏。檢舉會在「郵件」中開啟，寄給守燈客服。我們會在 24 小時內處理，並移除違規的內容或用戶。";
+"moderation.report.message" = "被檢舉的動態、回覆和提醒會立即在本機隱藏（之後可以重新顯示）。檢舉會以郵件形式寄給守燈客服。我們會在 24 小時內處理，並移除違規的內容或用戶。";
 "moderation.reason.abuse" = "騷擾或仇恨言論";
 "moderation.reason.sexual" = "色情或暴力內容";
 "moderation.reason.spam" = "垃圾訊息或詐騙";
@@ -3359,7 +3359,12 @@
 "moderation.block.title" = "封鎖 %@？";
 "moderation.block.message" = "本機將不再顯示對方的動態、回覆和車隊資訊，但對方的緊急求助仍會通知你。如需停止與對方共享，請將其從家人中移除或退出車隊。";
 "moderation.noMail.title" = "請透過電子郵件寄出檢舉";
-"moderation.noMail.message" = "本機未設定「郵件」。檢舉內容已複製，請貼到郵件中寄至 %@。";
+"moderation.noMail.message" = "本機未設定電子郵件帳號。檢舉內容已複製，請貼到郵件中寄至 %@。";
 "moderation.thanks.title" = "感謝你的檢舉";
 "moderation.thanks.message" = "這是示例內容，不會傳送任何資訊。它現在已對你隱藏。";
 "moderation.mail.intro" = "補充說明（可選）：";
+"moderation.report.messageMember" = "檢舉會以郵件形式寄給守燈客服，我們會在 24 小時內處理。對方仍會顯示在車隊地圖上，方便你了解其位置；如需隱藏，請封鎖對方。";
+"moderation.thanks.messageMember" = "這是示例內容，不會傳送任何資訊。如不想再看到此人，請封鎖對方。";
+"moderation.sent.message" = "你的檢舉已寄給守燈客服，我們會在 24 小時內處理。";
+"moderation.hiddenCount" = "已隱藏 %d 項";
+"moderation.showHidden" = "重新顯示";

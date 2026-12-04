@@ -654,7 +654,7 @@ struct CrewView: View {
                 Divider()
             }
         }
-        BlockedPeopleRow(owner: myId)
+        BlockedPeopleRow(owner: myId, hiddenKinds: [.crewCaution])
         if coordinator.isDemo {
             // Demo only: see what a crew mate's SOS looks like on your phone
             Button { coordinator.demoCrewSOS() } label: {

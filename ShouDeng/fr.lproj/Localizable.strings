@@ -3351,7 +3351,7 @@
 "moderation.ok" = "OK";
 "moderation.more" = "Plus";
 "moderation.report.title" = "Pourquoi signalez-vous ceci ?";
-"moderation.report.message" = "Le contenu est masqué tout de suite sur ce téléphone. Le signalement s'ouvre dans Mail, adressé au support Beaconify. Nous traitons les signalements sous 24 heures et retirons les contenus ou les personnes qui enfreignent nos règles.";
+"moderation.report.message" = "Les messages, réponses et notes signalés sont masqués tout de suite sur ce téléphone (vous pourrez les réafficher). Le signalement s'ouvre dans un e-mail au support Beaconify. Nous traitons les signalements sous 24 heures et retirons les contenus ou les personnes qui enfreignent nos règles.";
 "moderation.reason.abuse" = "Harcèlement ou haine";
 "moderation.reason.sexual" = "Contenu sexuel ou violent";
 "moderation.reason.spam" = "Spam ou arnaque";
@@ -3359,7 +3359,12 @@
 "moderation.block.title" = "Bloquer %@ ?";
 "moderation.block.message" = "Vous ne verrez plus ses messages, réponses ni infos d'équipe sur ce téléphone. Ses SOS vous parviennent toujours. Pour ne plus rien partager, retirez cette personne de votre famille ou quittez l'équipe.";
 "moderation.noMail.title" = "Envoyez le signalement par e-mail";
-"moderation.noMail.message" = "Mail n'est pas configuré sur ce téléphone. Le signalement est copié : collez-le dans un e-mail à %@.";
+"moderation.noMail.message" = "Aucun compte e-mail n'est configuré sur ce téléphone. Le signalement est copié : collez-le dans un e-mail à %@.";
 "moderation.thanks.title" = "Merci de nous l'avoir signalé";
 "moderation.thanks.message" = "Contenu d'exemple : rien n'a été envoyé. Il est maintenant masqué pour vous.";
 "moderation.mail.intro" = "Autre chose à nous dire (facultatif) :";
+"moderation.report.messageMember" = "Le signalement s'ouvre dans un e-mail au support Beaconify. Nous le traitons sous 24 heures. Cette personne reste sur la carte de l'équipe pour que vous voyiez toujours où elle est ; bloquez-la pour la masquer.";
+"moderation.thanks.messageMember" = "Contenu d'exemple : rien n'a été envoyé. Pour ne plus voir cette personne, bloquez-la.";
+"moderation.sent.message" = "Votre signalement part vers le support Beaconify. Nous le traitons sous 24 heures.";
+"moderation.hiddenCount" = "Éléments masqués : %d";
+"moderation.showHidden" = "Les réafficher";

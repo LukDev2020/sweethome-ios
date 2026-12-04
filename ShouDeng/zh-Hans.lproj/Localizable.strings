@@ -3351,7 +3351,7 @@
 "moderation.ok" = "好";
 "moderation.more" = "更多";
 "moderation.report.title" = "举报原因";
-"moderation.report.message" = "举报后，这条内容会立即在本机隐藏。举报会在“邮件”中打开，发送给守灯客服。我们会在 24 小时内处理，并移除违规的内容或用户。";
+"moderation.report.message" = "被举报的动态、回复和提醒会立即在本机隐藏（之后可以重新显示）。举报会以邮件形式发送给守灯客服。我们会在 24 小时内处理，并移除违规的内容或用户。";
 "moderation.reason.abuse" = "骚扰或仇恨言论";
 "moderation.reason.sexual" = "色情或暴力内容";
 "moderation.reason.spam" = "垃圾信息或诈骗";
@@ -3359,7 +3359,12 @@
 "moderation.block.title" = "屏蔽 %@？";
 "moderation.block.message" = "本机将不再显示对方的动态、回复和车队信息，但对方的紧急求助仍会通知你。如需停止与对方共享，请将其从家人中移除或退出车队。";
 "moderation.noMail.title" = "请通过电子邮件发送举报";
-"moderation.noMail.message" = "本机未设置“邮件”。举报内容已复制，请粘贴到邮件中发送至 %@。";
+"moderation.noMail.message" = "本机未设置电子邮件账户。举报内容已复制，请粘贴到邮件中发送至 %@。";
 "moderation.thanks.title" = "感谢你的举报";
 "moderation.thanks.message" = "这是示例内容，不会发送任何信息。它现在已对你隐藏。";
 "moderation.mail.intro" = "补充说明（可选）：";
+"moderation.report.messageMember" = "举报会以邮件形式发送给守灯客服，我们会在 24 小时内处理。对方仍会显示在车队地图上，方便你了解其位置；如需隐藏，请屏蔽对方。";
+"moderation.thanks.messageMember" = "这是示例内容，不会发送任何信息。如不想再看到此人，请屏蔽对方。";
+"moderation.sent.message" = "你的举报已发送给守灯客服，我们会在 24 小时内处理。";
+"moderation.hiddenCount" = "已隐藏 %d 项";
+"moderation.showHidden" = "重新显示";
