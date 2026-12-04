@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="shoudeng-synthetics" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Tokyo train: Shibuya to Shinjuku (Yamanote line)</name><desc>12 m/s between stations, 30 s station stops (future transit mode). WGS-84.</desc></metadata>
+  <trk>
+    <name>Tokyo train: Shibuya to Shinjuku (Yamanote line)</name>
+    <trkseg>
+      <trkpt lat="35.658000" lon="139.701600"><time>2026-01-01T00:00:00.000Z</time></trkpt>
+      <trkpt lat="35.658530" lon="139.701648"><time>2026-01-01T00:00:04.928Z</time></trkpt>
+      <trkpt lat="35.659061" lon="139.701696"><time>2026-01-01T00:00:09.857Z</time></trkpt>
+      <trkpt lat="35.659591" lon="139.701743"><time>2026-01-01T00:00:14.785Z</time></trkpt>
+      <trkpt lat="35.660122" lon="139.701791"><time>2026-01-01T00:00:19.713Z</time></trkpt>
+      <trkpt lat="35.660652" lon="139.701839"><time>2026-01-01T00:00:24.642Z</time></trkpt>
+      <trkpt lat="35.661183" lon="139.701887"><time>2026-01-01T00:00:29.570Z</time></trkpt>
+      <trkpt lat="35.661713" lon="139.701935"><time>2026-01-01T00:00:34.498Z</time></trkpt>
+      <trkpt lat="35.662243" lon="139.701983"><time>2026-01-01T00:00:39.426Z</time></trkpt>
+      <trkpt lat="35.662774" lon="139.702030"><time>2026-01-01T00:00:44.355Z</time></trkpt>
+      <trkpt lat="35.663304" lon="139.702078"><time>2026-01-01T00:00:49.283Z</time></trkpt>
+      <trkpt lat="35.663835" lon="139.702126"><time>2026-01-01T00:00:54.211Z</time></trkpt>
+      <trkpt lat="35.664365" lon="139.702174"><time>2026-01-01T00:00:59.140Z</time></trkpt>
+      <trkpt lat="35.664896" lon="139.702222"><time>2026-01-01T00:01:04.068Z</time></trkpt>
+      <trkpt lat="35.665426" lon="139.702270"><time>2026-01-01T00:01:08.996Z</time></trkpt>
+      <trkpt lat="35.665957" lon="139.702317"><time>2026-01-01T00:01:13.925Z</time></trkpt>
+      <trkpt lat="35.666487" lon="139.702365"><time>2026-01-01T00:01:18.853Z</time></trkpt>
+      <trkpt lat="35.667017" lon="139.702413"><time>2026-01-01T00:01:23.781Z</time></trkpt>
+      <trkpt lat="35.667548" lon="139.702461"><time>2026-01-01T00:01:28.710Z</time></trkpt>
+      <trkpt lat="35.668078" lon="139.702509"><time>2026-01-01T00:01:33.638Z</time></trkpt>
+      <trkpt lat="35.668609" lon="139.702557"><time>2026-01-01T00:01:38.566Z</time></trkpt>
+      <trkpt lat="35.669139" lon="139.702604"><time>2026-01-01T00:01:43.494Z</time></trkpt>
+      <trkpt lat="35.669670" lon="139.702652"><time>2026-01-01T00:01:48.423Z</time></trkpt>
+      <trkpt lat="35.670200" lon="139.702700"><time>2026-01-01T00:01:53.351Z</time></trkpt>
+      <trkpt lat="35.670200" lon="139.702700"><time>2026-01-01T00:02:23.351Z</time></trkpt>
+      <trkpt lat="35.670738" lon="139.702671"><time>2026-01-01T00:02:28.337Z</time></trkpt>
+      <trkpt lat="35.671275" lon="139.702642"><time>2026-01-01T00:02:33.322Z</time></trkpt>
+      <trkpt lat="35.671813" lon="139.702612"><time>2026-01-01T00:02:38.307Z</time></trkpt>
+      <trkpt lat="35.672350" lon="139.702583"><time>2026-01-01T00:02:43.293Z</time></trkpt>
+      <trkpt lat="35.672888" lon="139.702554"><time>2026-01-01T00:02:48.278Z</time></trkpt>
+      <trkpt lat="35.673425" lon="139.702525"><time>2026-01-01T00:02:53.264Z</time></trkpt>
+      <trkpt lat="35.673963" lon="139.702496"><time>2026-01-01T00:02:58.249Z</time></trkpt>
+      <trkpt lat="35.674500" lon="139.702467"><time>2026-01-01T00:03:03.235Z</time></trkpt>
+      <trkpt lat="35.675038" lon="139.702438"><time>2026-01-01T00:03:08.220Z</time></trkpt>
+      <trkpt lat="35.675575" lon="139.702408"><time>2026-01-01T00:03:13.206Z</time></trkpt>
+      <trkpt lat="35.676113" lon="139.702379"><time>2026-01-01T00:03:18.191Z</time></trkpt>
+      <trkpt lat="35.676650" lon="139.702350"><time>2026-01-01T00:03:23.176Z</time></trkpt>
+      <trkpt lat="35.677188" lon="139.702321"><time>2026-01-01T00:03:28.162Z</time></trkpt>
+      <trkpt lat="35.677725" lon="139.702292"><time>2026-01-01T00:03:33.147Z</time></trkpt>
+      <trkpt lat="35.678263" lon="139.702262"><time>2026-01-01T00:03:38.133Z</time></trkpt>
+      <trkpt lat="35.678800" lon="139.702233"><time>2026-01-01T00:03:43.118Z</time></trkpt>
+      <trkpt lat="35.679338" lon="139.702204"><time>2026-01-01T00:03:48.104Z</time></trkpt>
+      <trkpt lat="35.679875" lon="139.702175"><time>2026-01-01T00:03:53.089Z</time></trkpt>
+      <trkpt lat="35.680413" lon="139.702146"><time>2026-01-01T00:03:58.074Z</time></trkpt>
+      <trkpt lat="35.680950" lon="139.702117"><time>2026-01-01T00:04:03.060Z</time></trkpt>
+      <trkpt lat="35.681488" lon="139.702088"><time>2026-01-01T00:04:08.045Z</time></trkpt>
+      <trkpt lat="35.682025" lon="139.702058"><time>2026-01-01T00:04:13.031Z</time></trkpt>
+      <trkpt lat="35.682563" lon="139.702029"><time>2026-01-01T00:04:18.016Z</time></trkpt>
+      <trkpt lat="35.683100" lon="139.702000"><time>2026-01-01T00:04:23.002Z</time></trkpt>
+      <trkpt lat="35.683100" lon="139.702000"><time>2026-01-01T00:04:53.002Z</time></trkpt>
+      <trkpt lat="35.683600" lon="139.701892"><time>2026-01-01T00:04:57.705Z</time></trkpt>
+      <trkpt lat="35.684100" lon="139.701785"><time>2026-01-01T00:05:02.409Z</time></trkpt>
+      <trkpt lat="35.684600" lon="139.701677"><time>2026-01-01T00:05:07.112Z</time></trkpt>
+      <trkpt lat="35.685100" lon="139.701569"><time>2026-01-01T00:05:11.816Z</time></trkpt>
+      <trkpt lat="35.685600" lon="139.701462"><time>2026-01-01T00:05:16.519Z</time></trkpt>
+      <trkpt lat="35.686100" lon="139.701354"><time>2026-01-01T00:05:21.223Z</time></trkpt>
+      <trkpt lat="35.686600" lon="139.701246"><time>2026-01-01T00:05:25.926Z</time></trkpt>
+      <trkpt lat="35.687100" lon="139.701138"><time>2026-01-01T00:05:30.630Z</time></trkpt>
+      <trkpt lat="35.687600" lon="139.701031"><time>2026-01-01T00:05:35.333Z</time></trkpt>
+      <trkpt lat="35.688100" lon="139.700923"><time>2026-01-01T00:05:40.037Z</time></trkpt>
+      <trkpt lat="35.688600" lon="139.700815"><time>2026-01-01T00:05:44.740Z</time></trkpt>
+      <trkpt lat="35.689100" lon="139.700708"><time>2026-01-01T00:05:49.444Z</time></trkpt>
+      <trkpt lat="35.689600" lon="139.700600"><time>2026-01-01T00:05:54.147Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
