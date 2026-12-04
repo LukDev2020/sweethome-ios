@@ -3513,7 +3513,7 @@
 "moderation.ok" = "OK";
 "moderation.more" = "More";
 "moderation.report.title" = "Why are you reporting this?";
-"moderation.report.message" = "It's hidden on this phone right away. Your report opens in Mail, addressed to Beaconify support. We review reports within 24 hours and remove content or people that break our rules.";
+"moderation.report.message" = "Reported posts, replies and notes are hidden on this phone right away (you can show them again). Your report opens in an email to Beaconify support. We review reports within 24 hours and remove content or people that break our rules.";
 "moderation.reason.abuse" = "Harassment or hate";
 "moderation.reason.sexual" = "Sexual or violent content";
 "moderation.reason.spam" = "Spam or scam";
@@ -3521,7 +3521,12 @@
 "moderation.block.title" = "Block %@?";
 "moderation.block.message" = "You won't see their posts, replies or crew details on this phone. An SOS from them still reaches you. To stop sharing with them, remove them from your family or leave the crew.";
 "moderation.noMail.title" = "Send your report by email";
-"moderation.noMail.message" = "Mail isn't set up on this phone. The report is copied: paste it into an email to %@.";
+"moderation.noMail.message" = "No email account is set up on this phone. The report is copied: paste it into an email to %@.";
 "moderation.thanks.title" = "Thanks for telling us";
 "moderation.thanks.message" = "This is sample content, so nothing was sent. It's hidden for you now.";
 "moderation.mail.intro" = "Anything else we should know (optional):";
+"moderation.report.messageMember" = "Your report opens in an email to Beaconify support. We review reports within 24 hours. This person stays on your crew map so you can still see where they are; block them to hide them.";
+"moderation.thanks.messageMember" = "This is sample content, so nothing was sent. To stop seeing this person, block them.";
+"moderation.sent.message" = "Your report is on its way to Beaconify support. We review reports within 24 hours.";
+"moderation.hiddenCount" = "Hidden items: %d";
+"moderation.showHidden" = "Show them again";

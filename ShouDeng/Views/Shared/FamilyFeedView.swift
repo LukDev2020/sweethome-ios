@@ -316,7 +316,7 @@ struct FamilyFeedView: View {
                 Text(langManager.localized("familyFeed.retry"))
                     .font(.scaled(size: 14, weight: .semibold))
             }
-            BlockedPeopleRow(owner: coordinator.currentUser?.id)
+            BlockedPeopleRow(owner: coordinator.currentUser?.id, hiddenKinds: [.post, .comment])
             #if BETA || DEBUG
             if let diagnostic = coordinator.familyFeedDiagnostic {
                 Text(diagnostic)
@@ -404,7 +404,7 @@ struct FamilyFeedView: View {
                         }
                     }
 
-                    BlockedPeopleRow(owner: coordinator.currentUser?.id)
+                    BlockedPeopleRow(owner: coordinator.currentUser?.id, hiddenKinds: [.post, .comment])
                         .padding(.vertical, 6)
 
                     if isLoading {

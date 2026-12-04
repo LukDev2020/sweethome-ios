@@ -4,9 +4,12 @@ import Foundation
 //
 // The family feed (posts, replies, photos) and rider crews (members, caution notes)
 // carry content other people wrote. Anyone can:
-//   - Report a post, reply, crew member or caution note. The report opens in Mail,
-//     addressed to support and filled in (what, who, why), and the reported item is
-//     hidden on this phone straight away.
+//   - Report a post, reply, crew member or caution note. The report opens in the
+//     in-app mail form, addressed to support and filled in (what, who, why); with no
+//     mail account on the phone it is copied and the support address is shown.
+//     A reported post, reply or caution note is hidden on this phone straight away
+//     and can be shown again ("Hidden items"). A reported crew member is NOT hidden:
+//     their live location matters for safety, and only blocking hides a person.
 //   - Block a person: their posts, replies and crew details are hidden on this phone
 //     (an SOS from them is never hidden). Blocking can be undone.
 // The lists are kept per signed-in account on this phone; in Explore Mode they stay
@@ -19,6 +22,11 @@ struct ReportTarget: Identifiable, Equatable {
         case comment
         case crewMember = "crew_member"
         case crewCaution = "crew_caution"
+
+        /// Whether reporting this hides it on this phone. A crew member stays: hiding a
+        /// crew mate's live location after a mistaken tap would be unsafe, and blocking
+        /// is the way to hide a person.
+        var hidesOnReport: Bool { self != .crewMember }
     }
 
     let kind: Kind
@@ -121,12 +129,26 @@ final class ContentModeration: ObservableObject {
 
     // MARK: Hide (after a report)
 
+    /// Hides a reported (or "Hide") item on this phone. Crew members are never hidden.
     func hide(_ target: ReportTarget, owner: String?) {
+        guard target.kind.hidesOnReport else { return }
         update(owner) { $0.hidden.insert(target.id) }
     }
 
     func isHidden(_ kind: ReportTarget.Kind, id: String, owner: String?) -> Bool {
-        lists(for: owner).hidden.contains("\(kind.rawValue):\(id)")
+        kind.hidesOnReport && lists(for: owner).hidden.contains("\(kind.rawValue):\(id)")
+    }
+
+    /// Number of hidden items of these kinds (for "Hidden items: n")
+    func hiddenCount(kinds: Set<ReportTarget.Kind>, owner: String?) -> Int {
+        let prefixes = kinds.filter(\.hidesOnReport).map { "\($0.rawValue):" }
+        return lists(for: owner).hidden.filter { id in prefixes.contains { id.hasPrefix($0) } }.count
+    }
+
+    /// "Show them again": un-hides every hidden item of these kinds
+    func showHidden(kinds: Set<ReportTarget.Kind>, owner: String?) {
+        let prefixes = kinds.map { "\($0.rawValue):" }
+        update(owner) { l in l.hidden = l.hidden.filter { id in !prefixes.contains { id.hasPrefix($0) } } }
     }
 
     // MARK: Filters
@@ -155,9 +177,11 @@ final class ContentModeration: ObservableObject {
         posts.count - visiblePosts(posts, owner: owner).count
     }
 
+    /// Crew without blocked people. A report alone never hides a member (an older
+    /// build stored "crew_member:" ids in the hidden list; they are ignored).
     func visibleMembers(_ members: [CrewMember], owner: String?) -> [CrewMember] {
         let l = lists(for: owner)
-        return members.filter { $0.id == owner || (l.blocked[$0.id] == nil && !l.hidden.contains("crew_member:\($0.id)")) }
+        return members.filter { $0.id == owner || l.blocked[$0.id] == nil }
     }
 
     func visibleCautions(_ cautions: [CrewCaution], owner: String?) -> [CrewCaution] {
@@ -167,19 +191,12 @@ final class ContentModeration: ObservableObject {
 
     // MARK: Report email
 
-    /// mailto: link to support with the report filled in. `intro` is the localized
-    /// line the reporter sees above the details.
-    nonisolated static func reportMailURL(target: ReportTarget, reason: ReportReason, reporterId: String?,
-                              intro: String, date: Date = Date(),
-                              appVersion: String = ContentModeration.appVersion) -> URL? {
-        let subject = "Beaconify report: \(target.kind.rawValue) (\(reason.rawValue))"
-        let body = reportBody(target: target, reason: reason, reporterId: reporterId, intro: intro,
-                              date: date, appVersion: appVersion)
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
-        return URL(string: "mailto:\(reportEmail)?subject=\(enc(subject))&body=\(enc(body))")
+    /// Subject of the report email (English, for the support inbox)
+    nonisolated static func reportSubject(target: ReportTarget, reason: ReportReason) -> String {
+        "Beaconify report: \(target.kind.rawValue) (\(reason.rawValue))"
     }
 
+    /// Report body. `intro` is the localized line the reporter sees above the details.
     nonisolated static func reportBody(target: ReportTarget, reason: ReportReason, reporterId: String?,
                            intro: String, date: Date = Date(),
                            appVersion: String = ContentModeration.appVersion) -> String {
