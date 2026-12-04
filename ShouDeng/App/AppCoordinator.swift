@@ -492,6 +492,12 @@ final class AppCoordinator: ObservableObject {
                 self.authState = state
                 switch state {
                 case .loggedIn(let userId):
+                    // Someone else signed in on the screen a failed restore showed:
+                    // the earlier account's data (kept for its own return) goes now
+                    if Self.signInReplacesUnreadableSession(previous: previous, newUserId: userId,
+                                                            storedUserId: self.localStore.loadCurrentUser()?.id) {
+                        self.onLogout()
+                    }
                     if case .loggedIn = previous {} else {
                         Diag.log(.auth, previous == .loggedOut ? "signedIn" : "sessionRestored",
                                  ["role": self.authManager.lastLoginRole ?? self.userRole.rawValue])
@@ -514,11 +520,24 @@ final class AppCoordinator: ObservableObject {
                     // (or when an earlier session's data is still on the phone)
                     if case .loggedIn = previous { Diag.log(.auth, "signedOut"); self.onLogout() }
                     else if self.localStore.loadCurrentUser() != nil { self.onLogout() }
+                case .restoreFailed:
+                    // The keychain could not be read: sign-in is shown, but nothing is
+                    // cleaned up (no onLogout) — the session is most likely still there
+                    // and is read again on the next foreground.
+                    Diag.log(.auth, "sessionUnreadable")
                 case .unknown:
                     break
                 }
             }
             .store(in: &cancellables)
+    }
+
+    /// A sign-in after `.restoreFailed` by a different account than the one whose data
+    /// is on the phone: clean up as a sign-out would have (pure, for tests).
+    static func signInReplacesUnreadableSession(previous: AuthManager.AuthState, newUserId: String,
+                                                storedUserId: String?) -> Bool {
+        guard previous == .restoreFailed, let storedUserId else { return false }
+        return storedUserId != newUserId
     }
 
     private func onLoginComplete(userId: String) {
@@ -721,6 +740,8 @@ final class AppCoordinator: ObservableObject {
     // MARK: - Scene Lifecycle (driven by ShouDengApp scenePhase)
 
     func sceneDidBecomeActive() {
+        // The saved session couldn't be read at launch: read it again now
+        authManager.retryRestoreIfNeeded()
         // Back from the Alipay app without its "back to the app" link: check once
         if alipayWaiting { Task { await finishAlipaySignIn(quiet: true) } }
         guard case .loggedIn = authState else { return }
@@ -2979,7 +3000,7 @@ final class AppCoordinator: ObservableObject {
                     homeTimerDeadline: nil
                 )
             }
-            let isLoggedIn = authState != .loggedOut && authState != .unknown
+            let isLoggedIn: Bool = { if case .loggedIn = authState { return true }; return false }()
             let role = userRole.rawValue
             let userName = currentUser?.displayName
             let guardianCount = myGuardians.count

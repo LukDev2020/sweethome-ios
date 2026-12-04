@@ -86,7 +86,9 @@ private struct AuthenticatedRootView: View {
                 switch coordinator.authState {
                 case .unknown:
                     splashView
-                case .loggedOut:
+                case .loggedOut, .restoreFailed:
+                    // .restoreFailed: the saved session couldn't be read — sign-in,
+                    // with this phone's data kept (not a sign-out)
                     LoginView()
                         .sheet(isPresented: $coordinator.showSignup) {
                             SignupView()
