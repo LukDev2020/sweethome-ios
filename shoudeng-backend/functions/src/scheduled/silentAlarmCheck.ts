@@ -5,6 +5,7 @@ import { PUSH_SECRETS } from "../config/params";
 
 import { localTime } from "../services/localTime";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { deliverableTo } from "../services/synthetic";
 
 const db = admin.firestore();
 
@@ -112,6 +113,7 @@ async function escalateToGuardians(userId: string): Promise<void> {
 
   for (const linkDoc of linksSnapshot.docs) {
     const guardianId = linkDoc.data().guardianId;
+    if (!deliverableTo(userId, guardianId, "silent alarm")) continue;
     const copy = await alertCopyFor(guardianId);
     await sendPushToUser(guardianId, {
       notification: {

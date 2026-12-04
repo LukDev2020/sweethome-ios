@@ -13,6 +13,7 @@ import { localTime, onDutyAt } from "./localTime";
 import { userLang } from "./locale";
 import { toIso } from "./time";
 import { sosVehicleExitOut } from "./autoTrips";
+import { sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
 
 /** Matches MAX_CONTACTS in routes/emergencyContacts.ts */
 const MAX_EMERGENCY_CONTACTS = 10;
@@ -179,13 +180,18 @@ export async function advanceEscalation(sosId: string, now: Date = new Date()): 
 
 interface StepOutcome { stop: boolean; state?: string }
 
+/**
+ * Who an SOS escalates to. Only guardians in the person's world: a bot's drill never
+ * pushes, texts or calls a real person, and a real SOS never goes to a bot (with no
+ * real guardian left it goes to the emergency contacts, as with no guardian at all).
+ */
 async function activeGuardianIds(personId: string): Promise<string[]> {
   const links = await db
     .collection("guardian_links")
     .where("protectedPersonId", "==", personId)
     .where("status", "==", "active")
     .get();
-  return links.docs.map((d) => d.data().guardianId as string);
+  return sameWorldRecipients(personId, links.docs.map((d) => d.data().guardianId as string), "SOS escalation");
 }
 
 /** Guardians on duty right now in the protected person's local time. */
@@ -465,6 +471,8 @@ export async function acknowledgeSOS(
     if (d.resolvedAt) return { status: "resolved" };
     const link = await tx.get(db.collection("guardian_links").doc(`${guardianId}_${d.protectedPersonId}`));
     if (!link.exists || link.data()?.status !== "active") return { status: "forbidden" };
+    // A bot can never stop a real person's escalation (nor a real user a bot's drill)
+    if (!sameSyntheticWorld(guardianId, d.protectedPersonId)) return { status: "forbidden" };
     if (d.acknowledgedBy) {
       return { status: "acknowledged", acknowledgedBy: d.acknowledgedBy, alreadyAcknowledged: true };
     }

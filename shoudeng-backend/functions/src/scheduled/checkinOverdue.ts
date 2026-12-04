@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { PUSH_SECRETS } from "../config/params";
 import { sendCheckinReminder } from "../services/fcm";
 import { watchedPeople } from "../services/watchedPeople";
+import { deliverableTo } from "../services/synthetic";
 
 const db = admin.firestore();
 
@@ -94,6 +95,7 @@ export const checkCheckinOverdue = functions
 
           for (const linkDoc of linksSnapshot.docs) {
             const guardianId = linkDoc.data().guardianId;
+            if (!deliverableTo(userId, guardianId, "check-in overdue")) continue;
             await sendCheckinReminder(guardianId, userName);
           }
         }

@@ -48,6 +48,35 @@ export function sameSyntheticWorld(a: unknown, b: unknown): boolean {
   return isSyntheticUid(a) === isSyntheticUid(b);
 }
 
+/**
+ * Sender-side half of "bots only link to bots": may `actor` (the person whose SOS,
+ * check-in, shift… this is) reach `recipient`? Links are only made within one world,
+ * but a mixed link that exists anyway (made before the guard, or by hand) must still
+ * carry nothing across: a bot's drill never reaches a real phone, and a real person's
+ * alert is never swallowed by a bot's inbox. Logs what it drops.
+ */
+export function deliverableTo(actor: unknown, recipient: unknown, context: string): boolean {
+  if (sameSyntheticWorld(actor, recipient)) return true;
+  console.warn(`[Synthetic] ${context}: dropped ${String(recipient)} (actor ${String(actor)} is in the other world)`);
+  return false;
+}
+
+/** `recipients` without anyone outside the actor's world (see deliverableTo). */
+export function sameWorldRecipients<T>(actor: unknown, recipients: Iterable<T>, context: string): T[] {
+  return [...recipients].filter((r) => deliverableTo(actor, r, context));
+}
+
+/**
+ * An organisation belongs to the bots' world when it says so, or when every admin is
+ * a bot (organisations made by bots before they were tagged).
+ */
+export function orgIsSynthetic(org: { synthetic?: unknown; adminIds?: unknown } | null | undefined): boolean {
+  if (!org) return false;
+  if (org.synthetic === true) return true;
+  const admins = Array.isArray(org.adminIds) ? org.adminIds : [];
+  return admins.length > 0 && admins.every(isSyntheticUid);
+}
+
 export type SyntheticChannel = "push" | "sms" | "voice";
 
 export interface SyntheticDelivery {
@@ -155,22 +184,41 @@ const PURGE_TARGETS: { collection: string; owner: string; time: string; recursiv
 const PURGE_PAGE = 400;
 const PURGE_MAX_PAGES = 25;
 
+export interface PurgeOptions {
+  /** Stop (between pages) once the clock passes this; the rest waits for the next run */
+  deadlineMs?: number;
+  /** For tests */
+  clock?: () => number;
+}
+
 /**
  * Delete bot data older than SYNTHETIC_RETENTION_MS. Queries are owner == <bot uid>
- * only, so a real user's document can never match. Returns counts per collection.
+ * only, so a real user's document can never match. Returns counts per collection;
+ * `stoppedEarly` is 1 when the time budget ran out (what is left goes next run, and
+ * bots are taken in a rotating order so the same ones are not always first).
  */
-export async function purgeSyntheticData(now: Date = new Date()): Promise<Record<string, number>> {
+export async function purgeSyntheticData(now: Date = new Date(), opts: PurgeOptions = {}): Promise<Record<string, number>> {
   const cutoff = admin.firestore.Timestamp.fromMillis(now.getTime() - SYNTHETIC_RETENTION_MS);
-  const counts: Record<string, number> = { bots: 0, synthetic_inbox: 0, home_timers: 0, cautions: 0 };
+  const counts: Record<string, number> = { bots: 0, botsDone: 0, stoppedEarly: 0, synthetic_inbox: 0, home_timers: 0, cautions: 0 };
   for (const t of PURGE_TARGETS) counts[t.collection] = 0;
+  const clock = opts.clock ?? Date.now;
+  const outOfTime = (): boolean => {
+    if (opts.deadlineMs === undefined || clock() < opts.deadlineMs) return false;
+    counts.stoppedEarly = 1;
+    return true;
+  };
 
-  const uids = await syntheticUids();
-  counts.bots = uids.length;
+  const sorted = await syntheticUids();
+  counts.bots = sorted.length;
+  // Start at a different bot each day, so a budget that runs out never starves the same ones
+  const start = sorted.length > 0 ? Math.floor(now.getTime() / 86_400_000) % sorted.length : 0;
+  const uids = [...sorted.slice(start), ...sorted.slice(0, start)];
   for (const uid of uids) {
     if (!isSyntheticUid(uid)) continue; // never touch a real user
+    if (outOfTime()) break;
 
     // Inbox items
-    for (let page = 0; page < PURGE_MAX_PAGES; page++) {
+    for (let page = 0; page < PURGE_MAX_PAGES && !outOfTime(); page++) {
       const old = await db().collection(SYNTHETIC_INBOX).doc(uid).collection("items")
         .where("at", "<", cutoff).limit(PURGE_PAGE).get();
       if (old.empty) break;
@@ -184,7 +232,7 @@ export async function purgeSyntheticData(now: Date = new Date()): Promise<Record
     for (const t of PURGE_TARGETS) {
       // Same shape as the app's own queries (owner ==, time desc): existing indexes
       let last: FirebaseFirestore.QueryDocumentSnapshot | null = null;
-      for (let page = 0; page < PURGE_MAX_PAGES; page++) {
+      for (let page = 0; page < PURGE_MAX_PAGES && !outOfTime(); page++) {
         let q: FirebaseFirestore.Query = db().collection(t.collection)
           .where(t.owner, "==", uid)
           .where(t.time, "<", cutoff)
@@ -204,6 +252,8 @@ export async function purgeSyntheticData(now: Date = new Date()): Promise<Record
         last = snap.docs[snap.docs.length - 1];
       }
     }
+
+    if (outOfTime()) break;
 
     // Home timer (one doc per user), unless it is still running
     const timerRef = db().collection("home_timers").doc(uid);
@@ -227,6 +277,7 @@ export async function purgeSyntheticData(now: Date = new Date()): Promise<Record
         }
       }
     }
+    counts.botsDone++;
   }
   return counts;
 }

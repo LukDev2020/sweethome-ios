@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import { activeSOSDoc } from "./escalation";
+import { sameWorldRecipients } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Live location during an SOS
@@ -91,9 +92,12 @@ export function parseRoute(body: Record<string, unknown>, now: Date = new Date()
   return { name, latitude: body.latitude as number, longitude: body.longitude as number, mode, sharedAt: now.toISOString() };
 }
 
-/** Active guardians of a person (for SOS route / "safe" notices). */
+/**
+ * Active guardians of a person (for SOS route / "safe" notices, crash reports,
+ * shift watchers). Only those in the person's world: a bot's guardians are bots.
+ */
 export async function activeGuardianIds(personId: string): Promise<string[]> {
   const snap = await db().collection("guardian_links")
     .where("protectedPersonId", "==", personId).where("status", "==", "active").get();
-  return snap.docs.map((d) => d.data().guardianId as string);
+  return sameWorldRecipients(personId, snap.docs.map((d) => d.data().guardianId as string), "guardians");
 }

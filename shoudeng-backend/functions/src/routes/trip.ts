@@ -13,7 +13,7 @@ import {
 import { sendAutoTripRequest } from "../services/fcm";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { hhmm } from "../services/localTime";
-import { syntheticTag } from "../services/synthetic";
+import { sameSyntheticWorld, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -332,7 +332,8 @@ router.post("/auto/request", async (req: Request, res: Response) => {
   }
   try {
     const link = await db.collection("guardian_links").doc(`${uid}_${personId}`).get();
-    if (!link.exists || link.data()?.status !== "active") {
+    // Across the bot / real boundary a link does not count (no request, no push)
+    if (!link.exists || link.data()?.status !== "active" || !sameSyntheticWorld(uid, personId)) {
       res.status(403).json({ error: "No active guardian link for this person" });
       return;
     }

@@ -12,7 +12,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
-import { syntheticTag } from "../services/synthetic";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -334,7 +334,9 @@ export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?:
 
   let sent = 0;
   for (const link of links.docs) {
-    if (await sendHomeSafeNotification(link.data().guardianId, userId, name, city, time, cleanNote)) sent++;
+    const guardianId = link.data().guardianId;
+    if (!deliverableTo(userId, guardianId, "check-in")) continue;
+    if (await sendHomeSafeNotification(guardianId, userId, name, city, time, cleanNote)) sent++;
   }
   return sent;
 }
