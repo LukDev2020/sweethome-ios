@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import Combine   // Timer.publish
 
 // MARK: - Interactive Globe (Apple Maps)
 //
@@ -57,21 +58,38 @@ struct GlobeMapView: View {
             .overlay(alignment: .topTrailing) {
                 if let onExpand {
                     Button(action: onExpand) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "map.fill")
-                            Text(LanguageManager.shared.localized("globe.openMap"))
-                        }
-                        .font(.scaled(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.black.opacity(0.55), in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
+                        Self.openMapLabel
+                            .foregroundStyle(.white)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
                     }
                     .padding(10)
                     .accessibilityHint(LanguageManager.shared.localized("globe.openMap.hint"))
                 }
             }
+    }
+
+    /// The "Open map" button's content (text size follows the app's setting)
+    private static var openMapLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "map.fill")
+            Text(LanguageManager.shared.localized("globe.openMap"))
+        }
+        .font(.scaled(size: 12, weight: .semibold))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+    }
+
+    /// The width the "Open map" button takes in the top-trailing corner. A caller's
+    /// title row over the globe ends with this, so at large text the title wraps
+    /// instead of running under the button.
+    static var expandButtonSpace: some View {
+        openMapLabel
+            .padding(.leading, 8)
+            .hidden()
+            .accessibilityHidden(true)
     }
 
     private var globeMap: some View {

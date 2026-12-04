@@ -1,6 +1,7 @@
 import Foundation
 import AuthenticationServices
 import UIKit
+import os
 
 // MARK: - Sign in with Apple / Alipay (login screen, signup, Settings)
 //
@@ -8,6 +9,10 @@ import UIKit
 // signup opens at the profile step with the verified identity; from there the
 // person can also sign in with their phone number to connect it to an account
 // they already have.
+
+/// Unified log, not print (which reached the device console in every build):
+/// Apple's error domain and code stay readable, the rest is private
+private let identityLog = Logger(subsystem: "com.shoudeng.app", category: "auth")
 
 extension AppCoordinator {
 
@@ -24,7 +29,7 @@ extension AppCoordinator {
             // Apple's own code (e.g. 1000) so a report from a tester can be traced
             let ns = error as NSError
             identitySignInError = IdentitySignInError.appleFailed.localizedDescription + " (Apple \(ns.code))"
-            print("[Auth] Sign in with Apple failed on the phone: \(ns.domain) \(ns.code) \(ns.localizedDescription)")
+            identityLog.error("Sign in with Apple failed on the phone: \(ns.domain, privacy: .public) \(ns.code, privacy: .public) \(ns.localizedDescription, privacy: .private)")
             return
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
@@ -45,7 +50,7 @@ extension AppCoordinator {
                 }
             } catch {
                 identitySignInError = error.localizedDescription
-                print("[Auth] Sign in with Apple: the server step failed: \(error)")
+                identityLog.error("Sign in with Apple: the server step failed: \(String(describing: error), privacy: .private)")
             }
         }
     }

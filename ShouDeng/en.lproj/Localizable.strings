@@ -1131,6 +1131,9 @@
 "sos.confirmExternal.title" = "Send SOS?";
 "sos.confirmExternal.message" = "Your guardians will be alerted right away with your location.";
 "sos.confirmExternal.send" = "Send SOS";
+"checkin.confirmExternal.title" = "Tell your family you're OK?";
+"checkin.confirmExternal.message" = "A link asked to send an \"I'm OK\" check-in. Your family will see it right away.";
+"checkin.confirmExternal.send" = "Send I'm OK";
 
 /* Keys used in code but previously missing (W1 sweep) */
 "aqi_good_advice" = "Safe for outdoor activities. No health concerns.";
@@ -1323,6 +1326,7 @@
 "explore.picker.sarah.detail" = "I'm a guardian — watch over family, respond to alerts";
 "explore.picker.footnote" = "You can switch sides at any time · about 4 minutes";
 "explore.banner.subtitle" = "Chen family · nothing is sent";
+"explore.banner.subtitle.rider" = "Sample rider · nothing is sent";
 "explore.banner.a11y" = "Demo mode. Sample family, nothing is sent.";
 "explore.switch.toMom" = "See Mom's side";
 "explore.switch.toSarah" = "See Sarah's side";
@@ -2840,7 +2844,7 @@
 
 /* One onboarding: family care, work, looking after family (any together) */
 "intro.invite" = "Family sent me an invite";
-"intro.care.title" = "Family care";
+"intro.care.title" = "Being looked after";
 "intro.care.tagline" = "Your family always knows you're OK";
 "intro.work.title" = "Work safety";
 "intro.work.tagline" = "On shift, your crew and family look out for you";

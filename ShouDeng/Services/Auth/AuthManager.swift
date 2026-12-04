@@ -22,6 +22,10 @@ final class AuthManager: ObservableObject {
         case unknown       // App just launched, checking keychain
         case loggedOut
         case loggedIn(userId: String)
+        /// The saved session could not be read (a keychain error that retries did
+        /// not clear). Sign-in is shown, but this is NOT a sign-out: local data, queued
+        /// requests and agreed terms stay, and the next foreground reads again.
+        case restoreFailed
     }
 
     @Published var state: AuthState = .unknown
@@ -92,12 +96,26 @@ final class AuthManager: ObservableObject {
     /// - Parameters:
     ///   - defaults: where `currentUserId` is mirrored (Explore Mode passes a throw-away suite)
     ///   - restore: read the saved session from the keychain (false for Explore Mode)
+    ///   - keychainRead / appIsActive / protectedDataAvailable / retryDelays: the
+    ///     restore's inputs (tests replace them; the defaults read the real ones)
     init(api: APIClient, phoneAuth: PhoneAuthProviding = FirebasePhoneAuthProvider(),
-         defaults: UserDefaults = .standard, restore: Bool = true) {
+         defaults: UserDefaults = .standard, restore: Bool = true,
+         keychainRead: ((KeychainHelper.Key) -> KeychainHelper.ReadResult)? = nil,
+         appIsActive: (() -> Bool)? = nil,
+         protectedDataAvailable: (() -> Bool)? = nil,
+         retryDelays: [TimeInterval] = AuthManager.restoreRetryDelays) {
         self.api = api
         self.phoneAuth = phoneAuth
         self.defaults = defaults
         self.persistsSession = restore
+        self.readKeychain = keychainRead ?? { KeychainHelper.shared.readResult($0) }
+        // Not `== .active`: a foreground launch is `.inactive` until it settles, and
+        // sceneDidBecomeActive (the re-read) may already have passed by then
+        self.appIsActive = appIsActive ?? {
+            Thread.isMainThread ? UIApplication.shared.applicationState != .background : false
+        }
+        if let protectedDataAvailable { self.protectedDataAvailable = protectedDataAvailable }
+        self.retryDelays = retryDelays
         if restore {
             restoreSession()
             pendingAlipay = Self.loadPendingAlipay()
@@ -114,24 +132,119 @@ final class AuthManager: ObservableObject {
 
     // MARK: - Session Restore
 
+    /// What to do with the saved session at launch (pure, for tests).
+    enum RestoreStep: Equatable {
+        case signIn(token: String, userId: String)
+        /// A dev token left over from a debug build
+        case rejectDevToken
+        /// Locked until the first unlock: stay `.unknown` until protected data is available
+        case waitForUnlock
+        /// Another keychain error: stay `.unknown` and read again shortly
+        case retry(after: TimeInterval)
+        /// Still unreadable after the retries. Not `.signedOut`: the session may well be
+        /// there, so nothing is cleaned up (`.restoreFailed`, read again in the foreground)
+        case unreadable
+        /// Nothing saved: really signed out
+        case signedOut
+    }
+
+    /// Re-reads after a keychain error that isn't "locked until unlock" (then `.unreadable`)
+    static let restoreRetryDelays: [TimeInterval] = [0.5, 2]
+
+    static func restoreStep(token: KeychainHelper.ReadResult, userId: KeychainHelper.ReadResult,
+                            protectedDataAvailable: Bool, attempt: Int,
+                            retryDelays: [TimeInterval] = restoreRetryDelays) -> RestoreStep {
+        if case .value(let t) = token, case .value(let u) = userId, !t.isEmpty {
+            return t.hasPrefix("dev_token_") ? .rejectDevToken : .signIn(token: t, userId: u)
+        }
+        guard token.isUnavailable || userId.isUnavailable else { return .signedOut }
+        // Background launch before the first unlock after a reboot. NOT .loggedOut,
+        // which would wipe local data: the session is there, just not readable yet.
+        if (token.isLockedUntilUnlock || userId.isLockedUntilUnlock) && !protectedDataAvailable {
+            return .waitForUnlock
+        }
+        // Protected data is available yet the read failed (missing entitlement, a
+        // damaged item, a lock that already ended): no unlock notification will come,
+        // so waiting for one left the app on the splash screen for good. Try again a
+        // couple of times, then show sign-in — without the sign-out cleanup.
+        if attempt < retryDelays.count { return .retry(after: retryDelays[attempt]) }
+        return .unreadable
+    }
+
+    /// `UIApplication.isProtectedDataAvailable` (tests replace it)
+    var protectedDataAvailable: () -> Bool = {
+        Thread.isMainThread ? UIApplication.shared.isProtectedDataAvailable : false
+    }
+
+    private let readKeychain: (KeychainHelper.Key) -> KeychainHelper.ReadResult
+    /// The app is on screen (someone could see a sign-in screen)
+    private let appIsActive: () -> Bool
+    private let retryDelays: [TimeInterval]
+    private var restoreAttempt = 0
+    private var restoreRetryWork: DispatchWorkItem?
+    /// The restore gave up on a keychain error: read again on the next foreground
+    private var restoreNeedsRetry = false
+
+    /// Still restoring (splash) or the restore gave up (sign-in shown, nothing cleared)
+    private var isRestoring: Bool { state == .unknown || state == .restoreFailed }
+
+    private func cancelRestoreRetry() {
+        restoreRetryWork?.cancel()
+        restoreRetryWork = nil
+        restoreNeedsRetry = false
+        restoreAttempt = 0
+    }
+
+    /// The app came to the front (AppCoordinator.sceneDidBecomeActive): if the saved
+    /// session couldn't be read, read it again — a keychain error is often gone by now.
+    func retryRestoreIfNeeded() {
+        guard persistsSession, restoreNeedsRetry, restoreRetryWork == nil, isRestoring else { return }
+        restoreNeedsRetry = false
+        restoreAttempt = 0
+        restoreSession()
+    }
+
     private func restoreSession() {
-        switch (keychain.readResult(.accessToken), keychain.readResult(.userId)) {
-        case (.value(let token), .value(let userId)) where !token.isEmpty:
-            // Reject dev tokens left over from debug builds
-            if token.hasPrefix("dev_token_") {
-                logout()
-                return
-            }
+        restoreRetryWork?.cancel()
+        restoreRetryWork = nil
+        let step = Self.restoreStep(token: readKeychain(.accessToken),
+                                    userId: readKeychain(.userId),
+                                    protectedDataAvailable: protectedDataAvailable(),
+                                    attempt: restoreAttempt,
+                                    retryDelays: retryDelays)
+        switch step {
+        case .signIn(let token, let userId):
+            restoreAttempt = 0
             api.setAccessToken(token)
             state = .loggedIn(userId: userId)
             defaults.set(userId, forKey: "currentUserId")
-        case (.unavailable, _), (_, .unavailable):
-            // Keychain locked (background launch before first unlock). Stay
-            // .unknown — NOT .loggedOut, which would wipe local data — and retry
-            // once protected data becomes available.
+        case .rejectDevToken:
+            restoreAttempt = 0
+            logout()
+        case .waitForUnlock:
             state = .unknown
             waitForProtectedData()
-        default:
+        case .retry(let delay):
+            // Re-reading behind the sign-in screen: keep it (and what's typed in it)
+            if state != .restoreFailed { state = .unknown }
+            restoreAttempt += 1
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.isRestoring else { return }
+                self.restoreSession()
+            }
+            restoreRetryWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        case .unreadable:
+            // NOT .loggedOut: that runs the sign-out cleanup (local data, queued
+            // check-ins and locations, agreed terms, background tracking) while the
+            // session is most likely still in the keychain. In the background nobody
+            // would see a sign-in screen: stay on .unknown. Either way, read again on
+            // the next foreground.
+            restoreAttempt = 0
+            restoreNeedsRetry = true
+            if state != .restoreFailed { state = appIsActive() ? .restoreFailed : .unknown }
+        case .signedOut:
+            restoreAttempt = 0
             state = .loggedOut
         }
     }
@@ -145,13 +258,19 @@ final class AuthManager: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            if let observer = self.protectedDataObserver {
-                NotificationCenter.default.removeObserver(observer)
-            }
-            self.protectedDataObserver = nil
-            self.restoreSession()
+            self?.protectedDataBecameAvailable()
         }
+        // Unlocked between the read and now: the notification has already gone
+        if protectedDataAvailable() {
+            DispatchQueue.main.async { [weak self] in self?.protectedDataBecameAvailable() }
+        }
+    }
+
+    private func protectedDataBecameAvailable() {
+        guard let observer = protectedDataObserver else { return }
+        NotificationCenter.default.removeObserver(observer)
+        protectedDataObserver = nil
+        restoreSession()
     }
 
     // MARK: - Step 1: Request OTP Code
@@ -479,6 +598,7 @@ final class AuthManager: ObservableObject {
     // MARK: - Logout
 
     func logout() {
+        cancelRestoreRetry()
         keychain.deleteAll()
         api.setAccessToken(nil)
         verificationID = nil
@@ -504,6 +624,8 @@ final class AuthManager: ObservableObject {
         api.setAccessToken(response.accessToken)
         defaults.set(response.userId, forKey: "currentUserId")
         DispatchQueue.main.async {
+            // Signed in from the screen a failed restore showed: stop re-reading
+            self.cancelRestoreRetry()
             // A token refresh for the signed-in user is not a new login: publishing
             // `.loggedIn` again would re-run the whole login flow (onLoginComplete).
             if self.state == .loggedIn(userId: response.userId) { return }

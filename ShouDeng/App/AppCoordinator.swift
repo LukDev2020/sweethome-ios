@@ -148,6 +148,10 @@ final class AppCoordinator: ObservableObject {
     /// link, `shoudeng://sos`). The user must confirm before anything is sent so that an
     /// arbitrary web link can never raise an SOS on its own.
     @Published var pendingSOSConfirmation: SOSTriggerMethod?
+    /// Set by `shoudeng://checkin`: any web page or app can open that link, so it only
+    /// asks — the "I'm OK" goes to the family once the person confirms (a spoofed
+    /// reassurance is as bad as a spoofed alarm in a safety app).
+    @Published var pendingCheckInConfirmation = false
 
     // Tracking pause (protected person privacy)
     @Published var isTrackingPaused = false
@@ -488,6 +492,12 @@ final class AppCoordinator: ObservableObject {
                 self.authState = state
                 switch state {
                 case .loggedIn(let userId):
+                    // Someone else signed in on the screen a failed restore showed:
+                    // the earlier account's data (kept for its own return) goes now
+                    if Self.signInReplacesUnreadableSession(previous: previous, newUserId: userId,
+                                                            storedUserId: self.localStore.loadCurrentUser()?.id) {
+                        self.onLogout()
+                    }
                     if case .loggedIn = previous {} else {
                         Diag.log(.auth, previous == .loggedOut ? "signedIn" : "sessionRestored",
                                  ["role": self.authManager.lastLoginRole ?? self.userRole.rawValue])
@@ -510,11 +520,24 @@ final class AppCoordinator: ObservableObject {
                     // (or when an earlier session's data is still on the phone)
                     if case .loggedIn = previous { Diag.log(.auth, "signedOut"); self.onLogout() }
                     else if self.localStore.loadCurrentUser() != nil { self.onLogout() }
+                case .restoreFailed:
+                    // The keychain could not be read: sign-in is shown, but nothing is
+                    // cleaned up (no onLogout) — the session is most likely still there
+                    // and is read again on the next foreground.
+                    Diag.log(.auth, "sessionUnreadable")
                 case .unknown:
                     break
                 }
             }
             .store(in: &cancellables)
+    }
+
+    /// A sign-in after `.restoreFailed` by a different account than the one whose data
+    /// is on the phone: clean up as a sign-out would have (pure, for tests).
+    static func signInReplacesUnreadableSession(previous: AuthManager.AuthState, newUserId: String,
+                                                storedUserId: String?) -> Bool {
+        guard previous == .restoreFailed, let storedUserId else { return false }
+        return storedUserId != newUserId
     }
 
     private func onLoginComplete(userId: String) {
@@ -649,6 +672,7 @@ final class AppCoordinator: ObservableObject {
         signupPhoneVerified = false
         showInviteAccept = false
         pendingInviteCode = nil
+        pendingCheckInConfirmation = false
         isTrackingPaused = false
         trackingPauseExpiresAt = nil
         trackingPauseTimer?.invalidate()
@@ -716,6 +740,8 @@ final class AppCoordinator: ObservableObject {
     // MARK: - Scene Lifecycle (driven by ShouDengApp scenePhase)
 
     func sceneDidBecomeActive() {
+        // The saved session couldn't be read at launch: read it again now
+        authManager.retryRestoreIfNeeded()
         // Back from the Alipay app without its "back to the app" link: check once
         if alipayWaiting { Task { await finishAlipaySignIn(quiet: true) } }
         guard case .loggedIn = authState else { return }
@@ -825,7 +851,8 @@ final class AppCoordinator: ObservableObject {
                 }
                 return
             case "checkin":
-                performCheckIn()
+                // Never send from a URL — ask the user first (like shoudeng://sos)
+                if authManager.isLoggedIn { pendingCheckInConfirmation = true }
                 return
             case "share-location":
                 shareCurrentLocation()
@@ -1930,10 +1957,12 @@ final class AppCoordinator: ObservableObject {
 
     /// The server deleted the account: sign out and leave nothing of it on this
     /// phone (keychain secrets survive a plain sign-out on purpose; not this).
-    func accountWasDeleted() {
+    func accountWasDeleted(diagnostics: DiagnosticLog = .shared) {
         guard !isDemo else { authManager.logout(); return }
         authManager.logout()
         KeychainHelper.shared.wipeForDeletedAccount()
+        // The deleted account's app events (masked, but still its history) go too
+        diagnostics.clear()
     }
 
     /// The running home timer, for the widgets (set by HomeTimerView)
@@ -2114,6 +2143,13 @@ final class AppCoordinator: ObservableObject {
             latitude: location?.coordinate.latitude,
             longitude: location?.coordinate.longitude
         )) { _ in }
+    }
+
+    /// "Send" in the check-in confirmation that `shoudeng://checkin` asked for
+    func confirmPendingCheckIn() {
+        guard pendingCheckInConfirmation else { return }
+        pendingCheckInConfirmation = false
+        performCheckIn()
     }
 
     func confirmPendingSOS() {
@@ -2964,7 +3000,7 @@ final class AppCoordinator: ObservableObject {
                     homeTimerDeadline: nil
                 )
             }
-            let isLoggedIn = authState != .loggedOut && authState != .unknown
+            let isLoggedIn: Bool = { if case .loggedIn = authState { return true }; return false }()
             let role = userRole.rawValue
             let userName = currentUser?.displayName
             let guardianCount = myGuardians.count

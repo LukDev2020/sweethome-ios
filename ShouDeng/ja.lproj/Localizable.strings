@@ -1131,6 +1131,9 @@
 "sos.confirmExternal.title" = "SOSを送信しますか？";
 "sos.confirmExternal.message" = "見守る人たちに、あなたの位置情報とともにすぐに通知されます。";
 "sos.confirmExternal.send" = "SOSを送信";
+"checkin.confirmExternal.title" = "家族に無事を伝えますか？";
+"checkin.confirmExternal.message" = "リンクから「無事です」のチェックインを送るよう求められました。家族にすぐ表示されます。";
+"checkin.confirmExternal.send" = "無事を伝える";
 
 /* Keys used in code but previously missing (W1 sweep) */
 "aqi_good_advice" = "屋外での活動に適しています。健康への影響はありません。";
@@ -1322,7 +1325,8 @@
 "explore.picker.mom.detail" = "私は見守られる人 — 無事報告、SOS、ロック画面カード";
 "explore.picker.sarah.detail" = "私は見守る人 — 家族を見守り、通知に対応";
 "explore.picker.footnote" = "いつでも立場を切り替えられます · 約4分";
-"explore.banner.subtitle" = "チェンさん一家 · 実際には何も送信されません";
+"explore.banner.subtitle" = "チェンさん一家 · 何も送信されません";
+"explore.banner.subtitle.rider" = "サンプルのライダー · 何も送信されません";
 "explore.banner.a11y" = "デモモード。サンプルの家族です。実際には何も送信されません。";
 "explore.switch.toMom" = "お母さんの画面を見る";
 "explore.switch.toSarah" = "Sarahの画面を見る";
@@ -2840,7 +2844,7 @@
 
 /* One onboarding: family care, work, looking after family (any together) */
 "intro.invite" = "家族から招待が届いた";
-"intro.care.title" = "家族の見守り";
+"intro.care.title" = "見守られる人";
 "intro.care.tagline" = "家族がいつでもあなたの無事を確認できます";
 "intro.work.title" = "仕事中の安全";
 "intro.work.tagline" = "勤務中は仲間と家族が見守ります";

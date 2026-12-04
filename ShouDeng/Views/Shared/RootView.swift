@@ -86,7 +86,9 @@ private struct AuthenticatedRootView: View {
                 switch coordinator.authState {
                 case .unknown:
                     splashView
-                case .loggedOut:
+                case .loggedOut, .restoreFailed:
+                    // .restoreFailed: the saved session couldn't be read — sign-in,
+                    // with this phone's data kept (not a sign-out)
                     LoginView()
                         .sheet(isPresented: $coordinator.showSignup) {
                             SignupView()
@@ -145,6 +147,20 @@ private struct AuthenticatedRootView: View {
                                 }
                             } message: {
                                 Text(LanguageManager.shared.localized("sos.confirmExternal.message"))
+                            }
+                            // shoudeng://checkin: a link may ask, only the person sends
+                            .alert(
+                                LanguageManager.shared.localized("checkin.confirmExternal.title"),
+                                isPresented: $coordinator.pendingCheckInConfirmation
+                            ) {
+                                Button(LanguageManager.shared.localized("checkin.confirmExternal.send")) {
+                                    coordinator.confirmPendingCheckIn()
+                                }
+                                Button(LanguageManager.shared.localized("common.cancel"), role: .cancel) {
+                                    coordinator.pendingCheckInConfirmation = false
+                                }
+                            } message: {
+                                Text(LanguageManager.shared.localized("checkin.confirmExternal.message"))
                             }
                             .sheet(isPresented: $showBiometricPrompt) {
                                 BiometricEnablePromptView(isPresented: $showBiometricPrompt)

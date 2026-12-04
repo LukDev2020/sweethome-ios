@@ -348,7 +348,9 @@ final class DeadManSwitchService: ObservableObject {
     private func startDispatchTimer() {
         stopDispatchTimer()
 
-        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
+        // Main queue: tick() reads isActive / isPaused / deadline, which the main
+        // thread writes (a global queue made that a data race). One tick a second.
+        let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 1, repeating: 1.0, leeway: .milliseconds(50))
         timer.setEventHandler { [weak self] in
             self?.tick()
@@ -431,24 +433,32 @@ final class DeadManSwitchService: ObservableObject {
         }
     }
 
-    private func startCriticalVibration() {
-        // Fire short vibrations every 0.5 s for up to 10 s.
-        // Each iteration checks that the timer is still active (not dismissed mid-way).
-        var count = 0
+    /// The haptic itself (tests count the calls and check the thread)
+    var playHaptic: (SystemSoundID) -> Void = { AudioServicesPlaySystemSound($0) }
+    /// A new burst replaces one still running (a timer restarted within 0.5 s)
+    private var vibrationGeneration = 0
+
+    func startCriticalVibration() {
+        // Short vibrations every 0.5 s for up to 10 s, on the main queue: each one
+        // reads isActive and may write criticalVibrationActive, which the main thread
+        // also writes (the loop used to re-schedule itself on a global queue).
+        vibrationGeneration += 1
+        let generation = vibrationGeneration
         let maxCount = 20 // 10 seconds × 2 per second
 
-        func vibrate() {
+        func vibrate(_ count: Int) {
+            guard generation == vibrationGeneration else { return }
             guard isActive, count < maxCount else {
                 criticalVibrationActive = false
                 return
             }
-            AudioServicesPlaySystemSound(1519) // short "peek" haptic
-            count += 1
-            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.5) {
-                vibrate()
+            playHaptic(1519) // short "peek" haptic
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard self != nil else { return }
+                vibrate(count + 1)
             }
         }
-        vibrate()
+        vibrate(0)
     }
 
     private func resetNotificationFlags() {

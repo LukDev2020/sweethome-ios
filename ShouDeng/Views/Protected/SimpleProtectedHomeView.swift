@@ -97,7 +97,11 @@ struct SimpleProtectedHomeView: View {
         ViewThatFits(in: .vertical) {
             pageColumn(buttonsFirst: false)
                 .frame(maxHeight: .infinity, alignment: .top)
+            // Large text: the family list continues below the SOS bar. Show the
+            // scroll bar (and flash it) so it's clear the page goes on.
             ScrollView { pageColumn(buttonsFirst: true) }
+                .scrollIndicators(.visible)
+                .scrollIndicatorsFlash(onAppear: true)
         }
         // SOS never scrolls away, at any text size
         .safeAreaInset(edge: .bottom, spacing: 0) { sosBar }
@@ -436,10 +440,25 @@ enum SimpleColors {
     static let home = Color(red: 28/255, green: 80/255, blue: 125/255)
     static let sos = Color(red: 168/255, green: 36/255, blue: 32/255)
     static let call = Color(red: 31/255, green: 99/255, blue: 70/255)
-    static let okText = Color(red: 24/255, green: 84/255, blue: 58/255)
-    static let okBg = Color(red: 222/255, green: 240/255, blue: 228/255)
-    static let waitText = Color(red: 110/255, green: 66/255, blue: 6/255)
-    static let waitBg = Color(red: 250/255, green: 236/255, blue: 210/255)
+    // Text and status-line colours follow dark mode: the dark green on the dark card
+    // ("1 online", "Online now") measured 1.9:1. Pairs stay 7:1 or better.
+    static let okTextUI = adaptive(light: (24, 84, 58), dark: (130, 216, 168))
+    static let okBgUI = adaptive(light: (222, 240, 228), dark: (18, 52, 36))
+    static let waitTextUI = adaptive(light: (110, 66, 6), dark: (246, 200, 122))
+    static let waitBgUI = adaptive(light: (250, 236, 210), dark: (60, 42, 12))
+
+    static let okText = Color(okTextUI)
+    static let okBg = Color(okBgUI)
+    static let waitText = Color(waitTextUI)
+    static let waitBg = Color(waitBgUI)
+
+    private static func adaptive(light: (Int, Int, Int), dark: (Int, Int, Int)) -> UIColor {
+        func ui(_ c: (Int, Int, Int)) -> UIColor {
+            UIColor(red: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)
+        }
+        let l = ui(light), d = ui(dark)
+        return UIColor { $0.userInterfaceStyle == .dark ? d : l }
+    }
 }
 
 // MARK: - Large SOS button (simple home)

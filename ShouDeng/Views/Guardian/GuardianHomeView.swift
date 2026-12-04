@@ -62,23 +62,11 @@ struct GuardianHomeView: View {
             .toolbarBackground(pro.opacity(0.06), for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 5) {
-                        AvatarView(user: coordinator.currentUser, size: 22)
-                        if let name = coordinator.currentUser?.displayName, !name.isEmpty {
-                            Text(name)
-                                .font(.scaled(size: 12, weight: .medium))
-                                .foregroundStyle(ink)
-                        }
-                        Text("·")
-                            .font(.scaled(size: 11))
-                            .foregroundStyle(pro.opacity(0.4))
-                        Image(systemName: "eye.fill")
-                            .font(.scaled(size: 8))
-                            .foregroundStyle(pro)
-                        Text(toolbarLocation)
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(ink.opacity(0.55))
-                    }
+                    // Name and place when they fit, else fewer parts — never an
+                    // empty-looking bar with just the avatar and the eye
+                    // Fixed size, so the bar keeps it (it dropped the name and place in
+                    // English and French); the place goes at the largest text sizes
+                    toolbarIdentity(name: true, place: FontScaleManager.shared.scale < 1.5)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     TutorialHelpButton(role: .guardian, tint: pro)
@@ -86,17 +74,25 @@ struct GuardianHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Tappable: the family page (who I protect, their guardians, add someone)
                     Button { showFamilySheet = true } label: {
+                        // "Guarding 2 people" is also the globe's title just below: here
+                        // the icon and the number are enough, which leaves the bar room
+                        // for my name and place (English and French lost them)
                         HStack(spacing: 4) {
                             Image(systemName: coordinator.protectedPersons.isEmpty ? "person.badge.plus" : "person.2.fill")
                                 .font(.scaled(size: 11))
                             Text(coordinator.protectedPersons.isEmpty
                                  ? lang.localized("guardian.home.add.person")
-                                 : lang.localized("guardian.home.guarding.count", count: coordinator.protectedPersons.count))
+                                 : "\(coordinator.protectedPersons.count)")
                                 .font(.scaled(size: 12, weight: .medium))
+                                .lineLimit(1)
                             Image(systemName: "chevron.right")
                                 .font(.scaled(size: 9, weight: .semibold))
                         }
                         .foregroundStyle(safe)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(coordinator.protectedPersons.isEmpty
+                                            ? lang.localized("guardian.home.add.person")
+                                            : lang.localized("guardian.home.guarding.count", count: coordinator.protectedPersons.count))
                     }
                     .accessibilityHint(lang.localized("guardian.family.title"))
                     .accessibilityIdentifier("guardian.familyPill")
@@ -388,6 +384,38 @@ struct GuardianHomeView: View {
         return ""
     }
 
+    // MARK: - Top bar
+
+    /// Avatar, name, eye, place (each text at most 110 pt, then "…")
+    private func toolbarIdentity(name showName: Bool, place showPlace: Bool) -> some View {
+        HStack(spacing: 5) {
+            AvatarView(user: coordinator.currentUser, size: 22)
+            if showName, let name = coordinator.currentUser?.displayName, !name.isEmpty {
+                Text(name)
+                    .font(.scaled(size: 12, weight: .medium))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .leading)
+            }
+            if showPlace, !toolbarLocation.isEmpty {
+                Text("·")
+                    .font(.scaled(size: 11))
+                    .foregroundStyle(pro.opacity(0.4))
+                    .accessibilityHidden(true)
+                Image(systemName: "eye.fill")
+                    .font(.scaled(size: 8))
+                    .foregroundStyle(pro)
+                    .accessibilityHidden(true)
+                Text(toolbarLocation)
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(ink.opacity(0.55))
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .leading)
+            }
+        }
+        .fixedSize()
+    }
+
     // MARK: - Globe Section
 
     private var globeSection: some View {
@@ -484,11 +512,16 @@ struct GuardianHomeView: View {
                         Text(familyText)
                             .font(.scaled(size: 14, weight: .semibold, design: .serif))
                             .foregroundStyle(lamp)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(subtitleText)
                             .font(.scaled(size: 12))
                             .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(2)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
+                    // Keeps the title clear of the globe's "Open map" button (large text
+                    // ran it underneath); the title wraps instead
+                    GlobeMapView.expandButtonSpace
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
@@ -565,7 +598,7 @@ struct GuardianHomeView: View {
                             timeZone: $0.user.timeZone, isMe: false, person: $0.user.displayName)
         }
         return WorldClockRow(me: me, family: family, meNote: lang.localized("nav.you.are.here"),
-                             ink: Color(red: 18/255, green: 32/255, blue: 58/255), lamp: lamp)
+                             ink: ink, lamp: lamp)   // Color.appInk: readable in dark mode
     }
 
     // MARK: - Location Card

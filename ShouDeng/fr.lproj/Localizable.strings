@@ -1131,6 +1131,9 @@
 "sos.confirmExternal.title" = "Envoyer un SOS ?";
 "sos.confirmExternal.message" = "Vos gardiens seront alertés immédiatement avec votre position.";
 "sos.confirmExternal.send" = "Envoyer le SOS";
+"checkin.confirmExternal.title" = "Dire à vos proches que tout va bien ?";
+"checkin.confirmExternal.message" = "Un lien demande d'envoyer « Tout va bien ». Vos proches le verront tout de suite.";
+"checkin.confirmExternal.send" = "Envoyer « Tout va bien »";
 
 /* Keys used in code but previously missing (W1 sweep) */
 "aqi_good_advice" = "Activités en plein air sans risque. Aucun souci de santé.";
@@ -1323,6 +1326,7 @@
 "explore.picker.sarah.detail" = "Je suis gardienne — je veille sur la famille et réponds aux alertes";
 "explore.picker.footnote" = "Vous pouvez changer de côté à tout moment · environ 4 minutes";
 "explore.banner.subtitle" = "Famille Chen · rien n'est envoyé";
+"explore.banner.subtitle.rider" = "Livreur d'exemple · rien n'est envoyé";
 "explore.banner.a11y" = "Mode démo. Famille exemple, rien n'est envoyé.";
 "explore.switch.toMom" = "Voir côté maman";
 "explore.switch.toSarah" = "Voir côté Sarah";
@@ -2840,7 +2844,7 @@
 
 /* One onboarding: family care, work, looking after family (any together) */
 "intro.invite" = "Un proche m'a envoyé une invitation";
-"intro.care.title" = "Veille familiale";
+"intro.care.title" = "On veille sur moi";
 "intro.care.tagline" = "Vos proches savent toujours que tout va bien";
 "intro.work.title" = "Sécurité au travail";
 "intro.work.tagline" = "En service, votre équipe et vos proches veillent sur vous";
