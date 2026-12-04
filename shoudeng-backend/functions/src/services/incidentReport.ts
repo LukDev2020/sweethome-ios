@@ -6,6 +6,7 @@ import { distanceMeters } from "./sosTracking";
 import { fallsBetween } from "./safetyEvents";
 import { sendIncidentReportCreated } from "./fcm";
 import { toIso } from "./time";
+import { deliverableTo } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Incident reports for police (docs/police-incident-report.md)
@@ -435,7 +436,9 @@ export async function createIncidentReport(uid: string, body: Record<string, unk
       description: `${reporterName ?? ""} created a police report`.trim(),
       detail: `${req.start.toISOString()} – ${req.end.toISOString()}`,
     });
-    await sendIncidentReportCreated(req.personId, reporterName ?? "").catch(() => undefined);
+    if (deliverableTo(uid, req.personId, "incident report")) {
+      await sendIncidentReportCreated(req.personId, reporterName ?? "").catch(() => undefined);
+    }
   }
   return { reportId, verifyCode: code, dataSha256, canonical };
 }

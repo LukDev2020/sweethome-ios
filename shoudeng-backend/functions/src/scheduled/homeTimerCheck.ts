@@ -6,6 +6,7 @@ import { checkOverdueShifts, checkStillOk } from "../services/crew";
 import { escalateUnansweredFalls } from "../services/safetyEvents";
 import { escalateExpiredSafetyTimers } from "../services/safetyTimer";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { deliverableTo } from "../services/synthetic";
 
 const db = admin.firestore();
 
@@ -85,6 +86,7 @@ export const checkHomeTimerExpiry = functions
 
         for (const linkDoc of linksSnapshot.docs) {
           const guardianId = linkDoc.data().guardianId;
+          if (!deliverableTo(userId, guardianId, "home timer overdue")) continue;
           const copy = await alertCopyFor(guardianId);
           await sendPushToUser(guardianId, {
             notification: {

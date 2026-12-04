@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { getDocsById } from "../services/batchRead";
+import { deliverableTo } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -61,6 +62,7 @@ router.post("/", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "arrival report")) continue;
       const copy = await alertCopyFor(guardianId);
       await sendPushToUser(guardianId, {
         notification: {

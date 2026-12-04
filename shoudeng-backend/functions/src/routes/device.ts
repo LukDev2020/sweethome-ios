@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { isSendableDeviceToken } from "../services/apns";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { deliverableTo } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -146,6 +147,7 @@ router.post("/ble-separation", async (req: Request, res: Response) => {
     };
     await Promise.all(links.docs.map(async (link) => {
       const guardianId = link.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "BLE separation")) return;
       const copy = await alertCopyFor(guardianId);
       return sendPushToUser(guardianId, {
         notification: {

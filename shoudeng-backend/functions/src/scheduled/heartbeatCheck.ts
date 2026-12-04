@@ -4,6 +4,7 @@ import { PUSH_SECRETS } from "../config/params";
 import { getLatestHeartbeat, bqTimestampToIso } from "../services/bigquery";
 import { sendHeartbeatMissingAlert } from "../services/fcm";
 import { watchedPeople } from "../services/watchedPeople";
+import { deliverableTo } from "../services/synthetic";
 
 const db = admin.firestore();
 
@@ -76,6 +77,7 @@ export async function checkUser(
     .get();
 
   for (const linkDoc of linksSnapshot.docs) {
+    if (!deliverableTo(userId, linkDoc.data().guardianId, "heartbeat missing")) continue;
     await sendHeartbeatMissingAlert(
       linkDoc.data().guardianId,
       userName,

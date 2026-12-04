@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { getDocsById } from "../services/batchRead";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -46,6 +47,7 @@ router.post("/", async (req: Request, res: Response) => {
       createdAt: now,
       dismissedAt: null,
       escalatedAt: null,
+      ...syntheticTag(uid),
     });
 
     // Add timeline entry
@@ -55,6 +57,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "homeTimerSet",
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({
@@ -175,6 +178,7 @@ router.post("/dismiss", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
       const copy = await alertCopyFor(guardianId);
       await sendPushToUser(guardianId, {
         notification: {
@@ -240,6 +244,7 @@ router.post("/expire", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
       const copy = await alertCopyFor(guardianId);
       let body = copy.homeTimerOverdueBody(nameOr(userName, copy));
       if (destination) body += `\n${copy.destinationLine(destination)}`;

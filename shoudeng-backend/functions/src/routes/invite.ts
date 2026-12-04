@@ -6,6 +6,7 @@ import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { insertConsentAudit } from "../services/bigquery";
 import { checkNewLinkFor } from "../services/household";
 import { DEFAULT_LINK_PERMISSIONS } from "../services/guardianList";
+import { sameSyntheticWorld } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -167,6 +168,8 @@ router.get("/preview", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
     const inviteDoc = await findInviteByCode(code);
     if (!inviteDoc) throw new InviteError("NOT_FOUND");
     const invite = inviteDoc.data();
+    // Bots (synthbot-*) only link to bots: to everyone else a bot's code does not exist
+    if (!sameSyntheticWorld(uid, invite.createdBy)) throw new InviteError("NOT_FOUND");
 
     const creatorDoc = await db.collection("users").doc(invite.createdBy).get();
     if (!creatorDoc.exists) throw new InviteError("NOT_FOUND");
@@ -231,6 +234,8 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
         throw new InviteError("NOT_FOUND");
       }
       const inviteData = inviteDoc.data()!;
+      // Bots (synthbot-*) only link to bots, and real people only to real people
+      if (!sameSyntheticWorld(uid, inviteData.createdBy)) throw new InviteError("NOT_FOUND");
 
       const status = effectiveStatus(inviteData);
       if (status === "accepted") throw new InviteError("INVITE_USED");

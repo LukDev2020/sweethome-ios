@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { getJwtSecret } from "../services/session";
 import { touchLastActive } from "../services/presence";
+import { isSyntheticUid, syntheticsEnabled } from "../services/synthetic";
 
 
 // Extend Express Request with authenticated user info
@@ -59,6 +60,11 @@ export async function authMiddleware(
 
   try {
     req.uid = await decodeToken(token);
+    // Kill switch for the remote verification bots (synthbot-* only)
+    if (isSyntheticUid(req.uid) && !syntheticsEnabled()) {
+      res.status(403).json({ error: "Synthetic accounts are disabled", code: "SYNTHETICS_DISABLED" });
+      return;
+    }
     // "Who's online" for the family (throttled, never blocks the request)
     touchLastActive(req.uid);
     next();

@@ -10,6 +10,7 @@ import { activeSOSDoc } from "./escalation";
 import { localTime } from "./localTime";
 import { getDocsById } from "./batchRead";
 import { randomInt } from "crypto";
+import { deliverableTo, sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
 
 // ---------------------------------------------------------------------------
 // Rider crews
@@ -146,11 +147,15 @@ export async function joinCrew(uid: string, rawCode: unknown): Promise<string> {
   const snap = await db().collection("crews").where("inviteCode", "==", code).limit(1).get();
   if (snap.empty) throw new CrewError(404, "no crew with that code");
   const crew = snap.docs[0];
+  const sameWorld = (members: unknown) => (Array.isArray(members) ? members : []).every((m) => sameSyntheticWorld(uid, m));
+  if (!sameWorld(crew.data().memberIds)) throw new CrewError(404, "no crew with that code");
   if (current === crew.id) return crew.id;
   if (current) throw new CrewError(409, "already in a crew");
   await db().runTransaction(async (tx) => {
     const fresh = await tx.get(crew.ref);
     const members: string[] = fresh.data()?.memberIds ?? [];
+    // Bots (synthbot-*) only ride with bots: to everyone else a bot crew does not exist
+    if (!sameWorld(members)) throw new CrewError(404, "no crew with that code");
     if (members.length >= CREW_MAX_MEMBERS) throw new CrewError(409, "crew is full");
     tx.update(crew.ref, { memberIds: [...members, uid] });
     tx.set(db().collection("users").doc(uid), { crewId: crew.id }, { merge: true });
@@ -296,7 +301,7 @@ export async function setShift(
   await noteShiftStarted(uid);
   // Tell watchers who weren't watching before
   const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
-  await Promise.all(watcherIds.filter((w) => !previous.includes(w))
+  await Promise.all(watcherIds.filter((w) => !previous.includes(w) && deliverableTo(uid, w, "shift watch request"))
     .map((w) => sendShiftWatchRequest(w, name, uid).catch(() => undefined)));
 }
 
@@ -310,7 +315,7 @@ export async function watchersOf(uid: string): Promise<string[]> {
 async function allowedWatchers(uid: string): Promise<Set<string>> {
   const crewId = await crewIdOf(uid);
   const crewMates: string[] = crewId
-    ? (((await db().collection("crews").doc(crewId).get()).data()?.memberIds ?? []) as string[]).filter((m) => m !== uid)
+    ? sameWorldRecipients(uid, (((await db().collection("crews").doc(crewId).get()).data()?.memberIds ?? []) as string[]).filter((m) => m !== uid), "shift watchers")
     : [];
   const guardians = await activeGuardianIds(uid);
   return new Set([...crewMates, ...guardians]);
@@ -333,7 +338,7 @@ async function validWatchers(uid: string, raw: unknown): Promise<string[]> {
 export async function watchBack(uid: string, memberId: unknown): Promise<void> {
   if (typeof memberId !== "string" || !memberId || memberId === uid) throw new CrewError(400, "memberId is required");
   const crewId = await crewIdOf(uid);
-  if (!crewId || crewId !== (await crewIdOf(memberId))) throw new CrewError(403, "not in your crew");
+  if (!crewId || crewId !== (await crewIdOf(memberId)) || !sameSyntheticWorld(uid, memberId)) throw new CrewError(403, "not in your crew");
   if (!(await watchersOf(uid)).includes(memberId)) throw new CrewError(403, "they don't watch you");
   const theirs = await watchersOf(memberId);
   if (!theirs.includes(uid)) {
@@ -369,7 +374,7 @@ export async function alertCrewOfSOS(sosId: string, sos: FirebaseFirestore.Docum
     const crewId = await crewIdOf(personId);
     if (!crewId) return 0;
     const crew = (await db().collection("crews").doc(crewId).get()).data();
-    const others = ((crew?.memberIds ?? []) as string[]).filter((m) => m !== personId);
+    const others = sameWorldRecipients(personId, ((crew?.memberIds ?? []) as string[]).filter((m) => m !== personId), "crew SOS alert");
     if (others.length === 0) return 0;
     const users = await getDocsById("users", [personId, ...others]);
     const person = users.get(personId) ?? {};
@@ -403,7 +408,9 @@ export async function respondToCrewSOS(uid: string, sosEventId: unknown, respons
   if (!sos.exists || sos.data()?.resolvedAt) throw new CrewError(404, "SOS not found or already ended");
   const personId = sos.data()!.protectedPersonId as string;
   const myCrew = await crewIdOf(uid);
-  if (!myCrew || myCrew !== (await crewIdOf(personId)) || uid === personId) throw new CrewError(403, "not in this rider's crew");
+  if (!myCrew || myCrew !== (await crewIdOf(personId)) || uid === personId || !sameSyntheticWorld(uid, personId)) {
+    throw new CrewError(403, "not in this rider's crew");
+  }
   const me = await positionOf(uid);
   const s = sos.data()!;
   const distanceM = me && isCoord(s.latitude, s.longitude)
@@ -431,7 +438,8 @@ export async function crewAlerts(uid: string) {
   const crewId = await crewIdOf(uid);
   if (!crewId) return [];
   const crew = (await db().collection("crews").doc(crewId).get()).data();
-  const others = ((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid);
+  // A bot's SOS drill never shows on a real rider's alert screen (nor the other way)
+  const others = sameWorldRecipients(uid, ((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid), "crew alerts");
   // Every mate's open SOS, their names and my position at once (was a query, and a
   // profile read per SOS, one mate after another)
   const [me, snaps, users] = await Promise.all([
@@ -485,7 +493,8 @@ export async function checkOverdueShifts(now: Date = new Date()): Promise<number
       ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
       ...(await activeGuardianIds(uid)),
     ]);
-    await Promise.all([...recipients].map((to) => sendShiftOverdueNotification(to, name, minutes, uid)));
+    await Promise.all(sameWorldRecipients(uid, recipients, "shift overdue")
+      .map((to) => sendShiftOverdueNotification(to, name, minutes, uid)));
     // Alerted once: drop the due time so the every-minute scan stops reading
     // this shift (a new plan sets it again)
     await doc.ref.update({ overdueAlerted: true, checkDueAt: null });
@@ -521,8 +530,8 @@ export async function checkStillOk(now: Date = new Date()): Promise<number> {
     if (cfg.sentAt) {
       if (now.getTime() - cfg.sentAt.toMillis() < STILL_OK_ANSWER_MS) continue;
       // No answer
-      const watchers: string[] = Array.isArray(shift.watcherIds) && shift.watcherIds.length
-        ? shift.watcherIds : await activeGuardianIds(uid);
+      const watchers: string[] = sameWorldRecipients(uid, Array.isArray(shift.watcherIds) && shift.watcherIds.length
+        ? shift.watcherIds as string[] : await activeGuardianIds(uid), "still OK missed");
       await Promise.all(watchers.map((w) => sendShiftStillOkMissed(w, (user.displayName as string) ?? "", uid).catch(() => undefined)));
       await doc.ref.update({ "stillOk.sentAt": null, "stillOk.nextAt": next, "stillOk.missedAt": ts(now) });
       acted++;

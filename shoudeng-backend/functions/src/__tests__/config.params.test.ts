@@ -141,7 +141,7 @@ describe("missing configuration is reported once", () => {
 
   it("SMS: returns false (caller falls back to push) and logs once across sends", async () => {
     expect(await sendSOSSms("g1", "Mom", "sos1")).toBe(false);
-    expect(await sendEmergencyContactSms("+8613800000009", "Mom", "zh")).toBe(false);
+    expect(await sendEmergencyContactSms("+8613800000009", "Mom", "zh", undefined, "mom")).toBe(false);
     const smsErrors = errorSpy.mock.calls.filter((c) => String(c[0]).includes("SMS disabled"));
     expect(smsErrors).toHaveLength(1);
     expect(smsErrors[0][0]).toContain("TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM or TWILIO_FROM_NUMBER");

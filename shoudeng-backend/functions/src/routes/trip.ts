@@ -13,6 +13,7 @@ import {
 import { sendAutoTripRequest } from "../services/fcm";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { hhmm } from "../services/localTime";
+import { sameSyntheticWorld, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -258,6 +259,7 @@ router.post("/auto", async (req: Request, res: Response) => {
       exit: ride.exit,
       detectorVersion: "1",
       createdAt: now,
+      ...syntheticTag(uid),
     });
     ride.points.forEach((p, i) => {
       // Ordered ids keep the points readable in the console; order comes from timestamp
@@ -330,7 +332,8 @@ router.post("/auto/request", async (req: Request, res: Response) => {
   }
   try {
     const link = await db.collection("guardian_links").doc(`${uid}_${personId}`).get();
-    if (!link.exists || link.data()?.status !== "active") {
+    // Across the bot / real boundary a link does not count (no request, no push)
+    if (!link.exists || link.data()?.status !== "active" || !sameSyntheticWorld(uid, personId)) {
       res.status(403).json({ error: "No active guardian link for this person" });
       return;
     }
@@ -387,6 +390,7 @@ router.post("/start", async (req: Request, res: Response) => {
       primaryTransportMode: null,
       segments: [],
       createdAt: now,
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({
