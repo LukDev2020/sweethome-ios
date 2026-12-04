@@ -149,13 +149,12 @@ enum ReportMaps {
     static func render(_ data: IncidentReportData) async -> [ReportMap] {
         let L: (String) -> String = { LanguageManager.shared.localized($0) }
         let fmt = ReportFormat(data)
-        var trail = data.locations.map(\.coordinate)
-        for s in data.sos { trail += (s.trail ?? []).map { .init(latitude: $0.latitude, longitude: $0.longitude) } }
+        let trail = tracks(data)
         let markers = eventMarkers(data)
         var maps: [ReportMap] = []
 
         if !trail.isEmpty || !markers.isEmpty {
-            let all = trail + markers.map(\.coordinate)
+            let all = trail.flatMap { $0 } + markers.map(\.coordinate)
             if let image = await snapshot(region: region(fitting: all), trail: trail, markers: markers) {
                 maps.append(ReportMap(fileName: "map-overview.png", title: L("report.map.overview"), image: image))
             }
@@ -188,6 +187,33 @@ enum ReportMaps {
         return maps
     }
 
+    /// Server rule (incidentReport.ts GAP_MS): no position for this long is a gap
+    static let gap: TimeInterval = 30 * 60
+
+    /// The lines to draw: the location history, cut at gaps, and each SOS trail on
+    /// its own. One joined line used to cross the map in a straight stroke from the
+    /// last location to the start of an SOS trail (and across every gap).
+    static func tracks(_ data: IncidentReportData) -> [[CLLocationCoordinate2D]] {
+        var lines: [[CLLocationCoordinate2D]] = []
+        var current: [CLLocationCoordinate2D] = []
+        var lastAt: Date?
+        for p in data.locations {
+            let at = ReportTime.date(p.at)
+            if let at, let lastAt, at.timeIntervalSince(lastAt) > gap, !current.isEmpty {
+                lines.append(current)
+                current = []
+            }
+            current.append(p.coordinate)
+            if let at { lastAt = at }
+        }
+        if !current.isEmpty { lines.append(current) }
+        for s in data.sos {
+            let t = (s.trail ?? []).map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            if !t.isEmpty { lines.append(t) }
+        }
+        return lines
+    }
+
     struct Marker {
         enum Kind { case start, lastKnown, sos, fall, checkIn }
         let coordinate: CLLocationCoordinate2D
@@ -212,7 +238,7 @@ enum ReportMaps {
         return MKCoordinateRegion(center: center, span: span)
     }
 
-    private static func snapshot(region: MKCoordinateRegion, trail: [CLLocationCoordinate2D], markers: [Marker], accuracy: Double? = nil) async -> UIImage? {
+    private static func snapshot(region: MKCoordinateRegion, trail: [[CLLocationCoordinate2D]], markers: [Marker], accuracy: Double? = nil) async -> UIImage? {
         let options = MKMapSnapshotter.Options()
         options.region = region
         options.size = size
@@ -224,14 +250,19 @@ enum ReportMaps {
         return UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }()).image { ctx in
             snap.image.draw(at: .zero)
             let cg = ctx.cgContext
-            // Trail (at most ~2000 segments drawn)
-            let step = max(1, trail.count / 2000)
-            let pts = stride(from: 0, to: trail.count, by: step).map { snap.point(for: trail[$0]) }
-            if pts.count > 1 {
-                cg.setLineWidth(3.5)
-                cg.setLineJoin(.round)
-                cg.setLineCap(.round)
-                cg.setStrokeColor(UIColor(red: 0.16, green: 0.42, blue: 0.86, alpha: 0.85).cgColor)
+            // Trail, one line per piece (at most ~2000 segments drawn in all)
+            let total = trail.reduce(0) { $0 + $1.count }
+            let step = max(1, total / 2000)
+            cg.setLineWidth(3.5)
+            cg.setLineJoin(.round)
+            cg.setLineCap(.round)
+            cg.setStrokeColor(UIColor(red: 0.16, green: 0.42, blue: 0.86, alpha: 0.85).cgColor)
+            for line in trail {
+                // Keep each piece's last point so the line reaches its end
+                var idx = Array(stride(from: 0, to: line.count, by: step))
+                if let last = idx.last, last != line.count - 1 { idx.append(line.count - 1) }
+                let pts = idx.map { snap.point(for: line[$0]) }
+                guard pts.count > 1 else { continue }
                 cg.addLines(between: pts)
                 cg.strokePath()
             }

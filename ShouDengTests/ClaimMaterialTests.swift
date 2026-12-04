@@ -1,4 +1,5 @@
 import XCTest
+import PDFKit
 @testable import ShouDeng
 
 final class ClaimMaterialTests: XCTestCase {
@@ -450,5 +451,69 @@ final class ClaimMaterialTests: XCTestCase {
         XCTAssertEqual(decoded.timeline?.count, 1)
         XCTAssertEqual(decoded.medicalSnapshot?.bloodType, "B+")
         XCTAssertEqual(decoded.disclaimer, ClaimDisclaimer.full)
+    }
+
+    // MARK: - Claim document: local times and words (audit 2026-12-04)
+
+    private let toronto = TimeZone(identifier: "America/Toronto")!
+
+    private func sampleExport() -> ClaimMaterialExport {
+        let incident = Date(timeIntervalSince1970: 1_796_349_600)   // 2026-12-04 02:00 UTC = 21:00 Dec 3 in Toronto
+        return ClaimMaterialExport(
+            exportId: "EXP-ABC123-1", personName: "Mei", exportedAt: incident.addingTimeInterval(3600),
+            incidentDate: incident,
+            window: ExportTimeWindow(start: incident.addingTimeInterval(-86_400), end: incident.addingTimeInterval(86_400)),
+            sosEvents: [SOSRecordItem(triggeredAt: "2026-12-04T02:10:00.000Z", triggerMethod: "longPress",
+                                      resolution: "guardianConfirmedSafe", latitude: 31.23, longitude: 121.47)],
+            checkIns: [CheckInRecordItem(timestamp: "2026-12-04T01:00:00Z", latitude: nil, longitude: nil, note: "home")],
+            timeline: [TimelineRecordItem(timestamp: "2026-12-04T02:30:00.000Z", type: "sosResolved",
+                                          description: "SOS resolved (guardianConfirmedSafe)"),
+                       TimelineRecordItem(timestamp: "2026-12-04T02:40:00.000Z", type: "homeTimerSet",
+                                          description: "设置了回家计时：回家")],
+            medicalSnapshot: nil, contentHash: String(repeating: "0", count: 64), disclaimer: ClaimDisclaimer.full)
+    }
+
+    func testClaimFormatShowsLocalTimesAndWords() {
+        LanguageManager.shared.current = .english
+        let fmt = ClaimFormat(timeZone: toronto)
+        XCTAssertEqual(fmt.dateTime(iso: "2026-12-04T02:10:00.000Z"), "2026-12-03 21:10")
+        XCTAssertEqual(fmt.dateTime(iso: "2026-12-04T02:10:00Z"), "2026-12-03 21:10")
+        XCTAssertEqual(fmt.time(iso: "2026-12-04T02:10:00.000Z"), "21:10", "not the UTC 02:10 cut out of the string")
+        XCTAssertEqual(fmt.dateTime(iso: "not a date"), "—")
+        XCTAssertEqual(ClaimFormat.method("longPress"), "Long press")
+        XCTAssertNil(ClaimFormat.method("somethingNew"))
+        XCTAssertEqual(ClaimFormat.resolution("guardianConfirmedSafe"), "A guardian confirmed they're safe")
+        XCTAssertNil(ClaimFormat.resolution("whatever"))
+        XCTAssertEqual(ClaimFormat.event(type: "sosResolved", description: "SOS resolved (guardianConfirmedSafe)"), "SOS ended")
+        XCTAssertEqual(ClaimFormat.event(type: "checkIn", description: "报平安"), "Check-in")
+        XCTAssertEqual(ClaimFormat.event(type: "checkIn", description: "at the hotel"), "Check-in · at the hotel")
+        XCTAssertEqual(ClaimFormat.event(type: "voiceNote", description: "Sarah: voice message"), "Sarah: voice message")
+        XCTAssertEqual(ClaimFormat.event(type: nil, description: nil), "Event")
+    }
+
+    func testEveryResolutionHasWordsInEveryLanguage() {
+        for lang in [AppLanguage.english, .chinese, .french] {
+            LanguageManager.shared.current = lang
+            for r in ["guardianConfirmedSafe", "protectedCancelled", "responderHandled", "falseAlarm", "timeout"] {
+                XCTAssertNotNil(ClaimFormat.resolution(r), "\(lang) \(r)")
+            }
+        }
+    }
+
+    func testClaimPDFHasNoRawUTCOrEnumNames() throws {
+        LanguageManager.shared.current = .english
+        let url = try XCTUnwrap(ClaimPDFGenerator.generate(export: sampleExport(), insuranceType: nil, policyNumber: nil,
+                                                           userDescription: nil, format: ClaimFormat(timeZone: toronto)))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        let all = (0..<doc.pageCount).compactMap { doc.page(at: $0)?.string }.joined(separator: "\n")
+        XCTAssertTrue(all.contains("America/Toronto (GMT-5)"), "the zone is printed")
+        XCTAssertTrue(all.contains("2026-12-03 21:00"), "incident date in local time")
+        XCTAssertTrue(all.contains("2026-12-03 21:10"), "SOS in local time")
+        for raw in ["2026-12-04T", ".000Z", "longPress", "guardianConfirmedSafe", "sosResolved", "设置了回家计时"] {
+            XCTAssertFalse(all.contains(raw), "raw server value in the claim PDF: \(raw)")
+        }
+        XCTAssertTrue(all.contains("A guardian confirmed they're safe"))
+        XCTAssertTrue(all.contains("Home timer set"))
     }
 }

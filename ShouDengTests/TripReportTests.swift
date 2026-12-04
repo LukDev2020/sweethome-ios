@@ -115,6 +115,147 @@ final class TripReportTests: XCTestCase {
         XCTAssertTrue(all.contains("43.60"), "the GPS log lists coordinates")
     }
 
+    // MARK: Time zones (audit 2026-12-04, item 12)
+
+    private func withEnglish(_ body: () async throws -> Void) async rethrows {
+        let saved = LanguageManager.shared.current
+        LanguageManager.shared.current = .english
+        defer { LanguageManager.shared.current = saved }
+        try await body()
+    }
+
+    private func text(_ data: Data) throws -> String {
+        let doc = try XCTUnwrap(PDFDocument(data: data))
+        return (0..<doc.pageCount).compactMap { doc.page(at: $0)?.string }.joined(separator: "\n")
+    }
+
+    func testZoneLabel() {
+        let winter = Date(timeIntervalSince1970: 1_764_806_400)   // 2025-12-04 00:00 UTC
+        XCTAssertEqual(TripReportPDF.zoneLabel(TimeZone(identifier: "Asia/Shanghai")!, at: winter), "Asia/Shanghai (GMT+8)")
+        XCTAssertEqual(TripReportPDF.zoneLabel(TimeZone(identifier: "America/Toronto")!, at: winter), "America/Toronto (GMT-5)")
+        XCTAssertEqual(TripReportPDF.zoneLabel(TimeZone(identifier: "Asia/Kolkata")!, at: winter), "Asia/Kolkata (GMT+5:30)")
+    }
+
+    /// A Shanghai morning ride exported on a Toronto phone showed the previous evening
+    func testShanghaiRideShowsShanghaiTimesWithTheZonePrinted() async throws {
+        try await withEnglish {
+            // 2026-12-04 02:00:00 UTC = 10:00 in Shanghai = 21:00 the evening before in Toronto
+            let start = Date(timeIntervalSince1970: 1_796_349_600)
+            let pts = (0..<20).map { i in
+                TripPoint(latitude: 31.23 + Double(i) * 0.0005, longitude: 121.47, accuracy: 5, altitude: nil,
+                          speed: 8, timestamp: start.addingTimeInterval(Double(i) * 30), activityType: "automotive")
+            }
+            var input = TripReportInput(personName: "Mei", points: pts, generatedAt: start)
+            input.timeZone = TimeZone(identifier: "Asia/Shanghai")
+            let all = try text(await TripReportPDF.render(input, includeMap: false))
+            XCTAssertTrue(all.contains("Asia/Shanghai (GMT+8)"), "the zone is printed")
+            XCTAssertTrue(all.contains("10:00:00"), "the GPS log is in Shanghai time")
+            XCTAssertFalse(all.contains("21:00:00"), "not in the phone's (Toronto) time")
+        }
+    }
+
+    func testWithoutAZoneThePhoneZoneIsUsedAndPrinted() async throws {
+        try await withEnglish {
+            let input = TripReportInput(personName: "Mei", points: (0..<5).map { p(Double($0) * 10, Double($0) * 10) },
+                                        generatedAt: t0)
+            XCTAssertNil(input.timeZone)
+            let all = try text(await TripReportPDF.render(input, includeMap: false))
+            XCTAssertTrue(all.contains(TimeZone.current.identifier))
+        }
+    }
+
+    // MARK: Day report (audit 2026-12-04, item 13)
+
+    private func ride(_ startSeconds: TimeInterval, north: Double) -> TripReportInput.DayRide {
+        let pts = (0..<10).map { p(north + Double($0) * 50, startSeconds + Double($0) * 20, speed: 10) }
+        return .init(start: pts[0].timestamp, end: pts[9].timestamp, distanceMeters: 450, exit: nil, points: pts)
+    }
+
+    /// One line per ride: the day map joined each ride's end to the next one's start
+    func testDayReportDrawsEachRideSeparately() {
+        let rides = [ride(0, north: 0), ride(3600, north: 5000), ride(7200, north: 10000)]
+        var input = TripReportInput(personName: "Kai", points: rides.flatMap(\.points))
+        input.kind = .day
+        input.rides = rides
+        XCTAssertEqual(input.tracks.count, 3)
+        XCTAssertEqual(input.tracks.map(\.count), [10, 10, 10])
+        XCTAssertEqual(input.tracks[1].first?.timestamp, rides[1].start)
+
+        // A single trip stays one line; a day without ride points falls back to the points
+        XCTAssertEqual(TripReportInput(personName: "", points: rides[0].points).tracks.count, 1)
+        var empty = TripReportInput(personName: "", points: [])
+        empty.kind = .day
+        XCTAssertTrue(empty.tracks.isEmpty)
+    }
+
+    func testDayReportPrintsTheZoneAndLocalRideTimes() async throws {
+        try await withEnglish {
+            let rides = [ride(0, north: 0)]   // t0 = 2027-01-15 08:00 UTC
+            var input = TripReportInput(personName: "Kai", points: rides.flatMap(\.points), generatedAt: t0)
+            input.kind = .day
+            input.rides = rides
+            input.timeZone = TimeZone(identifier: "Asia/Tokyo")   // 17:00 in Tokyo
+            let all = try text(await TripReportPDF.render(input, includeMap: false))
+            XCTAssertTrue(all.contains("Asia/Tokyo (GMT+9)"))
+            XCTAssertTrue(all.contains("17:00"), "ride times in the report's zone")
+        }
+    }
+
+    // MARK: Incident report (raw enum names, joined trails)
+
+    private func incidentData(sosTrail: Bool = true) throws -> IncidentReportData {
+        let json = """
+        {"reportId":"IR-TEST1","verifyCode":"ABCD-EFGH","generatedAt":"2026-12-04T03:00:00.000Z","purpose":"other",
+         "caseNumber":null,"sections":["locations","sos","events"],
+         "reporter":{"id":"g1","name":"Sarah","role":"guardian"},
+         "person":{"id":"p1","name":"Mei","phone":null,"timeZone":"Asia/Shanghai"},
+         "window":{"start":"2026-12-03T03:00:00.000Z","end":"2026-12-04T03:00:00.000Z"},
+         "sources":{},
+         "summary":{"lastKnown":null,"lastCheckIn":null,"lastBattery":null,"counts":{"points":4,"sos":1,"falls":0,"checkins":0}},
+         "locations":[
+           {"at":"2026-12-04T00:00:00.000Z","latitude":31.23,"longitude":121.47,"source":"history"},
+           {"at":"2026-12-04T00:05:00.000Z","latitude":31.24,"longitude":121.47,"source":"history"},
+           {"at":"2026-12-04T01:30:00.000Z","latitude":31.30,"longitude":121.50,"source":"history"},
+           {"at":"2026-12-04T01:35:00Z","latitude":31.31,"longitude":121.50,"activity":"Skateboarding","source":"newSource"}],
+         "activity":[],"gaps":[],"falls":[],
+         "sos":[{"id":"s1","triggeredAt":"2026-12-04T02:00:00.000Z","triggerMethod":"longPress","latitude":31.4,"longitude":121.6,
+                 "resolvedAt":"2026-12-04T02:20:00.000Z","resolution":"guardianConfirmedSafe",
+                 "trail":\(sosTrail ? "[{\"latitude\":31.40,\"longitude\":121.60,\"at\":\"2026-12-04T02:00:00.000Z\"},{\"latitude\":31.41,\"longitude\":121.61,\"at\":\"2026-12-04T02:01:00.000Z\"}]" : "null")}],
+         "checkins":[],
+         "events":[{"at":"2026-12-04T02:20:00.000Z","type":"sosResolved","description":"SOS resolved (guardianConfirmedSafe)"},
+                   {"at":"2026-12-04T02:20:00Z","type":"brandNewType","description":"x"}],
+         "battery":[]}
+        """
+        return try JSONDecoder().decode(IncidentReportData.self, from: Data(json.utf8))
+    }
+
+    func testIncidentReportHasNoRawEnumNames() async throws {
+        try await withEnglish {
+            let data = try incidentData()
+            let pdf = ReportPDF(data: data, maps: [], verifyUrl: nil, dataSha256: String(repeating: "a", count: 64)).render()
+            let all = try text(pdf)
+            XCTAssertFalse(all.contains("guardianConfirmedSafe"))
+            XCTAssertTrue(all.contains("A guardian confirmed they're safe"))
+            XCTAssertFalse(all.contains("report.event."), "unknown event types don't print a key")
+            XCTAssertFalse(all.contains("report.activity."))
+            XCTAssertFalse(all.contains("report.source."))
+            XCTAssertTrue(all.contains("Long press"))
+        }
+        XCTAssertEqual(ReportPDF.eventDetail(type: "sosResolved", description: "SOS resolved (falseAlarm)"),
+                       LanguageManager.shared.localized("sos.resolution.falseAlarm"))
+        XCTAssertEqual(ReportPDF.eventDetail(type: "leftSafeZone", description: "Left (Home)"), "Left (Home)")
+        XCTAssertEqual(ReportPDF.method("somethingNew"), "SOS")
+    }
+
+    /// The overview map joined the location history to the SOS trail (and across gaps)
+    func testIncidentMapLinesAreCutAtGapsAndPerSOSTrail() throws {
+        let lines = ReportMaps.tracks(try incidentData())
+        // 00:00–00:05, then 85 min without a position, 01:30–01:35, then the SOS trail
+        XCTAssertEqual(lines.map(\.count), [2, 2, 2])
+        XCTAssertEqual(lines[2].first?.latitude, 31.40)
+        XCTAssertEqual(ReportMaps.tracks(try incidentData(sosTrail: false)).count, 2)
+    }
+
     func testThinningKeepsRecentDetail() {
         let pts = (0..<100).map { p(Double($0), Double($0)) }
         let thin = TripRecordingService.thinned(pts)

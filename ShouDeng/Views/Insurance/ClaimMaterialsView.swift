@@ -340,6 +340,7 @@ struct ClaimMaterialsView: View {
                 previewRow(langManager.localized("claim.person"), value: export.personName)
                 previewRow(langManager.localized("claim.incidentDate"), value: formatDateTime(export.incidentDate))
                 previewRow(langManager.localized("claim.timeRange"), value: "\(formatDateTime(export.window.start)) ~ \(formatDateTime(export.window.end))")
+                previewRow(langManager.localized("report.field.timeZone"), value: claimFormat.zoneLabel(at: export.incidentDate))
             }
 
             // SOS Events
@@ -352,7 +353,7 @@ struct ClaimMaterialsView: View {
                                 .foregroundStyle(.secondary)
                             Text(langManager.localized("claim.sosTrigger"))
                                 .font(.scaled(size: 12))
-                            if let method = event.triggerMethod {
+                            if let method = ClaimFormat.method(event.triggerMethod) {
                                 Text("(\(method))")
                                     .font(.scaled(size: 11))
                                     .foregroundStyle(.secondary)
@@ -396,7 +397,7 @@ struct ClaimMaterialsView: View {
                                 .font(.scaled(size: 11, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 44, alignment: .trailing)
-                            Text(entry.description ?? entry.type ?? langManager.localized("claim.event"))
+                            Text(ClaimFormat.event(type: entry.type, description: entry.description))
                                 .font(.scaled(size: 12))
                                 .lineLimit(2)
                             Spacer()
@@ -413,10 +414,10 @@ struct ClaimMaterialsView: View {
                         previewRow(langManager.localized("claim.bloodType"), value: bt)
                     }
                     if let allergies = med.allergies, !allergies.isEmpty {
-                        previewRow(langManager.localized("claim.allergies"), value: allergies.joined(separator: "、"))
+                        previewRow(langManager.localized("claim.allergies"), value: allergies.joined(separator: langManager.localized("claim.pdf.listSeparator")))
                     }
                     if let conditions = med.conditions, !conditions.isEmpty {
-                        previewRow(langManager.localized("claim.conditions"), value: conditions.joined(separator: "、"))
+                        previewRow(langManager.localized("claim.conditions"), value: conditions.joined(separator: langManager.localized("claim.pdf.listSeparator")))
                     }
                     if let provider = med.insuranceProvider, !provider.isEmpty {
                         previewRow(langManager.localized("claim.insuranceProvider"), value: provider)
@@ -458,7 +459,8 @@ struct ClaimMaterialsView: View {
                     export: export,
                     insuranceType: selectedType,
                     policyNumber: policyNumber.isEmpty ? nil : policyNumber,
-                    userDescription: userDescription.isEmpty ? nil : userDescription
+                    userDescription: userDescription.isEmpty ? nil : userDescription,
+                    format: claimFormat
                 )
                 step = 2
             } label: {
@@ -781,20 +783,16 @@ struct ClaimMaterialsView: View {
         }
     }
 
+    /// The phone's zone: the person exports their own records (printed on the PDF)
+    private var claimFormat: ClaimFormat { ClaimFormat() }
+
     private func formatDateTime(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: date)
+        claimFormat.dateTime(date)
     }
 
+    /// Local "HH:mm" (it used to cut the UTC time out of the ISO string)
     private func formatISOTime(_ iso: String) -> String {
-        if let range = iso.range(of: "T") {
-            let time = iso[range.upperBound...]
-            if time.count >= 5 {
-                return String(time.prefix(5))
-            }
-        }
-        return String(iso.suffix(8))
+        claimFormat.time(iso: iso)
     }
 }
 

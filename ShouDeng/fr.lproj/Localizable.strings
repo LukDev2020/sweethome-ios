@@ -2473,6 +2473,11 @@
 "sos.method.crashReport" = "accident signalé";
 "guardian.alert.trigger.crashReport" = "Accident signalé (blessé)";
 "report.event.crashReported" = "Accident signalé";
+"sos.resolution.guardianConfirmedSafe" = "Un gardien a confirmé que tout va bien";
+"sos.resolution.protectedCancelled" = "Annulé par la personne";
+"sos.resolution.responderHandled" = "Pris en charge par les secours";
+"sos.resolution.falseAlarm" = "Fausse alerte";
+"sos.resolution.timeout" = "Clos automatiquement";
 "rider.settings.title" = "Réglages livreur";
 "rider.settings.vehicle" = "Je roule en";
 "rider.vehicle.bicycle" = "Vélo";
