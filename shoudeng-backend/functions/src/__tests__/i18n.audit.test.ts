@@ -378,6 +378,8 @@ const SAME_IN_FR = new Set([
   "report.day.date",
   // Apple's name for it in French too
   "lsc.island.section",
+  // Overseas edition in mainland China: "Police" and "Ambulance" are French too
+  "china.notice.police", "china.notice.ambulance",
   "fakecall.screen.mobile",   // iOS calls it "mobile" in French too
   // "1 min", "+5 min" are French too
   "fake_call_delay_60s", "dms.action.extend5",
