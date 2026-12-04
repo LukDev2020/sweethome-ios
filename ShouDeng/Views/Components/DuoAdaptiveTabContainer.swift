@@ -52,18 +52,26 @@ struct DuoAdaptiveTabContainer: View {
         }
     }
 
-    @ViewBuilder
     private var accessoryBar: some View {
-        if let bottomAccessory {
+        TabAccessoryStrip(accessory: bottomAccessory)
+    }
+}
+
+/// The SOS button in an opaque strip with a soft top edge: content scrolls *behind* it
+/// like a bar, so a card is never half-covered by the button at rest. Tabs with
+/// `placesOwnAccessory` use it to put the button under one pane only (iPhone Duo open).
+struct TabAccessoryStrip: View {
+    let accessory: AnyView?
+
+    var body: some View {
+        if let accessory {
             HStack {
                 Spacer()
-                bottomAccessory
+                accessory
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 2)
             .background {
-                // Opaque strip (soft top edge): content scrolls *behind* it like a
-                // bar, so a card is never half-covered by the button at rest.
                 VStack(spacing: 0) {
                     LinearGradient(
                         colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)],
@@ -72,6 +80,8 @@ struct DuoAdaptiveTabContainer: View {
                     .frame(height: 14)
                     Color(.systemBackground)
                 }
+                // Down through the home-indicator area too: cards showed below the strip
+                .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
             }
         }

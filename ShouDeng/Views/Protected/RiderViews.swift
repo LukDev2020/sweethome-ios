@@ -31,6 +31,7 @@ struct RiderHomeView: View {
     @State private var showSettings = false
     @State private var customReport: String?
     @State private var templateForShift: ShiftTemplate?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// Every guardian lives in another country: nobody can be there in minutes
     private var needsLocalContact: Bool {
@@ -39,42 +40,8 @@ struct RiderHomeView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                ForEach(coordinator.crewAlerts) { alert in crewAlertBanner(alert) }
-                if AppCoordinator.shiftLooksForgotten(coordinator.riderShift) { forgottenShiftCard }
-                shiftCard
-                if !coordinator.isDemo && !coordinator.riderChecklist.essentialsDone { finishSetupCard }
-                VStack(spacing: 8) {
-                    BigSOSButton()
-                        .coachMark(CoachAnchor.sosButton)
-                    Text(lang.localized("rider.sos.hint")).font(.scaled(size: 13)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                handsFreeRow
-                // How to use: always on Home so guides can be watched again
-                TutorialHelpButton(role: .rider, style: .card, tint: RC.safe)
-                Text(lang.localized("rider.quick")).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(.secondary)
-                quickAction("car.side.rear.and.collision.and.car.side.front", lang.localized("rider.crash.title"),
-                            lang.localized("rider.crash.short"), RC.alert) {
-                    coordinator.showCrashReport = true
-                }
-                .accessibilityIdentifier("rider.crash.open")
-                quickAction("exclamationmark.shield", lang.localized("rider.bike.title"), lang.localized("rider.bike.short"), RC.lamp) {
-                    coordinator.showBikeReport = true
-                }
-                ForEach(coordinator.riderSettings.customReports, id: \.self) { r in
-                    quickAction("exclamationmark.bubble", r, lang.localized("rider.report.customShort"), RC.lamp) { customReport = r }
-                }
-                if needsLocalContact {
-                    quickAction("person.2.badge.plus", lang.localized("rider.local.title"), lang.localized("rider.local.detail"), RC.safe) {
-                        showInvite = true
-                    }
-                }
-            }
-            .padding(16)
+        Group {
+            if sizeClass == .regular { twoPanes } else { onePage }
         }
         .background(Color(.systemBackground))
         .task {
@@ -106,6 +73,84 @@ struct RiderHomeView: View {
         .confirmationDialog(lang.localized("rider.shift.endConfirm"), isPresented: $confirmEnd, titleVisibility: .visible) {
             Button(lang.localized("rider.shift.end")) { Task { await coordinator.endShift() } }
             Button(lang.localized("common.cancel"), role: .cancel) {}
+        }
+    }
+
+    /// One phone screen: everything in one column
+    private var onePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                shiftColumn
+                sosBlock
+                handsFreeRow
+                // How to use: always on Home so guides can be watched again
+                TutorialHelpButton(role: .rider, style: .card, tint: RC.safe)
+                reportColumn
+            }
+            .padding(16)
+        }
+    }
+
+    /// Open iPhone Duo: my shift and crew news on one side; SOS and the reports on the
+    /// other, next to the thumb, so nothing urgent needs a scroll
+    private var twoPanes: some View {
+        FoldSplitView(dividerColor: RC.ink.opacity(0.08)) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    shiftColumn
+                    handsFreeRow
+                    TutorialHelpButton(role: .rider, style: .card, tint: RC.safe)
+                }
+                .padding(16)
+            }
+        } trailing: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    sosBlock
+                    reportColumn
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var shiftColumn: some View {
+        header
+        ForEach(coordinator.crewAlerts) { alert in crewAlertBanner(alert) }
+        if AppCoordinator.shiftLooksForgotten(coordinator.riderShift) { forgottenShiftCard }
+        shiftCard
+        if !coordinator.isDemo && !coordinator.riderChecklist.essentialsDone { finishSetupCard }
+    }
+
+    private var sosBlock: some View {
+        VStack(spacing: 8) {
+            BigSOSButton()
+                .coachMark(CoachAnchor.sosButton)
+            Text(lang.localized("rider.sos.hint")).font(.scaled(size: 13)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var reportColumn: some View {
+        Text(lang.localized("rider.quick")).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        quickAction("car.side.rear.and.collision.and.car.side.front", lang.localized("rider.crash.title"),
+                    lang.localized("rider.crash.short"), RC.alert) {
+            coordinator.showCrashReport = true
+        }
+        .accessibilityIdentifier("rider.crash.open")
+        quickAction("exclamationmark.shield", lang.localized("rider.bike.title"), lang.localized("rider.bike.short"), RC.lamp) {
+            coordinator.showBikeReport = true
+        }
+        ForEach(coordinator.riderSettings.customReports, id: \.self) { r in
+            quickAction("exclamationmark.bubble", r, lang.localized("rider.report.customShort"), RC.lamp) { customReport = r }
+        }
+        if needsLocalContact {
+            quickAction("person.2.badge.plus", lang.localized("rider.local.title"), lang.localized("rider.local.detail"), RC.safe) {
+                showInvite = true
+            }
         }
     }
 
@@ -499,28 +544,27 @@ struct CrewView: View {
     @State private var busy = false
     @State private var showInvite = false
     @State private var confirmLeave = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The SOS button from the tab container: under the list only, so the map runs to the bottom
+    @Environment(\.tabBottomAccessory) private var sosAccessory
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(lang.localized("rider.tab.crew")).font(.scaled(size: 26, weight: .bold)).foregroundStyle(RC.ink)
-                ForEach(coordinator.crewAlerts) { alert in
-                    Button { coordinator.pendingCrewAlertId = alert.sosEventId } label: {
-                        Label(String(format: lang.localized("rider.crewAlert.title"), alert.riderName), systemImage: "exclamationmark.triangle.fill")
-                            .font(.scaled(size: 16, weight: .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(RC.alert))
-                    }
-                    .buttonStyle(.plain)
+        Group {
+            // Open iPhone Duo with a crew: the crew map fills one side, the rest beside it
+            if sizeClass == .regular, let crew = coordinator.crew {
+                FoldSplitView(dividerColor: RC.ink.opacity(0.08)) {
+                    CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "")
+                        // The tab's SOS clearance belongs to the list, not the map
+                        .contentMargins(.bottom, 0, for: .scrollContent)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                } trailing: {
+                    ScrollView { crewColumn(showMap: false).padding(16) }
+                        .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
                 }
-                // Hospital, police, pharmacy, gas near me — with or without a crew
-                NearbyPlaceButtons()
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(RC.card))
-                if let crew = coordinator.crew { crewContent(crew) } else { noCrew }
-                if let error { Text(error).font(.scaled(size: 13)).foregroundStyle(RC.alert) }
+            } else {
+                ScrollView { crewColumn(showMap: true).padding(16) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
             }
-            .padding(16)
         }
         .background(Color(.systemBackground))
         .task {
@@ -538,6 +582,27 @@ struct CrewView: View {
             Button(lang.localized("rider.crew.leave"), role: .destructive) {
                 Task { try? await coordinator.leaveCrew() }
             }
+        }
+    }
+
+    private func crewColumn(showMap: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(lang.localized("rider.tab.crew")).font(.scaled(size: 26, weight: .bold)).foregroundStyle(RC.ink)
+            ForEach(coordinator.crewAlerts) { alert in
+                Button { coordinator.pendingCrewAlertId = alert.sosEventId } label: {
+                    Label(String(format: lang.localized("rider.crewAlert.title"), alert.riderName), systemImage: "exclamationmark.triangle.fill")
+                        .font(.scaled(size: 16, weight: .bold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(RC.alert))
+                }
+                .buttonStyle(.plain)
+            }
+            // Hospital, police, pharmacy, gas near me — with or without a crew
+            NearbyPlaceButtons()
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 16).fill(RC.card))
+            if let crew = coordinator.crew { crewContent(crew, showMap: showMap) } else { noCrew }
+            if let error { Text(error).font(.scaled(size: 13)).foregroundStyle(RC.alert) }
         }
     }
 
@@ -571,7 +636,7 @@ struct CrewView: View {
     // MARK: In a crew
 
     @ViewBuilder
-    private func crewContent(_ crew: Crew) -> some View {
+    private func crewContent(_ crew: Crew, showMap: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(crew.name).font(.scaled(size: 18, weight: .semibold))
@@ -587,9 +652,11 @@ struct CrewView: View {
             }
             .buttonStyle(.plain)
         }
-        CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "")
-            .frame(height: 260)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+        if showMap {
+            CrewMapView(crew: crew, myId: coordinator.currentUser?.id ?? "")
+                .frame(height: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
         if !crew.cautions.isEmpty {
             Label(String(format: lang.localized("rider.crew.cautions"), crew.cautions.count), systemImage: "exclamationmark.triangle.fill")
                 .font(.scaled(size: 13)).foregroundStyle(RC.lamp)

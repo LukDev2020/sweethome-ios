@@ -45,6 +45,10 @@ struct ProtectedHomeView: View {
     @State private var showTrackerDetection = false
     @State private var showDisguiseMode = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The SOS button, handed over by the tab container (DuoTabItem.placesOwnAccessory):
+    /// one phone screen — along the bottom; open iPhone Duo — under the actions pane only,
+    /// so the map pane runs to the bottom edge
+    @Environment(\.tabBottomAccessory) private var sosAccessory
 
     // Design system colors from the HTML
     private let ink = Color.appInk
@@ -104,6 +108,7 @@ struct ProtectedHomeView: View {
                     // Back home, the map shows that guardian (a tap gesture on the card
                     // swallowed the card's own tap on iOS 27)
                     .onAppear { withAnimation { mapFocusId = guardianId } }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { sosAccessoryBar }
             }
             .alert(lang.localized("sos.no.guardian.title"), isPresented: $showNoGuardianSOSWarning) {
                 Button(lang.localized("sos.send.anyway")) {
@@ -292,83 +297,36 @@ struct ProtectedHomeView: View {
             }
         }
         .background(Color(.systemBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { sosAccessoryBar }
+    }
+
+    private var sosAccessoryBar: some View {
+        TabAccessoryStrip(accessory: sosAccessory)
     }
 
     // MARK: - Duo Pane Layout (Inner Screen)
 
+    /// Open iPhone Duo: the whole map (search, nearby places, trails, routes) fills one
+    /// side of the fold; everything I do — SOS, check in, share, family — on the other
     private var duoPaneLayout: some View {
         FoldSplitView(dividerColor: paneBorder) {
-            // LEFT PANE: Overview
+            duoMapPane
+        } trailing: {
             ScrollView {
                 VStack(spacing: 0) {
-                    HStack {
-                        Text(lang.localized("protected.home.appName"))
-                            .font(.scaled(size: 18, weight: .bold, design: .serif))
-                            .foregroundStyle(ink)
-                        Spacer()
-                        Text(toolbarBattery)
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(ink.opacity(0.55))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(ink.opacity(0.06))
-                            .clipShape(Capsule())
-                        TutorialHelpButton(role: .protected, tint: safe)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-
-                    HStack(spacing: 6) {
-                        AvatarView(user: coordinator.currentUser, size: 26)
-                        if let name = coordinator.currentUser?.displayName, !name.isEmpty {
-                            Text(name)
-                                .font(.scaled(size: 13, weight: .medium))
-                                .foregroundStyle(ink)
-                        }
-                        Text("·")
-                            .font(.scaled(size: 11))
-                            .foregroundStyle(safe.opacity(0.3))
-                        Image(systemName: "shield.fill")
-                            .font(.scaled(size: 8))
-                            .foregroundStyle(safe)
-                        Text(toolbarLocation)
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(ink.opacity(0.55))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
+                    duoHeader
                     liveTrackingBanner
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                    TutorialHelpButton(role: .protected, style: .card, tint: safe)
+                        .coachMark(CoachAnchor.tracking)
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
-
-                    globeSection
-                    worldClocks
-                        .padding(.top, 4)
-
-                    Spacer(minLength: 16)
-                }
-            }
-            .background(creamBg)
-        } trailing: {
-            // RIGHT PANE: Actions & Guardians
-            ScrollView {
-                VStack(spacing: 0) {
-                    locationCard
+                    // The safety actions first: no scrolling past the map to reach them
+                    sosButton
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                    checkInButton
+                        .padding(.horizontal, 16)
                         .padding(.top, 10)
-                    if coordinator.isDemo {
-                        DemoRealLocationRow()
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                    }
-                    if SafetyFeatures.autoTrips {
-                        LastVehicleExitCard(engine: coordinator.autoTripEngine)
-                    }
-                    NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
+                    tripRecordingSection
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                     sendLocationButton
@@ -377,22 +335,107 @@ struct ProtectedHomeView: View {
                     trackingPauseToggle
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
-                    sosButton
-                        .padding(.horizontal, 16)
-                        .padding(.top, 12)
-                    checkInButton
+                    if coordinator.isDemo {
+                        DemoRealLocationRow()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
+                    if SafetyFeatures.autoTrips {
+                        LastVehicleExitCard(engine: coordinator.autoTripEngine)
+                    }
+                    NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                     hotlineSection
                     quickActions
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
+                    QuickPillRow()
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                     guardianList
                         .padding(.top, 20)
+                    worldClocks
+                        .padding(.top, 8)
+                    WatchBackPanel()
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                    if coordinator.myGuardians.isEmpty, let tip = AppTips.available(InviteGuardianTip()) {
+                        TipView(tip) { action in
+                            if action.id == "invite" { showInviteGuardian = true }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    }
+                    if coordinator.showRiderSuggestion {
+                        RiderSuggestionCard()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
+                    TutorialHelpButton(role: .protected, style: .card, tint: safe)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                    SwitchHomeCard(target: .simple)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 16)
                 }
             }
             .background(offWhiteBg)
+            .safeAreaInset(edge: .bottom, spacing: 0) { sosAccessoryBar }
         }
+    }
+
+    /// The full map as a pane: me + family, search, nearby-place chips, trails, routes
+    private var duoMapPane: some View {
+        let (pins, myCoord, _) = familyMapPins
+        return FullScreenMapView(pins: pins, label: lang.localized("protected.home.myLocation"),
+                                 focusedPinId: $mapFocusId, locationService: coordinator.locationService,
+                                 embedded: true)
+            // Demo: "Show me where I really am" moves Mom's pin — start over on the new spot
+            .id(coordinator.isDemo ? String(format: "demo-%.4f,%.4f", myCoord.latitude, myCoord.longitude) : "live")
+            // The tab's SOS clearance (120 pt) is for the other pane: here it lifted
+            // Apple's logo and the person chips off the bottom
+            .contentMargins(.bottom, 0, for: .scrollContent)
+            .clipped()
+            .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    /// Name, place and battery on one line, with Simple | Full and help
+    private var duoHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HomeStyleToggle(current: .standard)
+                Spacer()
+                Text(toolbarBattery)
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(ink.opacity(0.55))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(ink.opacity(0.06))
+                    .clipShape(Capsule())
+                TutorialHelpButton(role: .protected, tint: safe)
+            }
+            HStack(spacing: 6) {
+                AvatarView(user: coordinator.currentUser, size: 26)
+                if let name = coordinator.currentUser?.displayName, !name.isEmpty {
+                    Text(name)
+                        .font(.scaled(size: 13, weight: .medium))
+                        .foregroundStyle(ink)
+                }
+                Text("·")
+                    .font(.scaled(size: 11))
+                    .foregroundStyle(safe.opacity(0.3))
+                Image(systemName: "shield.fill")
+                    .font(.scaled(size: 8))
+                    .foregroundStyle(safe)
+                Text(toolbarLocation)
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(ink.opacity(0.55))
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
     }
 
     // MARK: - Shared Inline Sections

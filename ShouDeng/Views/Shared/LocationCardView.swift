@@ -613,10 +613,13 @@ struct FullScreenMapView: View {
     /// search box ready to type
     private let startCategoryId: String?
     private let startTyping: Bool
+    /// Lives in a pane (iPhone Duo open): no close button, stays inside its safe area
+    private let embedded: Bool
 
     init(pins: [LocationPin], label: String? = nil, focusedPinId: Binding<String?>,
          locationService: ReactiveLocationService = ReactiveLocationService(),
-         startCategoryId: String? = nil, startTyping: Bool = false) {
+         startCategoryId: String? = nil, startTyping: Bool = false, embedded: Bool = false) {
+        self.embedded = embedded
         self.pins = pins
         self.label = label
         self._focusedPinId = focusedPinId
@@ -702,7 +705,7 @@ struct FullScreenMapView: View {
             }
             .mapStyle(mapMode.style)
             .mapControls { MapCompass(); MapScaleView() }
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: embedded ? .bottom : .all)
             .onMapCameraChange(frequency: .onEnd) { ctx in visibleRegion = ctx.region }
             .onChange(of: selectedResultIndex) { _, idx in
                 guard let idx, idx < searchResults.count else { return }
@@ -756,19 +759,21 @@ struct FullScreenMapView: View {
             // Top bar overlay
             VStack(spacing: 0) {
                 HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.scaled(size: 28))
-                            .foregroundStyle(.white, ink.opacity(0.6))
+                    if !embedded {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.scaled(size: 28))
+                                .foregroundStyle(.white, ink.opacity(0.6))
+                        }
+                        .accessibilityLabel(LanguageManager.shared.localized("location.closeMap"))
                     }
-                    .accessibilityLabel(LanguageManager.shared.localized("location.closeMap"))
 
                     searchBarView
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 60)
+                .padding(.top, embedded ? 12 : 60)
 
                 // Nearby places: emergency first, then everyday
                 poiChipsView
@@ -849,12 +854,25 @@ struct FullScreenMapView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                .padding(.bottom, 40)
+                .padding(.bottom, embedded ? 56 : 40)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: selectedPin?.id)
-        // Globe sits in black space: white status bar there
-        .preferredColorScheme(mapMode == .globe ? .dark : nil)
+        // Someone was picked elsewhere (a card beside this pane): show them
+        .onChange(of: focusedPinId) { _, id in
+            guard let id, let pin = livePins.first(where: { $0.id == id }) else { return }
+            withAnimation(.easeInOut(duration: 0.5)) {
+                selectedPin = pin
+                isFollowing = false
+                position = .region(MKCoordinateRegion(
+                    center: pin.coordinate,
+                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+                ))
+            }
+            Task { await reverseGeocode(pin.coordinate) }
+        }
+        // Globe sits in black space: white status bar there (not from a pane: it would flip the whole window)
+        .preferredColorScheme(mapMode == .globe && !embedded ? .dark : nil)
         .task {
             if let id = startCategoryId,
                let category = (MapPlaceCategory.emergency + MapPlaceCategory.daily).first(where: { $0.id == id }) {

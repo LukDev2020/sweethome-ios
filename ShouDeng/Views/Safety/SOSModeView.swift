@@ -39,34 +39,51 @@ struct SOSActiveView: View {
     private let ink = Color.appInk
 
     private var status: SOSStatus? { coordinator.ownSOSStatus }
+    /// Wide enough for two columns (the sheet on an open iPhone Duo is ~650 pt but
+    /// reports a compact size class, so its own width decides)
+    @State private var twoColumns = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                VStack(spacing: 12) {
-                    if status?.noGuardians == true { noGuardiansPanel }
-                    if nobodyReached { nobodyReachedPanel }
-                    guardiansPanel
-                    // Re-checked every second so the text fallback shows up once the
-                    // server has been silent for SOSTextFallback.waitForServer seconds.
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
+            if twoColumns {
+                // Open iPhone Duo: the sheet crosses the fold — who's told, the calls and
+                // "I'm safe" on one side; what to say, first aid and the map on the other
+                FoldSplitView(dividerColor: ink.opacity(0.08)) {
+                    ScrollView {
                         VStack(spacing: 12) {
-                            if offersTextFallback(at: context.date) { textFallbackPanel }
-                            callButtons
-                            if !offersTextFallback(at: context.date) { textLocationButton }
+                            actionColumn
+                            endButton
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
                     }
-                    // Rider mode: street to read out, "say this to 000", bleeding control, crew
-                    if coordinator.isRiderMode { RiderSOSPanel() }
-                    SOSMapPanel()
-                    endButton
+                } trailing: {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            if coordinator.isRiderMode { RiderSOSPanel() }
+                            SOSMapPanel()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        actionColumn
+                        // Rider mode: street to read out, "say this to 000", bleeding control, crew
+                        if coordinator.isRiderMode { RiderSOSPanel() }
+                        SOSMapPanel()
+                        endButton
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                }
             }
         }
         .background(Color(.systemBackground))
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { twoColumns = $0 }
         .interactiveDismissDisabled()   // swiping it away by accident must not hide an SOS
         .onReceive(pollTimer) { _ in Task { await coordinator.refreshOwnSOSStatus() } }
         .task { await coordinator.refreshOwnSOSStatus() }
@@ -101,6 +118,23 @@ struct SOSActiveView: View {
                 if result == .sent { textNote = lang.localized("sos.text.sent") }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    /// Who has been told, then the two calls and texting my location
+    @ViewBuilder
+    private var actionColumn: some View {
+        if status?.noGuardians == true { noGuardiansPanel }
+        if nobodyReached { nobodyReachedPanel }
+        guardiansPanel
+        // Re-checked every second so the text fallback shows up once the
+        // server has been silent for SOSTextFallback.waitForServer seconds.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(spacing: 12) {
+                if offersTextFallback(at: context.date) { textFallbackPanel }
+                callButtons
+                if !offersTextFallback(at: context.date) { textLocationButton }
+            }
         }
     }
 

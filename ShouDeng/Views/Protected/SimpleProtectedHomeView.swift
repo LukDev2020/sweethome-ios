@@ -62,29 +62,17 @@ struct SimpleProtectedHomeView: View {
         return givenName.isEmpty ? lang.localized(key + ".plain") : String(format: lang.localized(key), givenName)
     }
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                statusLine
-                WhoIsOnlineRow(onInvite: { showInvite = true })
-                checkInTiles
-                footer
+        Group {
+            if horizontalSizeClass == .regular {
+                twoPanes
+            } else {
+                onePage
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
         }
         .background(cream)
-        // SOS never scrolls away, at any text size
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SOSHoldBar()
-                .coachMark(CoachAnchor.sosButton)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
-                .background(cream)
-        }
         .sheet(isPresented: $showInvite) {
             InviteGuardianSheet(inviterRole: .protected_).environmentObject(coordinator)
         }
@@ -97,6 +85,87 @@ struct SimpleProtectedHomeView: View {
         .sheet(isPresented: $showGuides) {
             TutorialCenterView(role: .protected).environmentObject(coordinator)
         }
+    }
+
+    // MARK: Layouts
+
+    /// iPhone (and a folded iPhone Duo): one column, SOS pinned at the bottom
+    private var onePage: some View {
+        // Everything fits: the usual order. A short screen (the folded iPhone Duo's
+        // outer screen, an iPhone SE, large text): I'm OK / I'm home move up under the
+        // status line so they are never below the bottom edge, and the page scrolls.
+        ViewThatFits(in: .vertical) {
+            pageColumn(buttonsFirst: false)
+                .frame(maxHeight: .infinity, alignment: .top)
+            ScrollView { pageColumn(buttonsFirst: true) }
+        }
+        // SOS never scrolls away, at any text size
+        .safeAreaInset(edge: .bottom, spacing: 0) { sosBar }
+    }
+
+    private func pageColumn(buttonsFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            statusLine
+            if buttonsFirst {
+                checkInTiles
+                WhoIsOnlineRow(onInvite: { showInvite = true })
+            } else {
+                WhoIsOnlineRow(onInvite: { showInvite = true })
+                checkInTiles
+            }
+            footer
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    /// Wide screens (iPhone Duo unfolded, iPad): family on one side of the fold, and
+    /// how I'm doing, I'm OK / I'm home and SOS on the other — all four in view at
+    /// once, nothing across the fold. The wide single column put the check-in buttons
+    /// below the bottom edge of the unfolded screen.
+    private var twoPanes: some View {
+        FoldSplitView(dividerColor: ink.opacity(0.08)) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    WhoIsOnlineRow(onInvite: { showInvite = true })
+                    footer
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+            }
+        } trailing: {
+            // The two buttons grow to fill the pane above SOS; at very large text the
+            // pane scrolls instead (SOS stays pinned either way)
+            ViewThatFits(in: .vertical) {
+                trailingColumn.frame(maxHeight: .infinity, alignment: .top)
+                ScrollView { trailingColumn }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { sosBar }
+        }
+    }
+
+    private var trailingColumn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            statusLine
+            VStack(alignment: .leading, spacing: 14) { checkInTiles }
+                .frame(maxHeight: 300)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private var sosBar: some View {
+        SOSHoldBar()
+            .coachMark(CoachAnchor.sosButton)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .background(cream)
     }
 
     // MARK: Header: greeting, A+, help
@@ -223,6 +292,11 @@ struct SimpleProtectedHomeView: View {
         }
     }
 
+    /// Taller on the unfolded screen, where the buttons have a pane to themselves
+    private var tileHeight: CGFloat { horizontalSizeClass == .regular ? 160 : 112 }
+    /// …and they may grow into the space above SOS there
+    private var tileMaxHeight: CGFloat? { horizontalSizeClass == .regular ? .infinity : nil }
+
     private func tile(_ kind: PendingCheckIn.Kind, icon: String, title: String, color: Color) -> some View {
         Button { start(kind) } label: {
             VStack(spacing: 8) {
@@ -235,7 +309,7 @@ struct SimpleProtectedHomeView: View {
             }
             .foregroundStyle(.white)
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 112)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileMaxHeight)
             .background(RoundedRectangle(cornerRadius: 20).fill(color))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
@@ -266,7 +340,7 @@ struct SimpleProtectedHomeView: View {
             .accessibilityIdentifier("simple.undo")
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 112)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileMaxHeight)
         .background(RoundedRectangle(cornerRadius: 20).fill(p.kind == .ok ? SimpleColors.ok : SimpleColors.home))
     }
 

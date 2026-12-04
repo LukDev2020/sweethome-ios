@@ -33,6 +33,9 @@ struct GuardianHomeView: View {
     @State private var tripHistoryUserId: String?
     @State private var tripHistoryUserName: String?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The SOS button from the tab container: along the bottom on one phone screen,
+    /// under the people pane only on an open iPhone Duo (the map runs to the bottom)
+    @Environment(\.tabBottomAccessory) private var sosAccessory
 
     private let ink = Color.appInk
     private let inkDeep = Color(red: 8/255, green: 15/255, blue: 27/255)
@@ -111,6 +114,7 @@ struct GuardianHomeView: View {
                 // the card did this, but it swallowed the card's own tap on iOS 27,
                 // so the detail page never opened.)
                 .onAppear { withAnimation { mapFocusId = personId } }
+                .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
             }
             .sheet(isPresented: $showInviteSheet) {
                 InviteGuardianView()
@@ -200,73 +204,20 @@ struct GuardianHomeView: View {
             }
         }
         .background(Color(.systemBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
     }
 
     // MARK: - Duo Pane Layout (Inner Screen)
 
+    /// Open iPhone Duo: the family map (search, nearby places, trails, routes) fills one
+    /// side of the fold; the people I look after and what I can do on the other
     private var duoPaneLayout: some View {
         FoldSplitView(dividerColor: paneBorder) {
-            // LEFT PANE: Overview
-            ScrollView {
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(lang.localized("guardian.home.shoudeng"))
-                            .font(.scaled(size: 18, weight: .bold, design: .serif))
-                            .foregroundStyle(ink)
-                        Spacer()
-                        Group {
-                            if !coordinator.protectedPersons.isEmpty {
-                                Text(lang.localized("guardian.home.guarding.count", count: coordinator.protectedPersons.count))
-                            } else {
-                                Text(lang.localized("guardian.home.shoudeng"))
-                            }
-                        }
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(safe)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(safe.opacity(0.1))
-                            .clipShape(Capsule())
-                        TutorialHelpButton(role: .guardian, tint: pro)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-
-                    HStack(spacing: 6) {
-                        AvatarView(user: coordinator.currentUser, size: 26)
-                        if let name = coordinator.currentUser?.displayName, !name.isEmpty {
-                            Text(name)
-                                .font(.scaled(size: 13, weight: .medium))
-                                .foregroundStyle(ink)
-                        }
-                        Text("·")
-                            .font(.scaled(size: 11))
-                            .foregroundStyle(ink.opacity(0.55))
-                        Text(toolbarLocation)
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(ink.opacity(0.55))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    TutorialHelpButton(role: .guardian, style: .card, tint: pro)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-
-                    globeSection
-                    worldClocks
-                        .padding(.top, 4)
-
-                    Spacer(minLength: 16)
-                }
-            }
-            .background(creamBg)
+            duoMapPane
         } trailing: {
-            // RIGHT PANE: Status & Actions
             ScrollView {
                 VStack(spacing: 0) {
-                    locationCard
-                        .padding(.top, 10)
+                    duoHeader
                     needsAttentionSection
                     allNormalSection
                     hotlineSection
@@ -276,6 +227,12 @@ struct GuardianHomeView: View {
                     addPersonButton
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
+                    worldClocks
+                        .coachMark(CoachAnchor.clocks)
+                        .padding(.top, 12)
+                    TutorialHelpButton(role: .guardian, style: .card, tint: pro)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
                     footerNote
                         .padding(.horizontal, 16)
                         .padding(.top, 11)
@@ -283,7 +240,61 @@ struct GuardianHomeView: View {
                 }
             }
             .background(offWhiteBg)
+            .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
         }
+    }
+
+    /// The family map as a pane: me + everyone I look after
+    private var duoMapPane: some View {
+        let (pins, _, _) = familyMapPins
+        return FullScreenMapView(pins: pins, label: lang.localized("guardian.home.family.location"),
+                                 focusedPinId: $mapFocusId, locationService: coordinator.locationService,
+                                 embedded: true)
+            // The tab's SOS clearance (120 pt) is for the other pane: here it lifted
+            // Apple's logo and the person chips off the bottom
+            .contentMargins(.bottom, 0, for: .scrollContent)
+            .clipped()
+            .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    /// Who I am, where, how many I look after (opens the family page), help
+    private var duoHeader: some View {
+        HStack(spacing: 6) {
+            AvatarView(user: coordinator.currentUser, size: 26)
+            if let name = coordinator.currentUser?.displayName, !name.isEmpty {
+                Text(name)
+                    .font(.scaled(size: 13, weight: .medium))
+                    .foregroundStyle(ink)
+            }
+            Text("·")
+                .font(.scaled(size: 11))
+                .foregroundStyle(pro.opacity(0.4))
+            Text(toolbarLocation)
+                .font(.scaled(size: 12))
+                .foregroundStyle(ink.opacity(0.55))
+            Spacer()
+            Button { showFamilySheet = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: coordinator.protectedPersons.isEmpty ? "person.badge.plus" : "person.2.fill")
+                        .font(.scaled(size: 11))
+                    Text(coordinator.protectedPersons.isEmpty
+                         ? lang.localized("guardian.home.add.person")
+                         : lang.localized("guardian.home.guarding.count", count: coordinator.protectedPersons.count))
+                        .font(.scaled(size: 12, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.scaled(size: 9, weight: .semibold))
+                }
+                .foregroundStyle(safe)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(safe.opacity(0.1))
+                .clipShape(Capsule())
+            }
+            .accessibilityHint(lang.localized("guardian.family.title"))
+            TutorialHelpButton(role: .guardian, tint: pro)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
     }
 
     // MARK: - Shared Inline Sections
@@ -316,6 +327,7 @@ struct GuardianHomeView: View {
                     NavigationLink {
                         GuardianPlanBillingView()
                             .environmentObject(coordinator)
+                            .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
                     } label: {
                         Text(lang.localized("guardian.home.upgrade.plan"))
                             .font(.scaled(size: 13, weight: .medium))
