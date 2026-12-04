@@ -2,6 +2,8 @@ import * as admin from "firebase-admin";
 import { BigQuery } from "@google-cloud/bigquery";
 import { PLANS, paidPlanOf, SUBSCRIPTION_OWNERS } from "./payment";
 import { leaveCrew } from "./crew";
+import { eraseIncidentReportsOf, incidentReportsFor } from "./incidentReport";
+import { EVIDENCE_PREFIX } from "./storage";
 
 // Account data rights: export, erasure, and per-plan retention.
 // The in-app privacy policy (iOS LegalView.swift) describes exactly what this does —
@@ -124,32 +126,126 @@ export async function applyBigQueryRetention(holds: EvidenceHold[]): Promise<voi
   }
 }
 
-/** Firestore copies of history: arrival check-ins and recorded trips (manual and automatic). */
-export async function applyFirestoreRetention(): Promise<void> {
-  const paid = await paidRetentionByUser();
-  const retentionFor = (uid: string) => paid.get(uid) ?? PLANS.free.ttlDays;
-  const shortest = (field: keyof Retention) => PLANS.free.ttlDays[field];
+const DAY_MS = 86400_000;
 
-  const oldCheckins = await db.collection("checkins")
-    .where("timestamp", "<", admin.firestore.Timestamp.fromMillis(Date.now() - shortest("checkin") * 86400_000))
-    .limit(2000).get();
+/** Server-only bookkeeping: where the last bounded sweep of each collection stopped. */
+export const RETENTION_CURSORS = "retention_cursors";
+
+export interface SweepOptions {
+  collection: string;
+  /** Timestamp field the sweep orders by (ascending). */
+  field: string;
+  /** Only docs with `field` earlier than this (ms) are looked at. */
+  olderThan: number;
+  /** Delete this doc? Gets its data and the field's time in ms. */
+  expired: (data: FirebaseFirestore.DocumentData, atMs: number) => boolean;
+  /** Also delete subcollections (trips/{id}/points). */
+  recursive?: boolean;
+  pageSize?: number;
+  /** Most docs one run may read; the next run continues where this one stopped. */
+  maxScan?: number;
+}
+
+const millisOf = (v: unknown): number => {
+  const t = v as { toMillis?: () => number } | Date | null | undefined;
+  if (t instanceof Date) return t.getTime();
+  return typeof t?.toMillis === "function" ? t.toMillis() : 0;
+};
+
+/**
+ * Delete expired docs, oldest first, a page at a time. Docs kept on purpose (a paid
+ * plan's longer history) never block the ones behind them: the sweep pages past them
+ * instead of re-reading the same first page every night, and a run that hits its read
+ * budget saves a cursor so the next run continues from there (then starts over).
+ */
+export async function sweepExpired(o: SweepOptions): Promise<{ scanned: number; removed: number; complete: boolean }> {
+  const pageSize = o.pageSize ?? 500;
+  const maxScan = o.maxScan ?? 20_000;
+  const cursorRef = db.collection(RETENTION_CURSORS).doc(o.collection);
+  const saved = (await cursorRef.get()).data()?.after;
+  let after: unknown = saved && millisOf(saved) < o.olderThan ? saved : undefined;
+  let scanned = 0;
   let removed = 0;
-  for (const doc of oldCheckins.docs) {
-    const days = retentionFor(doc.data().userId).checkin;
-    const ts = doc.data().timestamp?.toMillis?.() ?? 0;
-    if (days !== -1 && ts < Date.now() - days * 86400_000) { await doc.ref.delete(); removed++; }
-  }
 
-  const oldTrips = await db.collection("trips")
-    .where("startTime", "<", admin.firestore.Timestamp.fromMillis(Date.now() - shortest("location") * 86400_000))
-    .limit(500).get();
-  let trips = 0;
-  for (const doc of oldTrips.docs) {
-    const days = retentionFor(doc.data().userId).location;
-    const ts = doc.data().startTime?.toMillis?.() ?? 0;
-    if (days !== -1 && ts < Date.now() - days * 86400_000) { await db.recursiveDelete(doc.ref); trips++; }
+  for (;;) {
+    let q = db.collection(o.collection)
+      .where(o.field, "<", admin.firestore.Timestamp.fromMillis(o.olderThan))
+      .orderBy(o.field)
+      .limit(pageSize);
+    if (after !== undefined) q = q.startAfter(after);
+    const page = await q.get();
+    scanned += page.size;
+    const expired = page.docs.filter((d) => o.expired(d.data(), millisOf(d.get(o.field))));
+    if (o.recursive) {
+      for (const d of expired) await db.recursiveDelete(d.ref);
+    } else {
+      for (let i = 0; i < expired.length; i += 400) {
+        const batch = db.batch();
+        expired.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+    removed += expired.length;
+
+    if (page.size < pageSize) {
+      // Reached the cutoff: the next run starts from the oldest doc again
+      if (saved !== undefined) await cursorRef.delete();
+      return { scanned, removed, complete: true };
+    }
+    after = page.docs[page.docs.length - 1].get(o.field);
+    if (scanned >= maxScan) {
+      await cursorRef.set({ after, updatedAt: admin.firestore.Timestamp.now() });
+      return { scanned, removed, complete: false };
+    }
   }
-  console.log(`[Retention] Firestore: ${removed} check-ins, ${trips} trips removed`);
+}
+
+type RetentionOf = (uid: string) => Retention;
+
+async function retentionLookup(): Promise<RetentionOf> {
+  const paid = await paidRetentionByUser();
+  return (uid: string) => paid.get(uid) ?? PLANS.free.ttlDays;
+}
+
+/** Delete docs older than the owner's retention for `kind` (-1 = keep). */
+function sweepByPlan(retentionFor: RetentionOf, now: number, kind: keyof Retention,
+  collection: string, field: string, extra: Partial<SweepOptions> = {}) {
+  return sweepExpired({
+    collection, field,
+    olderThan: now - PLANS.free.ttlDays[kind] * DAY_MS,
+    expired: (data, at) => {
+      const days = retentionFor(data.userId)[kind];
+      return days !== -1 && at < now - days * DAY_MS;
+    },
+    ...extra,
+  });
+}
+
+/**
+ * Firestore copies of history, per plan (same lengths as BigQuery and the policy):
+ *  - check-in retention: check-ins, arrival reports and the timeline (place names);
+ *  - location retention: trips (manual and automatic, with their points) and
+ *    safety events (falls and crashes, with where they happened).
+ */
+export async function applyFirestoreRetention(now = Date.now()): Promise<Record<string, number>> {
+  const retentionFor = await retentionLookup();
+  const removed: Record<string, number> = {};
+  const run = async (name: string, kind: keyof Retention, field: string, extra: Partial<SweepOptions> = {}) => {
+    try {
+      removed[name] = (await sweepByPlan(retentionFor, now, kind, name, field, extra)).removed;
+    } catch (error) {
+      // One collection failing must not stop the others
+      console.error(`[Retention] ${name} failed:`, error);
+    }
+  };
+  await run("checkins", "checkin", "timestamp");
+  await run("arrival_reports", "checkin", "timestamp");
+  await run("timeline_entries", "checkin", "timestamp");
+  await run("trips", "location", "startTime", { recursive: true, maxScan: 5_000 });
+  await run("safety_events", "location", "detectedAt");
+  console.log("[Retention] Firestore removed: " +
+    Object.entries(removed).map(([k, v]) => `${v} ${k}`).join(", "));
+  return removed;
 }
 
 /**
@@ -157,23 +253,75 @@ export async function applyFirestoreRetention(): Promise<void> {
  * time: free 7 days; paid plans longer, for the subscriber and the people they look after.
  */
 export async function applyPlaceVisitRetention(now = Date.now()): Promise<number> {
-  const paid = await paidRetentionByUser();
-  const days = (uid: string) => (paid.get(uid) ?? PLANS.free.ttlDays).location;
-  const old = await db.collection("place_visits")
-    .where("arrivalTime", "<", admin.firestore.Timestamp.fromMillis(now - PLANS.free.ttlDays.location * 86400_000))
-    .limit(2000).get();
-  const expired = old.docs.filter((doc) => {
-    const d = days(doc.data().userId);
-    const at = doc.data().arrivalTime?.toMillis?.() ?? 0;
-    return d !== -1 && at < now - d * 86400_000;
-  });
-  for (let i = 0; i < expired.length; i += 400) {
+  const retentionFor = await retentionLookup();
+  const { removed } = await sweepByPlan(retentionFor, now, "location", "place_visits", "arrivalTime");
+  console.log(`[Retention] Firestore: ${removed} place visits removed`);
+  return removed;
+}
+
+/**
+ * Service logs that hold phone numbers, names or device details. They only serve
+ * delivery, billing and debugging, so they are kept a fixed time on every plan.
+ */
+export const OPERATIONAL_LOG_TTL_DAYS = {
+  sms_delivery_log: 30,   // Twilio delivery status (recipient's number)
+  voice_calls: 30,        // SOS call status (person's name); SOS itself closes within 24 h
+  crash_reports: 90,      // app crash reports
+  geocoding_cache: 30,    // coordinates -> address (stale for lookups after 30 days anyway)
+} as const;
+
+const OPERATIONAL_LOG_FIELD: Record<keyof typeof OPERATIONAL_LOG_TTL_DAYS, string> = {
+  sms_delivery_log: "timestamp", voice_calls: "createdAt", crash_reports: "receivedAt", geocoding_cache: "cachedAt",
+};
+
+export async function cleanupOperationalLogs(now = Date.now()): Promise<Record<string, number>> {
+  const removed: Record<string, number> = {};
+  for (const [collection, days] of Object.entries(OPERATIONAL_LOG_TTL_DAYS)) {
+    try {
+      const { removed: n } = await sweepExpired({
+        collection,
+        field: OPERATIONAL_LOG_FIELD[collection as keyof typeof OPERATIONAL_LOG_TTL_DAYS],
+        olderThan: now - days * DAY_MS,
+        expired: () => true,
+      });
+      removed[collection] = n;
+    } catch (error) {
+      console.error(`[Retention] ${collection} failed:`, error);
+    }
+  }
+  return removed;
+}
+
+/**
+ * Crew caution spots (place + note), across all crews. Uses the collection-group
+ * index (firestore.indexes.json fieldOverrides); until that is deployed, it walks
+ * the crews one by one.
+ */
+async function cautionsWhere(field: string, op: FirebaseFirestore.WhereFilterOp, value: unknown)
+  : Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
+  try {
+    return (await db.collectionGroup("cautions").where(field, op, value).get()).docs;
+  } catch (error) {
+    const e = error as { code?: number; message?: string };
+    if (e.code !== 9 && !/FAILED_PRECONDITION|index/i.test(e.message ?? "")) throw error;
+    const crews = await db.collection("crews").get();
+    const out: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+    for (const crew of crews.docs) {
+      out.push(...(await crew.ref.collection("cautions").where(field, op, value).get()).docs);
+    }
+    return out;
+  }
+}
+
+/** Caution spots fade from the map after 12 h; delete them a day after that. */
+export async function cleanupExpiredCautions(now = Date.now()): Promise<number> {
+  const old = await cautionsWhere("expiresAt", "<", admin.firestore.Timestamp.fromMillis(now - DAY_MS));
+  for (let i = 0; i < old.length; i += 400) {
     const batch = db.batch();
-    expired.slice(i, i + 400).forEach((doc) => batch.delete(doc.ref));
+    old.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
-  console.log(`[Retention] Firestore: ${expired.length} place visits removed`);
-  return expired.length;
+  return old.length;
 }
 
 /** "Please turn on automatic trips" requests only rate-limit asking again: kept 30 days. */
@@ -257,11 +405,35 @@ async function eraseComments(uid: string): Promise<number> {
   return snap.size;
 }
 
+/** Firestore `in` takes at most 30 values. */
+async function deleteWhereIn(collection: string, field: string, values: string[]): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < values.length; i += 30) {
+    n += await deleteWhere(db.collection(collection).where(field, "in", values.slice(i, i + 30)));
+  }
+  return n;
+}
+
+/** Storage files under a prefix; a missing bucket or permission error must not stop the erasure. */
+async function deleteStoragePrefix(prefix: string): Promise<void> {
+  try {
+    await admin.storage().bucket().deleteFiles({ prefix });
+  } catch (error) {
+    console.warn(`[Erase] storage ${prefix}:`, (error as Error).message);
+  }
+}
+
 /**
  * Erase everything stored about this person. Kept on purpose (and said so in the policy):
- * consent_audit (legal record of consent), evidence_holds (legal holds; files expire in 90 days).
+ * consent_audit (legal record of consent). evidence_holds would also be kept, but no
+ * code creates holds yet, so nothing is held back today.
  */
 export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boolean }> {
+  // Read what other collections are keyed by before the profile and SOS records go
+  const profile = (await db.collection("users").doc(uid).get()).data() ?? {};
+  const phones = [profile.phone, profile.phoneNumber].filter((p): p is string => typeof p === "string" && p.length > 0);
+  const sosIds = (await db.collection("sos_events").where("protectedPersonId", "==", uid).get()).docs.map((d) => d.id);
+
   // Leave the crew first: it updates the user doc, which is deleted below (and the
   // crew mates must stop getting this person's shift alerts)
   try {
@@ -273,6 +445,10 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
   const watching = await db.collection("users").where("riderWatchers", "array-contains", uid).get();
   await Promise.all(watching.docs.map((d) =>
     d.ref.update({ riderWatchers: admin.firestore.FieldValue.arrayRemove(uid) })));
+  // Organizations this person ran keep going without them
+  const orgs = await db.collection("organizations").where("adminIds", "array-contains", uid).get();
+  await Promise.all(orgs.docs.map((d) =>
+    d.ref.update({ adminIds: admin.firestore.FieldValue.arrayRemove(uid) })));
 
   // Docs keyed by uid; recursiveDelete also removes subcollections
   // (users/{uid}/ble_tags, ble_sightings, timeline).
@@ -294,32 +470,41 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection("arrival_reports").where("userId", "==", uid)),
     deleteWhere(db.collection("itineraries").where("userId", "==", uid)),
     deleteWhere(db.collection("invites").where("createdBy", "==", uid)),
+    deleteWhere(db.collection("invites").where("acceptedBy", "==", uid)),
     deleteWhere(db.collection("crash_reports").where("userId", "==", uid)),
+    // Share links of this person's location, whoever made them (guardian, SOS escalation)
     deleteWhere(db.collection("evidence_shares").where("createdBy", "==", uid)),
+    deleteWhere(db.collection("evidence_shares").where("protectedPersonId", "==", uid)),
     deleteWhere(db.collection("medical_card_shares").where("userId", "==", uid)),
     deleteWhere(db.collection("trips").where("userId", "==", uid)),           // + points
     deleteWhere(db.collection("place_visits").where("userId", "==", uid)),    // places stayed (automatic trips)
     deleteWhere(db.collection("auto_trip_requests").where("guardianId", "==", uid)),
     deleteWhere(db.collection("auto_trip_requests").where("personId", "==", uid)),
     deleteWhere(db.collection("sos_events").where("protectedPersonId", "==", uid)), // + voice_notes
+    // SOS calls: to this person as a guardian, and about this person's SOS (their name)
+    deleteWhere(db.collection("voice_calls").where("guardianId", "==", uid)),
+    deleteWhereIn("voice_calls", "sosEventId", sosIds),
+    ...phones.map((phone) => deleteWhere(db.collection("sms_delivery_log").where("to", "==", phone))),
+    deleteWhere(db.collection("sos_usage").where("personId", "==", uid)),
     deleteWhere(db.collection("family_posts").where("authorId", "==", uid)), // + comments
     deleteWhere(db.collection(SUBSCRIPTION_OWNERS).where("uid", "==", uid)), // frees the Apple subscription
     deleteWhere(db.collection("auth_identities").where("uid", "==", uid)),   // Apple / Alipay / added phone
     deleteWhere(db.collection("safety_events").where("userId", "==", uid)),   // falls, crashes (place, battery)
-    deleteWhere(db.collection("incident_reports").where("personId", "==", uid)),
-    deleteWhere(db.collection("incident_reports").where("createdBy", "==", uid)),
+    eraseIncidentReportsOf(uid),                                              // + their audit trail
+    deleteWhere(db.collection("insurance_reports").where("protectedPersonId", "==", uid)),
+    deleteWhere(db.collection("insurance_reports").where("requestedBy", "==", uid)),
     deleteWhere(db.collection("claim_material_exports").where("userId", "==", uid)),
     deleteWhere(db.collection("org_members").where("userId", "==", uid)),
     deleteWhere(db.collection("org_roll_calls").where("userId", "==", uid)),
+    // Caution spots left on any crew's map (place + note)
+    cautionsWhere("userId", "==", uid).then((docs) => Promise.all(docs.map((d) => d.ref.delete()))),
     // Comments left on other people's family posts (name + text), and the feed's copy
     eraseComments(uid),
   ]);
 
-  try {
-    await admin.storage().bucket().deleteFiles({ prefix: `family/${uid}/` });
-  } catch (error) {
-    console.warn(`[Erase] family media for ${uid}:`, error);
-  }
+  // Family photos, and evidence bundles generated about this person (by them or a guardian)
+  await deleteStoragePrefix(`family/${uid}/`);
+  await deleteStoragePrefix(`${EVIDENCE_PREFIX}${uid}/`);
 
   return { bigQueryComplete: await deleteBigQueryRows(uid) };
 }
@@ -350,9 +535,18 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
   const sub = async (c: string) => rows(await db.collection("users").doc(uid).collection(c).get());
   const where = async (c: string, field: string) => rows(await db.collection(c).where(field, "==", uid).get());
 
-  const [profile, medicalCard, emergencyContacts, homeTimer, silentAlarm, telemetry, hotline] = await Promise.all(
-    ["users", "medical_cards", "emergency_contacts", "home_timers", "silent_alarm_schedules", "user_telemetry", "selected_hotlines"].map(doc)
+  // Secret tokens (share links) are left out: the file may be shared, the links are live
+  const withoutId = (snap: FirebaseFirestore.QuerySnapshot) => snap.docs.map((d) => d.data());
+
+  const [profile, medicalCard, emergencyContacts, homeTimer, silentAlarm, telemetry, hotline,
+    subscription, safetyTimer, riderShift, preferences] = await Promise.all(
+    ["users", "medical_cards", "emergency_contacts", "home_timers", "silent_alarm_schedules", "user_telemetry", "selected_hotlines",
+      "subscriptions", "safety_timers", "rider_shifts", "user_preferences"].map(doc)
   );
+
+  // Comments the person wrote, on their own posts and on family members' posts
+  const comments = (await db.collectionGroup("comments").where("authorId", "==", uid).get()).docs
+    .map((d) => ({ id: d.id, postId: d.ref.parent.parent?.id ?? null, ...d.data() }));
 
   const tripsSnap = await db.collection("trips").where("userId", "==", uid).get();
   const trips = await Promise.all(tripsSnap.docs.map(async (t) => ({
@@ -383,6 +577,7 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     safeZones: await where("safe_zones", "userId"),
     itineraries: await where("itineraries", "userId"),
     familyPosts: await where("family_posts", "authorId"),
+    comments,
     sosEvents,
     trips,
     // Automatic trips: the settings are in profile.autoTrips; rides are in trips (source "auto")
@@ -391,6 +586,23 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
       sent: await where("auto_trip_requests", "guardianId"),
       received: await where("auto_trip_requests", "personId"),
     },
+    safetyEvents: await where("safety_events", "userId"),
+    incidentReports: await incidentReportsFor(uid),
+    insuranceReports: {
+      aboutMe: await where("insurance_reports", "protectedPersonId"),
+      requestedByMe: await where("insurance_reports", "requestedBy"),
+    },
+    crewCautions: (await cautionsWhere("userId", "==", uid)).map((d) => ({ id: d.id, crewId: d.ref.parent.parent?.id ?? null, ...d.data() })),
+    medicalCardShares: withoutId(await db.collection("medical_card_shares").where("userId", "==", uid).get()),
+    locationShareLinks: withoutId(await db.collection("evidence_shares").where("protectedPersonId", "==", uid).get()),
+    invites: {
+      created: await where("invites", "createdBy"),
+      accepted: await where("invites", "acceptedBy"),
+    },
+    subscription, safetyTimer, riderShift, preferences,
+    signInMethods: await where("auth_identities", "uid"),   // Apple / Alipay / added phone
+    sosUsage: await where("sos_usage", "personId"),
+    crashReports: await where("crash_reports", "userId"),
     bluetoothTags: await sub("ble_tags"),
     bluetoothSightings: await sub("ble_sightings"),
     locationHistory: await bigQueryHistory(uid, "location_reports"),

@@ -458,15 +458,27 @@ export const fakeAdminModule = {
   storage: () => ({
     bucket: () => ({
       name: "test-bucket",
-      file: (name: string) => ({
-        save: async (data: Buffer) => { savedFiles.set(name, data); },
-        makePublic: async () => undefined,
-        getSignedUrl: async () => ["https://signed"],
-        delete: async () => undefined,
-      }),
+      file: (name: string) => fakeFile(name),
+      getFiles: async (opts: { prefix?: string } = {}) =>
+        [[...savedFiles.keys()].filter((n) => n.startsWith(opts.prefix ?? "")).map(fakeFile)],
+      deleteFiles: async (opts: { prefix?: string } = {}) => {
+        for (const n of [...savedFiles.keys()]) if (n.startsWith(opts.prefix ?? "")) savedFiles.delete(n);
+      },
     }),
   }),
 };
+
+function fakeFile(name: string) {
+  return {
+    name,
+    metadata: { timeCreated: new Date().toISOString() },
+    save: async (data: Buffer | string) => { savedFiles.set(name, Buffer.from(data)); },
+    makePublic: async () => undefined,
+    getSignedUrl: async () => ["https://signed"],
+    getMetadata: async () => [{ timeCreated: new Date().toISOString() }],
+    delete: async () => { savedFiles.delete(name); },
+  };
+}
 
 /** Files written through admin.storage().bucket().file(name).save(). */
 export const savedFiles = new Map<string, Buffer>();
@@ -497,6 +509,11 @@ export function seed(p: string, data: Data) {
 export function readDoc(p: string): Data | undefined {
   const d = store.get(p);
   return d ? clone(d) : undefined;
+}
+
+/** Every document in the store, at any depth (erase-invariant scans). */
+export function allDocs(): { path: string; data: Data }[] {
+  return [...store.entries()].map(([p, d]) => ({ path: p, data: clone(d) }));
 }
 
 export function listDocs(collection: string): { id: string; data: Data }[] {

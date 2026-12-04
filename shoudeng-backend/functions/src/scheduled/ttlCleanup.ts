@@ -5,7 +5,8 @@ import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
 import { purgeSyntheticData } from "../services/synthetic";
 import {
-  applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests, processPendingDeletions,
+  applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests,
+  cleanupExpiredCautions, cleanupOperationalLogs, processPendingDeletions,
 } from "../services/accountData";
 
 const db = admin.firestore();
@@ -84,12 +85,27 @@ export async function runTtlCleanup(clock: () => number = Date.now): Promise<voi
     console.log(`[TTL] Active evidence holds: ${holds.length}`);
     // Per-plan retention (free 7/30 days; paid plans longer — see PLANS.ttlDays)
     await applyBigQueryRetention(holds);
+  });
+
+  await step("firestore history", async () => {
+    // Check-ins, arrival reports, timeline, trips and safety events, per plan
     await applyFirestoreRetention();
   });
 
   await step("place visits", async () => {
     // Places stayed: same retention as location history (by arrival time)
     await applyPlaceVisitRetention();
+  });
+
+  await step("service logs", async () => {
+    // SMS delivery log, SOS call records, crash reports, address cache: fixed time
+    const removed = await cleanupOperationalLogs();
+    console.log("[TTL] Service logs removed: " + JSON.stringify(removed));
+  });
+
+  await step("crew cautions", async () => {
+    const removed = await cleanupExpiredCautions();
+    console.log(`[TTL] Removed ${removed} expired crew caution spots`);
   });
 
   await step("auto trip requests", async () => {

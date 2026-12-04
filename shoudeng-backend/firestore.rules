@@ -65,17 +65,18 @@ service cloud.firestore {
                  .hasOnly(['status', 'revokedAt', 'updatedAt'])
             && request.resource.data.status == 'revoked')
         );
-      allow delete: if isAuth() && (
-        resource.data.guardianId == request.auth.uid ||
-        resource.data.protectedPersonId == request.auth.uid
-      );
+      // Removing someone goes through the API, which also ends duty schedules,
+      // watch-back, seat accounting and tells the other side (a raw delete skips all that)
+      allow delete: if false;
     }
 
-    // SOS events — read if protected person or linked guardian, write server-side only
+    // SOS events — read by the person, or a linked guardian who may see their location
+    // (the doc holds the SOS position and the last drop-off; the API serves guardians
+    // the location is hidden from a copy without them). Written server-side only.
     match /sos_events/{sosId} {
       allow read: if isAuth() && (
         resource.data.protectedPersonId == request.auth.uid ||
-        isGuardianOf(resource.data.protectedPersonId)
+        guardianSeesLocationOf(resource.data.protectedPersonId)
       );
       allow write: if false; // Server-side only via admin SDK
     }
@@ -145,9 +146,10 @@ service cloud.firestore {
       allow write: if false; // Server-side only
     }
 
-    // Integrity proofs — read only
+    // Integrity proofs — served by the API (verification); daily record counts are not
+    // for every signed-in user
     match /integrity_proofs/{date} {
-      allow read: if isAuth();
+      allow read: if false;
       allow write: if false; // Server-side only
     }
 
@@ -201,11 +203,14 @@ service cloud.firestore {
     // Trips — owner reads; linked guardians read only if they may see the person's location.
     // Automatic rides (source "auto") are guardian-readable only through the API, which
     // also checks the person's "share with guardians" choice.
+    // A list query can't be checked per doc's `source` (a missing field would pass as
+    // "manual"), so only the owner may list; guardians get single trips.
     match /trips/{tripId} {
-      allow read: if isAuth() && (
+      allow get: if isAuth() && (
         resource.data.userId == request.auth.uid ||
         (resource.data.get('source', 'manual') != 'auto' && guardianSeesLocationOf(resource.data.userId))
       );
+      allow list: if isAuth() && resource.data.userId == request.auth.uid;
       allow write: if false; // Server-side only
 
       match /points/{pointId} {
