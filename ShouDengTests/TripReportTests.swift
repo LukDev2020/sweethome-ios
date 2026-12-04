@@ -201,6 +201,85 @@ final class TripReportTests: XCTestCase {
         }
     }
 
+    // MARK: Day window (review of item 12: cut in the phone's zone, printed in the place's)
+
+    private func calendar(_ id: String) -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: id)!
+        return cal
+    }
+
+    private func utc(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
+    /// "Dec 4" picked on a Toronto phone for someone in Shanghai is Shanghai's Dec 4
+    func testDayWindowIsThePickedDateWhereThePersonIs() throws {
+        let toronto = calendar("America/Toronto")
+        let picked = utc("2026-12-04T20:00:00Z")   // Dec 4, 15:00 in Toronto (already Dec 5 in Shanghai)
+        let shanghai = try XCTUnwrap(TripReportPDF.dayWindow(picked, pickedIn: toronto,
+                                                             zone: TimeZone(identifier: "Asia/Shanghai")!))
+        XCTAssertEqual(shanghai.start, utc("2026-12-03T16:00:00Z"))
+        XCTAssertEqual(shanghai.end, utc("2026-12-04T16:00:00Z"))
+        // The old cut: Toronto's Dec 4 = Shanghai Dec 4 13:00 → Dec 5 13:00
+        let phone = try XCTUnwrap(TripReportPDF.dayWindow(picked, pickedIn: toronto, zone: toronto.timeZone))
+        XCTAssertEqual(phone.start, utc("2026-12-04T05:00:00Z"))
+        XCTAssertEqual(phone.end, utc("2026-12-05T05:00:00Z"))
+    }
+
+    /// The rides used to find the zone are looked for wherever the date could fall
+    func testAnyZoneWindowCoversTheDateInEveryZone() throws {
+        let toronto = calendar("America/Toronto")
+        let picked = utc("2026-12-04T20:00:00Z")
+        let any = try XCTUnwrap(TripReportPDF.dayWindowAnyZone(picked, pickedIn: toronto))
+        for id in ["Pacific/Kiritimati", "Asia/Shanghai", "UTC", "America/Toronto", "Etc/GMT+12"] {
+            let w = try XCTUnwrap(TripReportPDF.dayWindow(picked, pickedIn: toronto, zone: TimeZone(identifier: id)!))
+            XCTAssertLessThanOrEqual(any.start, w.start, id)
+            XCTAssertGreaterThanOrEqual(any.end, w.end, id)
+        }
+        XCTAssertEqual(any.duration, 50 * 3600)
+    }
+
+    func testNearestFixToTheDay() {
+        let mid = utc("2026-12-04T12:00:00Z")
+        let fixes: [(time: Date, latitude: Double, longitude: Double)] = [
+            (utc("2026-12-03T00:00:00Z"), 43.6, -79.4), (utc("2026-12-04T09:00:00Z"), 31.2, 121.5),
+            (utc("2026-12-05T20:00:00Z"), 35.7, 139.7)]
+        XCTAssertEqual(TripReportPDF.nearest(fixes, to: mid)?.latitude, 31.2)
+        XCTAssertNil(TripReportPDF.nearest([], to: mid))
+    }
+
+    /// The date, the period and the ride times all in the person's zone
+    func testDayReportPrintsTheWindowItWasCutFrom() async throws {
+        try await withEnglish {
+            let toronto = calendar("America/Toronto")
+            let zone = TimeZone(identifier: "Asia/Shanghai")!
+            let window = try XCTUnwrap(TripReportPDF.dayWindow(utc("2026-12-04T20:00:00Z"), pickedIn: toronto, zone: zone))
+            // 08:00 in Shanghai on Dec 4 (19:00 on Dec 3 in Toronto)
+            let start = utc("2026-12-04T00:00:00Z")
+            let pts = (0..<10).map { i in
+                TripPoint(latitude: 31.23 + Double(i) * 0.0005, longitude: 121.47, accuracy: 5, altitude: nil,
+                          speed: 8, timestamp: start.addingTimeInterval(Double(i) * 30), activityType: "automotive")
+            }
+            var input = TripReportInput(personName: "Mei", points: pts, generatedAt: start)
+            input.kind = .day
+            input.rides = [.init(start: start, end: pts[9].timestamp, distanceMeters: 500, exit: nil, points: pts)]
+            input.timeZone = zone
+            input.dayWindow = window
+            let all = try text(await TripReportPDF.render(input, includeMap: false))
+            let df = DateFormatter()
+            df.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+            df.dateStyle = .full
+            df.timeZone = zone
+            let dec4 = df.string(from: window.start)
+            XCTAssertTrue(dec4.contains("4"), dec4)
+            XCTAssertTrue(all.contains(dec4), "the picked date, in Shanghai: \(dec4) in \(all.prefix(400))")
+            df.timeZone = toronto.timeZone
+            XCTAssertFalse(all.contains(df.string(from: start)), "not the Toronto date of the first ride (Dec 3)")
+            XCTAssertTrue(all.contains("→"), "the period it covers")
+            XCTAssertTrue(all.contains("08:00"), "ride time in Shanghai")
+            XCTAssertTrue(all.contains("Asia/Shanghai (GMT+8)"))
+        }
+    }
+
     // MARK: Incident report (raw enum names, joined trails)
 
     private func incidentData(sosTrail: Bool = true) throws -> IncidentReportData {

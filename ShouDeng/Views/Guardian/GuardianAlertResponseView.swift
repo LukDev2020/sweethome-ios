@@ -159,11 +159,18 @@ struct GuardianAlertResponseView: View {
                 Task { await coordinator.fetchGuardianSOS(personId: personId) }
             }
         }
-        // No "prepare insurance claim materials?" prompt after "She's safe": the claim
-        // export (POST /v1/insurance/claim-materials) only ever covers the signed-in
-        // user, so from here it exported the guardian's own records under the
-        // person's SOS. The person's own data is in the police report below, which
-        // the server limits to what this guardian may see.
+        // No "prepare insurance claim materials?" prompt after "She's safe" (on hold,
+        // not forgotten). ClaimMaterialsView exports the signed-in user's records, and
+        // the deployed backend ignores any other person's id, so from here it produced
+        // the guardian's own records under the person's SOS.
+        // The API-security branch (P3) lets POST /v1/insurance/claim-materials take
+        // `protectedPersonId` for an active guardian link. Restore this prompt — with
+        // ClaimMaterialsView(personId:) sending it — only when both hold:
+        //   1. that backend is deployed (an older one silently returns the caller's data);
+        //   2. the person's consent rule for sharing their medical card with a guardian
+        //      is decided (P3 currently includes it by default).
+        // Until then the person's own data is in the police report below, which the
+        // server limits to what this guardian may see. Keys guardian.alert.claim.* stay.
     }
 
     // MARK: - Actions

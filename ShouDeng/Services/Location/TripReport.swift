@@ -244,6 +244,11 @@ struct TripReportInput {
     /// The zone the report is drawn in
     var reportTimeZone: TimeZone { timeZone ?? .current }
 
+    /// Day report: the window the rides and places were picked from (a calendar day
+    /// in `timeZone`), printed as the report's date and period. nil: the date of
+    /// the first ride (or place).
+    var dayWindow: DateInterval?
+
     /// Each ride is its own line: the day report used to join one ride's end to
     /// the next ride's start with a straight line across the map
     var tracks: [[TripPoint]] {
@@ -388,6 +393,34 @@ enum TripReportPDF {
         }
         defer { timer.cancel() }
         return (try? await geocoder.reverseGeocodeLocation(location))?.first?.timeZone
+    }
+
+    /// The calendar day the person picked on the phone (`day` read with the phone's
+    /// calendar), as that same date where the person was (`zone`). "Dec 4" exported
+    /// on a Toronto phone for someone in Shanghai is Shanghai's Dec 4, 00:00–24:00,
+    /// not Toronto's (which is Shanghai's Dec 4 13:00 to Dec 5 13:00).
+    static func dayWindow(_ day: Date, pickedIn phone: Calendar = .current, zone: TimeZone) -> DateInterval? {
+        let date = phone.dateComponents([.era, .year, .month, .day], from: day)
+        var cal = phone
+        cal.timeZone = zone
+        guard let picked = cal.date(from: date) else { return nil }
+        let from = cal.startOfDay(for: picked)
+        guard let to = cal.date(byAdding: .day, value: 1, to: from) else { return nil }
+        return DateInterval(start: from, end: to)
+    }
+
+    /// Every instant that is `day`'s date in some time zone (UTC−12 … UTC+14), on
+    /// the phone's calendar: where to look for the rides that tell which zone it is
+    static func dayWindowAnyZone(_ day: Date, pickedIn phone: Calendar = .current) -> DateInterval? {
+        guard let utc = TimeZone(identifier: "UTC"), let w = dayWindow(day, pickedIn: phone, zone: utc) else { return nil }
+        return DateInterval(start: w.start.addingTimeInterval(-14 * 3600), end: w.end.addingTimeInterval(12 * 3600))
+    }
+
+    /// The position closest in time to `date` (for looking up the day's zone)
+    static func nearest(_ fixes: [(time: Date, latitude: Double, longitude: Double)],
+                        to date: Date) -> (latitude: Double, longitude: Double)? {
+        fixes.min { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) }
+            .map { ($0.latitude, $0.longitude) }
     }
 
     /// "Asia/Shanghai (GMT+8)", the offset at `date` (summer time included)
@@ -885,8 +918,13 @@ enum TripReportPDF {
         var y = band.maxY + 16
         let df = formatter(input, date: .full)
         if !input.personName.isEmpty { y = row(L("report.trip.person"), input.personName, y: y) }
-        let day = input.rides.first?.start ?? input.visits.first?.arrivalTime ?? input.generatedAt
+        let day = input.dayWindow?.start ?? input.rides.first?.start ?? input.visits.first?.arrivalTime ?? input.generatedAt
         y = row(L("report.day.date"), df.string(from: day), y: y + 2)
+        if let window = input.dayWindow {
+            // The exact window the rides and places were picked from, in the report's zone
+            let pf = formatter(input, date: .medium, time: .short)
+            y = row(L("report.trip.period"), "\(pf.string(from: window.start)) → \(pf.string(from: window.end))", y: y + 2)
+        }
         return row(L("report.field.timeZone"), zoneLabel(input.reportTimeZone, at: day), y: y + 2)
     }
 
