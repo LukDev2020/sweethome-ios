@@ -17,6 +17,10 @@ struct GuardianMemberDetailView: View {
     @State private var showLiveTrip = false
     @State private var showTripHistory = false
     @State private var showNoLiveTrip = false
+    /// Wide (iPhone Duo open): the person's map on one side, everything else on the other
+    @State private var wide = false
+    /// The floating SOS button: under the details pane only, so the map reaches the bottom
+    @Environment(\.tabBottomAccessory) private var sosAccessory
 
     private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
@@ -28,97 +32,32 @@ struct GuardianMemberDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            if let person {
-                VStack(spacing: 12) {
-                    // Header
-                    VStack(spacing: 2) {
-                        Text(person.user.displayName)
-                            .font(.scaled(size: 20, weight: .bold))
-                        Text(headerSubtitle(person))
-                            .font(.scaled(size: 13))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 8)
-
-                    // Map with real location
-                    locationMapSection(person)
-
-                    // Live track + trip history: big, always visible
-                    tripButtons(person)
-
-                    // Automatic trips: where they last got out, if they share it
-                    if SafetyFeatures.autoTrips {
-                        MemberAutoTripSection(personId: personId, personName: person.user.displayName)
-                    }
-
-                    // Status panel
-                    statusPanel(person)
-
-                    // Timeline
-                    timelineSection
-                        .task(id: personId) {
-                            MemberCardTip().invalidate(reason: .actionPerformed)
-                            personTimeline = await coordinator.fetchTimeline(of: personId)
-                        }
-
-                    // Emergency contacts
-                    NavigationLink {
-                        EmergencyContactsView(
-                            personName: person.user.displayName,
-                            countryCode: person.user.countryCode.isEmpty ? "CN" : person.user.countryCode
+        Group {
+            if wide, let person {
+                FoldSplitView {
+                    mapPane(person)
+                } trailing: {
+                    ScrollView { infoColumn(person, showMap: false).padding(.bottom, 12) }
+                        .background(Color(.systemBackground))
+                        .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
+                }
+            } else {
+                ScrollView {
+                    if let person {
+                        infoColumn(person, showMap: true)
+                    } else {
+                        ContentUnavailableView(
+                            langManager.localized("guardian.member.not.found"),
+                            systemImage: "person.slash",
+                            description: Text(langManager.localized("guardian.member.may.removed"))
                         )
-                        .environmentObject(coordinator)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "phone.arrow.up.right.fill")
-                                .font(.scaled(size: 14))
-                                .foregroundStyle(.red)
-                            Text(langManager.localized("guardian.member.emergency.phone"))
-                                .font(.scaled(size: 13, weight: .medium))
-                                .foregroundStyle(ink)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.scaled(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color.red.opacity(0.05))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.red.opacity(0.15), lineWidth: 1)
-                        )
-                    }
-
-                    // Action buttons
-                    HStack(spacing: 8) {
-                        actionButton(langManager.localized("guardian.member.send.message"), icon: "message.fill") {
-                            if let phone = person.user.phone,
-                               let url = URL(string: "sms:\(phone)") {
-                                ExternalURL.open(url)
-                            }
-                        }
-                        actionButton(langManager.localized("guardian.member.call"), icon: "phone.fill") {
-                            if let phone = person.user.phone,
-                               let url = URL(string: "tel://\(phone)") {
-                                ExternalURL.open(url)
-                            }
-                        }
                     }
                 }
-                .padding(.horizontal, 16)
-            } else {
-                ContentUnavailableView(
-                    langManager.localized("guardian.member.not.found"),
-                    systemImage: "person.slash",
-                    description: Text(langManager.localized("guardian.member.may.removed"))
-                )
+                .background(Color(.systemBackground))
+                .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
             }
         }
-        .background(Color(.systemBackground))
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { wide = $0 }
         .navigationTitle(langManager.localized("guardian.member.detail.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -160,6 +99,145 @@ struct GuardianMemberDetailView: View {
         } message: {
             Text(String(format: langManager.localized("guardian.member.liveTrack.none.body"),
                         person?.user.displayName ?? ""))
+        }
+    }
+
+    private func infoColumn(_ person: ProtectedPerson, showMap: Bool) -> some View {
+        VStack(spacing: 12) {
+                // Header
+                VStack(spacing: 2) {
+                    Text(person.user.displayName)
+                        .font(.scaled(size: 20, weight: .bold))
+                    Text(headerSubtitle(person))
+                        .font(.scaled(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 8)
+
+                // Map with real location (wide: it has its own pane; the Apple Maps button stays here)
+                if showMap {
+                    locationMapSection(person)
+                } else if let loc = person.lastKnownLocation {
+                    OpenInAppleMapsButton(coordinate: CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude),
+                                          name: person.user.displayName)
+                }
+
+                // Live track + trip history: big, always visible
+                tripButtons(person)
+
+                // Automatic trips: where they last got out, if they share it
+                if SafetyFeatures.autoTrips {
+                    MemberAutoTripSection(personId: personId, personName: person.user.displayName)
+                }
+
+                // Status panel
+                statusPanel(person)
+
+                // Timeline
+                timelineSection
+                    .task(id: personId) {
+                        MemberCardTip().invalidate(reason: .actionPerformed)
+                        personTimeline = await coordinator.fetchTimeline(of: personId)
+                    }
+
+                // Emergency contacts
+                NavigationLink {
+                    EmergencyContactsView(
+                        personName: person.user.displayName,
+                        countryCode: person.user.countryCode.isEmpty ? "CN" : person.user.countryCode
+                    )
+                    .environmentObject(coordinator)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "phone.arrow.up.right.fill")
+                            .font(.scaled(size: 14))
+                            .foregroundStyle(.red)
+                        Text(langManager.localized("guardian.member.emergency.phone"))
+                            .font(.scaled(size: 13, weight: .medium))
+                            .foregroundStyle(ink)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.scaled(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(Color.red.opacity(0.05))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.red.opacity(0.15), lineWidth: 1)
+                    )
+                }
+
+                // Action buttons
+                HStack(spacing: 8) {
+                    actionButton(langManager.localized("guardian.member.send.message"), icon: "message.fill") {
+                        if let phone = person.user.phone,
+                           let url = URL(string: "sms:\(phone)") {
+                            ExternalURL.open(url)
+                        }
+                    }
+                    actionButton(langManager.localized("guardian.member.call"), icon: "phone.fill") {
+                        if let phone = person.user.phone,
+                           let url = URL(string: "tel://\(phone)") {
+                            ExternalURL.open(url)
+                        }
+                    }
+                }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// Wide: the person's last known place, full height
+    @ViewBuilder
+    private func mapPane(_ person: ProtectedPerson) -> some View {
+        if let loc = person.lastKnownLocation {
+            let coord = CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude)
+            Map(initialPosition: .region(MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+            ))) {
+                if !ExploreMode.isActive { UserAnnotation() }
+                Annotation(person.user.displayName, coordinate: coord) {
+                    ZStack {
+                        Circle().fill(lamp.opacity(0.25)).frame(width: 36, height: 36)
+                        Circle().fill(lamp).frame(width: 18, height: 18)
+                            .overlay(Circle().stroke(.white, lineWidth: 2.5))
+                    }
+                }
+            }
+            .mapStyle(.standard(pointsOfInterest: .excludingAll))
+            .mapControls { MapCompass(); MapScaleView() }
+            // The SOS clearance margin is for scrolling pages; on a map it lifts the Apple logo
+            .contentMargins(.bottom, 0, for: .scrollContent)
+            .overlay(alignment: .topLeading) {
+                if let addr = loc.address, !addr.isEmpty {
+                    Text(addr)
+                        .font(.scaled(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.inkSolid.opacity(0.75), in: Capsule())
+                        .padding(12)
+                }
+            }
+            .id("\(personId)-\(loc.latitude)-\(loc.longitude)")
+            .clipped()
+            .ignoresSafeArea(.container, edges: .bottom)
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "mappin.slash")
+                    .font(.scaled(size: 34))
+                    .foregroundStyle(.secondary)
+                Text(langManager.localized("guardian.member.no.location"))
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemGray6))
         }
     }
 

@@ -5,6 +5,10 @@ struct TripDetailView: View {
     let tripId: String
     /// Whose trip (a guardian looking at someone's) — the PDF report's name
     var personName: String? = nil
+    /// Shown beside the trip list (iPhone Duo open): no title or toolbar of its own,
+    /// and deleting tells the list rather than closing the screen
+    var embedded = false
+    var onDeleted: (() -> Void)? = nil
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @Environment(\.dismiss) private var dismiss
@@ -19,6 +23,13 @@ struct TripDetailView: View {
     @State private var exportingPDF = false
     @State private var didFit = false
     @State private var showDeleteConfirm = false
+    /// Wide (iPhone Duo open): the map on one side, the details on the other
+    @State private var twoColumns = false
+    /// Height of the panel over the map: the route is fitted above it, not behind it
+    @State private var panelHeight: CGFloat = 0
+    /// The title bar (and the Duo outer screen's side bar): the map runs under them,
+    /// the route is fitted clear of them
+    @State private var chromeInsets = EdgeInsets()
     /// The person's own trip (they can mark the exit, delete the trip)
     private var isMine: Bool {
         guard let trip else { return false }
@@ -44,63 +55,115 @@ struct TripDetailView: View {
     }
 
     var body: some View {
-        ZStack {
-            if isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if points.isEmpty {
-                Text(lang.localized("trip.detail.noPoints"))
-                    .foregroundStyle(.secondary)
-            } else {
+        content
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { twoColumns = $0 }
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { chromeInsets = $0 }
+            .modifier(TripDetailChrome(apply: !embedded, title: lang.localized("trip.detail.title")) { toolbarContent })
+            .confirmationDialog(lang.localized("trip.detail.delete"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button(lang.localized("trip.detail.delete"), role: .destructive) {
+                    Task {
+                        guard await coordinator.deleteTrip(tripId) else { return }
+                        if let onDeleted { onDeleted() } else { dismiss() }
+                    }
+                }
+                Button(lang.localized("common.cancel"), role: .cancel) {}
+            } message: {
+                Text(lang.localized("trip.detail.delete.confirm"))
+            }
+            .task {
+                await loadTrip()
+                // Live: keep reloading while it is being recorded and this screen is open
+                while !Task.isCancelled, isLive {
+                    try? await Task.sleep(nanoseconds: Self.livePollSeconds * 1_000_000_000)
+                    guard !Task.isCancelled else { break }
+                    await loadTrip()
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if points.isEmpty {
+            Text(lang.localized("trip.detail.noPoints"))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if twoColumns {
+            FoldSplitView {
+                mapView
+            } trailing: {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        tripHeader
+                        panelContent
+                    }
+                    .padding(16)
+                }
+                .background(Color(.systemGroupedBackground))
+            }
+        } else {
+            ZStack {
                 mapView
                 overlayUI
             }
         }
-        .navigationTitle(lang.localized("trip.detail.title"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+    }
+
+    /// When the trip was, with the live badge and delete (in the panel when embedded,
+    /// in the title bar otherwise)
+    private var tripHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lang.localized(trip?.isAuto == true ? "trip.gpx.ride" : "trip.detail.title"))
+                    .font(.scaled(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(headerDate)
+                    .font(.scaled(size: 18, weight: .bold))
+                    .foregroundStyle(ink)
+            }
+            Spacer(minLength: 0)
+            if embedded {
+                if isLive { liveBadge }
+                if isMine, !isLive { deleteButton }
+            }
+        }
+    }
+
+    private var headerDate: String {
+        guard let date = TripDates.parse(trip?.startTime) else { return "—" }
+        return AutoTripFormat.day(date) + " " + AutoTripFormat.time(date)
+    }
+
+    private var liveBadge: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color.red).frame(width: 7, height: 7)
+            Text(lang.localized("trip.detail.live"))
+                .font(.scaled(size: 11, weight: .semibold))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Color.red.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) { showDeleteConfirm = true } label: {
+            Image(systemName: "trash")
+        }
+        .accessibilityLabel(lang.localized("trip.detail.delete"))
+        .accessibilityIdentifier("trip.delete")
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
             if isLive {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 5) {
-                        Circle().fill(Color.red).frame(width: 7, height: 7)
-                        Text(lang.localized("trip.detail.live"))
-                            .font(.scaled(size: 11, weight: .semibold))
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.red.opacity(0.12), in: Capsule())
-                    .accessibilityElement(children: .combine)
-                }
+                ToolbarItem(placement: .topBarTrailing) { liveBadge }
             }
             if isMine, !isLive {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .destructive) { showDeleteConfirm = true } label: {
-                        Image(systemName: "trash")
-                    }
-                    .accessibilityLabel(lang.localized("trip.detail.delete"))
-                    .accessibilityIdentifier("trip.delete")
-                }
+                ToolbarItem(placement: .topBarTrailing) { deleteButton }
             }
-        }
-        .confirmationDialog(lang.localized("trip.detail.delete"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button(lang.localized("trip.detail.delete"), role: .destructive) {
-                Task {
-                    if await coordinator.deleteTrip(tripId) { dismiss() }
-                }
-            }
-            Button(lang.localized("common.cancel"), role: .cancel) {}
-        } message: {
-            Text(lang.localized("trip.detail.delete.confirm"))
-        }
-        .task {
-            await loadTrip()
-            // Live: keep reloading while it is being recorded and this screen is open
-            while !Task.isCancelled, isLive {
-                try? await Task.sleep(nanoseconds: Self.livePollSeconds * 1_000_000_000)
-                guard !Task.isCancelled else { break }
-                await loadTrip()
-            }
-        }
     }
 
     private var mapView: some View {
@@ -175,6 +238,13 @@ struct TripDetailView: View {
             }
         }
         .mapStyle(.standard)
+        // The pages' SOS clearance margin reaches this sheet; on a map it only lifts the Apple logo
+        .contentMargins(.bottom, 0, for: .scrollContent)
+        .safeAreaPadding(.top, chromeInsets.top)
+        .safeAreaPadding(.leading, chromeInsets.leading)
+        .safeAreaPadding(.trailing, twoColumns ? 0 : chromeInsets.trailing)
+        // The panel sits above the home indicator; the map runs beneath both
+        .safeAreaPadding(.bottom, twoColumns ? 0 : panelHeight + chromeInsets.bottom)
         .ignoresSafeArea()
     }
 
@@ -182,6 +252,21 @@ struct TripDetailView: View {
         VStack {
             Spacer()
 
+            VStack(spacing: 10) {
+                if embedded { tripHeader }
+                panelContent
+            }
+            .padding(16)
+            .background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        }
+    }
+
+    /// Exit card / Apple Maps, scrubber, stats, export — over the map, or its own pane
+    private var panelContent: some View {
             VStack(spacing: 10) {
                 if let exit = trip?.exit {
                     VehicleExitCardContent(exit: exit, onParked: isMine ? { parked in
@@ -261,12 +346,6 @@ struct TripDetailView: View {
                     }
                 }
             }
-            .padding(16)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-        }
     }
 
     private func statItem(icon: String, value: String) -> some View {
@@ -384,5 +463,23 @@ struct TripDetailView: View {
             popover.sourceRect = CGRect(x: window.bounds.midX, y: window.bounds.maxY - 100, width: 0, height: 0)
         }
         top.present(ac, animated: true)
+    }
+}
+
+/// Title and toolbar for the trip screen on its own; none when it sits beside the list
+private struct TripDetailChrome<T: ToolbarContent>: ViewModifier {
+    let apply: Bool
+    let title: String
+    @ToolbarContentBuilder let toolbar: () -> T
+
+    func body(content: Content) -> some View {
+        if apply {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { toolbar() }
+        } else {
+            content
+        }
     }
 }

@@ -106,7 +106,9 @@ struct GuardianHomeView: View {
                 Group {
                     if coordinator.guardianSOS[personId] != nil {
                         GuardianAlertResponseView(personId: personId)
+                            .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
                     } else {
+                        // Places the SOS strip itself: under its details pane only when wide
                         GuardianMemberDetailView(personId: personId)
                     }
                 }
@@ -114,7 +116,6 @@ struct GuardianHomeView: View {
                 // the card did this, but it swallowed the card's own tap on iOS 27,
                 // so the detail page never opened.)
                 .onAppear { withAnimation { mapFocusId = personId } }
-                .safeAreaInset(edge: .bottom, spacing: 0) { TabAccessoryStrip(accessory: sosAccessory) }
             }
             .sheet(isPresented: $showInviteSheet) {
                 InviteGuardianView()

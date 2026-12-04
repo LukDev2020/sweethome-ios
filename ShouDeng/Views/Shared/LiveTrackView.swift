@@ -23,6 +23,8 @@ struct LiveTrackView: View {
     @State private var showStopConfirm = false
     @State private var exporting = false
     @State private var exportFailed = false
+    /// Wide (iPhone Duo open): the map on one side, the numbers and buttons on the other
+    @State private var wide = false
 
     static let followDistance: CLLocationDistance = 1500
     static let followPitch: Double = 40
@@ -39,18 +41,39 @@ struct LiveTrackView: View {
     private var stats: TripStats { TripStats.compute(points) }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            map
-            topBar
-            VStack {
-                Spacer()
-                VStack(spacing: 0) {
-                    mapButtons
-                    panel
+        Group {
+            if wide {
+                FoldSplitView {
+                    ZStack(alignment: .bottom) {
+                        map
+                        mapButtons
+                    }
+                } trailing: {
+                    VStack(spacing: 0) {
+                        topBar
+                        ScrollView {
+                            panelBody
+                                .padding(16)
+                        }
+                    }
+                    .background(Color(.systemBackground))
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
+            } else {
+                ZStack(alignment: .top) {
+                    map
+                    topBar
+                    VStack {
+                        Spacer()
+                        VStack(spacing: 0) {
+                            mapButtons
+                            panel
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
+                    }
+                }
             }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { wide = $0 }
         .onChange(of: recorder.livePoints.count) { _, _ in
             if overview { fitRoute(animated: true) } else { follow(animated: true) }
         }
@@ -106,8 +129,11 @@ struct LiveTrackView: View {
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
         // The route, the arrow and "whole route" fit the part of the map you can see
-        .safeAreaPadding(.top, 60)
-        .safeAreaPadding(.bottom, bottomInset)
+        // (Wide: the top bar and the panel are in the other pane, only the map buttons are on it)
+        // The pages' SOS clearance margin reaches this cover; on a map it only lifts the Apple logo
+        .contentMargins(.bottom, 0, for: .scrollContent)
+        .safeAreaPadding(.top, wide ? 16 : 60)
+        .safeAreaPadding(.bottom, wide ? 60 : bottomInset)
         // Moving the map yourself stops the camera chasing the arrow
         .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in
             following = false
@@ -218,6 +244,15 @@ struct LiveTrackView: View {
     }
 
     private var panel: some View {
+        panelBody
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+    }
+
+    /// Speed, the six numbers, the legend, Stop / Export
+    private var panelBody: some View {
         VStack(spacing: 12) {
             if points.isEmpty {
                 HStack(spacing: 8) {
@@ -285,10 +320,6 @@ struct LiveTrackView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
     }
 
     private func stat(_ label: String, _ value: String) -> some View {

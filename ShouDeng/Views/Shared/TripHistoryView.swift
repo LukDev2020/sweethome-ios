@@ -9,6 +9,9 @@ struct TripHistoryView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var exportingDay = false
+    /// Wide (iPhone Duo open): the list on one side, the chosen trip on the other
+    @State private var wide = false
+    @State private var selectedTripId: String?
 
     /// If set, fetch trips for this user (guardian viewing protected person)
     var targetUserId: String?
@@ -47,60 +50,41 @@ struct TripHistoryView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-            if showsFilters {
-                Picker("", selection: Binding(get: { currentFilter }, set: { filter = $0 })) {
-                    ForEach(Filter.allCases) { f in
-                        Text(lang.localized("trip.filter.\(f.rawValue)")).tag(f)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .accessibilityIdentifier("trip.filter")
-            }
             Group {
-                if currentFilter == .places {
-                    PlaceVisitsView(targetUserId: targetUserId)
-                } else if isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if shownTrips.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "map.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(ink.opacity(0.3))
-                        Text(lang.localized("trip.history.empty"))
-                            .font(.scaled(size: 14))
-                            .foregroundStyle(.secondary)
+                if wide, currentFilter != .places, !isLoading, let tripId = activeTripId {
+                    FoldSplitView {
+                        VStack(spacing: 0) {
+                            filterPicker
+                            tripList(selectable: true)
+                        }
+                    } trailing: {
+                        TripDetailView(tripId: tripId, personName: targetUserName, embedded: true) {
+                            selectedTripId = nil
+                            Task { await loadTrips() }
+                        }
+                        .environmentObject(coordinator)
+                        .id(tripId)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
-                        ForEach(tripDays, id: \.day) { group in
-                            Section {
-                                ForEach(group.trips) { trip in
-                                    NavigationLink {
-                                        TripDetailView(tripId: trip.id, personName: targetUserName)
-                                            .environmentObject(coordinator)
-                                    } label: {
-                                        if trip.isAuto { RideRouteRow(trip: trip) } else { tripRow(trip) }
-                                    }
-                                    .accessibilityIdentifier(trip.isAuto ? "trip.row.auto" : "trip.row.manual")
-                                }
-                            } header: {
-                                Text(AutoTripFormat.day(group.day))
-                                    .font(.scaled(size: 15, weight: .bold))
-                                    .foregroundStyle(Color.appInk)
-                                    .textCase(nil)
+                    VStack(spacing: 0) {
+                        filterPicker
+                        Group {
+                            if currentFilter == .places {
+                                PlaceVisitsView(targetUserId: targetUserId)
+                            } else if isLoading {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else if shownTrips.isEmpty {
+                                emptyState
+                            } else {
+                                tripList(selectable: false)
                             }
                         }
+                        .frame(maxHeight: .infinity)
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
-            .frame(maxHeight: .infinity)
-            }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { wide = $0 }
             .navigationTitle(targetUserName != nil
                 ? String(format: lang.localized("trip.history.titleFor"), targetUserName!)
                 : lang.localized("trip.history.title"))
@@ -117,6 +101,88 @@ struct TripHistoryView: View {
             }
             .task { await loadTrips() }
         }
+    }
+
+    /// The chosen trip, or the newest one shown
+    private var activeTripId: String? {
+        if let selectedTripId, shownTrips.contains(where: { $0.id == selectedTripId }) { return selectedTripId }
+        return tripDays.first?.trips.first?.id
+    }
+
+    @ViewBuilder
+    private var filterPicker: some View {
+        if showsFilters {
+            Picker("", selection: Binding(get: { currentFilter }, set: { filter = $0 })) {
+                ForEach(Filter.allCases) { f in
+                    Text(lang.localized("trip.filter.\(f.rawValue)")).tag(f)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("trip.filter")
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "map.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(ink.opacity(0.3))
+            Text(lang.localized("trip.history.empty"))
+                .font(.scaled(size: 14))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Narrow: rows open the trip. Wide: rows choose the trip shown beside the list.
+    private func tripList(selectable: Bool) -> some View {
+        List {
+            ForEach(tripDays, id: \.day) { group in
+                Section {
+                    ForEach(group.trips) { trip in
+                        Group {
+                            if selectable {
+                                Button { selectedTripId = trip.id } label: {
+                                    HStack {
+                                        tripLabel(trip)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(trip.id == activeTripId
+                                                   ? safe.opacity(0.14)
+                                                   : Color(.secondarySystemGroupedBackground))
+                                .accessibilityAddTraits(trip.id == activeTripId ? .isSelected : [])
+                            } else {
+                                NavigationLink {
+                                    TripDetailView(tripId: trip.id, personName: targetUserName)
+                                        .environmentObject(coordinator)
+                                } label: {
+                                    tripLabel(trip)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier(trip.isAuto ? "trip.row.auto" : "trip.row.manual")
+                    }
+                } header: {
+                    Text(AutoTripFormat.day(group.day))
+                        .font(.scaled(size: 15, weight: .bold))
+                        .foregroundStyle(Color.appInk)
+                        .textCase(nil)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    @ViewBuilder
+    private func tripLabel(_ trip: TripSummary) -> some View {
+        if trip.isAuto { RideRouteRow(trip: trip) } else { tripRow(trip) }
     }
 
     /// A day's rides, exits and places as a PDF or GPX (the last 7 days)
