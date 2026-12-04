@@ -20,6 +20,6 @@ NSMicrophoneUsageDescription = "开启语音求助后，守灯会监听你的求
 NSPhotoLibraryUsageDescription = "与守护圈内的家人分享照片。照片仅对你的守护关系内的人可见。";
 
 /* 通讯录 */
-NSContactsUsageDescription = "从通讯录中选择一位联系人作为紧急联络人。只会把你选中的这一位（姓名和电话）保存到你的账户，以便求助短信能联系到对方。";
+NSContactsUsageDescription = "从通讯录中选择一位联系人作为紧急联络人。只会把你选中的这一位（姓名和电话）保存到你的账户，方便你在紧急时从守灯直接给对方打电话或发短信。";
 NSBluetoothAlwaysUsageDescription = "守灯会连接你的蓝牙紧急按钮和防丢标签，用于发出 SOS 和提醒物品遗落。只有在设置中配对设备后才会使用蓝牙。";
 NSSpeechRecognitionUsageDescription = "语音求助会识别「救命」或 “help” 等口令，免手动发出 SOS。识别在你的设备上完成；设备不支持时，语音求助保持关闭。";

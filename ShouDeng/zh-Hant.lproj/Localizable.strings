@@ -2208,7 +2208,7 @@
 "protected.settings.detection.fallSensitive" = "靈敏摔倒偵測（長者）";
 "protected.settings.detection.fallSensitiveDesc" = "也能察覺緩慢癱倒在地和較輕的摔倒。選擇「簡潔版」首頁時自動開啟。可能會稍多詢問「你還好嗎？」。";
 "report.entry" = "報警材料";
-"report.entry.subtitle" = "所選時段的位置、地圖、活動、跌倒和求助記錄——可直接交給警方";
+"report.entry.subtitle" = "所選時段的位置、地圖、活動和求助記錄——可直接交給警方";
 "report.sheet.title" = "報警材料";
 "report.sheet.intro" = "生成帶地圖的 PDF，以及 GPX、CSV 和數據文件。只交給警方或急救人員。每個文件都可以用核驗碼核對。";
 "report.field.person" = "家人朋友";
@@ -2585,7 +2585,7 @@
 "auth.methods.connected" = "已綁定";
 "auth.methods.alipay" = "支付寶";
 "auth.methods.connect" = "綁定";
-"auth.methods.phoneWhy" = "添加手機號後，推送收不到時求助短信和電話也能找到你，還可以用它登錄。";
+"auth.methods.phoneWhy" = "添加手機號後，家人可以在守燈裡直接給你打電話或傳簡訊，你也可以用它登錄。";
 "auth.methods.footer" = "以上任一方式都能登錄同一個賬號。";
 "auth.methods.loadFailed" = "無法加載登錄方式，請檢查網絡。";
 "signup.identity.apple" = "已通過 Apple 驗證。填寫資料即可創建賬號。";
@@ -2690,7 +2690,7 @@
 "degradation.notifications.detail" = "通知權限關閉後，守燈無法在緊急情況下向你推送提醒。\n\n請前往「設定 > 通知 > 守燈」開啟通知。";
 "degradation.noGuardian.protected" = "目前無人值班 · 觸發求助時只有推播通知";
 "degradation.noGuardian.guardian" = "目前無守護者值班 · 建議調整排班或邀請其他時區的家人";
-"degradation.noGuardian.detail" = "目前時段沒有守護者排班。如果此時觸發緊急求助，系統會向所有守護者發送推播通知，但深夜推播可能無法叫醒對方。\n\n升級至加強版可啟用自動語音外撥，在無人回應時撥打電話。";
+"degradation.noGuardian.detail" = "目前時段沒有守護者排班。如果此時觸發緊急求助，系統會向所有守護者發送推播通知，但深夜推播可能無法叫醒對方。";
 "degradation.serverFault.protected" = "服務異常 · 部分功能可能暫時無法使用";
 "degradation.serverFault.guardian" = "服務異常 · 資料可能不完整";
 "degradation.serverFault.detail" = "守燈伺服器目前出現異常，部分功能可能暫時無法使用。我們正在修復中。\n\n緊急情況下請直接撥打當地緊急號碼。";
@@ -3338,3 +3338,28 @@
 "sos.followup.callEmergency" = "撥打報警 / 急救電話";
 "sos.followup.textLocation" = "短信把位置發給照護人";
 "sosmode.textLocation" = "短信發送我的位置";
+
+/* Report and block (family feed, rider crew) — App Store guideline 1.2 */
+"seats.legal.planName" = "合計（%@）";
+"moderation.report" = "檢舉";
+"moderation.block" = "封鎖";
+"moderation.blockPerson" = "封鎖 %@";
+"moderation.unblockPerson" = "解除封鎖 %@";
+"moderation.blockedCount" = "已封鎖 %d 人";
+"moderation.hide" = "隱藏";
+"moderation.cancel" = "取消";
+"moderation.ok" = "好";
+"moderation.more" = "更多";
+"moderation.report.title" = "檢舉原因";
+"moderation.report.message" = "檢舉後，這則內容會立即在本機隱藏。檢舉會在「郵件」中開啟，寄給守燈客服。我們會在 24 小時內處理，並移除違規的內容或用戶。";
+"moderation.reason.abuse" = "騷擾或仇恨言論";
+"moderation.reason.sexual" = "色情或暴力內容";
+"moderation.reason.spam" = "垃圾訊息或詐騙";
+"moderation.reason.other" = "其他原因";
+"moderation.block.title" = "封鎖 %@？";
+"moderation.block.message" = "本機將不再顯示對方的動態、回覆和車隊資訊，但對方的緊急求助仍會通知你。如需停止與對方共享，請將其從家人中移除或退出車隊。";
+"moderation.noMail.title" = "請透過電子郵件寄出檢舉";
+"moderation.noMail.message" = "本機未設定「郵件」。檢舉內容已複製，請貼到郵件中寄至 %@。";
+"moderation.thanks.title" = "感謝你的檢舉";
+"moderation.thanks.message" = "這是示例內容，不會傳送任何資訊。它現在已對你隱藏。";
+"moderation.mail.intro" = "補充說明（可選）：";

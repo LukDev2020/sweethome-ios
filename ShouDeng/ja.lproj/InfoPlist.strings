@@ -20,6 +20,6 @@ NSMicrophoneUsageDescription = "音声SOSをオンにすると、Beaconifyが合
 NSPhotoLibraryUsageDescription = "見守りグループのご家族と写真を共有できます。写真は見守り関係にある人だけが閲覧できます。";
 
 /* Contacts */
-NSContactsUsageDescription = "連絡先から緊急連絡先にする人を選びます。選んだ人（名前と電話番号）だけがアカウントに保存され、SOSのSMSが届くようになります。";
+NSContactsUsageDescription = "連絡先から緊急連絡先にする人を選びます。選んだ人（名前と電話番号）だけがアカウントに保存され、緊急時にアプリから電話やSMSで連絡できます。";
 NSBluetoothAlwaysUsageDescription = "Beaconifyは、Bluetooth対応の緊急ボタンや追跡タグに接続し、SOSアラートの発信や離れたことの検知を行います。Bluetoothは「設定」でデバイスをペアリングした後にのみ使用されます。";
 NSSpeechRecognitionUsageDescription = "音声SOSは「助けて」や「help」などの言葉を聞き取り、手を使わずにSOSを発信します。認識はデバイス上で行われ、対応していない端末では音声SOSはオフのままです。";

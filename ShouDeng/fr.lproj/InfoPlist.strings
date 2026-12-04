@@ -20,6 +20,6 @@ NSMicrophoneUsageDescription = "Si vous activez le SOS vocal, Beaconify écoute 
 NSPhotoLibraryUsageDescription = "Partagez des photos avec les membres de votre cercle familial. Les photos ne sont visibles que par les personnes dans votre relation de tutelle.";
 
 /* Contacts */
-NSContactsUsageDescription = "Choisissez une personne dans vos contacts comme contact d’urgence. Seule la personne choisie (nom et numéro) est enregistrée dans votre compte, pour que vos SMS de SOS puissent la joindre.";
+NSContactsUsageDescription = "Choisissez une personne dans vos contacts comme contact d’urgence. Seule la personne choisie (nom et numéro) est enregistrée dans votre compte, pour que vous puissiez l’appeler ou lui écrire depuis Beaconify en cas d’urgence.";
 NSBluetoothAlwaysUsageDescription = "Beaconify se connecte à votre bouton d'alerte et à vos balises Bluetooth pour déclencher un SOS et détecter un objet oublié. Le Bluetooth n'est utilisé qu'après l'appairage d'un appareil dans Réglages.";
 NSSpeechRecognitionUsageDescription = "Le SOS vocal reconnaît une phrase comme « au secours » ou « help » et envoie votre SOS sans les mains. La reconnaissance se fait sur votre appareil ; si votre téléphone ne le permet pas, le SOS vocal reste désactivé.";

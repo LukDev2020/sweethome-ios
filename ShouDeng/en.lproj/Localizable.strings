@@ -2208,7 +2208,7 @@
 "protected.settings.detection.fallSensitive" = "Sensitive fall detection (older adults)";
 "protected.settings.detection.fallSensitiveDesc" = "Also notices a slower slump to the floor and softer falls. On automatically with the \"Simple\" home screen. May ask \"Are you OK?\" a little more often.";
 "report.entry" = "Report for police";
-"report.entry.subtitle" = "Locations, maps, activity, falls and SOS for a chosen period — ready to hand over";
+"report.entry.subtitle" = "Locations, maps, activity and SOS for a chosen period — ready to hand over";
 "report.sheet.title" = "Report for police";
 "report.sheet.intro" = "Creates a PDF with maps plus GPX, CSV and data files. Give them to the police or emergency services only. Each file can be checked with the verify code.";
 "report.field.person" = "Person";
@@ -2585,7 +2585,7 @@
 "auth.methods.connected" = "Connected";
 "auth.methods.alipay" = "Alipay";
 "auth.methods.connect" = "Connect";
-"auth.methods.phoneWhy" = "With a phone number, SOS texts and calls can reach you when push notifications don't, and you can sign in with it.";
+"auth.methods.phoneWhy" = "With a phone number, your family can call or text you from Beaconify, and you can sign in with it.";
 "auth.methods.footer" = "Any of these opens the same account.";
 "auth.methods.loadFailed" = "Couldn't load your sign-in methods. Check your connection.";
 "signup.identity.apple" = "Signed in with Apple. Finish your profile to create your account.";
@@ -2690,7 +2690,7 @@
 "degradation.notifications.detail" = "With notifications off, Beaconify can't alert you in an emergency.\n\nGo to Settings > Notifications > Beaconify to turn them on.";
 "degradation.noGuardian.protected" = "No one is on duty now · an SOS will only send push notifications";
 "degradation.noGuardian.guardian" = "No guardian is on duty now · adjust the schedule or invite family in other time zones";
-"degradation.noGuardian.detail" = "No guardian is scheduled for this time. If an SOS is triggered now, every guardian gets a push notification, but a late-night notification may not wake anyone.\n\nA higher plan adds automatic voice calls when no one responds.";
+"degradation.noGuardian.detail" = "No guardian is scheduled for this time. If an SOS is triggered now, every guardian gets a push notification, but a late-night notification may not wake anyone.";
 "degradation.serverFault.protected" = "Service problem · some features may be unavailable";
 "degradation.serverFault.guardian" = "Service problem · information may be incomplete";
 "degradation.serverFault.detail" = "Beaconify's servers are having a problem, so some features may not work for now. We're working on it.\n\nIn an emergency, call your local emergency number directly.";
@@ -3338,3 +3338,28 @@
 "sos.followup.callEmergency" = "Call emergency (police)";
 "sos.followup.textLocation" = "Text my location to carers";
 "sosmode.textLocation" = "Text my location";
+
+/* Report and block (family feed, rider crew) — App Store guideline 1.2 */
+"seats.legal.planName" = "Total for %@";
+"moderation.report" = "Report";
+"moderation.block" = "Block";
+"moderation.blockPerson" = "Block %@";
+"moderation.unblockPerson" = "Unblock %@";
+"moderation.blockedCount" = "Blocked people: %d";
+"moderation.hide" = "Hide";
+"moderation.cancel" = "Cancel";
+"moderation.ok" = "OK";
+"moderation.more" = "More";
+"moderation.report.title" = "Why are you reporting this?";
+"moderation.report.message" = "It's hidden on this phone right away. Your report opens in Mail, addressed to Beaconify support. We review reports within 24 hours and remove content or people that break our rules.";
+"moderation.reason.abuse" = "Harassment or hate";
+"moderation.reason.sexual" = "Sexual or violent content";
+"moderation.reason.spam" = "Spam or scam";
+"moderation.reason.other" = "Something else";
+"moderation.block.title" = "Block %@?";
+"moderation.block.message" = "You won't see their posts, replies or crew details on this phone. An SOS from them still reaches you. To stop sharing with them, remove them from your family or leave the crew.";
+"moderation.noMail.title" = "Send your report by email";
+"moderation.noMail.message" = "Mail isn't set up on this phone. The report is copied: paste it into an email to %@.";
+"moderation.thanks.title" = "Thanks for telling us";
+"moderation.thanks.message" = "This is sample content, so nothing was sent. It's hidden for you now.";
+"moderation.mail.intro" = "Anything else we should know (optional):";

@@ -221,7 +221,9 @@ struct SeatPaywallView: View {
                 .font(.scaled(size: 12)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if let product {
-                Text(store.pricing(for: product).legalText(planName: store.planDisplayName(for: "seats")))
+                // The price is the total for these seats, so the disclosure names them
+                // ("Total for 2 looked after · 1 looking after: $6.99 per month…")
+                Text(store.pricing(for: product).legalText(planName: Self.legalPlanName(breakdown, lang: lang)))
                     .font(.scaled(size: 11)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +293,16 @@ struct SeatPaywallView: View {
         return String(format: lang.localized("seats.guardians.desc"), dollars(p.firstGuardian), dollars(p.extraGuardian))
     }
 
-    private var breakdown: String {
+    /// Plan name in the auto-renewal disclosure: the total for the chosen seats
+    /// (never "Per person", which read as a per-head price).
+    static func legalPlanName(_ breakdown: String, lang: LanguageManager = .shared) -> String {
+        String(format: lang.localized("seats.legal.planName"), breakdown)
+    }
+
+    private var breakdown: String { Self.breakdownText(config, lang: lang) }
+
+    /// "2 looked after · 1 looking after" (+ "both roles")
+    static func breakdownText(_ config: SeatConfig, lang: LanguageManager = .shared) -> String {
         var parts = [String(format: lang.localized("seats.breakdown.protected"), config.protected),
                      String(format: lang.localized("seats.breakdown.guardians"), config.guardians)]
         if config.dual { parts.append(lang.localized("seats.breakdown.dual")) }

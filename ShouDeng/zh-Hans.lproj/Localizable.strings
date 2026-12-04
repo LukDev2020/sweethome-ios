@@ -2208,7 +2208,7 @@
 "protected.settings.detection.fallSensitive" = "灵敏摔倒检测（老年人）";
 "protected.settings.detection.fallSensitiveDesc" = "也能察觉缓慢瘫倒在地和较轻的摔倒。选择“简洁版”首页时自动开启。可能会稍多询问“你还好吗？”。";
 "report.entry" = "报警材料";
-"report.entry.subtitle" = "所选时段的位置、地图、活动、跌倒和求助记录——可直接交给警方";
+"report.entry.subtitle" = "所选时段的位置、地图、活动和求助记录——可直接交给警方";
 "report.sheet.title" = "报警材料";
 "report.sheet.intro" = "生成带地图的 PDF，以及 GPX、CSV 和数据文件。只交给警方或急救人员。每个文件都可以用核验码核对。";
 "report.field.person" = "家人朋友";
@@ -2585,7 +2585,7 @@
 "auth.methods.connected" = "已绑定";
 "auth.methods.alipay" = "支付宝";
 "auth.methods.connect" = "绑定";
-"auth.methods.phoneWhy" = "添加手机号后，推送收不到时求助短信和电话也能找到你，还可以用它登录。";
+"auth.methods.phoneWhy" = "添加手机号后，家人可以在守灯里直接给你打电话或发短信，你也可以用它登录。";
 "auth.methods.footer" = "以上任一方式都能登录同一个账号。";
 "auth.methods.loadFailed" = "无法加载登录方式，请检查网络。";
 "signup.identity.apple" = "已通过 Apple 验证。填写资料即可创建账号。";
@@ -2690,7 +2690,7 @@
 "degradation.notifications.detail" = "通知权限被关闭后，守灯无法在紧急情况下向你推送提醒。\n\n请前往「设置 > 通知 > 守灯」开启通知。";
 "degradation.noGuardian.protected" = "当前无人值班 · 触发求助时仅有推送通知";
 "degradation.noGuardian.guardian" = "当前无守护者值班 · 建议调整排程或邀请其他时区的家人";
-"degradation.noGuardian.detail" = "当前时段没有守护者排班。如果此时触发紧急求助，系统会向所有守护者发送推送通知，但深夜推送可能无法叫醒对方。\n\n升级至加强版可启用自动语音外呼，在无人响应时拨打电话。";
+"degradation.noGuardian.detail" = "当前时段没有守护者排班。如果此时触发紧急求助，系统会向所有守护者发送推送通知，但深夜推送可能无法叫醒对方。";
 "degradation.serverFault.protected" = "服务异常 · 部分功能可能暂时不可用";
 "degradation.serverFault.guardian" = "服务异常 · 数据可能不完整";
 "degradation.serverFault.detail" = "守灯服务器当前出现异常，部分功能可能暂时不可用。我们正在修复中。\n\n紧急情况下请直接拨打当地紧急号码。";
@@ -3338,3 +3338,28 @@
 "sos.followup.callEmergency" = "拨打报警 / 急救电话";
 "sos.followup.textLocation" = "短信把位置发给照护人";
 "sosmode.textLocation" = "短信发送我的位置";
+
+/* Report and block (family feed, rider crew) — App Store guideline 1.2 */
+"seats.legal.planName" = "合计（%@）";
+"moderation.report" = "举报";
+"moderation.block" = "屏蔽";
+"moderation.blockPerson" = "屏蔽 %@";
+"moderation.unblockPerson" = "取消屏蔽 %@";
+"moderation.blockedCount" = "已屏蔽 %d 人";
+"moderation.hide" = "隐藏";
+"moderation.cancel" = "取消";
+"moderation.ok" = "好";
+"moderation.more" = "更多";
+"moderation.report.title" = "举报原因";
+"moderation.report.message" = "举报后，这条内容会立即在本机隐藏。举报会在“邮件”中打开，发送给守灯客服。我们会在 24 小时内处理，并移除违规的内容或用户。";
+"moderation.reason.abuse" = "骚扰或仇恨言论";
+"moderation.reason.sexual" = "色情或暴力内容";
+"moderation.reason.spam" = "垃圾信息或诈骗";
+"moderation.reason.other" = "其他原因";
+"moderation.block.title" = "屏蔽 %@？";
+"moderation.block.message" = "本机将不再显示对方的动态、回复和车队信息，但对方的紧急求助仍会通知你。如需停止与对方共享，请将其从家人中移除或退出车队。";
+"moderation.noMail.title" = "请通过电子邮件发送举报";
+"moderation.noMail.message" = "本机未设置“邮件”。举报内容已复制，请粘贴到邮件中发送至 %@。";
+"moderation.thanks.title" = "感谢你的举报";
+"moderation.thanks.message" = "这是示例内容，不会发送任何信息。它现在已对你隐藏。";
+"moderation.mail.intro" = "补充说明（可选）：";

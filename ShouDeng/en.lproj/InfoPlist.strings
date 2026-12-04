@@ -20,6 +20,6 @@ NSMicrophoneUsageDescription = "If you turn on voice SOS, Beaconify listens for 
 NSPhotoLibraryUsageDescription = "Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.";
 
 /* Contacts */
-NSContactsUsageDescription = "Pick someone from your contacts to add as an emergency contact. Only the person you choose (name and phone number) is saved to your account, so your SOS texts can reach them.";
+NSContactsUsageDescription = "Pick someone from your contacts to add as an emergency contact. Only the person you choose (name and phone number) is saved to your account, so you can call or text them from Beaconify in an emergency.";
 NSBluetoothAlwaysUsageDescription = "Beaconify connects to your Bluetooth panic button and tracking tags to trigger SOS alerts and detect separation. Bluetooth is used only after you pair a device in Settings.";
 NSSpeechRecognitionUsageDescription = "Voice SOS listens for a phrase such as “help” or “救命” and sends your SOS hands-free. Recognition runs on your device; where your phone can’t do that, voice SOS stays off.";
