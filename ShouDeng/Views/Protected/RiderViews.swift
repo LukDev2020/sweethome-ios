@@ -117,6 +117,8 @@ struct RiderHomeView: View {
     @ViewBuilder
     private var shiftColumn: some View {
         header
+        // Overseas edition in mainland China: maps and alerts may not work
+        ChinaTravelNotice(location: coordinator.locationService)
         ForEach(coordinator.crewAlerts) { alert in crewAlertBanner(alert) }
         if AppCoordinator.shiftLooksForgotten(coordinator.riderShift) { forgottenShiftCard }
         shiftCard

@@ -3484,3 +3484,9 @@
 "settings.diagnostics.cat.permission" = "Permissions";
 "settings.diagnostics.cat.gps" = "Location";
 "settings.diagnostics.cat.push" = "Notifications";
+
+/* Overseas edition in mainland China */
+"china.notice.title" = "You're in mainland China";
+"china.notice.body" = "This is the overseas edition. Its servers may not be reachable from mainland China, so maps, location sharing and alerts to your family may not work. In an emergency, call the local numbers.";
+"china.notice.police" = "Police";
+"china.notice.ambulance" = "Ambulance";

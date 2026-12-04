@@ -3484,3 +3484,9 @@
 "settings.diagnostics.cat.permission" = "权限";
 "settings.diagnostics.cat.gps" = "定位";
 "settings.diagnostics.cat.push" = "通知";
+
+/* Overseas edition in mainland China */
+"china.notice.title" = "你在中国大陆";
+"china.notice.body" = "本 App 是海外版，所用的服务器在中国大陆可能无法连接：地图、位置共享和通知家人等功能可能无法正常使用。紧急情况请直接拨打当地电话。";
+"china.notice.police" = "报警";
+"china.notice.ambulance" = "急救";

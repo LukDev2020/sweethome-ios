@@ -179,6 +179,10 @@ struct GuardianHomeView: View {
     private var compactLayout: some View {
         ScrollView {
             VStack(spacing: 0) {
+                // Overseas edition in mainland China: maps and alerts may not work
+                ChinaTravelNotice(location: coordinator.locationService)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 // How to use: always on Home so guides can be watched again
                 TutorialHelpButton(role: .guardian, style: .card, tint: pro)
                     .padding(.horizontal, 16)
@@ -219,6 +223,9 @@ struct GuardianHomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     duoHeader
+                    ChinaTravelNotice(location: coordinator.locationService)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
                     needsAttentionSection
                     allNormalSection
                     hotlineSection

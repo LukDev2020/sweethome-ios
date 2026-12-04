@@ -3484,3 +3484,9 @@
 "settings.diagnostics.cat.permission" = "Autorisations";
 "settings.diagnostics.cat.gps" = "Position";
 "settings.diagnostics.cat.push" = "Notifications";
+
+/* Overseas edition in mainland China */
+"china.notice.title" = "Vous êtes en Chine continentale";
+"china.notice.body" = "Ceci est la version internationale. Ses serveurs peuvent être inaccessibles depuis la Chine continentale : la carte, le partage de position et les alertes à votre famille peuvent ne pas fonctionner. En cas d'urgence, appelez les numéros locaux.";
+"china.notice.police" = "Police";
+"china.notice.ambulance" = "Ambulance";

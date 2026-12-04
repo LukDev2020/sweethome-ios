@@ -70,6 +70,7 @@
 		08008D4727E3F87A4F8C3F87 /* DismissTimerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040C57BD82556A18B68CDDE7 /* DismissTimerIntent.swift */; };
 		0A520BDDFC2C9F526CAEB9EC /* ConsentLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35327FBDA1338FA0E3A57540 /* ConsentLogger.swift */; };
 		0B1E36F80D59153D5A93D7BA /* FoldSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD061FC3A7B8EC6D203DC4A /* FoldSplitView.swift */; };
+		C41A7A0E2D6B4F1A00C1D001 /* ChinaTravelNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41A7A0E2D6B4F1A00C1D002 /* ChinaTravelNotice.swift */; };
 		DD44EE010000000A /* AppColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000009 /* AppColors.swift */; };
 		0B892C8BFA3A8FE116B892CF /* ProtectedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEAFFBD653265D29795FC10 /* ProtectedSettingsView.swift */; };
 		0C1536421573BD9FE11F0A4A /* EmergencyTextCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEFD93DE7D272B9E6D75E3E9 /* EmergencyTextCardView.swift */; };
@@ -446,6 +447,7 @@
 		698DE0633FDCC2DCFB041042 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6A74BE5139B5DC4EF7E94362 /* InviteGuardianView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteGuardianView.swift; sourceTree = "<group>"; };
 		6AD061FC3A7B8EC6D203DC4A /* FoldSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldSplitView.swift; sourceTree = "<group>"; };
+		C41A7A0E2D6B4F1A00C1D002 /* ChinaTravelNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinaTravelNotice.swift; sourceTree = "<group>"; };
 		DD44EE0100000009 /* AppColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppColors.swift; sourceTree = "<group>"; };
 		6C0D6EE1A2DDEF20B0D245C8 /* ProtectedLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectedLiveActivity.swift; sourceTree = "<group>"; };
 		6CD6466B4BA2EA1E57F4AEBC /* ProtectedActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectedActivityAttributes.swift; sourceTree = "<group>"; };
@@ -1132,6 +1134,7 @@
 				25DA0BADFC82EF6B5BCFAB7D /* DuoAdaptiveTabContainer.swift */,
 				BF7FCEEEEB1FA39016A477FF /* DuoTabItem.swift */,
 				6AD061FC3A7B8EC6D203DC4A /* FoldSplitView.swift */,
+				C41A7A0E2D6B4F1A00C1D002 /* ChinaTravelNotice.swift */,
 				DD44EE0100000009 /* AppColors.swift */,
 			);
 			path = Components;
@@ -1687,6 +1690,7 @@
 				5E77A1B2C3D4E5F6A7B8C9D1 /* SettingsSharedRows.swift in Sources */,
 				5E77A1B2C3D4E5F6A7B8C9E1 /* SettingsKit.swift in Sources */,
 				0B1E36F80D59153D5A93D7BA /* FoldSplitView.swift in Sources */,
+				C41A7A0E2D6B4F1A00C1D001 /* ChinaTravelNotice.swift in Sources */,
 				DD44EE010000000A /* AppColors.swift in Sources */,
 				42A6F0543B22E8DBB972EEBD /* WidgetDataStore.swift in Sources */,
 				E263556E1CCC41A5AA61A3B2 /* LockScreenCards.swift in Sources */,

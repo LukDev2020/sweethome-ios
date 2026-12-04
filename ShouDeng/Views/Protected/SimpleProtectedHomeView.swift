@@ -106,6 +106,8 @@ struct SimpleProtectedHomeView: View {
     private func pageColumn(buttonsFirst: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            // Overseas edition in mainland China: maps and alerts may not work
+            ChinaTravelNotice(location: coordinator.locationService)
             statusLine
             if buttonsFirst {
                 checkInTiles
@@ -130,6 +132,7 @@ struct SimpleProtectedHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
+                    ChinaTravelNotice(location: coordinator.locationService)
                     WhoIsOnlineRow(onInvite: { showInvite = true })
                     footer
                 }

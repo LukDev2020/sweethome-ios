@@ -224,6 +224,11 @@ struct ProtectedHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
 
+                // Overseas edition in mainland China: maps and alerts may not work
+                ChinaTravelNotice(location: coordinator.locationService)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+
                 // How to use: always on Home so guides can be watched again
                 TutorialHelpButton(role: .protected, style: .card, tint: safe)
                     .padding(.horizontal, 16)
@@ -317,6 +322,9 @@ struct ProtectedHomeView: View {
                     duoHeader
                     liveTrackingBanner
                         .coachMark(CoachAnchor.tracking)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    ChinaTravelNotice(location: coordinator.locationService)
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                     // The safety actions first: no scrolling past the map to reach them
