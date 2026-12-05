@@ -77,6 +77,22 @@ extension AppCoordinator {
 
     static let shiftReminderPrefix = "shift-template-"
 
+    /// 0–5 minutes, drawn once per install.
+    static var shiftReminderOffsetMinutes: Int { InstallSpread.value("shiftReminderOffset", in: 0...5) }
+
+    /// `minute` of `hour` on `weekday` (1 = Sunday), `earlierBy` minutes earlier —
+    /// across midnight into the day before.
+    static func shiftReminderTime(weekday: Int, hour: Int, minute: Int,
+                                  earlierBy: Int) -> (weekday: Int, hour: Int, minute: Int) {
+        var total = hour * 60 + minute - earlierBy
+        var day = weekday
+        if total < 0 {
+            total += 24 * 60
+            day = day == 1 ? 7 : day - 1
+        }
+        return (day, total / 60, total % 60)
+    }
+
     func scheduleShiftReminders() {
         guard !isDemo else { return }
         let center = UNUserNotificationCenter.current()
@@ -91,10 +107,14 @@ extension AppCoordinator {
                     content.body = lang.localized("rider.template.reminder.body")
                     content.sound = .default
                     content.userInfo = ["action": "shift_template", "template_id": t.id]
+                    // A few minutes ahead of the start, the same every week for this phone:
+                    // every rider's "on the hour" reminder doesn't land in the same second
+                    let at = Self.shiftReminderTime(weekday: day, hour: t.startHour, minute: t.startMinute,
+                                                    earlierBy: Self.shiftReminderOffsetMinutes)
                     var when = DateComponents()
-                    when.weekday = day
-                    when.hour = t.startHour
-                    when.minute = t.startMinute
+                    when.weekday = at.weekday
+                    when.hour = at.hour
+                    when.minute = at.minute
                     let trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: true)
                     center.add(UNNotificationRequest(identifier: "\(Self.shiftReminderPrefix)\(t.id)-\(day)", content: content, trigger: trigger))
                 }

@@ -198,6 +198,29 @@ final class AppCoordinator: ObservableObject {
     let voiceNoteService = VoiceNoteService()
     let bleTrackerService = BLETrackerService.shared
     let tripRecordingService = TripRecordingService()
+
+    // MARK: - Load control (audit 2026-12-05, section F)
+
+    /// One request at a time per list, and not again within `listFreshness`.
+    let loadDeduper = InFlightDeduper()
+    static let listFreshness: TimeInterval = 10
+    /// What was last sent at login (locale, notification prefs, push token, purchases).
+    var syncFingerprints: SyncFingerprints { SyncFingerprints(defaults: defaults) }
+    /// Re-sent after this long even if unchanged (in case the server lost it).
+    static let syncResendAge: TimeInterval = 7 * 24 * 3600
+    /// The login burst waits for the foreground when the process started in the
+    /// background (significant location change, silent push, background task).
+    var foregroundBurstPending = false
+    /// Test hook: whether the app is in the background right now.
+    var appIsInBackground: () -> Bool = {
+        Thread.isMainThread ? UIApplication.shared.applicationState == .background : false
+    }
+    /// ETag of the last GET /v1/crew and the crew it described.
+    var crewETag: (etag: String, crew: Crew?)?
+    /// SOS pushes arriving together are answered with one fetch.
+    var sosPushFetch: Task<Void, Never>?
+    /// Last location report a watched-back guardian sent (lower cadence).
+    var lastGuardianLocationReport: (at: Date, latitude: Double, longitude: Double)?
     /// Automatic trips, vehicle exits and places (AppCoordinator+AutoTrips.swift)
     lazy var autoTripEngine: AutoTripEngine = makeAutoTripEngine()
 
@@ -295,6 +318,10 @@ final class AppCoordinator: ObservableObject {
                 return false
             }
         }
+
+        // The access token is refreshed ahead of its expiry (not only after a 401)
+        let auth = authManager
+        apiClient.beforeRequest = { [weak auth] in auth?.refreshAheadIfDue() }
 
         // Queued requests belong to the user who made them
         apiClient.currentOwnerId = { [weak self] in
@@ -552,13 +579,8 @@ final class AppCoordinator: ObservableObject {
             UIApplication.shared.registerForRemoteNotifications()
         }
 
-        // Tell the server which language / time zone to use for my pushes,
-        // SMS and voice calls, and when my local "on duty" hours are
-        syncLocaleToServer()
-
-        // Automatic trips: the account's choice (server copy) and the engine
+        // Automatic trips: the engine runs on this phone in any case
         startAutoTripsIfEnabled()
-        Task { await refreshAutoTripSettings() }
 
         // Configure location batch uploader for offline → batch mode
         if let userId = currentUser?.id {
@@ -568,6 +590,58 @@ final class AppCoordinator: ObservableObject {
         // Check for widget-triggered SOS / check-in
         checkWidgetSOSIntent()
         processPendingWidgetActions()
+
+        // Started in the background (significant location change, silent push,
+        // background task): nobody looks at the screen, so the dozen requests that
+        // refresh it wait for the foreground. An SOS of mine is still checked.
+        if appIsInBackground(), !isDemo {
+            foregroundBurstPending = true
+            Diag.log(.app, "loginBurstDeferred")
+            if activeSOSEvent != nil { Task { await refreshOwnSOSStatus() } }
+        } else {
+            runForegroundBurst(userId: userId)
+        }
+
+        // Guardians who opted in to SOS Critical Alerts get the iOS permission
+        // prompt (shown once; later calls just read the current setting).
+        // Only after an explicit opt-in (consent card or settings) — a guardian who
+        // never saw the choice is not prompted at login.
+        if isGuardianSide, defaults.object(forKey: Self.sosCriticalAlertsKey) as? Bool == true {
+            pushService.requestCriticalAlertPermission()
+        }
+
+        syncWidgetState()
+
+        #if DEBUG
+        // Simulator verification hooks (launch arguments)
+        if let personId = defaults.string(forKey: "debugOpenSOSAlert") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.pendingAlertPersonId = personId
+                Task { await self?.fetchGuardianSOS(personId: personId) }
+            }
+        }
+        if defaults.bool(forKey: "debugTriggerSOS") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.triggerSOS(method: .longPress) }
+        }
+        #endif
+
+        // Apply any pending deep link that arrived before login
+        if let pending = pendingDeepLink {
+            pendingDeepLink = nil
+            applyDeepLink(pending)
+        }
+    }
+
+    /// What a sign-in (or a launch that restored the session) refreshes for the screen.
+    /// Runs at once in the foreground; after a background launch on the first foreground.
+    func runForegroundBurst(userId: String) {
+        foregroundBurstPending = false
+        // Tell the server which language / time zone to use for my pushes,
+        // SMS and voice calls, and when my local "on duty" hours are (when changed)
+        syncLocaleToServer()
+
+        // Automatic trips: the account's choice (server copy)
+        Task { await refreshAutoTripSettings() }
 
         // Fetch fresh data from server, then restart Live Activity with real data
         // Independent requests run side by side (they used to wait for each other —
@@ -601,47 +675,20 @@ final class AppCoordinator: ObservableObject {
 
         // Sync subscription status from StoreKit (catches overnight expirations/renewals),
         // and tell the server about subscriptions it hasn't seen (bought on another
-        // device, restored, renewed while offline). Purchases carry this account's token.
+        // device, restored, renewed while offline) — at most daily unless they changed.
+        // Purchases carry this account's token.
         if !isDemo {
             let storeKit = storeKitManager
+            let fingerprints = syncFingerprints
             Task { @MainActor in
                 storeKit.setAccount(userId)
                 await storeKit.refreshSubscriptionStatus()
-                await storeKit.syncEntitlementsWithServer()
+                await storeKit.syncEntitlementsWithServerIfDue(fingerprints: fingerprints, account: userId)
             }
         }
 
-        // Sync local notification preferences to server
+        // Sync local notification preferences to server (when changed)
         syncNotificationPrefs()
-
-        // Guardians who opted in to SOS Critical Alerts get the iOS permission
-        // prompt (shown once; later calls just read the current setting).
-        // Only after an explicit opt-in (consent card or settings) — a guardian who
-        // never saw the choice is not prompted at login.
-        if isGuardianSide, defaults.object(forKey: Self.sosCriticalAlertsKey) as? Bool == true {
-            pushService.requestCriticalAlertPermission()
-        }
-
-        syncWidgetState()
-
-        #if DEBUG
-        // Simulator verification hooks (launch arguments)
-        if let personId = defaults.string(forKey: "debugOpenSOSAlert") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                self?.pendingAlertPersonId = personId
-                Task { await self?.fetchGuardianSOS(personId: personId) }
-            }
-        }
-        if defaults.bool(forKey: "debugTriggerSOS") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.triggerSOS(method: .longPress) }
-        }
-        #endif
-
-        // Apply any pending deep link that arrived before login
-        if let pending = pendingDeepLink {
-            pendingDeepLink = nil
-            applyDeepLink(pending)
-        }
     }
 
     private func onLogout() {
@@ -735,6 +782,16 @@ final class AppCoordinator: ObservableObject {
         }
         CheckInReminder.cancel()   // signed out: no daily check-in reminder
         if !isDemo { Task { @MainActor in WorldClockSettings.shared.load() } }
+        // The next account sends its own locale, prefs, token and purchases
+        syncFingerprints.clearAll()
+        foregroundBurstPending = false
+        crewETag = nil
+        sosPushFetch?.cancel()
+        sosPushFetch = nil
+        lastGuardianLocationReport = nil
+        defaults.removeObject(forKey: Self.watchedBackKey)
+        let deduper = loadDeduper
+        Task { @MainActor in deduper.reset() }
     }
 
     // MARK: - Scene Lifecycle (driven by ShouDengApp scenePhase)
@@ -745,8 +802,15 @@ final class AppCoordinator: ObservableObject {
         // Back from the Alipay app without its "back to the app" link: check once
         if alipayWaiting { Task { await finishAlipaySignIn(quiet: true) } }
         guard case .loggedIn = authState else { return }
+        // The access token is close to expiry: renew it now, not after a 401
+        authManager.refreshAheadIfDue()
+        // Launched in the background earlier: the screen's data now
+        if foregroundBurstPending, !isDemo, let userId = authManager.currentUserId {
+            runForegroundBurst(userId: userId)
+        }
         // Signed in only: a heartbeat without a session got a 401, which signed the
-        // person out again in the middle of logging in
+        // person out again in the middle of logging in. (It is marked in flight, so
+        // the flush below doesn't send it a second time.)
         heartbeatService.appDidBecomeActive()
         // Permissions changed in iOS Settings while away (logged only when changed)
         if !isDemo { PushService.logNotificationPermission() }
@@ -953,6 +1017,11 @@ final class AppCoordinator: ObservableObject {
                 createdAt: profile.createdAt
             )
             await MainActor.run {
+                // The server has another time zone (set on another phone): send ours again
+                if !self.isDemo, profile.timeZone != TimeZone.current.identifier {
+                    self.syncFingerprints.forget("locale")
+                    self.syncLocaleToServer()
+                }
                 self.currentUser = user
                 self.userRole = user.role
                 self.applyServerRiderFields(profile)
@@ -1044,15 +1113,20 @@ final class AppCoordinator: ObservableObject {
         let timeZone: String
     }
 
+    /// Sent when the language or time zone changed (or a week went by), not every launch.
     func syncLocaleToServer() {
-        guard case .loggedIn = authState else { return }
+        guard case .loggedIn(let account) = authState else { return }
         let body = LocaleUpdateRequest(
             locale: LanguageManager.shared.current.rawValue,
             timeZone: TimeZone.current.identifier
         )
+        let fingerprint = [body.locale, body.timeZone]
+        let fingerprints = syncFingerprints
+        guard !fingerprints.isCurrent("locale", account: account, payload: fingerprint, maxAge: Self.syncResendAge) else { return }
         Task {
             do {
                 let _: SuccessResponse = try await apiClient.put("/v1/user/me", body: body)
+                fingerprints.record("locale", account: account, payload: fingerprint)
             } catch {
                 #if DEBUG
                 print("[Coordinator] locale sync failed: \(error)")
@@ -1191,7 +1265,17 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - Fetch Data
 
-    func fetchProtectedPersons() async {
+    /// The people I look after. Calls at the same time share one request, and a list
+    /// loaded less than `listFreshness` ago is not loaded again — unless `force`
+    /// (pull to refresh, after a change, an SOS push).
+    func fetchProtectedPersons(force: Bool = false) async {
+        await loadDeduper.run("protectedPersons", freshness: Self.listFreshness,
+                              notBefore: force ? Date() : nil) { [weak self] in
+            await self?.loadProtectedPersons()
+        }
+    }
+
+    private func loadProtectedPersons() async {
         do {
             let lossy: LossyArray<ProtectedPersonStatusResponse> = try await apiClient.get("/v1/guardian/protected-persons")
             let persons = lossy.elements
@@ -1251,7 +1335,15 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    func fetchGuardians() async {
+    /// My guardians (shared request and freshness window as `fetchProtectedPersons`).
+    func fetchGuardians(force: Bool = false) async {
+        await loadDeduper.run("guardians", freshness: Self.listFreshness,
+                              notBefore: force ? Date() : nil) { [weak self] in
+            await self?.loadGuardians()
+        }
+    }
+
+    private func loadGuardians() async {
         do {
             let guardians: [Guardian] = try await apiClient.get("/v1/protected/guardians")
             await MainActor.run {
@@ -1909,7 +2001,9 @@ final class AppCoordinator: ObservableObject {
                 guard case .loggedIn = self.authState else { continue }
                 Diag.log(.sos, "retry", ["attempt": "\(attempt)"])
                 let bg = UIApplication.shared.beginBackgroundTask(withName: "sos.retry")
-                await self.apiClient.flushOfflineQueue()
+                // The SOS only: heartbeats and locations wait for a normal flush (their
+                // backoff), they don't ride along every few seconds
+                await self.apiClient.flushOfflineQueue(scope: .sosOnly)
                 if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
             }
         }
@@ -2083,6 +2177,28 @@ final class AppCoordinator: ObservableObject {
             Diag.log(.sos, "statusFailed", ["error": DiagnosticLog.describe(error)])
         }
     }
+
+    // MARK: - SOS push wake
+
+    /// An SOS push woke the app: one fetch for however many SOS pushes arrive together
+    /// (alert, acknowledged, resolved…), after a short random pause so a family's
+    /// phones don't all ask in the same instant. Not a stale list: fetched after the push.
+    @MainActor
+    func sosPushReceived() async {
+        if sosPushFetch == nil {
+            sosPushFetch = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(Double.random(in: Self.sosPushSpread)))
+                guard let self, !Task.isCancelled else { return }
+                // Pushes from here on get a fetch of their own (this one may be too early for them)
+                self.sosPushFetch = nil
+                if self.isGuardianSide { await self.fetchProtectedPersons(force: true) }
+                if self.isProtectedSide { await self.refreshOwnSOSStatus() }
+            }
+        }
+        await sosPushFetch?.value
+    }
+
+    static let sosPushSpread: ClosedRange<Double> = 0.3...1.5
 
     // MARK: - Guardian: active SOS of a protected person
 
@@ -2370,6 +2486,14 @@ final class AppCoordinator: ObservableObject {
             )
         }
 
+        // A guardian's place is only sent when someone sees it (watch back), and then rarely
+        let audience = telemetryAudience
+        guard Self.shouldSendLocation(audience: audience, last: lastGuardianLocationReport,
+                                      latitude: location.latitude, longitude: location.longitude) else { return }
+        if audience == .reduced {
+            lastGuardianLocationReport = (Date(), location.latitude, location.longitude)
+        }
+
         apiClient.postQueued("/v1/location/report", body: LocationReportRequest(
             userId: currentUser?.id ?? "",
             latitude: location.latitude,
@@ -2425,7 +2549,64 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Own telemetry: who sees it
+
+    static let watchedBackKey = "telemetry.watchedBack"
+
+    /// Whose eyes my heartbeats and location reports serve.
+    enum TelemetryAudience: Equatable {
+        /// Family looks after me (or I'm on a rider shift / in an SOS): every report.
+        case full
+        /// A guardian someone watches back (or not known yet): their dashboard shows my
+        /// place — sent at a lower cadence — and the server's 30-minute heartbeat check
+        /// covers me, so heartbeats go as before.
+        case reduced
+        /// A guardian nobody watches (known from GET /v1/watch-back): no one reads them,
+        /// and the heartbeat check doesn't cover me. Nothing is sent.
+        case none
+    }
+
+    var telemetryAudience: TelemetryAudience {
+        Self.telemetryAudience(protectedSide: isProtectedSide, workRole: hasWorkRole,
+                               inSOS: activeSOSEvent != nil,
+                               watchedBack: defaults.object(forKey: Self.watchedBackKey) as? Bool,
+                               demo: isDemo)
+    }
+
+    /// - Parameter watchedBack: nil = not known yet (treated as watched: never silence
+    ///   someone whose heartbeats a family member's alert depends on).
+    static func telemetryAudience(protectedSide: Bool, workRole: Bool, inSOS: Bool, watchedBack: Bool?,
+                                  demo: Bool = false) -> TelemetryAudience {
+        if demo || protectedSide || workRole || inSOS { return .full }
+        return watchedBack == false ? .none : .reduced
+    }
+
+    /// Reduced cadence for location: when moved 500 m or after 15 min (about what
+    /// significant-change monitoring gives).
+    static let reducedLocationInterval: TimeInterval = 15 * 60
+    static let reducedLocationDistance: CLLocationDistance = 500
+
+    static func shouldSendHeartbeat(audience: TelemetryAudience) -> Bool {
+        audience != .none
+    }
+
+    static func shouldSendLocation(audience: TelemetryAudience,
+                                   last: (at: Date, latitude: Double, longitude: Double)?,
+                                   latitude: Double, longitude: Double, now: Date = Date()) -> Bool {
+        switch audience {
+        case .full: return true
+        case .none: return false
+        case .reduced:
+            guard let last else { return true }
+            if now.timeIntervalSince(last.at) >= reducedLocationInterval { return true }
+            let moved = CLLocation(latitude: last.latitude, longitude: last.longitude)
+                .distance(from: CLLocation(latitude: latitude, longitude: longitude))
+            return moved >= reducedLocationDistance
+        }
+    }
+
     private func reportHeartbeatToServer(_ signal: HeartbeatSignal) {
+        guard Self.shouldSendHeartbeat(audience: telemetryAudience) else { return }
         apiClient.postQueued("/v1/heartbeat", body: HeartbeatRequest(
             userId: signal.userId,
             timestamp: signal.timestamp,
@@ -2467,17 +2648,27 @@ final class AppCoordinator: ObservableObject {
         let tokenString = token.map { String(format: "%02x", $0) }.joined()
         // Sign-out unregisters it (DELETE /v1/device/token)
         authManager.pushDeviceToken = tokenString
+        let environment: String = {
+            #if DEBUG
+            return "development"
+            #else
+            return "production"
+            #endif
+        }()
+        // iOS hands the token over on every launch: send it only when it (or the
+        // account) changed, or a week went by. Sign-out clears the record.
+        let account = authManager.currentUserId ?? ""
+        let fingerprint = [tokenString, environment]
+        let fingerprints = syncFingerprints
+        if !account.isEmpty,
+           fingerprints.isCurrent("deviceToken", account: account, payload: fingerprint, maxAge: Self.syncResendAge) {
+            return
+        }
         apiClient.postQueued("/v1/device/token", body: DeviceTokenRequest(
-            token: tokenString,
-            platform: "ios",
-            environment: {
-                #if DEBUG
-                return "development"
-                #else
-                return "production"
-                #endif
-            }()
-        ))
+            token: tokenString, platform: "ios", environment: environment
+        )) { delivered in
+            if delivered, !account.isEmpty { fingerprints.record("deviceToken", account: account, payload: fingerprint) }
+        }
     }
 
     // MARK: - Timeline
@@ -2825,6 +3016,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Sent when a preference changed (or a week went by), not every launch.
     func syncNotificationPrefs() {
         let prefs = NotificationPrefsRequest(
             sosAlerts: true,   // SOS can't be muted (the server ignores it anyway)
@@ -2833,12 +3025,21 @@ final class AppCoordinator: ObservableObject {
             checkinOverdue: defaults.object(forKey: "notif_checkin_overdue") as? Bool ?? true,
             familyFeed: defaults.object(forKey: "notif_family_feed") as? Bool ?? true
         )
+        let account = authManager.currentUserId ?? ""
+        let fingerprint = [prefs.sosCriticalAlerts, prefs.checkinReminder, prefs.checkinOverdue, prefs.familyFeed]
+            .map { $0 ? "1" : "0" }
+        let fingerprints = syncFingerprints
+        if !account.isEmpty,
+           fingerprints.isCurrent("notifPrefs", account: account, payload: fingerprint, maxAge: Self.syncResendAge) {
+            return
+        }
         Task {
             do {
                 let _: SuccessResponse = try await apiClient.put(
                     "/v1/user/notification-preferences",
                     body: prefs
                 )
+                if !account.isEmpty { fingerprints.record("notifPrefs", account: account, payload: fingerprint) }
             } catch {
                 #if DEBUG
                 print("[Coordinator] Failed to sync notification prefs: \(error)")
@@ -2889,9 +3090,9 @@ final class AppCoordinator: ObservableObject {
         }
         await fetchUserProfile()
         if iAmGuardian {
-            await fetchProtectedPersons()
+            await fetchProtectedPersons(force: true)
         } else {
-            await fetchGuardians()
+            await fetchGuardians(force: true)
         }
         return response
     }

@@ -24,7 +24,14 @@ enum AppVersion {
 enum CheckInReminder {
     static let enabledKey = "checkin_daily_reminder_enabled"
     static let minutesKey = "checkin_daily_reminder_minutes"
-    static let defaultMinutes = 9 * 60
+    /// The default time is "about 9:00": a minute between 8:45 and 9:15 drawn once per
+    /// install, so every phone's reminder (and the check-ins it brings) doesn't hit the
+    /// server in the same minute. A time the person picked is theirs (`minutesKey`).
+    static let defaultMinuteRange = (8 * 60 + 45)...(9 * 60 + 15)
+    static var defaultMinutes: Int { defaultMinutes(defaults: .standard) }
+    static func defaultMinutes(defaults: UserDefaults) -> Int {
+        InstallSpread.value("checkinReminderDefault", in: defaultMinuteRange, defaults: defaults)
+    }
     private static let idPrefix = "checkin_reminder_"
 
     static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }

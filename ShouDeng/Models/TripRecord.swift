@@ -64,6 +64,49 @@ struct TripDetailResponse: Codable {
     let trip: TripSummary
     let points: [TripPoint]
     let segments: [TripRecord.TripSegment]
+    /// Newer servers, with `?since=`: the time of the trip's newest point (the points
+    /// are then only those after `since`). Older servers ignore `since`.
+    var latestPointAt: String? = nil
+}
+
+/// Live trip polling: only the points after the newest one held are asked for
+/// (`GET /v1/trip/:id?since=`), and the answer is merged in. A server that ignores
+/// `since` sends every point again; the merge dedupes them by time either way.
+enum TripPointMerge {
+    /// Points of both, one per timestamp (the incoming copy wins), oldest first.
+    static func merge(_ existing: [TripPoint], _ incoming: [TripPoint]) -> [TripPoint] {
+        var byTime: [Date: TripPoint] = [:]
+        for p in existing { byTime[p.timestamp] = p }
+        for p in incoming { byTime[p.timestamp] = p }
+        return byTime.values.sorted { $0.timestamp < $1.timestamp }
+    }
+
+    /// Where the next poll starts: the newest point held, or the server's
+    /// `latestPointAt` if that is newer.
+    static func cursor(points: [TripPoint], latestPointAt: String?) -> Date? {
+        let held = points.map(\.timestamp).max()
+        let server = latestPointAt.flatMap(ISODates.parse)
+        switch (held, server) {
+        case let (h?, s?): return max(h, s)
+        case let (h?, nil): return h
+        case let (nil, s?): return s
+        default: return nil
+        }
+    }
+
+    private static let formatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    /// `/v1/trip/<id>` or `/v1/trip/<id>?since=<ISO 8601, UTC, milliseconds>`.
+    static func path(tripId: String, since: Date?) -> String {
+        guard let since else { return "/v1/trip/\(tripId)" }
+        let stamp = formatter.string(from: since)
+        let encoded = stamp.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._:"))) ?? stamp
+        return "/v1/trip/\(tripId)?since=\(encoded)"
+    }
 }
 
 struct TripStartResponse: Codable {

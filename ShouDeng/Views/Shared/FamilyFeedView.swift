@@ -72,7 +72,8 @@ struct FamilyFeedView: View {
                 // Runs while the feed is on screen (cancelled when it goes away)
                 await loadPosts()
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: Self.refreshInterval)
+                    // ~30 s, jittered: phones that opened the feed together drift apart
+                    try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(Self.refreshInterval)))
                     guard !Task.isCancelled else { break }
                     if scenePhase == .active { await loadPosts() }
                 }
@@ -89,7 +90,7 @@ struct FamilyFeedView: View {
         moderation.visiblePosts(coordinator.familyPosts, owner: coordinator.currentUser?.id)
     }
 
-    private static let refreshInterval: UInt64 = 30_000_000_000
+    private static let refreshInterval: Double = 30
 
     /// Messages, a load error, or the empty state.
     @ViewBuilder

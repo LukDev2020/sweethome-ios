@@ -190,8 +190,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             let coordinator = appCoordinator
             let task = application.beginBackgroundTask(withName: "sos.card")
             Task { @MainActor in
-                if coordinator.isGuardianSide { await coordinator.fetchProtectedPersons() }
-                if coordinator.isProtectedSide { await coordinator.refreshOwnSOSStatus() }
+                // One fetch for pushes arriving together (AppCoordinator.sosPushReceived)
+                await coordinator.sosPushReceived()
                 if task != .invalid { application.endBackgroundTask(task) }
             }
         }

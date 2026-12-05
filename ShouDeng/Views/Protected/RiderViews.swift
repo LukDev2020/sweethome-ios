@@ -22,6 +22,9 @@ enum RC {
 // MARK: - Home
 
 struct RiderHomeView: View {
+    /// Crew alerts (a mate's SOS) are polled often; the crew itself slowly, with its ETag
+    static let alertsPollSeconds: Double = 20
+    static let crewPollSeconds: Double = 60
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @State private var showShiftStart = false
@@ -45,15 +48,23 @@ struct RiderHomeView: View {
         }
         .background(Color(.systemBackground))
         .task {
-            // Crew and crew alerts stay current while the home is open and the app is
-            // in front (background location keeps the app alive; pushes cover that time)
+            // Crew alerts stay current while the home is open and the app is in front
+            // (background location keeps the app alive; pushes cover that time)
             while !Task.isCancelled {
                 if UIApplication.shared.applicationState == .active {
-                    async let crew: Void = coordinator.refreshCrew()
-                    async let alerts: Void = coordinator.refreshCrewAlerts()
-                    _ = await (crew, alerts)
+                    await coordinator.refreshCrewAlerts()
                 }
-                try? await Task.sleep(for: .seconds(20))
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(Self.alertsPollSeconds)))
+            }
+        }
+        .task {
+            // The crew (members, places, cautions) changes slowly: every ~60 s with its
+            // ETag (an unchanged crew costs the server almost nothing), in front only
+            while !Task.isCancelled {
+                if UIApplication.shared.applicationState == .active {
+                    await coordinator.refreshCrew()
+                }
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(Self.crewPollSeconds)))
             }
         }
         .sheet(isPresented: $showShiftStart) { ShiftStartSheet().environmentObject(coordinator) }
@@ -946,7 +957,7 @@ struct CrewAlertView: View {
                     await coordinator.refreshCrewAlerts()
                     if route == nil, let target = alert?.coordinate { await loadRoute(to: target) }
                 }
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(10)))
             }
         }
     }

@@ -25,6 +25,8 @@ struct GuardianAlertResponseView: View {
     /// Follows the person while the SOS moves (re-centred when a new position arrives)
     @State private var sosCamera: MapCameraPosition = .automatic
     nonisolated(unsafe) private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// How often the SOS (acknowledgements, position) is fetched while this is open
+    static let sosPollSeconds: Double = 5
 
     private var person: ProtectedPerson? {
         coordinator.protectedPersons.first { $0.id == personId }
@@ -152,13 +154,20 @@ struct GuardianAlertResponseView: View {
         .background(Color(.systemBackground))
         .navigationTitle(langManager.localized("guardian.alert.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await coordinator.fetchGuardianSOS(personId: personId) }
-        .onReceive(timer) { now in
-            tick = now
-            if Int(now.timeIntervalSince1970) % 5 == 0 {
-                Task { await coordinator.fetchGuardianSOS(personId: personId) }
+        .task {
+            await coordinator.fetchGuardianSOS(personId: personId)
+            // Then every ~5 s from a random start — not on the wall clock's 5-second
+            // marks, where every guardian's phone used to ask at the same instant.
+            // Only while the app is in front.
+            try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(Double.random(in: 0...Self.sosPollSeconds)))
+            while !Task.isCancelled {
+                if UIApplication.shared.applicationState == .active {
+                    await coordinator.fetchGuardianSOS(personId: personId)
+                }
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(Self.sosPollSeconds, spread: 0.1)))
             }
         }
+        .onReceive(timer) { now in tick = now }
         // No "prepare insurance claim materials?" prompt after "She's safe" (on hold,
         // not forgotten). ClaimMaterialsView exports the signed-in user's records, and
         // the deployed backend ignores any other person's id, so from here it produced

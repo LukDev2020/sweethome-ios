@@ -10,6 +10,7 @@ final class StubURLProtocol: URLProtocol {
         let body: Data?
         let timeout: TimeInterval
         let authorization: String?
+        var headers: [String: String] = [:]
     }
 
     nonisolated(unsafe) static var handler: ((URLRequest) throws -> (Int, Data))?
@@ -17,6 +18,8 @@ final class StubURLProtocol: URLProtocol {
     /// Seconds before the answer (or failure) arrives; nil/0 = at once. A cancelled
     /// request never gets its late answer.
     nonisolated(unsafe) static var delay: ((URLRequest) -> TimeInterval)?
+    /// Extra response headers (Retry-After, ETag…).
+    nonisolated(unsafe) static var responseHeaders: ((URLRequest) -> [String: String])?
     private static let lock = NSLock()
     private let stateLock = NSLock()
     private var stopped = false
@@ -25,6 +28,7 @@ final class StubURLProtocol: URLProtocol {
         lock.withLock {
             handler = nil
             delay = nil
+            responseHeaders = nil
             requests = []
         }
     }
@@ -62,7 +66,8 @@ final class StubURLProtocol: URLProtocol {
                 path: path,
                 body: body,
                 timeout: request.timeoutInterval,
-                authorization: request.value(forHTTPHeaderField: "Authorization")
+                authorization: request.value(forHTTPHeaderField: "Authorization"),
+                headers: request.allHTTPHeaderFields ?? [:]
             ))
         }
         let wait = Self.lock.withLock { Self.delay }?(request) ?? 0
@@ -82,8 +87,12 @@ final class StubURLProtocol: URLProtocol {
             var req = request
             req.httpBody = body
             let (status, data) = try handler(req)
+            var headers = ["Content-Type": "application/json"]
+            if let extra = Self.lock.withLock({ Self.responseHeaders })?(req) {
+                headers.merge(extra) { _, new in new }
+            }
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Content-Type": "application/json"])!
+                                           headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

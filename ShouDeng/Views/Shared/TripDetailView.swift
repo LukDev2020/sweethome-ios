@@ -13,6 +13,7 @@ struct TripDetailView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var trip: TripSummary?
     @State private var points: [TripPoint] = []
@@ -33,14 +34,20 @@ struct TripDetailView: View {
     /// The title bar (and the Duo outer screen's side bar): the map runs under them,
     /// the route is fitted clear of them
     @State private var chromeInsets = EdgeInsets()
+    /// Where the next live poll starts (`?since=`); nil = load everything
+    @State private var cursor: Date?
+    @State private var pollsSinceFullLoad = 0
     /// The person's own trip (they can mark the exit, delete the trip)
     private var isMine: Bool {
         guard let trip else { return false }
         return trip.userId == (coordinator.authManager.currentUserId ?? coordinator.currentUser?.id)
     }
 
-    /// A trip still being recorded is reloaded this often (guardians watch it grow)
-    static let livePollSeconds: UInt64 = 15
+    /// A trip still being recorded is polled about this often (guardians watch it grow),
+    /// only for the points after the newest one held, and only while the app is in front
+    static let livePollSeconds: Double = 15
+    /// Every so many polls everything is loaded again (a point uploaded late, out of order)
+    static let fullLoadEvery = 20
     private var isLive: Bool { trip?.status == "recording" }
 
     private let ink = Color.appInk
@@ -73,13 +80,21 @@ struct TripDetailView: View {
             .alert(lang.localized("rider.crew.failed"), isPresented: $deleteFailed) {
                 Button(lang.localized("common.ok"), role: .cancel) {}
             }
-            .task {
-                await loadTrip()
-                // Live: keep reloading while it is being recorded and this screen is open
-                while !Task.isCancelled, isLive {
-                    try? await Task.sleep(nanoseconds: Self.livePollSeconds * 1_000_000_000)
-                    guard !Task.isCancelled else { break }
-                    await loadTrip()
+            // Restarted when the app goes to the background (it stops) or comes back
+            .task(id: scenePhase == .active) {
+                if trip == nil {
+                    await loadTrip(full: true)
+                } else if scenePhase == .active, isLive {
+                    // Back in front: everything once (whatever came in meanwhile)
+                    await loadTrip(full: true)
+                }
+                // Live: keep polling while it is being recorded, this screen is open and
+                // the app is in front
+                while !Task.isCancelled, isLive, scenePhase == .active {
+                    try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(Self.livePollSeconds)))
+                    guard !Task.isCancelled, scenePhase == .active else { break }
+                    pollsSinceFullLoad += 1
+                    await loadTrip(full: pollsSinceFullLoad >= Self.fullLoadEvery)
                 }
             }
     }
@@ -276,7 +291,7 @@ struct TripDetailView: View {
                     VehicleExitCardContent(exit: exit, onParked: isMine ? { parked in
                         Task {
                             await coordinator.setExitParked(exit, parked: parked)
-                            await loadTrip()
+                            await loadTrip(full: true)
                         }
                     } : nil, isLatest: false)
                 } else if let last = coordinates.last {
@@ -400,12 +415,18 @@ struct TripDetailView: View {
         if !embedded { dismiss() }
     }
 
-    private func loadTrip() async {
+    /// `full`: every point; otherwise only those after `cursor`, merged in.
+    private func loadTrip(full: Bool = false) async {
+        let since = full ? nil : cursor
         do {
-            let response: TripDetailResponse = try await coordinator.apiClient.get("/v1/trip/\(tripId)")
+            let response: TripDetailResponse = try await coordinator.apiClient.get(
+                TripPointMerge.path(tripId: tripId, since: since))
             await MainActor.run {
                 trip = response.trip
-                points = response.points
+                points = since == nil ? TripPointMerge.merge([], response.points)
+                                      : TripPointMerge.merge(points, response.points)
+                cursor = TripPointMerge.cursor(points: points, latestPointAt: response.latestPointAt)
+                if since == nil { pollsSinceFullLoad = 0 }
                 segments = response.segments
                 isLoading = false
 

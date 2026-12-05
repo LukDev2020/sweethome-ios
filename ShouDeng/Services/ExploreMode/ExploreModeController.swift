@@ -521,17 +521,17 @@ final class ExploreModeController: ObservableObject {
     private func refreshCurrentPhone() async {
         guard let coordinator else { return }
         if role == .sarah {
-            await coordinator.fetchProtectedPersons()
+            await coordinator.fetchProtectedPersons(force: true)
             await coordinator.fetchGuardianSOS(personId: DemoDataset.momId)
             for member in addedMembers where member.role == .protected_ {
                 await coordinator.fetchGuardianSOS(personId: member.id)
             }
         } else {
-            await coordinator.fetchGuardians()
+            await coordinator.fetchGuardians(force: true)
             await coordinator.refreshOwnSOSStatus()
         }
         await coordinator.fetchTimeline()
-        await coordinator.fetchWatchBack()
+        await coordinator.fetchWatchBack(force: true)
     }
 
     /// Battery of the phone the demo is showing (Mom 82 %, Kai…)
