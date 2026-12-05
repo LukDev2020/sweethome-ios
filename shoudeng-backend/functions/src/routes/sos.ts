@@ -7,6 +7,8 @@ import { parseRoute, activeGuardianIds } from "../services/sosTracking";
 import {
   acknowledgeSOS,
   activeSOSDoc,
+  activeGuardianLinks,
+  linkSeesLocation,
   RESOLUTIONS,
   Resolution,
   sosStatus,
@@ -254,7 +256,10 @@ router.post("/route", authMiddleware, async (req: Request, res: Response) => {
     }
     await doc.ref.update({ route });
     const name = (await db.collection("users").doc(uid).get()).data()?.displayName ?? "";
-    const guardians = await activeGuardianIds(uid);
+    // The destination is location: only guardians allowed to see it are told
+    // (the others still have the SOS alert, and see no route on their SOS screen)
+    const links = await activeGuardianLinks(uid, "guardians");
+    const guardians = [...links.keys()].filter((g) => linkSeesLocation(links.get(g)));
     await Promise.all(guardians.map((g) =>
       sendSOSRouteNotification(g, name, route.name, route.mode, doc.id, uid).catch((e) => console.warn("[SOS] route notice failed:", e))));
     res.json({ success: true, sosEventId: doc.id, route });

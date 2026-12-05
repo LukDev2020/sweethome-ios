@@ -4,6 +4,7 @@ import {
   sendSOSAlert,
   sendSOSAcknowledgedToGuardian,
   sendSOSAcknowledgedToProtected,
+  SOSAlertDetails,
 } from "./fcm";
 import { sendSOSSms, sendEmergencyContactSms, hasAppInstalled } from "./sms";
 import { initiateVoiceCall, publicLinkBaseUrl } from "./twilio";
@@ -26,7 +27,7 @@ const db = admin.firestore();
  *   hop1   +0s    push the on-duty guardian(s) (SMS if push fails)
  *   hop2   +30s   push every guardian (SMS if no app / push fails)
  *   voice1 +90s   phone call to every guardian ("press 1 = I'm handling it")
- *   share  +120s  SMS every guardian a 48 h emergency link (location, battery)
+ *   share  +120s  SMS every guardian; those allowed to see location get their own 48 h link
  *   voice2 +210s  call again
  *   voice3 +330s  call again (last round) → "exhausted"
  *
@@ -186,12 +187,42 @@ interface StepOutcome { stop: boolean; state?: string }
  * real guardian left it goes to the emergency contacts, as with no guardian at all).
  */
 async function activeGuardianIds(personId: string): Promise<string[]> {
+  return [...(await activeGuardianLinks(personId)).keys()];
+}
+
+/**
+ * The same guardians, each with their link (for what they may see: location and
+ * battery follow the link's permissions, read at send time — never from a snapshot).
+ */
+export async function activeGuardianLinks(
+  personId: string, label = "SOS escalation"
+): Promise<Map<string, admin.firestore.DocumentData>> {
   const links = await db
     .collection("guardian_links")
     .where("protectedPersonId", "==", personId)
     .where("status", "==", "active")
     .get();
-  return sameWorldRecipients(personId, links.docs.map((d) => d.data().guardianId as string), "SOS escalation");
+  const ok = new Set(sameWorldRecipients(personId, links.docs.map((d) => d.data().guardianId as string), label));
+  const out = new Map<string, admin.firestore.DocumentData>();
+  for (const d of links.docs) {
+    const gid = d.data().guardianId as string;
+    if (ok.has(gid) && !out.has(gid)) out.set(gid, d.data());
+  }
+  return out;
+}
+
+/**
+ * Whether this guardian link may see the person's location (opt-out: only an explicit
+ * `canSeeLocation: false` hides it). Applies during an SOS too: a guardian the person
+ * hid her location from still gets the SOS, but never where she is.
+ */
+export function linkSeesLocation(link: admin.firestore.DocumentData | undefined | null): boolean {
+  return link?.permissions?.canSeeLocation !== false;
+}
+
+/** Whether this guardian link may see the person's battery (opt-out, like location). */
+export function linkSeesBattery(link: admin.firestore.DocumentData | undefined | null): boolean {
+  return link?.permissions?.canSeeBattery !== false;
 }
 
 /** Guardians on duty right now in the protected person's local time. */
@@ -286,12 +317,18 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
   const personName: string = user.displayName || "Protected Person";
   const sent = sos.escalationSent ?? {};
   const texted = sos.escalationSms ?? {};
-  const guardianIds = await activeGuardianIds(personId);
-  const alertDetails = {
-    protectedPersonId: personId,
-    batteryLevel: sos.batteryLevel ?? null,
-    latitude: sos.latitude ?? null,
-    longitude: sos.longitude ?? null,
+  const links = await activeGuardianLinks(personId);
+  const guardianIds = [...links.keys()];
+  // Each guardian's alert carries only what their link lets them see
+  const alertDetails = (gid: string): SOSAlertDetails => {
+    const link = links.get(gid);
+    const locate = linkSeesLocation(link);
+    return {
+      protectedPersonId: personId,
+      batteryLevel: linkSeesBattery(link) ? sos.batteryLevel ?? null : null,
+      latitude: locate ? sos.latitude ?? null : null,
+      longitude: locate ? sos.longitude ?? null : null,
+    };
   };
 
   if (guardianIds.length === 0) {
@@ -306,7 +343,7 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
       for (const gid of targets) {
         const key = `hop1:${gid}`;
         if (sent[key]) continue;
-        const push = await sendSOSAlert(gid, personName, sosId, alertDetails);
+        const push = await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
         let channel = "push";
         if (push.allFailed) {
           const ok = await fairUseSms(sosId, personId, gid, now,
@@ -322,7 +359,7 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
       for (const gid of guardianIds) {
         const key = `hop2:${gid}`;
         if (sent[key]) continue;
-        const push = await sendSOSAlert(gid, personName, sosId, alertDetails);
+        const push = await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
         let channel = "push";
         const hasApp = await hasAppInstalled(gid);
         if (!hasApp || push.allFailed) {
@@ -350,7 +387,7 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
         if (!reservation) {
           // Monthly call minutes used up: remind by push instead of calling
           await markFairUseLimited(sosId);
-          await sendSOSAlert(gid, personName, sosId, alertDetails);
+          await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
           await logEntry(sosId, { hop: 3, round, targetId: gid, channel: "push_fair_use_limit" }, key);
           continue;
         }
@@ -362,7 +399,7 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
         if (!callSid) {
           await releaseVoiceMinute(reservation);
           // Twilio not configured or the call failed: remind by push instead
-          await sendSOSAlert(gid, personName, sosId, alertDetails);
+          await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
         }
         await logEntry(sosId, {
           hop: 3,
@@ -376,13 +413,22 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
     }
     case "share": {
       if (sent["share:link"]) return { stop: false };
-      const url = await createEmergencyShareUrl(personId);
       for (const gid of guardianIds) {
         const key = `share:${gid}`;
         if (sent[key]) continue;
-        const ok = await fairUseSms(sosId, personId, gid, now, () => sendSOSSms(gid, personName, sosId, url));
+        // One link per recipient, and only for a guardian allowed to see the location;
+        // the others are texted about the SOS without a link
+        const withLink = linkSeesLocation(links.get(gid));
+        const ok = await fairUseSms(sosId, personId, gid, now, async () => {
+          const share = withLink ? await createEmergencyShare(personId, gid) : null;
+          const delivered = await sendSOSSms(gid, personName, sosId, share?.url);
+          // An undelivered link (SMS off or failed) must not stay usable
+          if (!delivered && share) await deleteShare(share.token);
+          return delivered;
+        });
         await logEntry(sosId, {
-          hop: 4, targetId: gid, channel: ok === null ? "sms_fair_use_limit" : ok ? "sms_link" : "sms_failed",
+          hop: 4, targetId: gid,
+          channel: ok === null ? "sms_fair_use_limit" : !ok ? "sms_failed" : withLink ? "sms_link" : "sms_no_link",
         }, key);
       }
       await db.collection("sos_events").doc(sosId).update({
@@ -394,14 +440,30 @@ async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Da
   }
 }
 
-/** Public 48 h emergency link. The token itself is never logged. */
-async function createEmergencyShareUrl(personId: string): Promise<string> {
+/**
+ * Public 48 h emergency link. The token itself is never logged. A link sent to a
+ * guardian names them (`recipientGuardianId`): it stops working when they lose
+ * location access, and is deleted with their link.
+ */
+async function createEmergencyShare(
+  personId: string, recipientGuardianId?: string
+): Promise<{ token: string; url: string }> {
   const token = await createShareToken({
     protectedPersonId: personId,
     createdBy: "system_escalation",
     expiresInHours: 48,
+    ...(recipientGuardianId && { recipientGuardianId }),
   });
-  return `${publicLinkBaseUrl()}/v1/evidence/share/${token}`;
+  return { token, url: `${publicLinkBaseUrl()}/v1/evidence/share/${token}` };
+}
+
+async function createEmergencyShareUrl(personId: string): Promise<string> {
+  return (await createEmergencyShare(personId)).url;
+}
+
+async function deleteShare(token: string): Promise<void> {
+  await db.collection("evidence_shares").doc(token).delete()
+    .catch((err) => console.warn("[Escalation] undelivered share link cleanup failed:", err));
 }
 
 /**
@@ -614,6 +676,25 @@ export async function sosStatus(
     crewResponses: d.crewResponses ? await crewResponsesFor(d) : [],
     ...withVehicleExit(d.lastVehicleExit),
   };
+}
+
+/**
+ * What a guardian may see of an SOS. Every guardian-facing SOS payload goes through
+ * this: without location access there are no coordinates, trail, destination or
+ * vehicle exit; without battery access no battery. The SOS itself (who, when,
+ * escalation, who is handling it) is always shown. Returns a filtered copy.
+ */
+export function sosFor(link: admin.firestore.DocumentData | undefined | null, sos: SOSStatus): SOSStatus {
+  const out: SOSStatus = { ...sos };
+  if (!linkSeesLocation(link)) {
+    out.latitude = null;
+    out.longitude = null;
+    out.trail = [];
+    out.route = null;
+    delete out.lastVehicleExit;
+  }
+  if (!linkSeesBattery(link)) out.batteryLevel = null;
+  return out;
 }
 
 /** `lastVehicleExit` only when the SOS has one (older clients never saw the key) */

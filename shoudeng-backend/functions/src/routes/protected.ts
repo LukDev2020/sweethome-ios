@@ -3,12 +3,40 @@ import { endWatchBackWith } from "../services/watchBack";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { guardiansOf } from "../services/guardianList";
+import { revokeGuardianShares } from "../services/evidence";
 export { isoToCalendarWeekday } from "../services/guardianList";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+
+/**
+ * After a successful permission update: a guardian who may no longer see the person's
+ * location loses every share link they made or were sent (GET /v1/evidence/share also
+ * re-checks on each open; this removes them). Runs once the update handler has written
+ * the link and before its response goes out, reading the link as stored — so it holds
+ * whatever the handler decided the permissions are.
+ */
+router.put("/guardians/:guardianId/permissions", (req: Request, res: Response, next) => {
+  const send = res.json.bind(res);
+  res.json = ((body?: unknown) => {
+    if (res.statusCode >= 300) return send(body);
+    revokeSharesIfLocationHidden(req.params.guardianId, req.uid!)
+      .catch((err) => console.error("[Protected] share link cleanup failed:", err))
+      .finally(() => send(body));
+    return res;
+  }) as Response["json"];
+  next();
+});
+
+async function revokeSharesIfLocationHidden(guardianId: string, personId: string): Promise<void> {
+  const link = (await db.collection("guardian_links").doc(`${guardianId}_${personId}`).get()).data();
+  if (link?.protectedPersonId !== personId) return;
+  if (link.status !== "active" || link.permissions?.canSeeLocation === false) {
+    await revokeGuardianShares(guardianId, personId);
+  }
+}
 
 /**
  * GET /v1/protected/guardians
@@ -109,6 +137,8 @@ router.delete(
         revokedAt: admin.firestore.Timestamp.now(),
         revokedBy: uid,
       });
+      // So do the share links they made or were sent
+      await revokeGuardianShares(guardianId, uid);
       // Watching that guardian back ends with it
       await endWatchBackWith(guardianId, uid);
 

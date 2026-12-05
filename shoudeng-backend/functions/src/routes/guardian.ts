@@ -3,7 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { getLatestHeartbeat } from "../services/bigquery";
 import { toIso } from "../services/time";
-import { activeSOSDoc, sosStatus, SOSStatus } from "../services/escalation";
+import { activeSOSDoc, sosStatus, sosFor, SOSStatus } from "../services/escalation";
 import { reverseGeocode } from "../services/geocoding";
 import { guardiansOf } from "../services/guardianList";
 
@@ -96,9 +96,8 @@ async function loadPersonStatus(
     : toIso(checkinSnapshot.docs[0].data().timestamp);
 
   const sosDoc = await activeSOSDoc(personId);
-  const activeSOS = sosDoc ? await sosStatus(sosDoc) : null;
-  // Where they got out of a vehicle is location too
-  if (activeSOS && link.permissions?.canSeeLocation === false) delete activeSOS.lastVehicleExit;
+  // Location and battery during the SOS follow this guardian's permissions (same as /sos/active)
+  const activeSOS = sosDoc ? sosFor(link, await sosStatus(sosDoc)) : null;
 
   const row = await buildPersonStatus({
     personId,
@@ -167,16 +166,8 @@ router.get("/sos/active", async (req: Request, res: Response) => {
       res.json({ active: false, sos: null });
       return;
     }
-    const sos = await sosStatus(doc);
-    // Location is shared during an SOS only if the person allows this guardian to see it
-    if (link.data()?.permissions?.canSeeLocation === false) {
-      sos.latitude = null;
-      sos.longitude = null;
-      sos.trail = [];
-      sos.route = null;
-      delete sos.lastVehicleExit;
-    }
-    res.json({ active: true, sos });
+    // Location and battery are shared during an SOS only if the person allows this guardian
+    res.json({ active: true, sos: sosFor(link.data(), await sosStatus(doc)) });
   } catch (error) {
     console.error("[Guardian] active SOS error:", error);
     res.status(500).json({ error: "Failed to load SOS" });
