@@ -39,6 +39,14 @@ export const RATE_LIMITS = {
   // the preview shows the inviter's name, so guessing must stay expensive.
   invite: { name: "invite", windowMs: 10 * 60 * 1000, maxRequests: 30 },
 
+  // The same per caller IP, so many accounts can't guess together. Generous:
+  // families and carrier NAT share addresses (the China relay is unwrapped by
+  // config/relay.ts, so its users don't share one).
+  inviteIp: { name: "inviteIp", windowMs: 10 * 60 * 1000, maxRequests: 120 },
+
+  // Creating invites: 20 an hour per user (each one is a live code for 24 h)
+  inviteCreate: { name: "inviteCreate", windowMs: 60 * 60 * 1000, maxRequests: 20 },
+
   // Joining a crew by code: a guessed code shows riders' live positions
   crewJoin: { name: "crewJoin", windowMs: 10 * 60 * 1000, maxRequests: 10 },
 

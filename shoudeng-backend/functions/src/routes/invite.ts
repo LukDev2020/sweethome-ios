@@ -32,7 +32,8 @@ export type InviteErrorCode =
   | "INVITE_USED"
   | "SELF_ACCEPT"
   | "PLAN_LIMIT"
-  | "USER_NOT_FOUND";
+  | "USER_NOT_FOUND"
+  | "ALREADY_LINKED";
 
 const INVITE_ERRORS: Record<InviteErrorCode, { status: number; error: string }> = {
   NOT_FOUND: { status: 404, error: "Invalid or expired invite code" },
@@ -41,6 +42,8 @@ const INVITE_ERRORS: Record<InviteErrorCode, { status: number; error: string }> 
   SELF_ACCEPT: { status: 400, error: "Cannot accept your own invite" },
   PLAN_LIMIT: { status: 403, error: "This family's plan is full. Upgrade to add more people." },
   USER_NOT_FOUND: { status: 404, error: "User not found" },
+  // 409 like INVITE_USED: apps that don't know the code say the invite can't be used
+  ALREADY_LINKED: { status: 409, error: "You are already linked" },
 };
 
 class InviteError extends Error {
@@ -54,24 +57,49 @@ function sendInviteError(res: Response, err: InviteError) {
   res.status(status).json({ error, code: err.code, ...err.extra });
 }
 
-function normalizeCode(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const code = raw.trim().toUpperCase();
-  return /^[A-Z0-9]{4,12}$/.test(code) ? code : null;
+/**
+ * Invite codes: Crockford base32 (no I, L, O, U), so nothing reads two ways; a
+ * typed O / I / L is read as 0 / 1 / 1. Codes made before this were 6 hex digits
+ * (0-9, A-F: no O, I or L), which still normalize to themselves until they expire.
+ */
+export const INVITE_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/**
+ * Six characters (30 bits). The shipped apps (1.0, 1.1) show the code as six
+ * fixed 40-pt tiles and say "6-character code": a longer one doesn't fit their card.
+ */
+export const INVITE_CODE_LENGTH = 6;
+/** 10 characters (50 bits), for apps that ask with `{ longCode: true }` */
+export const LONG_INVITE_CODE_LENGTH = 10;
+/** Live (pending, unexpired) invites per person; making another retires the oldest */
+export const MAX_LIVE_INVITES = 5;
+
+export function newInviteCode(length = INVITE_CODE_LENGTH): string {
+  let code = "";
+  for (let i = 0; i < length; i++) code += INVITE_CODE_ALPHABET[crypto.randomInt(INVITE_CODE_ALPHABET.length)];
+  return code;
 }
 
+export function normalizeCode(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const code = raw.trim().toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
+  return /^[A-Z0-9]{6,12}$/.test(code) ? code : null;
+}
+
+const millis = (d: FirebaseFirestore.DocumentSnapshot) => d.get("createdAt")?.toMillis?.() ?? 0;
+
 /**
- * Codes are short and random, so an old (accepted / expired) invite can share a
- * code with a live one. Prefer the pending invite, then the newest.
+ * An old (accepted / expired) invite can share a code with a live one: prefer the
+ * pending invite. New codes are unique among pending invites; if two pending ones
+ * still share a code (made before that rule), the OLDER wins, so nobody can take
+ * over a code that was already handed out by making a newer invite with it.
  */
 async function findInviteByCode(code: string): Promise<FirebaseFirestore.QueryDocumentSnapshot | null> {
   const snapshot = await db.collection("invites").where("code", "==", code).get();
   if (snapshot.empty) return null;
-  const millis = (d: FirebaseFirestore.QueryDocumentSnapshot) => d.get("createdAt")?.toMillis?.() ?? 0;
   const docs = [...snapshot.docs].sort((a, b) => {
-    const pa = a.get("status") === "pending" ? 0 : 1;
-    const pb = b.get("status") === "pending" ? 0 : 1;
-    return pa - pb || millis(b) - millis(a);
+    const pa = effectiveStatus(a.data()) === "pending" ? 0 : 1;
+    const pb = effectiveStatus(b.data()) === "pending" ? 0 : 1;
+    return pa - pb || (pa === 0 ? millis(a) - millis(b) : millis(b) - millis(a));
   });
   return docs[0];
 }
@@ -91,10 +119,10 @@ function inviterRoleOf(invite: FirebaseFirestore.DocumentData, creator: Firebase
   return "guardian";
 }
 
-async function hasActiveLinks(uid: string): Promise<boolean> {
+async function hasActiveLinks(uid: string, tx: FirebaseFirestore.Transaction): Promise<boolean> {
   const [asGuardian, asProtected] = await Promise.all([
-    db.collection("guardian_links").where("guardianId", "==", uid).where("status", "==", "active").limit(1).get(),
-    db.collection("guardian_links").where("protectedPersonId", "==", uid).where("status", "==", "active").limit(1).get(),
+    tx.get(db.collection("guardian_links").where("guardianId", "==", uid).where("status", "==", "active").limit(1)),
+    tx.get(db.collection("guardian_links").where("protectedPersonId", "==", uid).where("status", "==", "active").limit(1)),
   ]);
   return !asGuardian.empty || !asProtected.empty;
 }
@@ -105,7 +133,7 @@ async function hasActiveLinks(uid: string): Promise<boolean> {
  * Body: { inviterRole?: "protected" | "guardian" } — what the inviter will become.
  * Older apps don't send it; then the creator's current account role decides.
  */
-router.post("/create", async (req: Request, res: Response) => {
+router.post("/create", createRateLimiter(RATE_LIMITS.inviteCreate), async (req: Request, res: Response) => {
   const uid = req.uid!;
 
   try {
@@ -119,27 +147,43 @@ router.post("/create", async (req: Request, res: Response) => {
         : isInviterRole(req.body?.role) ? req.body.role : "guardian";
     }
 
-    // Generate 6-char alphanumeric code
-    const code = crypto.randomBytes(3).toString("hex").toUpperCase();
-
+    const length = req.body?.longCode === true ? LONG_INVITE_CODE_LENGTH : INVITE_CODE_LENGTH;
     const now = admin.firestore.Timestamp.now();
     const expiresAt = admin.firestore.Timestamp.fromDate(
       new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
     );
+    const ref = db.collection("invites").doc();
 
-    const inviteDoc = {
-      code,
-      createdBy: uid,
-      inviterRole,
-      // Legacy field, kept for anything still reading it
-      role: inviterRole,
-      acceptedBy: null,
-      status: "pending" as const,
-      createdAt: now,
-      expiresAt,
-    };
+    const code = await db.runTransaction(async (tx) => {
+      // Reads first: my live invites, then a code no live invite has
+      const mine = await tx.get(db.collection("invites").where("createdBy", "==", uid).where("status", "==", "pending"));
+      let fresh: string | null = null;
+      for (let attempt = 0; attempt < 5 && !fresh; attempt++) {
+        const candidate = newInviteCode(length);
+        const same = await tx.get(db.collection("invites").where("code", "==", candidate));
+        if (!same.docs.some((d) => effectiveStatus(d.data()) === "pending")) fresh = candidate;
+      }
+      if (!fresh) throw new Error("no free invite code after 5 attempts");
 
-    const ref = await db.collection("invites").add(inviteDoc);
+      // At most MAX_LIVE_INVITES live at once: the oldest beyond that stop working
+      const live = mine.docs.filter((d) => effectiveStatus(d.data()) === "pending").sort((a, b) => millis(a) - millis(b));
+      for (const old of live.slice(0, Math.max(0, live.length - (MAX_LIVE_INVITES - 1)))) {
+        tx.update(old.ref, { status: "expired", replacedAt: now });
+      }
+
+      tx.set(ref, {
+        code: fresh,
+        createdBy: uid,
+        inviterRole,
+        // Legacy field, kept for anything still reading it
+        role: inviterRole,
+        acceptedBy: null,
+        status: "pending" as const,
+        createdAt: now,
+        expiresAt,
+      });
+      return fresh;
+    });
 
     res.status(201).json({
       inviteId: ref.id,
@@ -154,12 +198,15 @@ router.post("/create", async (req: Request, res: Response) => {
   }
 });
 
+/** Preview and accept are also limited per caller IP (config/relay.ts sets req.ip) */
+const inviteIpLimit = createRateLimiter(RATE_LIMITS.inviteIp, (req) => `ip:${req.ip || "unknown"}`);
+
 /**
  * GET /v1/invite/preview?code=XXXXXX
  * Read-only: who sent the invite and what accepting it means, for the
  * confirmation screen. Never changes any state.
  */
-router.get("/preview", createRateLimiter(RATE_LIMITS.invite), async (req: Request, res: Response) => {
+router.get("/preview", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, async (req: Request, res: Response) => {
   const uid = req.uid!;
   const code = normalizeCode(req.query.code);
 
@@ -204,7 +251,7 @@ router.get("/preview", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
  * Accept an invite code to establish guardian ↔ protected relationship.
  * The invite's direction decides who guards whom; account roles don't matter.
  */
-router.post("/accept", createRateLimiter(RATE_LIMITS.invite), async (req: Request, res: Response) => {
+router.post("/accept", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { inviteId, publicKey } = req.body;
   // The guardian app shows an explicit consent screen for SOS critical
@@ -266,9 +313,21 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
       const linkId = `${guardianId}_${protectedPersonId}`;
       const linkRef = db.collection("guardian_links").doc(linkId);
 
+      // An existing link is never overwritten: an active one keeps its permissions
+      // (a re-invite must not un-hide location), and someone the person removed
+      // comes back only when the person themself accepts.
+      const existing = await transaction.get(linkRef);
+      const previous = existing.exists ? existing.data()! : null;
+      if (previous?.status === "active") throw new InviteError("ALREADY_LINKED");
+      if (previous?.status === "revoked" && (previous.revokedBy ?? protectedPersonId) === protectedPersonId
+          && uid !== protectedPersonId) {
+        throw new InviteError("NOT_FOUND");
+      }
+
       // Household seats (services/household.ts): protected people and guardians per
-      // plan, shared by the family. Re-linking the same pair doesn't take a seat.
-      const violation = await checkNewLinkFor(guardianId, protectedPersonId);
+      // plan, shared by the family. Read in this transaction, so two accepts at
+      // once can't both take the last seat.
+      const violation = await checkNewLinkFor(guardianId, protectedPersonId, transaction);
       if (violation) {
         const owner = violation.payerId ?? guardianId;
         throw new InviteError("PLAN_LIMIT", {
@@ -286,7 +345,7 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
       // Someone joining their first family opens the app on their side of the
       // link. Anyone who already has links keeps their home view.
       const acceptorUpdates: Record<string, unknown> = {};
-      const setsHomeRole = !(await hasActiveLinks(uid)) && acceptorDoc.data()!.role !== acceptorRole;
+      const setsHomeRole = !(await hasActiveLinks(uid, transaction)) && acceptorDoc.data()!.role !== acceptorRole;
       if (setsHomeRole) acceptorUpdates.role = acceptorRole;
       // Store E2E public key on user doc if provided
       if (publicKey) acceptorUpdates.publicKey = publicKey;
@@ -303,7 +362,8 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), async (req: Reques
         acceptedAt: now,
         revokedAt: null,
         protectionLayers: ["location", "heartbeat", "sos"],
-        permissions: DEFAULT_LINK_PERMISSIONS,
+        // Someone re-admitted gets back what the person allowed before, not the defaults
+        permissions: previous?.permissions ?? DEFAULT_LINK_PERMISSIONS,
         ...(publicKey && { acceptorPublicKey: publicKey }),
       });
 
