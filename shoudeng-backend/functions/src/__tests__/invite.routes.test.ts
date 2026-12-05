@@ -325,11 +325,16 @@ describe("error codes", () => {
     expect(res.body).toMatchObject({ code: "PLAN_LIMIT", guardianIsYou: true });
   });
 
-  it("re-linking the same pair doesn't count against the plan", async () => {
-    seed("guardian_links/kid_mom", { guardianId: "kid", protectedPersonId: "mom", status: "active" });
+  it("ALREADY_LINKED for a pair that is linked: nothing changes", async () => {
+    const hidden = { canSeeLocation: false, canSeeBattery: true };
+    seed("guardian_links/kid_mom", { guardianId: "kid", protectedPersonId: "mom", status: "active", permissions: hidden });
     seedInvite("i", { createdBy: "mom", inviterRole: "protected" });
     const res = await as("kid").post("/v1/invite/accept", { code: "ABC123" });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("ALREADY_LINKED");
+    // A re-invite never resets what the person hid
+    expect(readDoc("guardian_links/kid_mom")!.permissions).toEqual(hidden);
+    expect(readDoc("invites/i")!.status).toBe("pending");
   });
 
   it("USER_NOT_FOUND when the acceptor has no profile", async () => {
@@ -342,5 +347,171 @@ describe("error codes", () => {
   it("400 without code or inviteId", async () => {
     const res = await as("kid").post("/v1/invite/accept", {});
     expect(res.status).toBe(400);
+  });
+});
+
+describe("invite codes (T6)", () => {
+  const CROCKFORD = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]+$/;
+
+  it("are 6 Crockford base32 characters by default (what shipped apps show)", async () => {
+    seedUser("mom", "protected");
+    const codes = new Set<string>();
+    for (let i = 0; i < 4; i++) codes.add((await createInvite("mom")).code);
+    for (const code of codes) {
+      expect(code).toHaveLength(6);
+      expect(code).toMatch(CROCKFORD);
+    }
+    expect(codes.size).toBe(4);
+  });
+
+  it("are 10 characters for apps that ask for long codes", async () => {
+    seedUser("mom", "protected");
+    const res = await as("mom").post("/v1/invite/create", { inviterRole: "protected", longCode: true });
+    expect(res.status).toBe(201);
+    expect(res.body.code).toHaveLength(10);
+    expect(res.body.code).toMatch(CROCKFORD);
+    seedUser("kid", "guardian");
+    expect((await as("kid").post("/v1/invite/accept", { code: res.body.code })).status).toBe(200);
+  });
+
+  it("generator uses the whole alphabet and nothing else", () => {
+    const { newInviteCode, INVITE_CODE_ALPHABET } = require("../routes/invite");
+    const seen = new Set<string>();
+    for (let i = 0; i < 400; i++) for (const c of newInviteCode(10)) seen.add(c);
+    expect([...seen].sort().join("")).toBe([...INVITE_CODE_ALPHABET].sort().join(""));
+  });
+
+  it("read O / I / L as 0 / 1 / 1, ignore case, and still read old 6-hex codes", () => {
+    const { normalizeCode } = require("../routes/invite");
+    expect(normalizeCode(" 7kOq1l ")).toBe("7K0Q11");
+    expect(normalizeCode("a1b2c3")).toBe("A1B2C3");
+    expect(normalizeCode("ABCDE")).toBeNull();
+    expect(normalizeCode("ABCDEFGHJKMNP")).toBeNull();
+    expect(normalizeCode("AB-123")).toBeNull();
+  });
+
+  it("an old 6-hex invite still works until it expires", async () => {
+    seedUser("mom", "protected", "Mom");
+    seedUser("kid", "guardian");
+    seedInvite("legacy", { code: "0A1F9E", createdBy: "mom", inviterRole: "protected" });
+    const preview = await as("kid").get("/v1/invite/preview?code=0a1f9e");
+    expect(preview.body).toMatchObject({ code: "0A1F9E", status: "pending", inviterName: "Mom" });
+    const res = await as("kid").post("/v1/invite/accept", { code: "0a1f9e" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ guardianId: "kid", protectedPersonId: "mom" });
+  });
+
+  it("never reuse the code of a live invite (retries until free)", async () => {
+    seedUser("mom", "protected");
+    seedInvite("live", { code: "AAAAAA", createdBy: "someone" });
+    seedInvite("old", { code: "BBBBBB", createdBy: "someone", status: "accepted" });
+    const crypto = require("crypto");
+    const picks = [..."AAAAAA", ..."BBBBBB"].map((c) => "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c));
+    const spy = jest.spyOn(crypto, "randomInt").mockImplementation(() => picks.shift() ?? 0);
+    try {
+      const { code } = await createInvite("mom");
+      // AAAAAA is live → retried; BBBBBB belongs to an accepted invite → fine
+      expect(code).toBe("BBBBBB");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readDoc("invites/live")!.status).toBe("pending");
+  });
+
+  it("with two live invites on one code (made before uniqueness), the older one wins", async () => {
+    seedUser("mom", "protected", "Mom");
+    seedUser("mallory", "protected", "Mallory");
+    seedUser("kid", "guardian");
+    seedInvite("real", { createdBy: "mom", inviterRole: "protected", createdAt: ts(Date.now() - 2 * HOUR) });
+    seedInvite("copy", { createdBy: "mallory", inviterRole: "protected", createdAt: ts(Date.now() - HOUR) });
+    expect((await as("kid").get("/v1/invite/preview?code=ABC123")).body.inviterName).toBe("Mom");
+    const res = await as("kid").post("/v1/invite/accept", { code: "ABC123" });
+    expect(res.body.protectedPersonId).toBe("mom");
+  });
+
+  it(`keep at most 5 live invites per person: a new one retires the oldest`, async () => {
+    seedUser("mom", "protected");
+    const made: string[] = [];
+    for (let i = 0; i < 7; i++) made.push((await createInvite("mom")).inviteId);
+    const live = made.filter((id) => readDoc(`invites/${id}`)!.status === "pending");
+    expect(live).toEqual(made.slice(2));
+    expect(readDoc(`invites/${made[0]}`)).toMatchObject({ status: "expired" });
+    // The retired code can't be accepted any more
+    seedUser("kid", "guardian");
+    const res = await as("kid").post("/v1/invite/accept", { inviteId: made[0] });
+    expect(res.body.code).toBe("INVITE_EXPIRED");
+  });
+
+  it("/create is rate limited per user", async () => {
+    seedUser("mom", "protected");
+    seedUser("dad", "guardian");
+    for (let i = 0; i < 20; i++) expect((await as("mom").post("/v1/invite/create", {})).status).toBe(201);
+    const res = await as("mom").post("/v1/invite/create", {});
+    expect(res.status).toBe(429);
+    // Someone else is unaffected
+    expect((await as("dad").post("/v1/invite/create", {})).status).toBe(201);
+  });
+
+  it("preview and accept are also limited per IP, across accounts", async () => {
+    seedUser("mom", "protected");
+    // 30 per account per 10 min, 120 per IP: five accounts × 24 tries use up the IP
+    const statuses: number[] = [];
+    for (let a = 0; a < 5; a++) {
+      for (let i = 0; i < 24; i++) statuses.push((await as(`guesser${a}`).get("/v1/invite/preview?code=ZZZZZZ")).status);
+    }
+    expect(statuses.every((s) => s === 404)).toBe(true);
+    const res = await as("guesser5").get("/v1/invite/preview?code=ZZZZZZ");
+    expect(res.status).toBe(429);
+    expect((await as("guesser5").post("/v1/invite/accept", { code: "ZZZZZZ" })).status).toBe(429);
+  });
+});
+
+describe("accept never overwrites an existing link (T7)", () => {
+  const custom = { canSeeLocation: false, canSeeBattery: false, canSeeHealth: true };
+
+  beforeEach(() => {
+    seedUser("mom", "protected");
+    seedUser("kid", "guardian");
+  });
+
+  it("a guardian the person removed can't let themself back in with her invite", async () => {
+    seed("guardian_links/kid_mom", {
+      guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom", permissions: custom,
+    });
+    // Mom made an invite (for someone else); the removed guardian gets hold of the code
+    seedInvite("i", { createdBy: "mom", inviterRole: "protected" });
+    const res = await as("kid").post("/v1/invite/accept", { code: "ABC123" });
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("NOT_FOUND");
+    expect(readDoc("guardian_links/kid_mom")!.status).toBe("revoked");
+    expect(readDoc("invites/i")!.status).toBe("pending");
+  });
+
+  it("the person can re-admit them by accepting their invite, with her old settings", async () => {
+    seed("guardian_links/kid_mom", {
+      guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom", permissions: custom,
+    });
+    seedInvite("i", { createdBy: "kid", inviterRole: "guardian" });
+    const res = await as("mom").post("/v1/invite/accept", { code: "ABC123" });
+    expect(res.status).toBe(200);
+    const link = readDoc("guardian_links/kid_mom")!;
+    expect(link).toMatchObject({ status: "active", permissions: custom });
+    expect(link.revokedBy).toBeUndefined();
+  });
+
+  it("a first link gets the default permissions", async () => {
+    const { DEFAULT_LINK_PERMISSIONS } = require("../services/guardianList");
+    seedInvite("i", { createdBy: "mom", inviterRole: "protected" });
+    expect((await as("kid").post("/v1/invite/accept", { code: "ABC123" })).status).toBe(200);
+    expect(readDoc("guardian_links/kid_mom")!.permissions).toEqual(DEFAULT_LINK_PERMISSIONS);
+  });
+
+  it("ALREADY_LINKED the other way round too (guardian's invite, person accepts)", async () => {
+    seed("guardian_links/kid_mom", { guardianId: "kid", protectedPersonId: "mom", status: "active", permissions: custom });
+    seedInvite("i", { createdBy: "kid", inviterRole: "guardian" });
+    const res = await as("mom").post("/v1/invite/accept", { code: "ABC123" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("ALREADY_LINKED");
+    expect(readDoc("guardian_links/kid_mom")!.permissions).toEqual(custom);
   });
 });

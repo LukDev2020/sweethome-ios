@@ -154,18 +154,31 @@ export function checkNewLink(g: LinkGraph, guardianId: string, protectedId: stri
 
 const db = () => admin.firestore();
 
-async function activeLinks(field: "guardianId" | "protectedPersonId", id: string): Promise<Link[]> {
-  const snap = await db().collection("guardian_links").where(field, "==", id).where("status", "==", "active").get();
+/**
+ * How the graph is read: directly, or inside a transaction so a decision based on
+ * it (a seat check) is serialized with the write that follows (two accepts at once
+ * can't both take the last seat).
+ */
+interface Reader {
+  query(q: FirebaseFirestore.Query): Promise<FirebaseFirestore.QuerySnapshot>;
+  doc(r: FirebaseFirestore.DocumentReference): Promise<FirebaseFirestore.DocumentSnapshot>;
+}
+const direct: Reader = { query: (q) => q.get(), doc: (r) => r.get() };
+const readerFor = (tx?: FirebaseFirestore.Transaction): Reader =>
+  tx ? { query: (q) => tx.get(q), doc: (r) => tx.get(r) } : direct;
+
+async function activeLinks(field: "guardianId" | "protectedPersonId", id: string, read: Reader = direct): Promise<Link[]> {
+  const snap = await read.query(db().collection("guardian_links").where(field, "==", id).where("status", "==", "active"));
   // Watch-back links (the person looking after their guardian) are covered by the
   // carer's plan: they take no seat and change nobody's plan
   return snap.docs.filter((d) => d.data().watchBack !== true)
     .map((d) => ({ guardianId: d.data().guardianId, protectedPersonId: d.data().protectedPersonId }));
 }
 
-async function paidPlans(uids: Iterable<string>, seats: Map<string, SeatConfig> = new Map()): Promise<Map<string, PlanId>> {
+async function paidPlans(uids: Iterable<string>, seats: Map<string, SeatConfig> = new Map(), read: Reader = direct): Promise<Map<string, PlanId>> {
   const paid = new Map<string, PlanId>();
   await Promise.all([...new Set(uids)].map(async (uid) => {
-    const doc = await db().collection("subscriptions").doc(uid).get();
+    const doc = await read.doc(db().collection("subscriptions").doc(uid));
     const data = doc.exists ? doc.data() : undefined;
     const plan = paidPlanOf(data);
     if (!plan) return;
@@ -184,8 +197,10 @@ export function seatsPaidFor(data: FirebaseFirestore.DocumentData | undefined): 
 /**
  * The part of the link graph around these people: their links, the other guardians of
  * the people they guard, and — for every payer found — that payer's whole household.
+ * With `tx`, every read goes through that transaction (do it before the writes).
  */
-export async function loadGraph(uids: string[]): Promise<LinkGraph> {
+export async function loadGraph(uids: string[], tx?: FirebaseFirestore.Transaction): Promise<LinkGraph> {
+  const read = readerFor(tx);
   const seen = new Set<string>();
   const links: Link[] = [];
   const add = (ls: Link[]) => ls.forEach((l) => {
@@ -194,21 +209,21 @@ export async function loadGraph(uids: string[]): Promise<LinkGraph> {
   });
   const loadedAsGuardian = new Set<string>();
   const loadedAsProtected = new Set<string>();
-  const asGuardian = async (id: string) => { if (!loadedAsGuardian.has(id)) { loadedAsGuardian.add(id); add(await activeLinks("guardianId", id)); } };
-  const asProtected = async (id: string) => { if (!loadedAsProtected.has(id)) { loadedAsProtected.add(id); add(await activeLinks("protectedPersonId", id)); } };
+  const asGuardian = async (id: string) => { if (!loadedAsGuardian.has(id)) { loadedAsGuardian.add(id); add(await activeLinks("guardianId", id, read)); } };
+  const asProtected = async (id: string) => { if (!loadedAsProtected.has(id)) { loadedAsProtected.add(id); add(await activeLinks("protectedPersonId", id, read)); } };
 
   await Promise.all(uids.flatMap((u) => [asGuardian(u), asProtected(u)]));
   // Other guardians of the people these users guard (who may pay for them)
   await Promise.all(links.filter((l) => uids.includes(l.guardianId)).map((l) => asProtected(l.protectedPersonId)));
 
   const seats = new Map<string, SeatConfig>();
-  const paid = await paidPlans([...uids, ...links.map((l) => l.guardianId)], seats);
+  const paid = await paidPlans([...uids, ...links.map((l) => l.guardianId)], seats, read);
   // Each payer's whole household (for guardian-seat counts)
   for (const payer of [...paid.keys()]) {
     await asGuardian(payer);
     await Promise.all(links.filter((l) => l.guardianId === payer).map((l) => asProtected(l.protectedPersonId)));
   }
-  const more = await paidPlans(links.map((l) => l.guardianId).filter((id) => !paid.has(id)), seats);
+  const more = await paidPlans(links.map((l) => l.guardianId).filter((id) => !paid.has(id)), seats, read);
   more.forEach((v, k) => paid.set(k, v));
   return { links, paid, seats };
 }
@@ -265,7 +280,12 @@ export async function effectivePlanId(uid: string): Promise<PlanId> {
   return effectivePlanIn(await loadGraph([uid]), uid).planId;
 }
 
-/** Limit check for a new link, reading what it needs. */
-export async function checkNewLinkFor(guardianId: string, protectedId: string): Promise<LimitViolation | null> {
-  return checkNewLink(await loadGraph([guardianId, protectedId]), guardianId, protectedId);
+/**
+ * Limit check for a new link, reading what it needs. Pass the transaction that
+ * writes the link, so the seat count and the write are one atomic step.
+ */
+export async function checkNewLinkFor(
+  guardianId: string, protectedId: string, tx?: FirebaseFirestore.Transaction,
+): Promise<LimitViolation | null> {
+  return checkNewLink(await loadGraph([guardianId, protectedId], tx), guardianId, protectedId);
 }
