@@ -147,6 +147,25 @@ final class APIClient {
         return try await execute(request)
     }
 
+    /// DELETE with a JSON body, for sign-out: the request (with the current access
+    /// token) is built now, so the caller may clear the session right after this
+    /// returns. Sent once in the background, never queued, and a 401 starts no token
+    /// refresh. The task's value is true when the server accepted it.
+    @discardableResult
+    func delete<B: Encodable>(_ path: String, body: B) -> Task<Bool, Never> {
+        guard let request = try? buildRequest(path: path, method: "DELETE", body: body) else {
+            return Task { false }
+        }
+        return Task {
+            do {
+                let _: EmptyResponse = try await self.execute(request, allowRefresh: false)
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
     // MARK: - Fire-and-Forget (queues offline if network fails)
 
     func postQueued<B: Encodable>(_ path: String, body: B) {

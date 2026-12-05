@@ -2465,6 +2465,8 @@ final class AppCoordinator: ObservableObject {
         Diag.log(.push, "registered", ["bytes": "\(token.count)"])
 
         let tokenString = token.map { String(format: "%02x", $0) }.joined()
+        // Sign-out unregisters it (DELETE /v1/device/token)
+        authManager.pushDeviceToken = tokenString
         apiClient.postQueued("/v1/device/token", body: DeviceTokenRequest(
             token: tokenString,
             platform: "ios",

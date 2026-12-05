@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { isSendableDeviceToken } from "../services/apns";
-import { sendPushToUser } from "../services/push";
+import { sendPushToUser, deviceTokenDocId } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { deliverableTo } from "../services/synthetic";
 
@@ -15,6 +15,12 @@ router.use(authMiddleware);
  * POST /v1/device/token
  * Register or update an APNs device token for push notifications.
  * Sent straight to Apple by services/apns.ts (not FCM: the app has no Firebase Messaging).
+ *
+ * One doc per physical token (id = sha256 of the token), owned by whoever registered
+ * it last: a phone signed into a new account stops getting the old account's alerts,
+ * and a user with several devices (iPhone + iPad) keeps a doc for each. Docs of the
+ * same token under other ids (another account, or the old `${uid}_${platform}` id)
+ * are deleted.
  */
 router.post("/token", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -31,25 +37,56 @@ router.post("/token", async (req: Request, res: Response) => {
   }
 
   try {
-    // Use token as document ID to avoid duplicates
-    const tokenId = `${uid}_${platform}`;
+    const tokenId = deviceTokenDocId(token);
+    const sameToken = await db.collection("device_tokens").where("token", "==", token).get();
 
-    await db
-      .collection("device_tokens")
-      .doc(tokenId)
-      .set({
-        userId: uid,
-        token,
-        platform,
-        // "development" = Xcode debug build (APNs sandbox); TestFlight / App Store = production.
-        environment: environment === "development" || environment === "sandbox" ? "development" : "production",
-        updatedAt: admin.firestore.Timestamp.now(),
-      });
+    const batch = db.batch();
+    for (const doc of sameToken.docs) {
+      if (doc.id !== tokenId) batch.delete(doc.ref);
+    }
+    batch.set(db.collection("device_tokens").doc(tokenId), {
+      userId: uid,
+      token,
+      platform: String(platform),
+      // "development" = Xcode debug build (APNs sandbox); TestFlight / App Store = production.
+      environment: environment === "development" || environment === "sandbox" ? "development" : "production",
+      updatedAt: admin.firestore.Timestamp.now(),
+    });
+    await batch.commit();
 
     res.json({ success: true });
   } catch (error) {
     console.error("[Device] token registration error:", error);
     res.status(500).json({ error: "Failed to register device token" });
+  }
+});
+
+/**
+ * DELETE /v1/device/token { token }
+ * Sign-out: this phone stops getting this account's pushes. Removes the token only
+ * if it is registered to the caller (any doc id, old ones included); someone else's
+ * registration of the same token is left alone. Idempotent.
+ */
+router.delete("/token", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const token = req.body?.token;
+  if (!isSendableDeviceToken(token)) {
+    res.status(400).json({ error: "token must be an APNs device token" });
+    return;
+  }
+
+  try {
+    const sameToken = await db.collection("device_tokens").where("token", "==", token).get();
+    const mine = sameToken.docs.filter((doc) => doc.data().userId === uid);
+    if (mine.length > 0) {
+      const batch = db.batch();
+      for (const doc of mine) batch.delete(doc.ref);
+      await batch.commit();
+    }
+    res.json({ success: true, removed: mine.length });
+  } catch (error) {
+    console.error("[Device] token removal error:", error);
+    res.status(500).json({ error: "Failed to remove device token" });
   }
 });
 

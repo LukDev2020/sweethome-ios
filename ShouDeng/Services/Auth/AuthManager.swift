@@ -66,6 +66,11 @@ final class AuthManager: ObservableObject {
         didSet { if persistsSession { Self.storePendingAlipay(pendingAlipay) } }
     }
     private let persistsSession: Bool
+
+    /// This phone's APNs token (hex), set when iOS hands it over (AppCoordinator).
+    /// Sign-out unregisters it so the next account on the phone doesn't get this
+    /// account's SOS and family alerts.
+    var pushDeviceToken: String?
     private static let pendingAlipayAccount = "alipay_pending_signin"
     private static let pendingAlipayLifetime: TimeInterval = 10 * 60
 
@@ -599,6 +604,7 @@ final class AuthManager: ObservableObject {
 
     func logout() {
         cancelRestoreRetry()
+        unregisterPushToken()
         keychain.deleteAll()
         api.setAccessToken(nil)
         verificationID = nil
@@ -613,6 +619,19 @@ final class AuthManager: ObservableObject {
 
         // Sign out from Firebase too
         phoneAuth.signOut()
+    }
+
+    /// Best effort, never blocks sign-out: the request is built with the current access
+    /// token before the session is cleared and sent in the background. If it fails, the
+    /// server still moves the token when the next account registers it on this phone.
+    private func unregisterPushToken() {
+        guard persistsSession, isLoggedIn, let token = pushDeviceToken else { return }
+        let sent = api.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: token))
+        Task {
+            let ok = await sent.value
+            // Never the token itself
+            Diag.log(.push, "unregistered", ["ok": "\(ok)"])
+        }
     }
 
     // MARK: - Private
