@@ -7,6 +7,7 @@ import { insertConsentAudit } from "../services/bigquery";
 import { checkNewLinkFor } from "../services/household";
 import { DEFAULT_LINK_PERMISSIONS } from "../services/guardianList";
 import { sameSyntheticWorld } from "../services/synthetic";
+import { recomputeRetentionForNewLink } from "../services/retentionRecompute";
 
 const router = Router();
 const db = admin.firestore();
@@ -424,6 +425,9 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, asy
     } catch (error) {
       console.error("[Invite] consent audit write failed (link kept):", error);
     }
+    // Newly covered by this guardian's plan: history written under the shorter plan
+    // is kept (never throws; ttlCleanup continues what the inline budget leaves)
+    await recomputeRetentionForNewLink(result.protectedPersonId);
 
     res.json({
       success: true,

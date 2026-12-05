@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import { toIso } from "./time";
+import { checkinDueFields } from "./dueAt";
 
 /**
  * Denormalised state on user_telemetry/{personId}, so the per-request hot paths
@@ -9,7 +10,7 @@ import { toIso } from "./time";
  *   activeSosId            the person's open SOS id, or null when none
  *   activeSosVerifiedAt    when that was last confirmed against sos_events
  *   guardianCount          active guardian links (protection layers)
- *   lastCheckInAt          newest check-in
+ *   lastCheckInAt          newest check-in (+ checkinOverdueAt, see noteCheckIn)
  *   address (+ addressLat / addressLng / addressAt)   street / district, looked
  *                          up when the person moved ADDRESS_REFRESH_METERS
  *
@@ -135,9 +136,14 @@ export async function guardianCountOf(personId: string, tel: admin.firestore.Doc
 }
 
 /**
- * Raise lastCheckInAt to this check-in (never moves back; a replayed older check-in
- * leaves it). For writers that are not inside a telemetry transaction already
- * (arrival reports, the checkins trigger). Never throws.
+ * The one writer of a person's check-in state on user_telemetry: lastCheckInAt
+ * (dashboard, widget, overdue job) and checkinOverdueAt (= check-in + 8 h, the
+ * scheduled check-in job's due-at, services/dueAt.ts). Raised to this check-in,
+ * never moved back (a replayed older check-in, or the checkins trigger running after
+ * the route already wrote the same time, is a read and no write). Called by the
+ * routes that write a check-in (/checkin, arrival reports) and by the checkins
+ * create trigger (onlyIfExists: an erased account's telemetry is never brought back).
+ * Never throws.
  */
 export async function noteCheckIn(personId: string, at: Date, opts: { onlyIfExists?: boolean } = {}): Promise<void> {
   const ref = telemetryRef(personId);
@@ -147,10 +153,10 @@ export async function noteCheckIn(personId: string, at: Date, opts: { onlyIfExis
       if (opts.onlyIfExists && !tel.exists) return;
       const prev = millis(tel.data()?.lastCheckInAt);
       if (prev !== null && prev >= at.getTime()) return;
-      t.set(ref, { lastCheckInAt: admin.firestore.Timestamp.fromDate(at) }, { merge: true });
+      t.set(ref, checkinDueFields(at), { merge: true });
     });
   } catch (error) {
-    console.warn("[Telemetry] lastCheckInAt update failed:", (error as Error).message);
+    console.warn("[Telemetry] check-in state update failed:", (error as Error).message);
   }
 }
 

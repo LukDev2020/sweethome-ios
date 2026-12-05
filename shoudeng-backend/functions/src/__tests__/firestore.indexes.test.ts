@@ -108,4 +108,20 @@ describe("fieldOverrides: index exemptions and TTL", () => {
     const ttl = json.fieldOverrides.filter((o) => o.ttl).map((o) => `${o.collectionGroup}.${o.fieldPath}`);
     expect(ttl).toEqual(expect.arrayContaining(["rate_limits.expiresAt", "nearby_cache.expiresAt"]));
   });
+
+  it("retention collections expire by TTL on expireAt and keep its single-field index (retention recompute queries it)", () => {
+    const defaultSingleField = [
+      { order: "ASCENDING", queryScope: "COLLECTION" },
+      { order: "DESCENDING", queryScope: "COLLECTION" },
+      { arrayConfig: "CONTAINS", queryScope: "COLLECTION" },
+    ];
+    for (const collection of ["checkins", "timeline_entries", "arrival_reports"]) {
+      const o = json.fieldOverrides.find((f) => f.collectionGroup === collection && f.fieldPath === "expireAt");
+      expect({ collection, ttl: o?.ttl }).toEqual({ collection, ttl: true });
+      expect(o!.indexes).toEqual(defaultSingleField);
+      // services/retentionRecompute.ts: where(userId ==).orderBy(expireAt)
+      expect(json.indexes.some((i) => i.collectionGroup === collection &&
+        i.fields.map((f) => f.fieldPath).join(",") === "userId,expireAt")).toBe(true);
+    }
+  });
 });

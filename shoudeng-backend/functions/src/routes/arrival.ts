@@ -5,7 +5,7 @@ import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { getDocsById } from "../services/batchRead";
 import { deliverableTo } from "../services/synthetic";
-import { noteCheckin } from "../services/dueAt";
+import { noteCheckIn } from "../services/telemetryState";
 import { retentionFields } from "../services/accountData";
 
 const router = Router();
@@ -45,7 +45,7 @@ router.post("/", async (req: Request, res: Response) => {
       note: `到达报告：${placeName || "当前位置"}`,
       ...keep,
     });
-    await noteCheckin(uid, now.toDate());
+    await noteCheckIn(uid, now.toDate());
 
     // Add timeline entry
     await db.collection("timeline_entries").add({

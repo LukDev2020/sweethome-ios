@@ -12,7 +12,7 @@ import { toIso } from "./time";
 import { sosVehicleExitOut } from "./autoTrips";
 import { sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
 import { getDocsById } from "./batchRead";
-import { pLimit as pLimitLocal } from "./pLimit";
+import { pLimit as pLimitLocal } from "./concurrency";
 import { enqueue } from "./taskDispatch";
 import {
   LEASE_MS, CLAIM_STALE_MS, isTargetDone, isActiveSOS, logLength, logRecord, sosRef, finishTarget,

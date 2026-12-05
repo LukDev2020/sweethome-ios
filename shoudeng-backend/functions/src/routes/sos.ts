@@ -17,6 +17,7 @@ import { createSOSEvent } from "../services/sosTrigger";
 import { sameSyntheticWorld } from "../services/synthetic";
 import { cancelActiveCalls } from "../services/twilio";
 import { appendLog, logLength } from "../services/escalationStore";
+import { clearActiveSos } from "../services/telemetryState";
 
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
@@ -203,6 +204,9 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       resolvedBy: uid,
       resolution,
     });
+    // Location reports stop moving this SOS without waiting for the trigger.
+    // Non-fatal: clearActiveSos catches and logs, never throws.
+    await clearActiveSos(sosData.protectedPersonId, sosRef.id);
     // Phones still ringing for this SOS stop now (never throws)
     const cancelling = cancelActiveCalls(sosRef.id);
 

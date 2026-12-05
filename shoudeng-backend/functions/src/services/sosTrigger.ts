@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import { initialEscalationFields } from "./escalation";
 import { vehicleExitForSOS } from "./autoTrips";
 import { syntheticTag } from "./synthetic";
+import { markActiveSos } from "./telemetryState";
 
 // ---------------------------------------------------------------------------
 // Creating an SOS
@@ -129,6 +130,9 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
     return { ...existing, created: false };
   }
   await linkCrash(sosId);
+  // The next location report follows this SOS at once (the sos_events trigger also
+  // sets it, with a lag). Non-fatal: markActiveSos catches and logs, never throws.
+  await markActiveSos(personId, sosId);
 
   // Informational, outside the transaction
   await db.collection("timeline_entries").add({

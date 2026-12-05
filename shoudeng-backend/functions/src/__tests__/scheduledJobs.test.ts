@@ -43,9 +43,10 @@ import express from "express";
 import request from "supertest";
 import { resetFakeAdmin, seed, readDoc, listDocs, tokenFor, ts, queryLog } from "./helpers/fakeAdmin";
 import {
-  forEachDue, startBudget, mapLimit, nextSilentEvents, zonedTimeToUtc, nextCheckinRepeatAt, backfillDueFields,
+  forEachDue, startBudget, nextSilentEvents, zonedTimeToUtc, nextCheckinRepeatAt, backfillDueFields,
   heartbeatDueFields, OUTBOX_MAX_ATTEMPTS,
 } from "../services/dueAt";
+import { mapLimit } from "../services/concurrency";
 import { runHeartbeatCheck, claimHeartbeatAlert, deliverHeartbeatAlert, checkUser } from "../scheduled/heartbeatCheck";
 import { runCheckinOverdue, claimCheckinReminder } from "../scheduled/checkinOverdue";
 import { runSilentAlarmCheck, closeWindow } from "../scheduled/silentAlarmCheck";
@@ -275,8 +276,8 @@ describe("write paths keep the due-at fields", () => {
     const before = Date.now();
     expect((await post("mom", "/v1/checkin", { userId: "mom", note: "ok" })).status).toBe(200);
     const tel = readDoc("user_telemetry/mom")!;
-    expect(tel.checkinOverdueAt.toMillis() - tel.lastCheckinAt.toMillis()).toBe(8 * 3600_000);
-    expect(tel.lastCheckinAt.toMillis()).toBeGreaterThanOrEqual(before);
+    expect(tel.checkinOverdueAt.toMillis() - tel.lastCheckInAt.toMillis()).toBe(8 * 3600_000);
+    expect(tel.lastCheckInAt.toMillis()).toBeGreaterThanOrEqual(before);
     const [checkin] = listDocs("checkins");
     expect(checkin.data.expireAt.toMillis() - checkin.data.timestamp.toMillis()).toBe(30 * 86400_000);
     const timeline = listDocs("timeline_entries").find((d) => d.data.type === "checkIn")!;
@@ -319,7 +320,7 @@ describe("check-in overdue (checkinOverdueAt, local day)", () => {
     // 12:00 in Los Angeles on Dec 5; last check-in 9 h before
     const noonLA = new Date("2026-12-05T20:00:00Z");
     watched("mom", ["sarah"], { timeZone: LA });
-    seed("user_telemetry/mom", { lastHeartbeat: ts(noonLA), lastCheckinAt: ts(new Date(noonLA.getTime() - 9 * 3600_000)), checkinOverdueAt: ts(new Date(noonLA.getTime() - 3600_000)) });
+    seed("user_telemetry/mom", { lastHeartbeat: ts(noonLA), lastCheckInAt: ts(new Date(noonLA.getTime() - 9 * 3600_000)), checkinOverdueAt: ts(new Date(noonLA.getTime() - 3600_000)) });
     await runCheckinOverdue(noonLA);
     expect(sentTo("sarah", "check-in reminder")).toBe(1);
     const tel = readDoc("user_telemetry/mom")!;
@@ -352,7 +353,7 @@ describe("check-in overdue (checkinOverdueAt, local day)", () => {
 
   it("the timeline entry is written after the reminders; a crash before sending is recovered once", async () => {
     watched("mom", ["sarah"]);
-    seed("user_telemetry/mom", { lastHeartbeat: ts(NOW), lastCheckinAt: ts(at(-600)), checkinOverdueAt: ts(at(-1)) });
+    seed("user_telemetry/mom", { lastHeartbeat: ts(NOW), lastCheckInAt: ts(at(-600)), checkinOverdueAt: ts(at(-1)) });
     expect(await claimCheckinReminder("mom", NOW)).toBe("armed");   // dies here
     expect(listDocs("timeline_entries")).toHaveLength(0);
     await runCheckinOverdue(at(15));
@@ -363,9 +364,9 @@ describe("check-in overdue (checkinOverdueAt, local day)", () => {
 
   it("checked in meanwhile: the pending reminder is dropped", async () => {
     watched("mom", ["sarah"]);
-    seed("user_telemetry/mom", { lastCheckinAt: ts(at(-600)), checkinOverdueAt: ts(at(-1)) });
+    seed("user_telemetry/mom", { lastCheckInAt: ts(at(-600)), checkinOverdueAt: ts(at(-1)) });
     await claimCheckinReminder("mom", NOW);
-    seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom"), lastCheckinAt: ts(at(1)) });
+    seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom"), lastCheckInAt: ts(at(1)) });
     const stats = await runCheckinOverdue(at(15));
     expect(stats.recovered_dropped).toBe(1);
     expect(sent()).toHaveLength(0);
@@ -793,7 +794,7 @@ describe("backfill (scripts/backfill-due-at.js)", () => {
     const r = backfillDueFields({ telemetry: {}, user: { timeZone: "UTC" }, latestCheckinMs: at(-600).getTime(), remindedToday: true, nowMs });
     expect(r.set.checkinAlertedFor).toBe("2026-12-05");
     expect(new Date(r.set.checkinOverdueAt.toMillis()).toISOString()).toBe("2026-12-06T08:00:00.000Z");
-    expect(r.set.lastCheckinAt.toMillis()).toBe(at(-600).getTime());
+    expect(r.set.lastCheckInAt.toMillis()).toBe(at(-600).getTime());
     const fresh = backfillDueFields({ telemetry: { checkinOverdueAt: ts(NOW) }, user: {}, latestCheckinMs: 1, remindedToday: false, nowMs });
     expect(fresh.set).toEqual({});   // already armed by a heartbeat / check-in: untouched
   });
@@ -841,7 +842,7 @@ describe("scheduled functions: gen 2, explicit timeouts, same names and schedule
     const dir = path.join(__dirname, "..", "scheduled");
     const index = fs.readFileSync(path.join(__dirname, "..", "index.ts"), "utf8");
     // Added by this change; the merge adds the line to index.ts, then remove it here
-    const PENDING_INDEX_EXPORTS = ["checkSafetyDeadlines"];
+    const PENDING_INDEX_EXPORTS: string[] = [];
     const missing: string[] = [];
     for (const f of fs.readdirSync(dir).filter((n: string) => n.endsWith(".ts"))) {
       const src = fs.readFileSync(path.join(dir, f), "utf8");

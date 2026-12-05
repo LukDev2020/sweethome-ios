@@ -19,7 +19,7 @@
  *   checkinOverdueAt    = last check-in (else account creation) + 8 h; if the old job
  *                         already reminded today (missedCheckIn timeline entry), tomorrow
  *                         08:00 local, with checkinAlertedFor = today
- *   lastCheckinAt       = newest checkins doc
+ *   lastCheckInAt       = newest checkins doc
  * For every enabled silent_alarm_schedules doc without them: nextPromptAt / nextWindowCloseAt.
  *
  * Only fields still missing are written, in a transaction per document, so anything a
@@ -35,7 +35,8 @@ const projectId = (args.find((a) => a.startsWith("--project=")) || "").slice("--
   || process.env.GCLOUD_PROJECT || "sweethome-b4e82";
 admin.initializeApp({ projectId });
 
-const { backfillDueFields, silentAlarmDueFields, localDateOf, zonedTimeToUtc, mapLimit } = require("../lib/services/dueAt");
+const { backfillDueFields, silentAlarmDueFields, localDateOf, zonedTimeToUtc } = require("../lib/services/dueAt");
+const { mapLimit } = require("../lib/services/concurrency");
 const { watchedPersonIdPages } = require("../lib/services/watchedPeople");
 
 const db = admin.firestore();

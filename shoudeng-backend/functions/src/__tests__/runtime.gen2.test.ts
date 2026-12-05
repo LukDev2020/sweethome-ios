@@ -27,16 +27,6 @@ jest.mock("@apple/app-store-server-library", () => {
   return jest.requireActual("@apple/app-store-server-library");
 });
 
-let mockRelease: () => void = () => undefined;
-const mockLookup = jest.fn(async () => {
-  await new Promise<void>((r) => { mockRelease = r; });
-  return { alerts: [], coverage: {} };
-});
-jest.mock("../services/nearbyAlerts", () => ({
-  ...jest.requireActual("../services/nearbyAlerts"),
-  nearbyAlerts: (...args: unknown[]) => mockLookup(...(args as [])),
-}));
-
 import request from "supertest";
 import { resetFakeAdmin, tokenFor } from "./helpers/fakeAdmin";
 import { app } from "../app";
@@ -158,16 +148,46 @@ describe("module caches under concurrent requests", () => {
   beforeEach(() => resetFakeAdmin());
 
   it("nearby alerts: requests that miss the cache together share one upstream lookup", async () => {
-    const auth = `Bearer ${tokenFor("u-nearby")}`;
-    const pending = Array.from({ length: 6 }, () =>
-      request(app).get("/v1/nearby/alerts?lat=51.5&lng=-0.12").set("Authorization", auth).then((r) => r));
-    // Let every request reach the route before the lookup answers
-    for (let i = 0; i < 50 && mockLookup.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
-    await new Promise((r) => setTimeout(r, 200));
-    mockRelease();
-    const results = await Promise.all(pending);
-    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
-    expect(mockLookup).toHaveBeenCalledTimes(1);
+    // services/nearbyAlerts.ts cachedNearbyAlerts: instance memory → shared nearby_cache → upstream.
+    // Upstream is stubbed at fetch (nothing leaves the process) and held until every request is in.
+    const { clearGdacsCache, clearNearbyMemoryCache } = jest.requireActual("../services/nearbyAlerts");
+    clearGdacsCache();
+    clearNearbyMemoryCache();
+    const savedFetch = globalThis.fetch;
+    const savedKey = process.env.TOMTOM_API_KEY;
+    delete process.env.TOMTOM_API_KEY;
+    const urls: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    globalThis.fetch = (async (url: string) => {
+      urls.push(String(url));
+      await gate;
+      return { ok: true, status: 200, json: async () => (String(url).includes("police.uk") ? [] : { features: [] }) };
+    }) as unknown as typeof fetch;
+    const usgsCalls = () => urls.filter((u) => u.includes("earthquake.usgs.gov")).length;
+    try {
+      const auth = `Bearer ${tokenFor("u-nearby")}`;
+      const pending = Array.from({ length: 6 }, () =>
+        request(app).get("/v1/nearby/alerts?lat=51.5&lng=-0.12").set("Authorization", auth).then((r) => r));
+      // Let every request reach the route before upstream answers
+      for (let i = 0; i < 50 && usgsCalls() === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 200));
+      release();
+      const results = await Promise.all(pending);
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+      expect(usgsCalls()).toBe(1);
+      expect(urls.filter((u) => u.includes("police.uk"))).toHaveLength(1);
+      // Another instance (empty memory) is served from the shared Firestore cache
+      clearNearbyMemoryCache();
+      const other = await request(app).get("/v1/nearby/alerts?lat=51.5&lng=-0.12").set("Authorization", auth);
+      expect(other.status).toBe(200);
+      expect(usgsCalls()).toBe(1);
+    } finally {
+      globalThis.fetch = savedFetch;
+      if (savedKey !== undefined) process.env.TOMTOM_API_KEY = savedKey;
+      clearNearbyMemoryCache();
+      clearGdacsCache();
+    }
   });
 
   it("GDACS: concurrent misses download the list once", async () => {

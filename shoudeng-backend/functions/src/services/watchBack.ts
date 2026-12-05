@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import { sendFamilyWatchRequest, sendFamilyWatchStarted } from "./fcm";
 import { DEFAULT_LINK_PERMISSIONS } from "./guardianList";
 import { sameSyntheticWorld } from "./synthetic";
+import { recomputeRetentionForNewLink } from "./retentionRecompute";
 
 // ---------------------------------------------------------------------------
 // Watch back (family)
@@ -85,6 +86,8 @@ export async function offerWatchBack(guardianId: string, personId: unknown): Pro
   if (!(await cares(guardianId, personId))) throw new WatchBackError(403, "only someone you look after");
   if ((await stateOf(guardianId, personId)) === "active") return "active";
   await writeBackLink(guardianId, personId, "active", guardianId);
+  // The guardian is now covered by the person's plan too (never throws)
+  await recomputeRetentionForNewLink(guardianId);
   await sendFamilyWatchStarted(personId, await nameOf(guardianId)).catch(() => undefined);
   return "active";
 }
@@ -101,6 +104,7 @@ export async function respondWatchBack(guardianId: string, personId: unknown, ac
   }
   if (!sameSyntheticWorld(guardianId, personId)) throw new WatchBackError(404, "no request from them");
   await ref.update({ status: "active", activatedAt: admin.firestore.Timestamp.now() });
+  await recomputeRetentionForNewLink(guardianId);
   await sendFamilyWatchStarted(personId, await nameOf(guardianId)).catch(() => undefined);
   return "active";
 }

@@ -32,12 +32,15 @@ const millisOf = (v: unknown): number | null => {
 };
 
 /**
- * The person's plan may now keep data longer: queue the recompute (them and the
- * people they look after) and run it inline for a few seconds. Never throws.
+ * The person's plan may now keep data longer: queue the recompute (them and, unless
+ * `family: false`, the people they look after) and run it inline for a few seconds.
+ * Never throws.
  */
-export async function requestRetentionRecompute(uid: string, budgetMs = INLINE_RECOMPUTE_BUDGET_MS): Promise<void> {
+export async function requestRetentionRecompute(
+  uid: string, budgetMs = INLINE_RECOMPUTE_BUDGET_MS, opts: { family?: boolean } = {},
+): Promise<void> {
   try {
-    await queue(uid, true);
+    await queue(uid, opts.family !== false);
     const deadline = Date.now() + budgetMs;
     await continueRetentionRecompute(uid, deadline);
     // The family it queued, while time is left (ttlCleanup does the rest)
@@ -48,6 +51,20 @@ export async function requestRetentionRecompute(uid: string, budgetMs = INLINE_R
   } catch (error) {
     console.warn(`[Retention] recompute of ${uid} left for ttlCleanup:`, error);
   }
+}
+
+/** Time a link activation (invite accept, watch back) spends on it inline */
+export const LINK_RECOMPUTE_BUDGET_MS = 2_000;
+
+/**
+ * A guardian link became active (invite accepted, watch back started): the person it
+ * covers may now keep more history under the guardian's plan, so their docs written
+ * under the shorter plan must not expire early. Only that person's retention changes
+ * (retentionOfUser = own plan + their guardians' plans), not the people they look
+ * after. Never throws; whatever the inline budget leaves, ttlCleanup continues.
+ */
+export async function recomputeRetentionForNewLink(protectedPersonId: string): Promise<void> {
+  await requestRetentionRecompute(protectedPersonId, LINK_RECOMPUTE_BUDGET_MS, { family: false });
 }
 
 async function queue(uid: string, family: boolean): Promise<void> {

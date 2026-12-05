@@ -35,6 +35,7 @@ import {
 } from "./helpers/fakeAdmin";
 import { __resetMemoryRateLimits } from "../middleware/rateLimit";
 import { __resetPresenceThrottle } from "../services/presence";
+import { __resetSosTrackingForTests, SOS_LOCATION_MIN_INTERVAL_MS } from "../services/sosTracking";
 import { ACTIVE_SOS_RECHECK_MS, markActiveSos, clearActiveSos, activeSosFromTelemetry } from "../services/telemetryState";
 import { onSOSWrite, onGuardianLinkWrite, onCheckinCreate } from "../triggers/telemetrySync";
 import { mapLimit } from "../services/concurrency";
@@ -61,6 +62,8 @@ beforeEach(() => {
   resetFakeAdmin();
   __resetMemoryRateLimits();
   __resetPresenceThrottle();
+  // SOS location writes are throttled per person (1 per SOS_LOCATION_MIN_INTERVAL_MS of fix time)
+  __resetSosTrackingForTests();
   mockInserts.length = 0;
   mockQueries.length = 0;
   mockGeocode.mockClear();
@@ -118,9 +121,11 @@ describe("activeSosId on user_telemetry", () => {
   });
 
   it("an SOS nobody marked is still picked up once the 'no SOS' answer is old", async () => {
-    await report(30.66);
+    // Fix times a throttle interval apart, so only the 'no SOS' answer can hold a report back
+    const step = SOS_LOCATION_MIN_INTERVAL_MS + 1000;
+    await report(30.66, 104.07, new Date(Date.now() - 2 * step));
     openSOS();
-    await report(30.661);
+    await report(30.661, 104.07, new Date(Date.now() - step));
     expect(readDoc("sos_events/s1")!.latitude).toBe(30.6586); // trusted "none" (≤ 2 min)
     seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom"), activeSosVerifiedAt: ts(Date.now() - ACTIVE_SOS_RECHECK_MS - 1000) });
     await report(30.662);

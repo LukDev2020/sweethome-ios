@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { localTime } from "./localTime";
 import { deliverableTo } from "./synthetic";
+import { mapLimit } from "./concurrency";
 
 // ---------------------------------------------------------------------------
 // Due-at model for the scheduled safety checks
@@ -76,18 +77,13 @@ export function heartbeatDueFields(now: Date, current?: Data | null): Data {
   };
 }
 
-/** A check-in (or an arrival report, which counts as one): the next deadline is 8 h later. */
+/**
+ * A check-in (or an arrival report, which counts as one): the next deadline is 8 h
+ * later. Written only by telemetryState.noteCheckIn (the one writer of both fields,
+ * monotonic: a replayed older check-in never moves them back).
+ */
 export function checkinDueFields(at: Date): Data {
-  return { lastCheckinAt: tsOf(at.getTime()), checkinOverdueAt: tsOf(at.getTime() + CHECKIN_OVERDUE_MS) };
-}
-
-/** Writes checkinDueFields; never fails the check-in itself. */
-export async function noteCheckin(userId: string, at: Date): Promise<void> {
-  try {
-    await db().collection("user_telemetry").doc(userId).set(checkinDueFields(at), { merge: true });
-  } catch (error) {
-    console.warn("[DueAt] check-in deadline write failed:", error);
-  }
+  return { lastCheckInAt: tsOf(at.getTime()), checkinOverdueAt: tsOf(at.getTime() + CHECKIN_OVERDUE_MS) };
 }
 
 // ---------------------------------------------------------------------------
@@ -201,12 +197,12 @@ export function backfillDueFields(input: BackfillInput): { set: Data; notes: str
     }
   }
   if (tel.checkinOverdueAt === undefined) {
-    const own = millisOf(tel.lastCheckinAt) ?? input.latestCheckinMs;
+    const own = millisOf(tel.lastCheckInAt) ?? input.latestCheckinMs;
     const last = own ?? millisOf(input.user?.createdAt);
     if (last === null) {
       notes.push("checkin_no_history");
     } else {
-      if (own !== null && tel.lastCheckinAt === undefined) set.lastCheckinAt = tsOf(own);
+      if (own !== null && tel.lastCheckInAt === undefined) set.lastCheckInAt = tsOf(own);
       let due = last + CHECKIN_OVERDUE_MS + 1;
       const tz = input.user?.timeZone;
       if (input.remindedToday) {
@@ -356,20 +352,6 @@ export async function deliverOutbox(ref: DocRef, spec: DeliverSpec): Promise<{ s
 export interface Budget { deadlineMs: number; clock: () => number }
 export const startBudget = (ms: number, clock: () => number = Date.now): Budget => ({ deadlineMs: clock() + ms, clock });
 export const outOfTime = (b: Budget) => b.clock() >= b.deadlineMs;
-
-/** Run `fn` over `items`, at most `limit` at a time. */
-export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
-  return out;
-}
 
 export type Stats = Record<string, number>;
 export const bump = (stats: Stats, key: string, n = 1) => { stats[key] = (stats[key] ?? 0) + n; };

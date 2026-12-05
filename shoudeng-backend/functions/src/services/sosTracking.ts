@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { activeSOSDoc } from "./escalation";
 import { sameWorldRecipients } from "./synthetic";
+import { TtlCache } from "./concurrency";
 
 // ---------------------------------------------------------------------------
 // Live location during an SOS
@@ -72,8 +73,12 @@ const isCoordinate = (lat: unknown, lng: unknown): lat is number =>
  */
 export const SOS_FIX_ORDER_MARGIN_MS = 2 * 60 * 1000;
 
-/** Fix time (ms) of the last SOS location this instance wrote, per person: skips the query too. */
-const lastWrittenFix = new Map<string, number>();
+/**
+ * Fix time (ms) of the last SOS location this instance wrote, per person: skips the
+ * query too. Bounded (one gen-2 instance serves many people); an entry only has to
+ * live for the throttle interval — after that the SOS document's own fixAt decides.
+ */
+const lastWrittenFix = new TtlCache<number>(SOS_LOCATION_MIN_INTERVAL_MS * 2, 20_000);
 
 /** Tests only. */
 export function __resetSosTrackingForTests(): void {

@@ -6,9 +6,11 @@
  *   - jest fake Date only (real timers, sockets and performance.now): Date.now() is the
  *     server's clock and the runner's; `SimClock.sleep()` moves it in ≤ 5 s steps and
  *     after each step runs the scheduled jobs on their production cadence:
- *       every step      onSOSCreated for new sos_events (crew alert + first escalation
- *                       hop), advanceDueEscalations
- *       every minute    checkHomeTimerExpiry (home timers, overdue shifts, "Still OK?")
+ *       every step      onSOSCreated for new sos_events (startEscalation: the steps due
+ *                       now — first escalation hop, crew alert; step tasks run inline
+ *                       here, there is no Cloud Tasks), advanceDueEscalations
+ *       every minute    checkSafetyDeadlines (unanswered falls, expired safety timers),
+ *                       checkHomeTimerExpiry (home timers, overdue shifts, "Still OK?")
  *       every 5 minutes checkHeartbeatMissing, checkSilentAlarms
  *       every 15 min    checkCheckinOverdue
  *   - fetch: loopback passes through; the nearby-alerts upstreams get canned empty
@@ -19,8 +21,8 @@ import { fake } from "./backend";
 
 /* eslint-disable @typescript-eslint/no-var-requires */
 const FN = "../../../functions/src";
-const { advanceDueEscalations, runEscalationInline } = require(`${FN}/services/escalation`);
-const { alertCrewOfSOS } = require(`${FN}/services/crew`);
+const { advanceDueEscalations, startEscalation } = require(`${FN}/services/escalation`);
+const { checkSafetyDeadlines } = require(`${FN}/scheduled/safetyChecks`);
 const { checkHomeTimerExpiry } = require(`${FN}/scheduled/homeTimerCheck`);
 const { checkHeartbeatMissing } = require(`${FN}/scheduled/heartbeatCheck`);
 const { checkSilentAlarms } = require(`${FN}/scheduled/silentAlarmCheck`);
@@ -69,15 +71,14 @@ export class SimClock implements Clock {
     }
   }
 
-  /** onSOSCreated for every new SOS: crew alert + whatever escalation hop is due now */
+  /** onSOSCreated for every new SOS (triggers/onSOSCreated.ts): the steps due now, crew alert included */
   async triggers(): Promise<void> {
     for (const { id, data } of fake.listDocs("sos_events") as Array<{ id: string; data: Record<string, unknown> }>) {
       if (this.sosSeen.has(id)) continue;
       this.sosSeen.add(id);
-      await this.job("onSOSCreated", async () => {
-        await alertCrewOfSOS(id, data);
-        await runEscalationInline(id, 0, async () => undefined);
-      });
+      const at = data.triggeredAt as { toMillis?: () => number } | undefined;
+      const triggeredMs = typeof at?.toMillis === "function" ? at.toMillis() : Date.now();
+      await this.job("onSOSCreated", () => startEscalation(id, triggeredMs));
     }
   }
 
@@ -87,6 +88,7 @@ export class SimClock implements Clock {
     await this.job("advanceEscalations", () => advanceDueEscalations(new Date(now)));
     if (now - this.lastMinute >= MIN) {
       this.lastMinute = now;
+      await this.job("checkSafetyDeadlines", () => checkSafetyDeadlines.run({} as never, {} as never));
       await this.job("checkHomeTimerExpiry", () => checkHomeTimerExpiry.run({} as never, {} as never));
       await this.triggers();
     }

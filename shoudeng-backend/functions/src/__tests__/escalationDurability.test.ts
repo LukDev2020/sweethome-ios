@@ -35,7 +35,7 @@ import { appendLog, ESCALATION_LOG_MAX } from "../services/escalationStore";
 import { __setSmsClientForTests, sendSOSSms } from "../services/sms";
 import { __setTwilioClientForTests, cancelActiveCalls } from "../services/twilio";
 import { classifyTwilioError, TransientSendError, TWILIO_CLIENT_OPTIONS } from "../services/twilioErrors";
-import { pLimit } from "../services/pLimit";
+import { pLimit } from "../services/concurrency";
 import { __resetConfigReportsForTests } from "../config/params";
 
 // 2026-10-30 03:00 UTC = 11:00 in Chengdu

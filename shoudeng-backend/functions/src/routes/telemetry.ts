@@ -14,12 +14,12 @@ import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
-import { heartbeatDueFields, noteCheckin } from "../services/dueAt";
+import { heartbeatDueFields } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
 import { mapLimit } from "../services/concurrency";
 import { reverseGeocode } from "../services/geocoding";
 import {
-  activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween,
+  activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
 } from "../services/telemetryState";
 
 const router = Router();
@@ -361,8 +361,8 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
         ...syntheticTag(userId),
         ...(await retentionFields(userId, "checkin", now.getTime())),
       });
-    // The overdue-check deadline moves with the check-in (scheduled check-in job)
-    await noteCheckin(userId, now);
+    // lastCheckInAt + the overdue-check deadline (scheduled check-in job) move with the check-in
+    await noteCheckIn(userId, now);
   } catch (error) {
     console.error("[Telemetry] checkin error:", error);
     res.status(500).json({ error: "Failed to record check-in" });
@@ -466,9 +466,9 @@ export const CHECKIN_PUSH_DEDUPE_MS = 10 * 60 * 1000;
 export const CHECKIN_PUSH_PARALLELISM = 5;
 
 /**
- * Records the check-in on user_telemetry (lastCheckInAt, for the dashboard and
- * widget) and, unless a push went out in the last 10 minutes, claims and sends
- * the guardians' push. One telemetry transaction for both.
+ * Unless a push went out in the last 10 minutes, claims (lastCheckinPushAt on
+ * user_telemetry, in a transaction) and sends the guardians' push. The check-in
+ * itself (lastCheckInAt / checkinOverdueAt) is recorded by noteCheckIn before this.
  * Returns how many guardians were pushed (0 when deduped).
  */
 export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?: string): Promise<number> {
@@ -477,13 +477,9 @@ export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?:
   const claimed = await db.runTransaction(async (tx) => {
     const tel = await tx.get(telRef);
     const data = tel.exists ? tel.data() : undefined;
-    const prevCheckIn = millisOf(data?.lastCheckInAt);
-    const update: Record<string, unknown> = {};
-    if (prevCheckIn === null || prevCheckIn < now.getTime()) update.lastCheckInAt = at;
     const last = millisOf(data?.lastCheckinPushAt);
     const claim = !(last !== null && now.getTime() - last < CHECKIN_PUSH_DEDUPE_MS);
-    if (claim) update.lastCheckinPushAt = at;
-    if (Object.keys(update).length) tx.set(telRef, update, { merge: true });
+    if (claim) tx.set(telRef, { lastCheckinPushAt: at }, { merge: true });
     return claim;
   });
   if (!claimed) return 0;

@@ -3,25 +3,52 @@
 Why: the `api` function is gen 1, one request per instance. At the 09:00 check-in
 peak that means 1,200–2,100 instances, constant cold starts, and an SOS waiting
 behind telemetry for an instance (.claude/audit-2026-12-05/concurrency.md, A1).
-Gen 2 (Cloud Run) serves 80 requests per instance.
+Gen 2 (Cloud Run) serves 80 requests per instance. The same release moves SOS
+escalation onto Cloud Tasks (A2, B5, B6, C1), the scheduled safety checks onto
+due-at fields (B1–B4) and adds Firestore TTL policies (D1, D2, B8).
 
-The code is ready (`functions/src/index.ts`). **The Firebase CLI cannot turn a gen-1
+The code is ready (`functions/src/index.ts`): **every exported function is gen 2**;
+none is intentionally left on gen 1. **The Firebase CLI cannot turn a gen-1
 function into a gen-2 function of the same name**: `firebase deploy` stops with
-"Upgrading from 1st Gen to 2nd Gen is not yet supported". Each function has to be
-deleted and deployed again under the same name, and it is unreachable in between.
-This page is the procedure. Nothing here has been run against production yet.
+"Upgrading from 1st Gen to 2nd Gen is not yet supported". Each existing function
+has to be deleted and deployed again under the same name, and it is unreachable in
+between. New functions (no gen-1 twin) deploy without a gap. This page is the
+procedure. Nothing here has been run against production yet.
 
-| Function | New options | What the gap means | What covers it |
+## Every function in `index.ts`
+
+All in `us-central1` (the CLI default; `api` sets it explicitly). Secrets are bound
+per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
+`SOS_SECRETS` = Twilio + APNs; `PUSH_SECRETS` = APNs.
+
+**Existing gen-1 functions — delete + redeploy (gap)**
+
+| Function | Trigger / options | What the gap means | What covers it | Phase |
+|---|---|---|---|---|
+| `api` | HTTPS, concurrency 80, 1 vCPU, 1 GiB, min 2, max `API_MAX_INSTANCES` (100), 60 s, public; api secrets | the app gets 404: no SOS, no telemetry, no sign-in | the app's offline queue resends telemetry; SOS retries; keep the gap to ~2–4 min at low traffic | 3 |
+| `checkHeartbeatMissing` | every 5 min, 300 s, 512 MiB; PUSH | one run missed | next run (due-at ≤ now) | 5 |
+| `checkCheckinOverdue` | every 15 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
+| `checkSilentAlarms` | every 5 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
+| `checkHomeTimerExpiry` | every 1 min, 300 s, 512 MiB; PUSH — home timers, crew, … (falls and safety timers moved to `checkSafetyDeadlines`) | 1–4 runs missed | next run sees every overdue timer | 5 |
+| `ttlCleanup` | 03:00 Asia/Shanghai, 540 s, 512 MiB; PUSH — retention sweep + queued retention recomputes | none if not migrated across 03:00 Shanghai | — | 5 |
+| `computeIntegrityProof` | 04:00 Asia/Shanghai, 540 s, 1 GiB | none if not migrated across 04:00 Shanghai | — | 5 |
+| `advanceEscalations` | every 1 min, 300 s, 512 MiB, retry 0; SOS — backstop for every due escalation step | due steps wait | gen-1 `onSOSCreated` still runs steps inline — migrate it **while onSOSCreated is still gen 1** | 5 |
+| `onSOSCreated` | Firestore create `sos_events/{id}`, 540 s, 512 MiB, retry off; SOS — hop 1 + crew alert, then enqueues one `runEscalationStep` task per step | a new SOS is not escalated by the trigger; **rider crew alerts wait for the backstop** | `advanceEscalations` (gen 2, already migrated) runs every due step incl. the durable "crew" step within ~1 min | 6 |
+
+**New functions — no gen-1 twin, no gap**
+
+| Function | Trigger / options | Why it must exist before … | Phase |
 |---|---|---|---|
-| `api` | concurrency 80, 1 vCPU, 1 GiB, min 2, max `API_MAX_INSTANCES` (100), 60 s, public | the app gets 404: no SOS, no telemetry, no sign-in | the app's offline queue resends telemetry; SOS retries; keep the gap to ~2–4 min at low traffic |
-| `onSOSCreated` | (escalation workstream) | a new SOS is not escalated inline; **rider crew alerts are not sent** | `advanceEscalations` runs every minute and picks up every SOS (`escalationNextAt` = trigger time, set by the api) |
-| `advanceEscalations` | (escalation workstream) | escalation steps due in the gap wait | `onSOSCreated` runs steps inline for up to 270 s — migrate it **while onSOSCreated is still gen 1** |
-| `checkHomeTimerExpiry` | (scheduled workstream) | 1-min runs missed | the next run sees every overdue timer (queries are "due ≤ now") |
-| `checkHeartbeatMissing`, `checkSilentAlarms` | (scheduled workstream) | one 5-min run missed | next run |
-| `checkCheckinOverdue` | (scheduled workstream) | one 15-min run missed | next run |
-| `ttlCleanup` (03:00 Shanghai), `computeIntegrityProof` (04:00 Shanghai) | (scheduled workstream) | none, if not migrated across 03:00/04:00 Shanghai | — |
+| `runEscalationStep` | Cloud Tasks queue; 3 attempts, 5–30 s backoff, ≤ 100/s, ≤ 200 concurrent; 300 s, 512 MiB; SOS | gen-2 `onSOSCreated` / `advanceEscalations` (they enqueue steps; a failed enqueue only falls back to the 1-min backstop) | 2 |
+| `sendSosSms` | Cloud Tasks queue; ≤ `SOS_SMS_DISPATCH_PER_SECOND`/s, ≤ 50 concurrent; 60 s; SOS | escalation code that queues texts (a failed enqueue sends inline) | 2 |
+| `placeSosCall` | Cloud Tasks queue; ≤ `SOS_VOICE_DISPATCH_PER_SECOND`/s, ≤ 50 concurrent; 60 s; SOS | same, for calls | 2 |
+| `fanOutOrgAlertOnCreate` | Firestore create `org_alerts/{id}`, retry on, 540 s, 512 MiB; PUSH | the new `api`: `POST /v1/org/alert` only writes the alert (`fanoutStatus: "pending"`). Alerts written by the old api have no `fanoutStatus` and are ignored → no double push | 2 |
+| `syncTelemetryOnSOSWrite` | Firestore write `sos_events/{id}`, retry on, 60 s | the new `api` reads `user_telemetry.activeSosId` (falls back to the query when missing or > 2 min old) | 2 |
+| `syncTelemetryOnGuardianLinkWrite` | Firestore write `guardian_links/{id}`, retry on, 60 s | `guardianCount` for the dashboard (fallback: count query) | 2 |
+| `syncTelemetryOnCheckinCreate` | Firestore create `checkins/{id}`, retry on, 60 s | `lastCheckInAt` + `checkinOverdueAt` for check-ins from any path (same writer as the routes: `telemetryState.noteCheckIn`) | 2 |
+| `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`) | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
 
-Migrate one function at a time; never two of the SOS pair (`onSOSCreated`,
+Migrate one existing function at a time; never two of the SOS pair (`onSOSCreated`,
 `advanceEscalations`) at once.
 
 ## 0. Before the day (no downtime)
@@ -35,9 +62,6 @@ Migrate one function at a time; never two of the SOS pair (`onSOSCreated`,
      cloudbuild.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com \
      secretmanager.googleapis.com cloudtasks.googleapis.com --project sweethome-b4e82
    ```
-
-   Cloud Tasks only matters once task-queue functions (escalation steps / Twilio
-   sends, plan P1) exist; enabling it early is harmless.
 
 2. **Runtime identity.** Gen 1 runs as `sweethome-b4e82@appspot.gserviceaccount.com`;
    gen 2 runs as the default compute account
@@ -69,71 +93,130 @@ Migrate one function at a time; never two of the SOS pair (`onSOSCreated`,
    `serviceAccount: "sweethome-b4e82@appspot.gserviceaccount.com"` to the function
    options — fewer grants to copy, but the deployer needs `iam.serviceAccountUser`.
 
-3. **Eventarc / Firestore trigger** (for `onSOSCreated`): the Firestore database
-   location must suit `us-central1` (`nam5` or `us-central1`):
+3. **Cloud Tasks IAM** (task queues `runEscalationStep`, `sendSosSms`,
+   `placeSosCall`; `services/taskDispatch.ts` enqueues with
+   `getFunctions().taskQueue(<name>)` from `firebase-admin/functions`). Enqueued by
+   `onSOSCreated`, `advanceEscalations` and `runEscalationStep` itself (steps queue
+   texts / calls and wake-ups), all running as `$SA`:
+
+   ```sh
+   # enqueue tasks
+   gcloud projects add-iam-policy-binding sweethome-b4e82 \
+     --member=serviceAccount:$SA --role=roles/cloudtasks.enqueuer
+   # tasks carry an OIDC token of $SA: it must be allowed to act as itself …
+   gcloud iam service-accounts add-iam-policy-binding $SA --member=serviceAccount:$SA \
+     --role=roles/iam.serviceAccountUser --project sweethome-b4e82
+   # … and to invoke the task functions (gen 2 = Cloud Run services), after phase 2
+   for f in runescalationstep sendsossms placesoscall; do
+     gcloud run services add-iam-policy-binding $f --region us-central1 \
+       --member=serviceAccount:$SA --role=roles/run.invoker --project sweethome-b4e82
+   done
+   ```
+
+   The CLI creates each queue (named after the function, in us-central1) with the
+   retry / rate limits from `src/tasks/index.ts` on deploy; check them with
+   `gcloud tasks queues list --location us-central1 --project sweethome-b4e82`. Until the IAM is in place every enqueue fails and the code falls back:
+   steps run from the 1-min backstop, texts and calls are sent inline (no Twilio rate
+   limiting). `SOS_TASKS_INLINE=true` in `functions/.env` turns Cloud Tasks off on
+   purpose (same fallback, no error logs); leave it `false`.
+
+4. **Eventarc / Firestore triggers** (`onSOSCreated`, `fanOutOrgAlertOnCreate`, the
+   three `syncTelemetryOn*`): the Firestore database location must suit
+   `us-central1` (`nam5` or `us-central1`):
    `gcloud firestore databases describe --project sweethome-b4e82 --format='value(locationId)'`.
    Projects created before April 2021 also need
    `roles/iam.serviceAccountTokenCreator` for the Pub/Sub service agent
    `service-$PN@gcp-sa-pubsub.iam.gserviceaccount.com`.
 
-4. **Params.** Add `API_MAX_INSTANCES=100` to `functions/.env` (see `.env.example`).
-   Without it `firebase deploy` stops at a prompt — bad in the middle of the gap.
+5. **Params** in `functions/.env` (see `.env.example`). Each has a default except
+   where noted, but a deploy must never stop at a prompt in the middle of a gap:
 
-5. **Quota.** Cloud Run in us-central1: `maxInstances × 1 vCPU` (100 vCPU) must fit
-   the project's Cloud Run CPU quota (IAM & Admin → Quotas, "Total CPU allocation").
-   Request more first if needed.
+   | Param | Value | Read by |
+   |---|---|---|
+   | `API_MAX_INSTANCES` | `100` | `api` max instances |
+   | `SOS_SMS_DISPATCH_PER_SECOND` | `1` (raise to the Twilio sender's throughput) | `sendSosSms` queue rate |
+   | `SOS_VOICE_DISPATCH_PER_SECOND` | `1` (raise to the account's voice CPS) | `placeSosCall` queue rate |
+   | `TWILIO_MESSAGING_SERVICE_SID` | `MG…`, or empty / `disabled` | SOS SMS through a Messaging Service number pool |
+   | `SOS_TASKS_INLINE` | `false` | escape hatch, see step 3 |
 
-6. **Pick the window**: the quietest hour in Cloud Monitoring
+6. **Quota.** Cloud Run in us-central1: `maxInstances × 1 vCPU` (100 vCPU) for `api`
+   plus the other functions' instances must fit the project's Cloud Run CPU quota
+   (IAM & Admin → Quotas, "Total CPU allocation"). Request more first if needed.
+
+7. **Pick the window**: the quietest hour in Cloud Monitoring
    (`cloudfunctions.googleapis.com/function/execution_count`, function `api`, 7 days).
    Not 08:30–09:30 in any market (check-in spike), not across 03:00/04:00 Shanghai
    (`ttlCleanup`, `computeIntegrityProof`).
 
-7. **Build and test** on the release commit: `cd shoudeng-backend/functions &&
+8. **Build and test** on the release commit: `cd shoudeng-backend/functions &&
    npm ci && npx tsc --noEmit && npx jest --runInBand`, then
    `cd .. && firebase deploy --only functions --dry-run` (builds and validates,
-   deploys nothing). It reports the gen-1 → gen-2 upgrade error for each migrated
-   function — expected; that list is your migration checklist.
+   deploys nothing). It reports the gen-1 → gen-2 upgrade error for each existing
+   function — expected; that list must match the first table above.
 
-## 1. Deploy what has no gen-1 twin (no downtime)
-
-Firestore rules/indexes first if the release changes them, then any brand-new
-functions (for example task-queue handlers) on their own:
-`firebase deploy --only firestore:rules,firestore:indexes` →
-`firebase deploy --only functions:<newName>`. This also completes first-time gen-2
-setup before any gap.
-
-## 2. Scheduled functions (gap: one missed run each)
-
-For each scheduled function, once its file is gen 2 (scheduled workstream):
+## 1. Firestore rules, indexes and TTL policies (no downtime)
 
 ```sh
 cd shoudeng-backend
-firebase functions:delete checkHomeTimerExpiry --region us-central1 --force
-firebase deploy --only functions:checkHomeTimerExpiry
+firebase deploy --only firestore:rules,firestore:indexes
 ```
 
-Do `advanceEscalations` in this phase, while `onSOSCreated` is still gen 1.
-Check each one runs (Cloud Scheduler job `firebase-schedule-<name>-us-central1`
-shows a recent successful run; logs) before the next.
+Wait until every new composite index is **READY** (console → Firestore → Indexes, or
+`gcloud firestore indexes composite list`) before phase 3: the new code queries the
+due-at fields, `(userId, expireAt)` on `checkins` / `arrival_reports` /
+`timeline_entries` (retention recompute), and the SOS escalation backstop.
 
-## 3. onSOSCreated (gap: covered by advanceEscalations, crew alerts excepted)
+The same deploy sets the `fieldOverrides`:
 
-Only after `advanceEscalations` is healthy (gen 1 or gen 2):
+- **TTL policies** (Firestore deletes a document some time — usually within a day —
+  after the timestamp passes; documents without the field are never deleted):
+
+  | Collection | TTL field | Single-field index |
+  |---|---|---|
+  | `rate_limits` | `expiresAt` | exempt (never queried) |
+  | `nearby_cache` | `expiresAt` | exempt (never queried; `json` exempt too) |
+  | `checkins` | `expireAt` | default (asc, desc, array) — queried by the retention recompute |
+  | `timeline_entries` | `expireAt` | default |
+  | `arrival_reports` | `expireAt` | default |
+
+  Check: `gcloud firestore fields ttls list --project sweethome-b4e82` → `ACTIVE` for
+  all five (`CREATING` can take a while on a large collection). The nightly
+  `ttlCleanup` sweep still removes older documents that have no `expireAt`.
+- **Index exemptions** for hot, never-queried, monotonically increasing fields
+  (`user_telemetry.lastHeartbeat / fixAt / locationTimestamp`, `users.lastActiveAt`,
+  `sos_events.escalationLog / escalationSent / escalationSms / escalationLeaseUntil`).
+
+## 2. New functions (no downtime)
 
 ```sh
-firebase functions:delete onSOSCreated --region us-central1 --force
-firebase deploy --only functions:onSOSCreated
+firebase deploy --only functions:runEscalationStep,functions:sendSosSms,functions:placeSosCall
+# then the run.invoker grants of step 0.3
+firebase deploy --only functions:fanOutOrgAlertOnCreate,functions:syncTelemetryOnSOSWrite,functions:syncTelemetryOnGuardianLinkWrite,functions:syncTelemetryOnCheckinCreate
+firebase deploy --only functions:checkSafetyDeadlines
 ```
 
-SOS created in the gap are escalated by the backstop within ~1 minute (hop 1 push
-is late by up to a minute). Riders' crew alerts for those SOS are **not** sent — no
-backstop exists (audit A2); keep this gap short and check
-`sos_events` created in the gap afterwards.
+This also completes first-time gen-2 setup before any gap. Safe next to the old
+gen-1 code:
 
-## 4. api (gap: the whole app; target ≤ 4 minutes)
+- the task functions are only called by the new escalation code;
+- `fanOutOrgAlertOnCreate` only fans out alerts with `fanoutStatus: "pending"` (the
+  old api pushes inline and writes none);
+- the `syncTelemetryOn*` triggers only update an existing `user_telemetry` doc;
+- `checkSafetyDeadlines` overlaps the gen-1 `checkHomeTimerExpiry` (which still
+  escalates falls and safety timers) until phase 5. Both can raise the SOS for the
+  same fall; `createSOSEvent` joins an open SOS of the person, so it stays one SOS.
+  An overlap is preferred over a gap here: a fall nobody answered must not wait.
+
+## 3. api (gap: the whole app; target ≤ 4 minutes)
+
+Before the scheduled jobs: the new api writes the due-at fields
+(`heartbeatAlertDueAt` on every heartbeat, `lastCheckInAt` + `checkinOverdueAt` on
+every check-in, `nextPromptAt` / `nextWindowCloseAt` on silent-alarm schedules) that
+the gen-2 jobs query, and marks / clears `user_telemetry.activeSosId` on SOS
+trigger / resolve. The old gen-1 jobs ignore those fields.
 
 1. Announce nothing in-app; the app retries. Have the rollback commit checked out in
-   a second terminal (step 7).
+   a second terminal (Rollback below).
 2. Time the deploy beforehand where possible: the gen-2 deploy itself (Cloud Build +
    Cloud Run revision) takes ~2–4 min; the gap is delete → deploy finished.
 3. Run, back to back:
@@ -149,7 +232,72 @@ backstop exists (audit A2); keep this gap short and check
    URLs and the Alipay redirect keep working. (Gen 2 also gets a `*.run.app` URL;
    don't hand it out.)
 
-### Verify (immediately)
+Run **Verify** (below) now, before going on.
+
+## 4. Backfill the due-at fields (no downtime)
+
+The gen-2 jobs only look at documents whose due-at field is set. People who have
+not sent a heartbeat / check-in since phase 3 have none yet: write them once,
+**after phase 3** (so everything the new api writes wins — the script only fills
+fields still missing, in a transaction per document) and **before phase 5** (the
+first gen-2 job would otherwise skip them):
+
+```sh
+cd shoudeng-backend/functions
+npm run build                                   # the script loads lib/services/*
+gcloud auth application-default login           # an account with Firestore access
+node scripts/backfill-due-at.js --project=sweethome-b4e82            # dry run: counts only
+node scripts/backfill-due-at.js --project=sweethome-b4e82 --apply    # writes
+```
+
+Read the dry-run counts first: `heartbeat_never_seen` (watched people with no
+Firestore heartbeat — the jobs never alert for them), `checkin_reminder_on_next_run`
+/ `heartbeat_alert_on_next_run` (alerts the first gen-2 run will send — a large
+number means guardians get a burst of reminders; decide before `--apply`). It writes
+`heartbeatAlertDueAt`, `checkinOverdueAt`, `lastCheckInAt`, `checkinAlertedFor`
+for watched people and `nextPromptAt` / `nextWindowCloseAt` for enabled silent-alarm
+schedules. Idempotent: run the dry run again after phase 5 — it should find nothing
+left to write.
+
+## 5. Scheduled functions (gap: one missed run each)
+
+One at a time, checking each runs (Cloud Scheduler job
+`firebase-schedule-<name>-us-central1` shows a recent successful run; logs show its
+`[<Job>]` stats line) before the next:
+
+```sh
+cd shoudeng-backend
+for f in checkHeartbeatMissing checkCheckinOverdue checkSilentAlarms checkHomeTimerExpiry \
+         ttlCleanup computeIntegrityProof advanceEscalations; do
+  firebase functions:delete $f --region us-central1 --force && firebase deploy --only functions:$f
+  read -p "$f healthy? (enter to continue) "
+done
+```
+
+`advanceEscalations` last in this phase, while `onSOSCreated` is still gen 1 (the old
+trigger keeps running steps inline during its gap). From `checkHomeTimerExpiry`'s
+swap on, falls and safety timers are `checkSafetyDeadlines`' alone.
+
+## 6. onSOSCreated (gap: covered by advanceEscalations)
+
+Only after `advanceEscalations` (gen 2) is healthy and the task queues have their
+IAM (step 0.3):
+
+```sh
+firebase functions:delete onSOSCreated --region us-central1 --force
+firebase deploy --only functions:onSOSCreated
+```
+
+SOS created in the gap are escalated by the backstop within ~1 minute, crew alert
+included (durable "crew" step); hop 1 push is late by up to a minute. Keep the gap
+short and check `sos_events` created in the gap afterwards.
+
+After it: run the SOS drill on a test account. The `runEscalationStep` queue
+(`gcloud tasks queues list --location us-central1`) shows tasks; logs show no
+"could not enqueue" / "enqueue to … failed; running inline" lines (those mean the
+IAM of step 0.3 is missing).
+
+## 7. Verify the api (immediately after phase 3)
 
 ```sh
 curl -s https://us-central1-sweethome-b4e82.cloudfunctions.net/api/health
@@ -178,7 +326,7 @@ Then, within the first 15 minutes:
   gen-1 level within minutes.
 - App: sign in, location report, guardian dashboard, SOS drill on a test account.
 
-### Rollback
+## Rollback (api)
 
 Rollback is the same procedure backwards and has its own gap:
 
@@ -194,6 +342,18 @@ Roll back for: health check failing after 10 min, sign-in rate limits shared
 instance count or cost alone is tuned with `API_MAX_INSTANCES` / redeploy, not
 rolled back.
 
+The other phases roll back the same way per function (delete, deploy the gen-1
+commit). The new functions of phase 2 can stay — they do nothing for the old code —
+except `fanOutOrgAlertOnCreate` / `checkSafetyDeadlines`, which are harmless next to
+it (see phase 2). The fields written by the new code (due-at fields, `activeSosId`,
+`guardianCount`, `lastCheckInAt`, `expireAt`, trail subcollection) are ignored by
+the old code; TTL policies keep deleting expired `rate_limits` / `nearby_cache` /
+`expireAt` documents (remove a policy with
+`gcloud firestore fields ttls update expireAt --collection-group=checkins --disable-ttl`).
+Escalation is the one mixed-version risk: an SOS open while `onSOSCreated` and
+`advanceEscalations` run different versions can get a step twice (different lease
+schemes) — keep their swaps (and rollbacks) close together and at a quiet time.
+
 ## Cost
 
 Two minimum instances (1 vCPU, 1 GiB) idle at Cloud Run's idle rate: roughly
@@ -207,9 +367,15 @@ One gen-2 instance runs up to 80 requests of the same module instance at once:
 
 - No per-request data in module-level variables (`let currentUser`, a "current
   locale" global, a shared buffer). Pass it through `req` / function arguments.
-- Caches are fine, but on a miss share the work in flight (a `Map<key, Promise>`),
-  or 80 concurrent misses make 80 upstream calls — see `routes/nearby.ts` and
-  `fetchGdacs` in `services/nearbyAlerts.ts`.
+- Caches are fine, but bounded (`TtlCache` in `services/concurrency.ts`, never a
+  bare growing `Map`), and on a miss share the work in flight (`singleFlight`), or 80
+  concurrent misses make 80 upstream calls — see `cachedNearbyAlerts` (memory →
+  shared `nearby_cache` → upstream) and `fetchGdacs` in `services/nearbyAlerts.ts`,
+  `reverseGeocode`, the share-link history cache in `services/evidence.ts`.
+- Fan-out over a list: `mapLimit` (or `pLimit` for ad-hoc work) from
+  `services/concurrency.ts` — the one implementation; don't add another.
+- BigQuery: the one lazily built client in `services/bigqueryClient.ts`; never
+  `new BigQuery()` in a module.
 - Credentials that are refreshed on error (APNs JWT) must not be refreshed once per
   failing request: `services/apns.ts` reuses a token re-signed in the last minute.
 - Lazy singletons built synchronously (`client ??= new X()`) are safe; an `async`
@@ -222,7 +388,8 @@ Audit 2026-12-05 of module-level state reachable from the api: `presence.lastWri
 verifiers, `appleSignIn` key cache, `config/relay` cache, `config/params` report set,
 `index` app loader — safe (synchronous, or shared on purpose). Fixed: nearby-alerts
 cache and GDACS cache (stampede), APNs forced JWT refresh (burst → Apple's
-TooManyProviderTokenUpdates). `appleSignIn` refetches Apple's keys on an unknown
+TooManyProviderTokenUpdates), the per-person SOS location throttle in
+`services/sosTracking.ts` (now a bounded `TtlCache`). `appleSignIn` refetches Apple's keys on an unknown
 `kid` without sharing the fetch — harmless (rare), left as is.
 
 ## Load testing before each step up

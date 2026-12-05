@@ -81,3 +81,9 @@ export { computeIntegrityProof } from "./scheduled/integrityProof";
 export { checkHomeTimerExpiry } from "./scheduled/homeTimerCheck";
 export { checkSilentAlarms } from "./scheduled/silentAlarmCheck";
 export { advanceEscalations } from "./scheduled/escalationCheck";
+export { checkSafetyDeadlines } from "./scheduled/safetyChecks";
+// SOS escalation steps, SOS texts and calls: Cloud Tasks queues (rate-limited to Twilio CPS)
+export { runEscalationStep, sendSosSms, placeSosCall } from "./tasks";
+// Org alert fan-out (the route only writes the alert) and user_telemetry denormalisation
+export { fanOutOrgAlertOnCreate } from "./triggers/orgAlertFanout";
+export { syncTelemetryOnSOSWrite, syncTelemetryOnGuardianLinkWrite, syncTelemetryOnCheckinCreate } from "./triggers/telemetrySync";
