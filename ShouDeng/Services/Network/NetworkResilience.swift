@@ -17,7 +17,7 @@ enum RequestPolicy {
     static func isCritical(path: String) -> Bool {
         let p = DiagnosticLog.pathOnly(path)
         return p.hasPrefix("/v1/sos/") || p.hasPrefix("/v1/auth/")
-            || p.hasPrefix("/v1/guardian/sos") || p.hasPrefix("/v1/crew/alerts")
+            || p.hasPrefix("/v1/guardian/sos/") || p.hasPrefix("/v1/crew/alerts")
             || p.hasPrefix("/v1/silent-alarm/") || p.hasPrefix("/v1/safety-events/")
             || p.hasPrefix("/v1/voice-call") || p.contains("/ble-separation")
             || p.hasPrefix("/v1/safety-timer") || p.hasPrefix("/v1/home-timer")
