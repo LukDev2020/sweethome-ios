@@ -92,6 +92,14 @@ final class AuthManager: ObservableObject {
         return stored.start
     }
 
+    /// Sign-out, sign-in and applying a refreshed token take turns: a refresh that
+    /// started before a sign-out / account switch must not write its tokens after it
+    /// (the session generation lives in APIClient, which the 401 path checks too).
+    private let sessionLock = NSLock()
+
+    /// A refresh answered after a sign-out or account switch: its tokens were dropped.
+    struct SessionChangedError: Error {}
+
     /// M5 fix: prevent concurrent token refresh calls
     private var isRefreshing = false
     private var refreshContinuations: [CheckedContinuation<Void, Error>] = []
@@ -550,6 +558,9 @@ final class AuthManager: ObservableObject {
             return
         }
         isRefreshing = true
+        // The session this refresh is for: its answer is dropped if that changes
+        let generation = api.sessionGeneration
+        let userId = currentUserId ?? keychain.read(.userId)
 
         do {
             let refreshToken: String
@@ -568,7 +579,10 @@ final class AuthManager: ObservableObject {
                 "/v1/auth/refresh",
                 body: RefreshRequest(refreshToken: refreshToken)
             )
-            handleAuthResponse(response)
+            guard applyRefreshed(response, generation: generation, userId: userId) else {
+                Diag.log(.auth, "refreshDropped", ["reason": "sessionChanged"])
+                throw SessionChangedError()
+            }
             isRefreshing = false
             let waiters = refreshContinuations
             refreshContinuations = []
@@ -635,6 +649,9 @@ final class AuthManager: ObservableObject {
                 do {
                     if let custom = self.proactiveRefresh { try await custom() } else { try await self.refreshToken() }
                     ok = true
+                } catch is SessionChangedError {
+                    // Another session now: it has its own schedule
+                    ok = true
                 } catch {
                     Diag.log(.auth, "refreshAheadFailed", ["error": DiagnosticLog.describe(error)])
                 }
@@ -683,9 +700,13 @@ final class AuthManager: ObservableObject {
         let signedOutAt = Date()
         cancelRestoreRetry()
         unregisterPushToken(signedOutAt: signedOutAt)
-        keychain.deleteAll()
-        api.setAccessToken(nil)
-        scheduleProactiveRefresh(for: nil)
+        sessionLock.withLock {
+            // A refresh or 401 retry still on its way belongs to the session that ends here
+            api.beginNewSession()
+            keychain.deleteAll()
+            api.setAccessToken(nil)
+            scheduleProactiveRefresh(for: nil)
+        }
         verificationID = nil
         verifiedIdToken = nil
         pendingAlipay = nil
@@ -717,7 +738,27 @@ final class AuthManager: ObservableObject {
 
     // MARK: - Private
 
+    /// A sign-in (any method): a new session — a refresh of the previous one that
+    /// answers later is dropped.
     private func handleAuthResponse(_ response: AuthResponse) {
+        sessionLock.withLock {
+            api.beginNewSession()
+            storeSession(response)
+        }
+    }
+
+    /// A refreshed token, applied only if no sign-out / sign-in happened since the
+    /// refresh started and it is for the same account.
+    /// - Returns: false when dropped.
+    func applyRefreshed(_ response: AuthResponse, generation: Int, userId: String?) -> Bool {
+        sessionLock.withLock {
+            guard api.sessionGeneration == generation, userId == nil || response.userId == userId else { return false }
+            storeSession(response)
+            return true
+        }
+    }
+
+    private func storeSession(_ response: AuthResponse) {
         keychain.save(response.accessToken, for: .accessToken)
         keychain.save(response.refreshToken, for: .refreshToken)
         keychain.save(response.userId, for: .userId)

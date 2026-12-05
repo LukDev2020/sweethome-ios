@@ -11,7 +11,10 @@ import Foundation
 //     applied (SOS!).
 //   - GETs time out after 10 s (uploads keep 30 s)
 //   - A circuit breaker (NetworkResilience.swift) pauses non-critical traffic after
-//     repeated 5xx / timeouts; SOS and sign-in always go
+//     repeated server-wide failures; SOS, safety answers and sign-in always go, and
+//     a flush is scheduled for when the pause ends
+//   - A session generation: a token refresh or 401 retry that started before a
+//     sign-out / account switch is dropped
 //   - JSON encode/decode with iso8601 dates
 //   - Typed errors for UI consumption
 //   - Persist-first offline queue for requests that must eventually arrive
@@ -55,6 +58,10 @@ final class APIClient {
         get { tokenLock.withLock { _accessToken } }
         set { tokenLock.withLock { _accessToken = newValue } }
     }
+    private var _sessionGeneration = 0
+    /// Bumped by every sign-out and sign-in (`beginNewSession`). Work started under
+    /// one session (a token refresh, a 401 retry, a flush) is dropped if it changed.
+    var sessionGeneration: Int { tokenLock.withLock { _sessionGeneration } }
     let offlineQueue: OfflineQueue
     /// Primary ↔ relay: which base requests go to.
     let route: BaseURLFailover
@@ -72,6 +79,15 @@ final class APIClient {
 
     private let flushLock = NSLock()
     private var isFlushing = false
+    /// A flush was asked for while one ran: run again when it ends (the scope asked).
+    private var flushAgain: FlushScope?
+    /// Flush when a breaker / backoff hold ends (AppCoordinator turns it on; off in
+    /// tests, whose stub server is shared).
+    var flushesWhenHoldEnds = false
+    private var holdFlush: (at: Date, token: UUID)?
+    /// When the newest location report that reached /v1/location/report was made: an
+    /// older one is never sent there after it (the live place would jump back).
+    private var newestLocationSent: Date?
 
     /// Pauses non-critical requests after repeated server failures.
     let breaker: CircuitBreaker
@@ -124,6 +140,26 @@ final class APIClient {
 
     func setAccessToken(_ token: String?) {
         self.accessToken = token
+    }
+
+    /// A sign-out or a sign-in: what the previous session started no longer applies.
+    func beginNewSession() {
+        tokenLock.withLock { _sessionGeneration += 1 }
+    }
+
+    /// Sign-out: the next account starts without the last one's backoff or open
+    /// breaker, and no flush is pending.
+    func resetResilienceState() {
+        flushBackoff.recordSuccess()
+        breaker.recordSuccess()
+        flushLock.withLock { holdFlush = nil; flushAgain = nil; newestLocationSent = nil }
+    }
+
+    private func noteLocationSent(_ item: OfflineQueue.Item) {
+        guard item.isLocationReport else { return }
+        flushLock.withLock {
+            if newestLocationSent.map({ item.createdAt > $0 }) ?? true { newestLocationSent = item.createdAt }
+        }
     }
 
     // MARK: - GET
@@ -218,10 +254,14 @@ final class APIClient {
     /// Fire-and-forget with optional result callback for critical operations (e.g. SOS).
     /// The item is enqueued to disk FIRST so it survives app termination, then sent
     /// immediately if possible.
-    func postQueued<B: Encodable>(_ path: String, body: B, onResult: ((Bool) -> Void)?) {
+    /// - Parameter duringSOS: made while an SOS runs (a location report: the SOS trail).
+    ///   It is then never held back, coalesced, expired or capped.
+    func postQueued<B: Encodable>(_ path: String, body: B, duringSOS: Bool = false, onResult: ((Bool) -> Void)?) {
         // On satellite, periodic heartbeats / location reports are thinned: a skipped
-        // one is neither sent nor queued (a stale heartbeat has no value later).
-        if satellitePolicy.shouldSkip(path: path) {
+        // one is neither sent nor queued (a stale heartbeat has no value later). One
+        // made during an SOS is kept for a normal connection instead.
+        let thinned = satellitePolicy.shouldSkip(path: path)
+        if thinned, !duringSOS {
             onResult?(false)
             return
         }
@@ -229,28 +269,51 @@ final class APIClient {
             onResult?(false)
             return
         }
-        let (itemId, claimed) = offlineQueue.enqueueAndClaim(OfflineQueue.Item(
-            method: "POST", path: path, body: bodyData, ownerId: currentOwnerId?()
-        ))
+        let owner = currentOwnerId?()
+        let item = OfflineQueue.Item(method: "POST", path: path, body: bodyData, ownerId: owner, duringSOS: duringSOS)
+        let (itemId, claimed) = offlineQueue.enqueueAndClaim(item)
         // The same request is being sent already (a flush): don't send it twice
         guard claimed else {
             onResult?(false)
             return
         }
-        // The server is struggling: it waits in the queue (only the newest heartbeat is
-        // kept) and goes with the next flush. SOS and safety items always go now.
-        guard mayAttemptNow(path: path) else {
+        if thinned {
             offlineQueue.release([itemId])
             onResult?(false)
+            return
+        }
+        // The server is struggling: it waits in the queue (only the newest heartbeat is
+        // kept) and goes with the flush when the hold ends. SOS and safety items always go now.
+        guard mayAttemptNow(item) else {
+            offlineQueue.release([itemId])
+            scheduleFlushWhenHoldEnds()
+            onResult?(false)
+            return
+        }
+        // Older location reports still wait (or are being sent): they go first, together,
+        // then this one — the server's latest place and fixAt follow the order they were
+        // made in. (A flush running now runs again for it when it ends.) Not during an SOS:
+        // the newest place goes at once, the older points follow (the server files them
+        // in the SOS trail by fix time).
+        if item.isLocationReport, !item.isCritical, offlineQueue.peekAll().contains(where: {
+            $0.isLocationReport && $0.ownerId == owner && $0.id != itemId
+        }) {
+            offlineQueue.release([itemId])
+            Task {
+                await self.flushOfflineQueue()
+                let delivered = !self.offlineQueue.peekAll().contains { $0.id == itemId }
+                await MainActor.run { onResult?(delivered) }
+            }
             return
         }
 
         Task {
             let delivered = await self.sendQueuedNow(itemId: itemId, path: path, body: bodyData, timeout: nil)
             self.offlineQueue.release([itemId])
+            if delivered != nil { self.noteLocationSent(item) }
             await MainActor.run { onResult?(delivered != nil) }
-            // Answered: whatever waited in the queue can go now
-            if delivered != nil, !RequestPolicy.isCritical(path: path),
+            // Answered: whatever waited in the queue can go now (older SOS-time points too)
+            if delivered != nil, !item.isCritical || item.isLocationReport,
                self.offlineQueue.peekAvailable().contains(where: { $0.ownerId == self.currentOwnerId?() }) {
                 await self.flushOfflineQueue()
             }
@@ -258,11 +321,42 @@ final class APIClient {
     }
 
     /// Whether a queued request may be sent at once (otherwise it waits for a flush).
-    func mayAttemptNow(path: String) -> Bool {
-        if RequestPolicy.isCritical(path: path) { return true }
+    func mayAttemptNow(_ item: OfflineQueue.Item) -> Bool {
+        if item.isCritical { return true }
         if breaker.isOpen { return false }
-        if RequestPolicy.isTelemetry(path: path), flushBackoff.isWaiting { return false }
+        if item.isTelemetry, flushBackoff.isWaiting { return false }
         return true
+    }
+
+    /// When held-back items may go again (nil: nothing holds them).
+    var holdEndsAt: Date? {
+        [flushBackoff.isWaiting ? flushBackoff.nextAttemptAt : nil, breaker.reopensAt].compactMap { $0 }.max()
+    }
+
+    /// Items wait for a hold (breaker / backoff): flush when it ends, not only at the
+    /// next foreground or send. One timer; when it fires, a hold still on sets the next.
+    func scheduleFlushWhenHoldEnds() {
+        guard flushesWhenHoldEnds, let until = holdEndsAt else { return }
+        let token = UUID()
+        let scheduled: Bool = flushLock.withLock {
+            if let pending = holdFlush, pending.at <= until { return false }   // fires first, then re-checks
+            holdFlush = (until, token)
+            return true
+        }
+        guard scheduled else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            // A moment after the hold, plus a little so phones held together spread out
+            let wait = max(0, until.timeIntervalSinceNow) + Double.random(in: 0.5...3)
+            try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(wait))
+            guard let self else { return }
+            let mine: Bool = self.flushLock.withLock {
+                guard self.holdFlush?.token == token else { return false }
+                self.holdFlush = nil
+                return true
+            }
+            guard mine else { return }
+            await self.flushOfflineQueue()
+        }
     }
 
     /// SOS delivery: persist first, then try immediately with a short timeout.
@@ -381,15 +475,18 @@ final class APIClient {
 
     /// One SOS attempt on `base` (with the one refresh-and-retry on 401).
     private func sendSOSOnce(base: String, path: String, body: Data, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+        let generation = sessionGeneration
         var request = try buildRawRequest(path: path, method: "POST", base: base)
         request.httpBody = body
         request.timeoutInterval = timeout
         var (data, response) = try await session.data(for: request)
-        if (response as? HTTPURLResponse)?.statusCode == 401, await renewAfter401(request) {
+        noteAnswer(status: (response as? HTTPURLResponse)?.statusCode, path: path)
+        if (response as? HTTPURLResponse)?.statusCode == 401, await renewAfter401(request, generation: generation) {
             var retry = try buildRawRequest(path: path, method: "POST", base: base)
             retry.httpBody = body
             retry.timeoutInterval = timeout
             (data, response) = try await session.data(for: retry)
+            noteAnswer(status: (response as? HTTPURLResponse)?.statusCode, path: path)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.unknown }
         return (data, http)
@@ -400,12 +497,13 @@ final class APIClient {
     /// The caller has claimed `itemId` (in flight) and releases it afterwards.
     private func sendQueuedNow(itemId: String, path: String, body: Data, timeout: TimeInterval?) async -> Data? {
         do {
+            let generation = sessionGeneration
             // Queued items are resent until delivered anyway: failing over is safe
             var request = try buildRawRequest(path: path, method: "POST")
             request.httpBody = body
             if let timeout { request.timeoutInterval = timeout }
             var (data, response) = try await send(request, resendIfAmbiguous: true)
-            if (response as? HTTPURLResponse)?.statusCode == 401, await renewAfter401(request) {
+            if (response as? HTTPURLResponse)?.statusCode == 401, await renewAfter401(request, generation: generation) {
                 var retry = try buildRawRequest(path: path, method: "POST")
                 retry.httpBody = body
                 if let timeout { retry.timeoutInterval = timeout }
@@ -422,13 +520,17 @@ final class APIClient {
             case .keep:
                 return nil
             case .stopFlush:
-                // The server is struggling: the queue holds back for a while
+                // The server is struggling: the queue holds back for a while, then flushes
                 flushBackoff.recordFailure(retryAfter: Backoff.retryAfter(http))
+                scheduleFlushWhenHoldEnds()
                 return nil
             }
         } catch {
             // Network error — already in queue, will be flushed later
-            if CircuitBreaker.isServerFailure(error) { flushBackoff.recordFailure(retryAfter: nil) }
+            if CircuitBreaker.isServerFailure(error) {
+                flushBackoff.recordFailure(retryAfter: nil)
+                scheduleFlushWhenHoldEnds()
+            }
             return nil
         }
     }
@@ -436,11 +538,15 @@ final class APIClient {
     /// After a 401: true if the request may be sent again with the current token —
     /// because it already changed since `request` was built (another request
     /// refreshed it meanwhile: no second refresh), or a refresh just worked.
-    private func renewAfter401(_ request: URLRequest) async -> Bool {
+    /// Never across a sign-out or account switch (`generation` is the session the
+    /// request was made in): another account's token must not carry it.
+    private func renewAfter401(_ request: URLRequest, generation: Int) async -> Bool {
+        guard sessionGeneration == generation else { return false }
         let used = request.value(forHTTPHeaderField: "Authorization")
         if let token = accessToken, "Bearer \(token)" != used { return true }
         guard let refresh = onUnauthorized else { return false }
-        return await refresh()
+        let renewed = await refresh()
+        return renewed && sessionGeneration == generation
     }
 
     // MARK: - Flush Offline Queue
@@ -463,8 +569,9 @@ final class APIClient {
     /// Which queued items a flush may send.
     enum FlushScope: Equatable {
         case all
-        /// The SOS retry loop: SOS items only (telemetry waits for a normal flush).
-        case sosOnly
+        /// The SOS retry loop: SOS and other safety items (location reports made during
+        /// the SOS included); ordinary telemetry waits for a normal flush.
+        case criticalOnly
     }
 
     /// One request of a flush: a queued item, or older location reports sent together.
@@ -492,32 +599,54 @@ final class APIClient {
 
     /// Sends what the queue holds, SOS first. Stops at the first sign of a struggling
     /// server (5xx, 408, 429, timeout) and holds non-critical items back for a jittered,
-    /// growing time (or the server's Retry-After); SOS and safety items always go.
-    /// Only the newest heartbeat and the newest location report go one by one; older
-    /// location reports go together to /v1/location/batch.
+    /// growing time (or the server's Retry-After), then flushes again; SOS and safety
+    /// items (location reports made during an SOS included) always go.
+    /// Location reports go oldest first: older ones together to /v1/location/batch,
+    /// then the newest alone to /v1/location/report (the family's map). Only the newest
+    /// heartbeat goes. A flush asked for while one runs follows it.
     func flushOfflineQueue(scope: FlushScope = .all) async {
+        var scope = scope
         let started: Bool = flushLock.withLock {
-            if isFlushing { return false }
+            if isFlushing {
+                flushAgain = (flushAgain == .all || scope == .all) ? .all : .criticalOnly
+                return false
+            }
             isFlushing = true
+            flushAgain = nil
             return true
         }
         guard started else { return }
-        defer { flushLock.withLock { isFlushing = false } }
+        while true {
+            let completed = await flushOnce(scope: scope)
+            let again: FlushScope? = flushLock.withLock {
+                let next = completed ? flushAgain : nil
+                flushAgain = nil
+                if next == nil { isFlushing = false }
+                return next
+            }
+            guard let again else { return }
+            scope = again
+        }
+    }
 
+    /// - Returns: false when the server or the network stopped it.
+    private func flushOnce(scope: FlushScope) async -> Bool {
         let owner = currentOwnerId?()
-        guard owner != nil else { return }
+        guard owner != nil else { return true }
+        let generation = sessionGeneration
         offlineQueue.prune()
         // Only replay items queued by the signed-in user (or legacy untagged items),
         // and not those being sent right now
         var items = offlineQueue.peekAvailable().filter { $0.ownerId == nil || $0.ownerId == owner }
-        if scope == .sosOnly { items = items.filter(\.isSOS) }
+        if scope == .criticalOnly { items = items.filter(\.isCritical) }
         // The server struggled a moment ago: only SOS and safety items go now
         let holding = flushBackoff.isWaiting || breaker.isOpen
         let heldBack = holding ? items.filter { !$0.isCritical }.count : 0
         if holding { items = items.filter(\.isCritical) }
+        if heldBack > 0 { scheduleFlushWhenHoldEnds() }
         guard !items.isEmpty else {
             if heldBack > 0 { Diag.log(.upload, "queueFlush", ["held": "\(heldBack)", "until": "backoff"]) }
-            return
+            return true
         }
 
         let claimed = offlineQueue.claim(items.map(\.id))
@@ -531,21 +660,28 @@ final class APIClient {
         var stoppedBy: String?
         var coalesced = 0
 
-        // Order: SOS, other safety items, everything else, then telemetry
+        // Order: SOS, other safety items, everything else, then location reports
+        // (oldest first) and the newest heartbeat
         let byAge: (OfflineQueue.Item, OfflineQueue.Item) -> Bool = { $0.createdAt < $1.createdAt }
-        var sends: [FlushSend] = items.filter(\.isSOS).map { .single($0) }
-        sends += items.filter { $0.isCritical && !$0.isSOS }.map { .single($0) }
+        var sends: [FlushSend] = items.filter(\.isSOS).sorted(by: byAge).map { .single($0) }
+        sends += items.filter { $0.isCritical && !$0.isSOS && !$0.isLocationReport }.sorted(by: byAge).map { .single($0) }
         sends += items.filter { !$0.isCritical && !$0.isTelemetry }.map { .single($0) }
-        let locations = items.filter { $0.isLocationReport && !$0.isCritical }.sorted(by: byAge)
-        if let newest = locations.last { sends.append(.single(newest)) }
-        let heartbeats = items.filter { $0.isHeartbeat && !$0.isCritical }.sorted(by: byAge)
-        if let newest = heartbeats.last { sends.append(.single(newest)) }
-        // An older heartbeat says nothing the newest doesn't
-        for old in heartbeats.dropLast() {
-            done.insert(old.id)
-            coalesced += 1
+        // Older reports first, the newest last: the server's latest place and fixAt then
+        // follow the order they were made in. During an SOS the newest goes first instead
+        // (a failing batch must not freeze the family's live view); the older points
+        // follow in order. One older than a place already sent goes in the batch, not
+        // to /report. Over satellite a batch can't go (essential requests only): it
+        // waits for a normal connection.
+        var locations = items.filter(\.isLocationReport).sorted(by: byAge)
+        let alreadySent = flushLock.withLock { newestLocationSent }
+        var newest = locations.popLast()
+        if let n = newest, let sent = alreadySent, n.createdAt <= sent {
+            locations.append(n)
+            newest = nil
         }
-        var older = Array(locations.dropLast())
+        let newestFirst = newest?.duringSOS == true
+        if newestFirst, let newest { sends.append(.single(newest)) }
+        var older = satellitePolicy.isOnSatellite ? [] : locations
         while !older.isEmpty {
             let chunk = Array(older.prefix(Self.locationBatchSize))
             older.removeFirst(chunk.count)
@@ -555,8 +691,21 @@ final class APIClient {
                 sends += chunk.map { .single($0) }
             }
         }
+        if !newestFirst, let newest { sends.append(.single(newest)) }
+        let heartbeats = items.filter { $0.isHeartbeat && !$0.isCritical }.sorted(by: byAge)
+        if let newest = heartbeats.last { sends.append(.single(newest)) }
+        // An older heartbeat says nothing the newest doesn't
+        for old in heartbeats.dropLast() {
+            done.insert(old.id)
+            coalesced += 1
+        }
 
         itemLoop: for send in sends {
+            // Signed out / another account meanwhile: not under their token
+            guard sessionGeneration == generation else {
+                stoppedBy = "sessionChanged"
+                break itemLoop
+            }
             let (path, method, body) = send.request
             do {
                 var request = try buildRawRequest(path: path, method: method)
@@ -564,7 +713,7 @@ final class APIClient {
                 var (_, response) = try await self.send(request, resendIfAmbiguous: true)
                 if (response as? HTTPURLResponse)?.statusCode == 401, !didRefreshToken {
                     didRefreshToken = true
-                    if await renewAfter401(request) {
+                    if await renewAfter401(request, generation: generation) {
                         var retry = try buildRawRequest(path: path, method: method)
                         retry.httpBody = body
                         (_, response) = try await self.send(retry, resendIfAmbiguous: true)
@@ -575,13 +724,15 @@ final class APIClient {
                 case .delivered:
                     send.items.forEach { done.insert($0.id) }
                     delivered += send.items
+                    if case .single(let item) = send { noteLocationSent(item) }
                 case .drop:
                     send.items.forEach { done.insert($0.id) }
                     dropped.append("\(DiagnosticLog.pathOnly(path)) \(http.statusCode)")
                 case .keep:
                     break
                 case .stopFlush:
-                    // 5xx / 408 / 429: keep everything and give the server room
+                    // 5xx / 408 / 429: keep everything (a 503 from the batch included)
+                    // and give the server room; what comes after it waits, in order
                     stoppedBy = "\(http.statusCode)"
                     let wait = flushBackoff.recordFailure(retryAfter: Backoff.retryAfter(http))
                     Diag.log(.upload, "queueBackoff", ["wait": "\(Int(wait))s", "status": "\(http.statusCode)"])
@@ -598,6 +749,7 @@ final class APIClient {
             }
         }
         if stoppedBy == nil, !delivered.isEmpty { flushBackoff.recordSuccess() }
+        if stoppedBy != nil { scheduleFlushWhenHoldEnds() }
         offlineQueue.removeItems(withIds: done)
         var summary = ["queued": "\(items.count)", "delivered": "\(delivered.count)",
                        "kept": "\(items.count - done.count)"]
@@ -614,6 +766,7 @@ final class APIClient {
             let deliveredItems = delivered
             await MainActor.run { callback?(deliveredItems) }
         }
+        return stoppedBy == nil
     }
 
     /// `{"reports": [...]}` from queued /v1/location/report bodies; nil if one can't be read.
@@ -687,12 +840,14 @@ final class APIClient {
             let result = try await session.data(for: request)
             let status = (result.1 as? HTTPURLResponse)?.statusCode
             route.noteAnswered(base, status: status)
-            noteForBreaker(status: status)
+            noteAnswer(status: status, path: path)
             if let base, base == route.relay { checkRoutesInBackground(afterFailure: false) }
             return result
         } catch {
             route.noteTransportFailure(base, error: error, path: path)
-            if CircuitBreaker.isServerFailure(error) { breaker.recordFailure() }
+            if CircuitBreaker.verdict(error: error, path: path, method: request.httpMethod) == .failure {
+                breaker.recordFailure()
+            }
             let failure = BaseURLFailover.classify(error)
             guard let base, let other = route.alternate(to: base),
                   failure == .neverSent || failure == .ambiguous else { throw error }
@@ -717,7 +872,7 @@ final class APIClient {
             let status = (result.1 as? HTTPURLResponse)?.statusCode
             route.noteFailover(from: base, to: other, path: path, status: status, error: nil)
             route.noteAnswered(other, status: status)
-            noteForBreaker(status: status)
+            noteAnswer(status: status, path: path)
             // A gateway error is the relay answering without reaching the backend
             if let status, !Self.isGatewayError(status) {
                 route.failedInTransit(on: base, thenAnswered: other)
@@ -744,10 +899,20 @@ final class APIClient {
         }
     }
 
-    /// Any HTTP answer below 500 means the server is fine; 5xx counts against it.
-    private func noteForBreaker(status: Int?) {
+    /// Any HTTP answer below 500 means the server is fine (and a 2xx ends the queue's
+    /// backoff, whichever request got it); only server-wide trouble counts against it
+    /// (`CircuitBreaker.verdict`).
+    private func noteAnswer(status: Int?, path: String) {
         guard let status else { return }
-        if CircuitBreaker.isServerFailure(status: status) { breaker.recordFailure() } else { breaker.recordSuccess() }
+        switch CircuitBreaker.verdict(status: status, path: path) {
+        case .success:
+            breaker.recordSuccess()
+            if (200...299).contains(status), flushBackoff.nextAttemptAt != nil { flushBackoff.recordSuccess() }
+        case .failure:
+            breaker.recordFailure()
+        case .neutral:
+            break
+        }
     }
 
     static func isGatewayError(_ status: Int) -> Bool { [502, 503, 504].contains(status) }
@@ -766,8 +931,11 @@ final class APIClient {
     }
 
     private func execute<T: Decodable>(_ request: URLRequest, attempt: Int = 0, allowRefresh: Bool = true,
-                                       reportsErrorCode: Bool = false, startedAt: Date = Date()) async throws -> T {
+                                       reportsErrorCode: Bool = false, startedAt: Date = Date(),
+                                       generation: Int? = nil) async throws -> T {
         let path = route.apiPath(of: request.url)
+        // The session this request belongs to (a 401 retry never crosses into another)
+        let generation = generation ?? sessionGeneration
         if attempt == 0 {
             // The server is struggling: non-critical requests wait (fail at once)
             guard breaker.allows(path: path) else { throw APIError.serverError(503) }
@@ -788,7 +956,8 @@ final class APIClient {
                let wait = retryWait(attempt: attempt, retryAfter: nil, startedAt: startedAt) {
                 try await Task.sleep(nanoseconds: PollInterval.nanoseconds(wait))
                 return try await execute(request, attempt: attempt + 1, allowRefresh: allowRefresh,
-                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt)
+                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt,
+                                         generation: generation)
             }
             throw APIError.networkError(error)
         }
@@ -824,13 +993,14 @@ final class APIClient {
         case 401:
             // Attempt token refresh on first 401 — unless another request already
             // replaced the token this one was sent with (then just use the new one)
-            if allowRefresh, attempt == 0, await renewAfter401(request) {
+            if allowRefresh, attempt == 0, await renewAfter401(request, generation: generation) {
                 var retryRequest = request
                 if let token = self.accessToken {
                     retryRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 }
                 return try await execute(retryRequest, attempt: attempt + 1, allowRefresh: false,
-                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt)
+                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt,
+                                         generation: generation)
             }
             throw APIError.unauthorized
         case 403:
@@ -849,7 +1019,8 @@ final class APIClient {
                let wait = retryWait(attempt: attempt, retryAfter: Backoff.retryAfter(http), startedAt: startedAt) {
                 try await Task.sleep(nanoseconds: PollInterval.nanoseconds(wait))
                 return try await execute(request, attempt: attempt + 1, allowRefresh: allowRefresh,
-                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt)
+                                         reportsErrorCode: reportsErrorCode, startedAt: startedAt,
+                                         generation: generation)
             }
             throw APIError.serverError(http.statusCode)
         default:

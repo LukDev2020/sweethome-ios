@@ -12,9 +12,13 @@ import Foundation
 // widget / BLE button) and the write must not silently fail then.
 //
 // Load hygiene (audit 2026-12-05 F1): only the newest heartbeat is kept; heartbeats
-// and location reports older than an hour are dropped (a stale one says nothing);
-// at most `maxItems` are kept, telemetry dropped first, SOS never; an item being
-// sent is marked in flight so the immediate send and a flush never send it twice.
+// older than an hour and location reports older than a day are dropped (the day's
+// trail still matters to the family; a stale heartbeat says nothing); at most
+// `maxItems` are kept, telemetry dropped first, SOS and safety items never; an item
+// being sent is marked in flight so the immediate send and a flush never send it twice.
+// Location reports made during an SOS are safety items: never held back, expired or
+// coalesced, and capped only at `maxSOSLocationItems` (oldest points first, never the
+// newest). An add that changes nothing else is appended to the file, not a rewrite.
 
 final class OfflineQueue {
 
@@ -27,19 +31,25 @@ final class OfflineQueue {
         /// User whose token may replay this item. Items queued by one account are
         /// never replayed under another account's token.
         var ownerId: String?
+        /// Made while an SOS of this person was running (a location report: the SOS
+        /// trail). nil for items written by older versions.
+        var duringSOS: Bool?
 
-        init(method: String, path: String, body: Data?, ownerId: String? = nil, createdAt: Date = Date()) {
+        init(method: String, path: String, body: Data?, ownerId: String? = nil, createdAt: Date = Date(),
+             duringSOS: Bool = false) {
             self.id = UUID().uuidString
             self.method = method
             self.path = path
             self.body = body
             self.createdAt = createdAt
             self.ownerId = ownerId
+            self.duringSOS = duringSOS ? true : nil
         }
 
         var isSOS: Bool { path.hasPrefix("/v1/sos/") || path.contains("/ble-separation") }
-        /// SOS and other safety items: never dropped, coalesced or held back.
-        var isCritical: Bool { isSOS || RequestPolicy.isCritical(path: path) }
+        /// SOS and other safety items (and anything made during an SOS): never
+        /// dropped, coalesced or held back.
+        var isCritical: Bool { isSOS || duringSOS == true || RequestPolicy.isCritical(path: path) }
         var isTelemetry: Bool { RequestPolicy.isTelemetry(path: path) }
         var isHeartbeat: Bool { RequestPolicy.isHeartbeat(path: path) }
         var isLocationReport: Bool { RequestPolicy.isLocationReport(path: path) }
@@ -47,8 +57,13 @@ final class OfflineQueue {
 
     /// Most items kept; beyond it the oldest telemetry goes first, SOS never.
     static let maxItems = 500
-    /// Heartbeats and location reports older than this are dropped.
-    static let telemetryMaxAge: TimeInterval = 3600
+    /// Heartbeats older than this are dropped (only the newest one is kept anyway).
+    static let heartbeatMaxAge: TimeInterval = 3600
+    /// Location reports older than this are dropped (made during an SOS: never).
+    static let locationMaxAge: TimeInterval = 24 * 3600
+    /// SOS-time location reports kept at most (≈7 h at one every 5 s); beyond it the
+    /// oldest points go — never the newest, never another SOS / safety item.
+    static let maxSOSLocationItems = 5000
 
     /// nil = in-memory only (Explore Mode / tests): never touches disk.
     private let fileURL: URL?
@@ -149,22 +164,72 @@ final class OfflineQueue {
         }) {
             return existing.id
         }
+        let before = items.count
         if item.isHeartbeat {
             items.removeAll { $0.isHeartbeat && $0.ownerId == item.ownerId && !inFlight.contains($0.id) }
         }
+        let replaced = items.count != before
         items.append(item)
-        writeItems(Self.pruned(items, now: now(), keep: inFlight.union([item.id])))
+        let kept = Self.pruned(items, now: now(), keep: inFlight.union([item.id]))
+        // Nothing replaced or pruned: append one line (an SOS adds one every few
+        // seconds — no rewrite of the whole file each time)
+        if !replaced, kept.count == items.count, appendLine(item) { return item.id }
+        writeItems(kept)
         return item.id
+    }
+
+    /// Appends `item` as one line. False (nothing written) when the file is missing or
+    /// doesn't end in a complete line: the caller rewrites the file then.
+    private func appendLine(_ item: Item) -> Bool {
+        guard var line = try? encoder.encode(item) else { return false }
+        guard let fileURL else {
+            memoryLines.append(line)
+            return true
+        }
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let handle = try? FileHandle(forUpdating: fileURL) else { return false }
+        defer { try? handle.close() }
+        do {
+            let end = try handle.seekToEnd()
+            if end > 0 {
+                try handle.seek(toOffset: end - 1)
+                guard try handle.read(upToCount: 1) == Data([UInt8(ascii: "\n")]) else { return false }
+                try handle.seekToEnd()
+            }
+            line.append(UInt8(ascii: "\n"))
+            try handle.write(contentsOf: line)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Expired telemetry removed, then the cap applied (oldest telemetry first, then
     /// the oldest other non-critical items; SOS and safety items are never dropped).
-    /// Items in `keep` (in flight, just added) are not dropped by the cap.
+    /// Items in `keep` (in flight, just added) are not dropped.
     static func pruned(_ items: [Item], now: Date, keep: Set<String> = [],
                        maxItems: Int = OfflineQueue.maxItems,
-                       telemetryMaxAge: TimeInterval = OfflineQueue.telemetryMaxAge) -> [Item] {
-        var items = items.filter {
-            !($0.isTelemetry && !keep.contains($0.id) && now.timeIntervalSince($0.createdAt) > telemetryMaxAge)
+                       heartbeatMaxAge: TimeInterval = OfflineQueue.heartbeatMaxAge,
+                       locationMaxAge: TimeInterval = OfflineQueue.locationMaxAge,
+                       maxSOSLocationItems: Int = OfflineQueue.maxSOSLocationItems) -> [Item] {
+        var items = items.filter { item in
+            guard !item.isCritical, !keep.contains(item.id) else { return true }
+            let age = now.timeIntervalSince(item.createdAt)
+            if item.isHeartbeat { return age <= heartbeatMaxAge }
+            if item.isLocationReport { return age <= locationMaxAge }
+            return true
+        }
+        // A very long SOS: its oldest points go first, never the newest
+        let sosPoints = items.filter { $0.duringSOS == true && $0.isLocationReport && !$0.isSOS }
+            .sorted { $0.createdAt < $1.createdAt }
+        if sosPoints.count > maxSOSLocationItems {
+            var excess = sosPoints.count - maxSOSLocationItems
+            var drop = Set<String>()
+            for point in sosPoints.dropLast() where excess > 0 && !keep.contains(point.id) {
+                drop.insert(point.id)
+                excess -= 1
+            }
+            items.removeAll { drop.contains($0.id) }
         }
         guard items.count > maxItems else { return items }
         var excess = items.count - maxItems

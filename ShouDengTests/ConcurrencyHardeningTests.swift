@@ -23,6 +23,8 @@ final class ConcurrencyHardeningTests: XCTestCase {
     }
 
     override func tearDown() {
+        client?.resetResilienceState()
+        client = nil
         StubURLProtocol.reset()
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
@@ -42,9 +44,20 @@ final class ConcurrencyHardeningTests: XCTestCase {
     private func count(_ path: String) -> Int { StubURLProtocol.recorded.filter { $0.path == path }.count }
 
     private func item(_ path: String, _ body: String = "{}", ageSeconds: TimeInterval = 0,
-                      owner: String? = "mom") -> OfflineQueue.Item {
+                      owner: String? = "mom", duringSOS: Bool = false) -> OfflineQueue.Item {
         .init(method: "POST", path: path, body: json(body), ownerId: owner,
-              createdAt: Date().addingTimeInterval(-ageSeconds))
+              createdAt: Date().addingTimeInterval(-ageSeconds), duringSOS: duringSOS)
+    }
+
+    private func location(_ n: Int, ageSeconds: TimeInterval = 0, duringSOS: Bool = false) -> OfflineQueue.Item {
+        item("/v1/location/report", #"{"userId":"mom","latitude":1,"longitude":\#(n)}"#,
+             ageSeconds: ageSeconds, duringSOS: duringSOS)
+    }
+
+    private func longitudes(_ body: Data?) -> [Int] {
+        guard let body, let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return [] }
+        if let reports = object["reports"] as? [[String: Any]] { return reports.compactMap { $0["longitude"] as? Int } }
+        return (object["longitude"] as? Int).map { [$0] } ?? []
     }
 
     private func trigger(_ clientId: String) -> SOSTriggerRequest {
@@ -171,7 +184,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         let now = Date()
         let backoff = FlushBackoff(defaults: defaults, now: { now }, random: { $0.upperBound })
         client = makeClient(flushBackoff: backoff)
-        queue.enqueue(item("/v1/checkin"))
+        queue.enqueue(item("/v1/places/visits"))
         queue.enqueue(item("/v1/heartbeat"))
         queue.enqueue(item("/v1/diagnostics/crash"))
         StubURLProtocol.handler = { _ in (503, Data("{}".utf8)) }
@@ -222,14 +235,19 @@ final class ConcurrencyHardeningTests: XCTestCase {
         XCTAssertFalse(client.flushBackoff.isWaiting, "reconnecting must flush at once")
     }
 
-    func testSOSRetryLoopFlushesOnlySOSItems() async {
+    func testSOSRetryLoopFlushesSafetyItemsButNotOrdinaryTelemetry() async {
         queue.enqueue(item("/v1/heartbeat"))
-        queue.enqueue(item("/v1/location/report", #"{"userId":"mom","latitude":1,"longitude":2}"#))
+        let ordinary = queue.enqueue(location(2, ageSeconds: 50))
+        queue.enqueue(location(3, ageSeconds: 5, duringSOS: true))
+        queue.enqueue(item("/v1/checkin", #"{"c":1}"#))
         queue.enqueue(item("/v1/sos/trigger", #"{"clientSOSId":"b"}"#))
         StubURLProtocol.handler = { _ in (200, Data("{}".utf8)) }
-        await client.flushOfflineQueue(scope: .sosOnly)
-        XCTAssertEqual(paths(), ["/v1/sos/trigger"])
+        await client.flushOfflineQueue(scope: .criticalOnly)
+        XCTAssertEqual(paths(), ["/v1/sos/trigger", "/v1/checkin", "/v1/location/report"],
+                       "SOS, then other safety items, then the SOS trail")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [3])
         XCTAssertEqual(Set(queue.peekAll().map(\.path)), ["/v1/heartbeat", "/v1/location/report"])
+        XCTAssertEqual(queue.peekAll().first { $0.isLocationReport }?.id, ordinary)
     }
 
     // MARK: - Coalescing, cap, expiry
@@ -251,22 +269,166 @@ final class ConcurrencyHardeningTests: XCTestCase {
         XCTAssertEqual(queue.pendingCount, 2)
     }
 
-    func testOlderLocationReportsGoAsOneBatchTheNewestOnItsOwn() async throws {
-        for n in 1...5 {
-            queue.enqueue(item("/v1/location/report", #"{"userId":"mom","latitude":1,"longitude":\#(n)}"#,
-                               ageSeconds: Double(60 - n)))
+    func testOlderLocationReportsGoAsOneBatchFirstThenTheNewestOnItsOwn() async throws {
+        // Enqueued out of order: the flush goes by when they were made
+        for n in [3, 1, 5, 2, 4] {
+            queue.enqueue(location(n, ageSeconds: Double(60 - n)))
         }
         StubURLProtocol.handler = { _ in (200, Data(#"{"success":true,"processed":4,"errors":0}"#.utf8)) }
         await client.flushOfflineQueue()
 
-        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch"])
-        let single = try XCTUnwrap(StubURLProtocol.recorded.first?.body)
-        XCTAssertEqual((try JSONSerialization.jsonObject(with: single) as? [String: Any])?["longitude"] as? Int, 5,
-                       "the newest goes to /report (it moves the family's map)")
-        let batch = try XCTUnwrap(StubURLProtocol.recorded.last?.body)
-        let reports = try XCTUnwrap((try JSONSerialization.jsonObject(with: batch) as? [String: Any])?["reports"] as? [[String: Any]])
-        XCTAssertEqual(reports.compactMap { $0["longitude"] as? Int }, [1, 2, 3, 4])
+        XCTAssertEqual(paths(), ["/v1/location/batch", "/v1/location/report"],
+                       "older first: the server's latest place / SOS trail / fixAt keep their order")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [1, 2, 3, 4])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [5],
+                       "the newest goes to /report last (it moves the family's map)")
         XCTAssertTrue(queue.peekAll().isEmpty)
+    }
+
+    func testA503FromTheBatchKeepsEverythingAndTheNewestWaitsBehindIt() async {
+        for n in 1...3 { queue.enqueue(location(n, ageSeconds: Double(60 - n))) }
+        StubURLProtocol.handler = { req in
+            req.url?.path == "/v1/location/batch" ? (503, Data(#"{"error":"try again"}"#.utf8)) : (200, Data("{}".utf8))
+        }
+        await client.flushOfflineQueue()
+        XCTAssertEqual(paths(), ["/v1/location/batch"], "the newest doesn't overtake the older ones")
+        XCTAssertEqual(queue.pendingCount, 3, "a 503 from the batch keeps every report")
+        XCTAssertFalse(client.breaker.isOpen)
+    }
+
+    func testANewLocationReportWaitsBehindOlderQueuedOnes() async {
+        queue.enqueue(location(1, ageSeconds: 120))
+        queue.enqueue(location(2, ageSeconds: 60))
+        StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
+        client.postQueued("/v1/location/report",
+                          body: LocationReportRequest(userId: "mom", latitude: 1, longitude: 3, accuracy: 5,
+                                                      altitude: nil, speed: nil, timestamp: Date(),
+                                                      isInSafeZone: false, safeZoneName: nil,
+                                                      activityType: nil, encryptedPayload: nil))
+        await waitUntil { self.queue.pendingCount == 0 && StubURLProtocol.recorded.count >= 2 }
+        XCTAssertEqual(paths(), ["/v1/location/batch", "/v1/location/report"])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [1, 2])
+        XCTAssertEqual(StubURLProtocol.recorded.last.map { longitudes($0.body) }, [3])
+    }
+
+    // MARK: - During an SOS: every location report goes, in order
+
+    func testSOSTimeLocationReportsBypassBreakerAndBackoffAndFlushInOrder() async {
+        let breaker = CircuitBreaker(threshold: 1)
+        let backoff = FlushBackoff(defaults: defaults)
+        client = makeClient(breaker: breaker, flushBackoff: backoff)
+        breaker.recordFailure()
+        backoff.recordFailure(retryAfter: 600)
+        XCTAssertTrue(breaker.isOpen)
+        for n in 1...4 { queue.enqueue(location(n, ageSeconds: Double(100 - n), duringSOS: true)) }
+        queue.enqueue(location(9, ageSeconds: 200))          // before the SOS: waits
+        queue.enqueue(item("/v1/heartbeat"))
+        StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
+
+        await client.flushOfflineQueue()
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch"], "during an SOS the newest goes first")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [4])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3], "every older SOS-time report, in order")
+        XCTAssertEqual(Set(queue.peekAll().map(\.path)), ["/v1/location/report", "/v1/heartbeat"], "ordinary ones held")
+    }
+
+    func testDuringAnSOSTheNewestPlaceGoesAtOnceEvenWhileTheBatchFails() async {
+        for n in 1...3 { queue.enqueue(location(n, ageSeconds: Double(100 - n), duringSOS: true)) }
+        StubURLProtocol.handler = { req in
+            req.url?.path == "/v1/location/batch" ? (503, Data(#"{"error":"bigquery"}"#.utf8)) : (200, Data("{}".utf8))
+        }
+        client.postQueued("/v1/location/report",
+                          body: LocationReportRequest(userId: "mom", latitude: 1, longitude: 9, accuracy: 5,
+                                                      altitude: nil, speed: nil, timestamp: Date(),
+                                                      isInSafeZone: false, safeZoneName: nil,
+                                                      activityType: nil, encryptedPayload: nil),
+                          duringSOS: true, onResult: nil)
+        await waitUntil { StubURLProtocol.recorded.count >= 2 }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch"], "the newest isn't held behind the batch")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [9])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3],
+                       "older points follow in order — none of them to /report after the newer one")
+        XCTAssertEqual(queue.pendingCount, 3, "the 503 keeps them")
+
+        // The batch recovers: the older points go, in order, and nothing older reaches /report
+        StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
+        await client.flushOfflineQueue()
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch", "/v1/location/batch"])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3])
+        XCTAssertEqual(queue.pendingCount, 0)
+    }
+
+    func testSOSTimePointsAreCappedOldestFirstNeverTheNewestOrOtherSafetyItems() {
+        let now = Date()
+        let points = (0..<6).map { location($0, ageSeconds: 100 - Double($0), duringSOS: true) }
+        let trigger = item("/v1/sos/trigger", ageSeconds: 200)
+        let checkin = item("/v1/checkin", ageSeconds: 300)
+        let kept = OfflineQueue.pruned(points + [trigger, checkin], now: now, maxSOSLocationItems: 3)
+        XCTAssertEqual(Set(kept.map(\.id)), Set(points.suffix(3).map(\.id) + [trigger.id, checkin.id]))
+        let none = OfflineQueue.pruned(points, now: now, maxSOSLocationItems: 0)
+        XCTAssertEqual(none.map(\.id), [points[5].id], "the newest SOS point is never dropped")
+        XCTAssertEqual(OfflineQueue.maxSOSLocationItems, 5000)
+    }
+
+    func testAnAddIsAppendedNotAFullRewrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oq-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("queue.jsonl")
+        let fileQueue = OfflineQueue(fileURL: url)
+        func fileNumber() throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int
+        }
+        fileQueue.enqueue(location(1, duringSOS: true))
+        let first = try fileNumber()
+        for n in 2...5 { fileQueue.enqueue(location(n, duringSOS: true)) }
+        XCTAssertEqual(try fileNumber(), first, "appended in place (an atomic rewrite makes a new file)")
+        XCTAssertEqual(fileQueue.peekAll().count, 5)
+        XCTAssertEqual(OfflineQueue(fileURL: url).peekAll().map { longitudes($0.body) }, [[1], [2], [3], [4], [5]])
+
+        // A torn last line (crash mid-write): the next add rewrites instead of joining it
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"id":"torn"#.utf8))
+        try handle.close()
+        fileQueue.enqueue(location(6, duringSOS: true))
+        XCTAssertEqual(OfflineQueue(fileURL: url).peekAll().map { longitudes($0.body) }, [[1], [2], [3], [4], [5], [6]])
+    }
+
+    func testAnSOSTimeLocationReportIsSentAtOnceThroughAnOpenBreaker() async {
+        let breaker = CircuitBreaker(threshold: 1)
+        client = makeClient(breaker: breaker)
+        breaker.recordFailure()
+        client.flushBackoff.recordFailure(retryAfter: 600)
+        StubURLProtocol.handler = { _ in (200, Data("{}".utf8)) }
+        let sent = expectation(description: "sent")
+        client.postQueued("/v1/location/report", body: Body(), duringSOS: true) { ok in
+            XCTAssertTrue(ok)
+            sent.fulfill()
+        }
+        await fulfillment(of: [sent], timeout: 3)
+        XCTAssertEqual(paths(), ["/v1/location/report"])
+
+        client.postQueued("/v1/location/report", body: Body(n: 2))
+        XCTAssertEqual(StubURLProtocol.recorded.count, 1, "an ordinary one waits")
+    }
+
+    func testSOSTimeLocationReportsNeverExpireAreNeverCappedOrMerged() {
+        let now = Date()
+        let sos = (0..<5).map { location($0, ageSeconds: 30 * 3600 + Double($0), duringSOS: true) }
+        let ordinary = (0..<3).map { location(10 + $0, ageSeconds: Double($0)) }
+        let kept = OfflineQueue.pruned(sos + ordinary, now: now, maxItems: 4)
+        XCTAssertEqual(Set(kept.map(\.id)), Set(sos.map(\.id)), "over the cap and a day old: all kept")
+
+        // Written by an older version (no flag): reads as an ordinary report
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let old = try? decoder.decode(OfflineQueue.Item.self, from: Data(
+            #"{"id":"x","method":"POST","path":"/v1/location/report","createdAt":"2026-12-01T00:00:00Z","ownerId":"mom"}"#.utf8))
+        XCTAssertNotNil(old)
+        XCTAssertEqual(old?.isCritical, false)
+        XCTAssertTrue(sos[0].isCritical)
     }
 
     func testLocationBatchesAreAtMostAHundred() {
@@ -290,21 +452,30 @@ final class ConcurrencyHardeningTests: XCTestCase {
         XCTAssertEqual(Set(six.map(\.id)), Set((sos + checkins).map(\.id) + [locations[3].id]), "oldest telemetry first")
 
         let two = OfflineQueue.pruned(all, now: now, maxItems: 2)
-        XCTAssertEqual(Set(two.map(\.id)), Set(sos.map(\.id)), "SOS is never dropped, even over the cap")
+        XCTAssertEqual(Set(two.map(\.id)), Set((sos + checkins).map(\.id)),
+                       "SOS and check-ins (safety items) are never dropped, even over the cap")
+
+        let visits = (0..<2).map { item("/v1/places/visits", #"{"v":\#($0)}"#, ageSeconds: 45 - Double($0)) }
+        let three = OfflineQueue.pruned(sos + visits + locations, now: now, maxItems: 3)
+        XCTAssertEqual(Set(three.map(\.id)), Set(sos.map(\.id)), "telemetry, then other ordinary items go")
         XCTAssertEqual(OfflineQueue.maxItems, 500)
     }
 
-    func testTelemetryOlderThanAnHourExpiresSOSAndCheckInsDoNot() {
+    func testHeartbeatsExpireAfterAnHourLocationsAfterADaySOSAndCheckInsNever() {
         let now = Date()
         let clockQueue = OfflineQueue(fileURL: nil, now: { now })
         clockQueue.enqueue(item("/v1/heartbeat", ageSeconds: 2 * 3600))
-        clockQueue.enqueue(item("/v1/location/report", #"{"a":1}"#, ageSeconds: 3601))
-        clockQueue.enqueue(item("/v1/location/report", #"{"a":2}"#, ageSeconds: 600))
-        clockQueue.enqueue(item("/v1/sos/trigger", ageSeconds: 5 * 3600))
-        clockQueue.enqueue(item("/v1/checkin", ageSeconds: 5 * 3600))
+        clockQueue.enqueue(item("/v1/location/report", #"{"a":1}"#, ageSeconds: 25 * 3600))
+        clockQueue.enqueue(item("/v1/location/report", #"{"a":2}"#, ageSeconds: 3 * 3600))
+        clockQueue.enqueue(item("/v1/location/report", #"{"a":3}"#, ageSeconds: 48 * 3600, duringSOS: true))
+        clockQueue.enqueue(item("/v1/sos/trigger", ageSeconds: 30 * 3600))
+        clockQueue.enqueue(item("/v1/checkin", ageSeconds: 30 * 3600))
         clockQueue.prune()
-        XCTAssertEqual(clockQueue.peekAll().map(\.path), ["/v1/location/report", "/v1/sos/trigger", "/v1/checkin"])
-        XCTAssertEqual(clockQueue.peekAll().first?.body, json(#"{"a":2}"#))
+        XCTAssertEqual(clockQueue.peekAll().map(\.body), [json(#"{"a":2}"#), json(#"{"a":3}"#), json("{}"), json("{}")])
+        XCTAssertEqual(clockQueue.peekAll().map(\.path),
+                       ["/v1/location/report", "/v1/location/report", "/v1/sos/trigger", "/v1/checkin"])
+        XCTAssertEqual(OfflineQueue.heartbeatMaxAge, 3600)
+        XCTAssertEqual(OfflineQueue.locationMaxAge, 24 * 3600)
     }
 
     // MARK: - In flight
@@ -657,7 +828,6 @@ final class ConcurrencyHardeningTests: XCTestCase {
         let now = Date()
         XCTAssertTrue(C.shouldSendHeartbeat(audience: .full))
         XCTAssertTrue(C.shouldSendHeartbeat(audience: .reduced), "the 30-minute heartbeat check covers them")
-        XCTAssertFalse(C.shouldSendHeartbeat(audience: .none))
 
         let last = (at: now.addingTimeInterval(-60), latitude: 45.5, longitude: -73.6)
         XCTAssertFalse(C.shouldSendLocation(audience: .none, last: nil, latitude: 45.5, longitude: -73.6, now: now))
@@ -670,15 +840,225 @@ final class ConcurrencyHardeningTests: XCTestCase {
         XCTAssertTrue(C.shouldSendLocation(audience: .full, last: last, latitude: 45.5, longitude: -73.6, now: now))
     }
 
+    func testAGuardianWithAGuardianOfTheirOwnIsWatched() {
+        typealias C = AppCoordinator
+        let mine = WatchBackEntry(id: "g1", name: "Dad", state: "none")
+        let active = WatchBackEntry(id: "p1", name: "Mom", state: "active")
+        let pending = WatchBackEntry(id: "p2", name: "Kid", state: "pending")
+        XCTAssertTrue(C.isWatched(WatchBackOverview(guardians: [mine], people: [])),
+                      "a guardian-role account looked after by someone is watched")
+        XCTAssertTrue(C.isWatched(WatchBackOverview(guardians: [], people: [pending, active])), "watched back")
+        XCTAssertFalse(C.isWatched(WatchBackOverview(guardians: [], people: [pending])))
+        XCTAssertFalse(C.isWatched(WatchBackOverview(guardians: [], people: [])))
+    }
+
+    func testAStoredNotWatchedExpiresAfterAFewHours() {
+        typealias C = AppCoordinator
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertNil(C.storedWatchedFlag(defaults, now: t0), "never read: not known")
+        C.storeWatchedFlag(false, in: defaults, now: t0)
+        XCTAssertEqual(C.storedWatchedFlag(defaults, now: t0.addingTimeInterval(3600)), false)
+        XCTAssertNil(C.storedWatchedFlag(defaults, now: t0.addingTimeInterval(C.unwatchedFlagMaxAge + 1)),
+                     "an old 'nobody watches me' is not believed")
+        XCTAssertLessThanOrEqual(C.unwatchedFlagMaxAge, 6 * 3600)
+        C.storeWatchedFlag(true, in: defaults, now: t0)
+        XCTAssertEqual(C.storedWatchedFlag(defaults, now: t0.addingTimeInterval(30 * 24 * 3600)), true)
+        // A flag from before this version (no time): not known
+        defaults.set(false, forKey: C.watchedBackKey)
+        defaults.removeObject(forKey: C.watchedBackAtKey)
+        XCTAssertNil(C.storedWatchedFlag(defaults, now: t0))
+        XCTAssertEqual(C.telemetryAudience(protectedSide: false, workRole: false, inSOS: false,
+                                           watchedBack: C.storedWatchedFlag(defaults, now: t0)), .reduced)
+    }
+
+    func testAnUnwatchedGuardianStillSendsAHeartbeatEveryFifteenMinutes() {
+        typealias C = AppCoordinator
+        let now = Date()
+        XCTAssertTrue(C.shouldSendHeartbeat(audience: .none, lastSent: nil), "never silent")
+        XCTAssertFalse(C.shouldSendHeartbeat(audience: .none, lastSent: now.addingTimeInterval(-60), now: now))
+        XCTAssertFalse(C.shouldSendHeartbeat(audience: .none, lastSent: now.addingTimeInterval(-14 * 60), now: now))
+        XCTAssertTrue(C.shouldSendHeartbeat(audience: .none, lastSent: now.addingTimeInterval(-15 * 60), now: now))
+        XCTAssertTrue(C.shouldSendHeartbeat(audience: .none, lastSent: now.addingTimeInterval(60), now: now),
+                      "a clock moved back doesn't silence it")
+        XCTAssertTrue((15 * 60...20 * 60).contains(C.unwatchedHeartbeatInterval),
+                      "inside the server's 30-minute missing threshold")
+        XCTAssertTrue(C.shouldSendHeartbeat(audience: .reduced, lastSent: now, now: now))
+    }
+
+    func testWatchStatePushesAreRecognised() {
+        for action in ["watch_back", "watch_back_request", "watch_back_started", "heartbeat_wake"] {
+            XCTAssertTrue(PushService.changesWatchState(["action": action]), action)
+        }
+        XCTAssertFalse(PushService.changesWatchState(["action": "sos_alert"]))
+        XCTAssertFalse(PushService.changesWatchState([:]))
+    }
+
+    func testPushTokenIsResentDaily() {
+        XCTAssertEqual(AppCoordinator.deviceTokenResendAge, 24 * 3600)
+        var now = Date()
+        let fp = SyncFingerprints(defaults: defaults, now: { now })
+        fp.record("deviceToken", account: "mom", payload: ["tok", "production"])
+        now = now.addingTimeInterval(23 * 3600)
+        XCTAssertTrue(fp.isCurrent("deviceToken", account: "mom", payload: ["tok", "production"],
+                                   maxAge: AppCoordinator.deviceTokenResendAge))
+        now = now.addingTimeInterval(2 * 3600)
+        XCTAssertFalse(fp.isCurrent("deviceToken", account: "mom", payload: ["tok", "production"],
+                                    maxAge: AppCoordinator.deviceTokenResendAge))
+    }
+
+    // MARK: - Breaker accounting
+
+    func testOnlyServerWideFailuresCountForTheBreaker() {
+        typealias B = CircuitBreaker
+        XCTAssertEqual(B.verdict(status: 500, path: "/v1/user/me"), .failure)
+        XCTAssertEqual(B.verdict(status: 502, path: "/v1/checkin"), .failure)
+        XCTAssertEqual(B.verdict(status: 503, path: "/v1/user/me"), .neutral, "one endpoint's 'not now'")
+        XCTAssertEqual(B.verdict(status: 500, path: "/v1/location/batch"), .neutral, "telemetry's own trouble")
+        XCTAssertEqual(B.verdict(status: 500, path: "/v1/heartbeat"), .neutral)
+        XCTAssertEqual(B.verdict(status: 404, path: "/v1/user/me"), .success)
+        XCTAssertEqual(B.verdict(status: 200, path: "/v1/user/me"), .success)
+        let timeout = URLError(.timedOut)
+        XCTAssertEqual(B.verdict(error: timeout, path: "/v1/guardian/dashboard", method: "GET"), .neutral,
+                       "one slow screen query is not an outage")
+        XCTAssertEqual(B.verdict(error: timeout, path: "/v1/location/report", method: "POST"), .neutral)
+        XCTAssertEqual(B.verdict(error: timeout, path: "/v1/places/visits", method: "POST"), .failure)
+        XCTAssertEqual(B.verdict(error: URLError(.notConnectedToInternet), path: "/v1/places/visits", method: "POST"), .neutral)
+    }
+
+    func testRepeated503sAndGETTimeoutsDoNotOpenTheBreaker() async {
+        let breaker = CircuitBreaker(threshold: 2)
+        client = makeClient(maxRetries: 0, breaker: breaker)
+        StubURLProtocol.handler = { req in
+            switch req.url?.path ?? "" {
+            case "/v1/slow": throw URLError(.timedOut)
+            case "/v1/location/batch": return (500, Data("{}".utf8))
+            default: return (503, Data("{}".utf8))
+            }
+        }
+        for _ in 0..<4 {
+            let _: OK? = try? await client.get("/v1/user/me")
+            let _: OK? = try? await client.get("/v1/slow")
+            let _: OK? = try? await client.post("/v1/location/batch", body: Body())
+        }
+        XCTAssertFalse(breaker.isOpen)
+        let _: OK? = try? await client.post("/v1/checkin", body: Body())   // still goes
+        XCTAssertEqual(paths().last, "/v1/checkin")
+    }
+
+    func testA2xxOnAnyRequestEndsTheQueueBackoff() async throws {
+        let backoff = FlushBackoff(defaults: defaults)
+        client = makeClient(flushBackoff: backoff)
+        backoff.recordFailure(retryAfter: 600)
+        StubURLProtocol.handler = { _ in (404, Data("{}".utf8)) }
+        let _: OK? = try? await client.get("/v1/user/me")
+        XCTAssertTrue(backoff.isWaiting, "a 4xx says nothing about the queue")
+        StubURLProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        let _: OK = try await client.get("/v1/user/me")
+        XCTAssertFalse(backoff.isWaiting)
+
+        backoff.recordFailure(retryAfter: 600)
+        StubURLProtocol.handler = { _ in (201, Data(#"{"sosEventId":"srv-2","escalationState":"initiated"}"#.utf8)) }
+        let sos: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger("local-2"))
+        XCTAssertNotNil(sos)
+        XCTAssertFalse(backoff.isWaiting, "the direct SOS send counts too")
+    }
+
+    func testAFlushIsScheduledForWhenTheHoldEnds() async {
+        let backoff = FlushBackoff(defaults: defaults)
+        client = makeClient(flushBackoff: backoff)
+        client.flushesWhenHoldEnds = true
+        queue.enqueue(item("/v1/heartbeat"))
+        backoff.recordFailure(retryAfter: 0.2)
+        StubURLProtocol.handler = { _ in (200, Data("{}".utf8)) }
+        await client.flushOfflineQueue()
+        XCTAssertTrue(StubURLProtocol.recorded.isEmpty, "held")
+        await waitUntil({ self.queue.pendingCount == 0 }, timeout: 6)
+        XCTAssertEqual(paths(), ["/v1/heartbeat"], "sent when the hold ended — no foreground or send needed")
+    }
+
+    func testSignOutClearsTheBackoffAndTheBreaker() {
+        let breaker = CircuitBreaker(threshold: 1)
+        client = makeClient(breaker: breaker)
+        breaker.recordFailure()
+        client.flushBackoff.recordFailure(retryAfter: 600)
+        XCTAssertNotNil(client.holdEndsAt)
+        client.resetResilienceState()
+        XCTAssertFalse(breaker.isOpen)
+        XCTAssertFalse(client.flushBackoff.isWaiting)
+        XCTAssertEqual(client.flushBackoff.streak, 0)
+        XCTAssertNil(client.holdEndsAt)
+    }
+
+    // MARK: - Sign-out / account switch during a refresh
+
+    func testA401RetryNeverCrossesASignOutOrAccountSwitch() async {
+        client.setAccessToken("mom-token")
+        var refreshes = 0
+        client.onUnauthorized = { [unowned self] in
+            refreshes += 1
+            // Mom signs out and Dad signs in while the refresh is on its way
+            self.client.beginNewSession()
+            self.client.setAccessToken("dad-token")
+            return true
+        }
+        StubURLProtocol.handler = { req in
+            req.value(forHTTPHeaderField: "Authorization") == "Bearer mom-token" ? (401, Data("{}".utf8)) : (200, Data(#"{"ok":true}"#.utf8))
+        }
+        do {
+            let _: OK = try await client.get("/v1/user/me")
+            XCTFail("must not be retried with another account's token")
+        } catch APIError.unauthorized {}
+        catch { XCTFail("\(error)") }
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(StubURLProtocol.recorded.map(\.authorization), ["Bearer mom-token"])
+
+        // A request that got a 401 after the switch: the new token is not used for it either
+        let generation = client.sessionGeneration
+        client.beginNewSession()
+        XCTAssertNotEqual(client.sessionGeneration, generation)
+    }
+
+    func testARefreshAnsweredAfterSignOutOrForAnotherAccountIsDropped() {
+        let api = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(fileURL: nil),
+                            sessionConfiguration: StubURLProtocol.session(), defaults: defaults)
+        let manager = AuthManager(api: api, phoneAuth: MockPhoneAuthProvider(), defaults: defaults, restore: false)
+        api.setAccessToken("current")
+        let response = AuthResponse(accessToken: "refreshed", refreshToken: "r2", userId: "mom",
+                                    role: "protected", displayName: "Mom")
+        let generation = api.sessionGeneration
+        api.beginNewSession()   // sign-out (or a sign-in) while the refresh was out
+        XCTAssertFalse(manager.applyRefreshed(response, generation: generation, userId: "mom"))
+        XCTAssertFalse(manager.applyRefreshed(response, generation: api.sessionGeneration, userId: "dad"),
+                       "another account's answer")
+        XCTAssertEqual(try? api.buildRawRequest(path: "/v1/user/me", method: "GET").value(forHTTPHeaderField: "Authorization"),
+                       "Bearer current", "nothing was written")
+    }
+
+    func testAFlushStopsWhenTheAccountChangesUnderIt() async {
+        queue.enqueue(item("/v1/places/visits", #"{"a":1}"#))
+        queue.enqueue(item("/v1/diagnostics/crash", #"{"a":2}"#))
+        StubURLProtocol.handler = { [unowned self] _ in
+            self.client.beginNewSession()
+            return (200, Data("{}".utf8))
+        }
+        await client.flushOfflineQueue()
+        XCTAssertEqual(StubURLProtocol.recorded.count, 1, "the rest isn't sent under the next account's token")
+        XCTAssertEqual(queue.pendingCount, 1)
+    }
+
     // MARK: - Request classes
 
     func testCriticalPathsAndTelemetry() {
         for p in ["/v1/sos/trigger", "/v1/sos/resolve", "/v1/auth/refresh", "/v1/guardian/sos/active?personId=x",
                   "/v1/device/ble-separation", "/v1/safety-events/fall", "/v1/silent-alarm/confirm", "/v1/voice-call",
-                  "/v1/safety-timer", "/v1/home-timer/dismiss", "/v1/crew/alerts"] {
+                  "/v1/safety-timer", "/v1/home-timer/dismiss", "/v1/crew/alerts",
+                  "/v1/checkin", "/v1/crew/shift/ok", "/v1/crew/respond", "/v1/crew/caution", "/v1/arrival-report",
+                  "/v1/silent-alarm/schedule", "/v1/safety-events/crash", "/v1/home-timer/extend",
+                  "/v1/watch-back/respond", "/v1/watch-back/offer"] {
             XCTAssertTrue(RequestPolicy.isCritical(path: p), p)
         }
-        for p in ["/v1/heartbeat", "/v1/location/report", "/v1/checkin", "/v1/crew", "/v1/user/me", "/v1/family/feed"] {
+        for p in ["/v1/heartbeat", "/v1/location/report", "/v1/location/batch", "/v1/crew", "/v1/crew/shift",
+                  "/v1/user/me", "/v1/family/feed", "/v1/watch-back"] {
             XCTAssertFalse(RequestPolicy.isCritical(path: p), p)
         }
         XCTAssertTrue(RequestPolicy.isTelemetry(path: "/v1/heartbeat"))

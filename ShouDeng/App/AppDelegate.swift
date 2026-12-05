@@ -174,6 +174,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         // Silent push received — record heartbeat
         appCoordinator.heartbeatService.silentPushReceived()
+        // Watch back changed / the server's heartbeat check woke me: who watches me now
+        appCoordinator.pushService.noteWatchStatePush(userInfo)
 
         // Silent-alarm check-in window opened on the server: show the "I'm safe" prompt
         if (userInfo["action"] as? String) == "silent_alarm_checkin" {
