@@ -276,8 +276,9 @@ describe("battery and phone activity in exports", () => {
     expect(hidden.body.heartbeats).toEqual([]);
     expect(hidden.body.sosEvents).toHaveLength(1);
     expect(hidden.body.sosEvents[0].batteryLevel).toBeNull();
-    expect(JSON.stringify(hidden.body)).not.toContain("0.41");
-    expect(JSON.stringify(hidden.body)).not.toContain("0.23");
+    // Battery values must not appear anywhere (match as JSON numbers, not inside timestamps)
+    expect(JSON.stringify(hidden.body)).not.toMatch(/:0\.41[,}\]]/);
+    expect(JSON.stringify(hidden.body)).not.toMatch(/:0\.23[,}\]]/);
   });
 
   test("evidence bundle: phone activity without battery keeps the rows but not their battery", async () => {
