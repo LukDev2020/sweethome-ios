@@ -109,7 +109,7 @@ describe("Cross-Border — Twilio Voice for China", () => {
     expect(twilioSource).toContain('zh: "cmn-CN"');
     expect(twilioSource).toContain('en: "en-US"');
     expect(twilioSource).toContain('fr: "fr-FR"');
-    expect(twilioSource).toContain("userLang(guardianDoc.data())");
+    expect(twilioSource).toContain("userLang(guardian)");
   });
 
   it("TwiML script includes Chinese text for voice call", () => {
@@ -180,7 +180,7 @@ describe("Cross-Border — APNs Pathway", () => {
 
   it("SOS alert is critical only behind the entitlement flag AND the guardian's opt-in", () => {
     expect(fcmSource).toContain("CRITICAL_ALERTS_ENABLED");
-    expect(fcmSource).toContain('isNotifEnabled(guardianId, "sosCriticalAlerts")');
+    expect(fcmSource).toContain('prefEnabled(user, "sosCriticalAlerts")');
     expect(fcmSource).toContain("criticalAlertsEnabled() && guardianOptedIn");
     expect(fcmSource).toContain('"interruption-level": critical ? "critical" : "time-sensitive"');
     expect(fcmSource).toContain("{ critical: true, name: \"sos_alert.caf\", volume: 1.0 }");

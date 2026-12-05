@@ -6,14 +6,27 @@ import { sameWorldRecipients } from "./synthetic";
 // Live location during an SOS
 // ---------------------------------------------------------------------------
 //
-// The SOS used to keep only the trigger-time position, so the guardian's map stayed
-// where the SOS started. While an SOS is open, every location report now moves the
-// SOS position and adds to its trail (thinned: a point every 15 s or 15 m, at most
-// 300 — about an hour of walking at full detail).
+// While an SOS is open, every location report moves the SOS position and adds to
+// its trail (thinned: a point every 15 s or 15 m).
+//
+// The SOS document is also written by the escalation, acknowledgements and the crew,
+// and read by every guardian's status poll, so the trail is kept off it:
+//   - sos_events/{id}/trail/{fixMs}: every kept point (evidence, incident reports)
+//   - the SOS document: the latest fix + an overview `trail` of at most
+//     TRAIL_PARENT_MAX points — the last TRAIL_RECENT_POINTS at full detail, older
+//     ones thinned — so the apps' map still draws the whole path from one read
+//   - at most one write per SOS_LOCATION_MIN_INTERVAL_MS of fix time per SOS
 
-export const TRAIL_MAX_POINTS = 300;
+/** Most points the SOS document's own `trail` holds (the full trail is in the subcollection). */
+export const TRAIL_PARENT_MAX = 60;
+/** The newest points kept at full detail on the SOS document. */
+export const TRAIL_RECENT_POINTS = 20;
+/** Kept for callers: the most points the SOS document's `trail` holds. */
+export const TRAIL_MAX_POINTS = TRAIL_PARENT_MAX;
 export const TRAIL_MIN_GAP_MS = 15_000;
 export const TRAIL_MIN_MOVE_M = 15;
+/** At most one SOS location write per this much fix time (a phone reporting every second costs 1 write / 5 s). */
+export const SOS_LOCATION_MIN_INTERVAL_MS = 5_000;
 
 export interface TrailPoint { latitude: number; longitude: number; at: string }
 
@@ -36,6 +49,18 @@ export function shouldAppend(last: TrailPoint | undefined, next: TrailPoint): bo
   return gap >= TRAIL_MIN_GAP_MS || distanceMeters(last, next) >= TRAIL_MIN_MOVE_M;
 }
 
+/**
+ * The SOS document's overview trail with one more point: past TRAIL_PARENT_MAX the
+ * older part is halved (every other point), the newest TRAIL_RECENT_POINTS stay.
+ */
+export function withTrailPoint(trail: TrailPoint[], point: TrailPoint): TrailPoint[] {
+  const next = [...trail, point];
+  if (next.length <= TRAIL_PARENT_MAX) return next;
+  const recent = next.slice(-TRAIL_RECENT_POINTS);
+  const older = next.slice(0, next.length - TRAIL_RECENT_POINTS).filter((_, i) => i % 2 === 0);
+  return [...older, ...recent];
+}
+
 const isCoordinate = (lat: unknown, lng: unknown): lat is number =>
   typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) &&
   Math.abs(lat) <= 90 && Math.abs(lng as number) <= 180;
@@ -47,25 +72,42 @@ const isCoordinate = (lat: unknown, lng: unknown): lat is number =>
  */
 export const SOS_FIX_ORDER_MARGIN_MS = 2 * 60 * 1000;
 
+/** Fix time (ms) of the last SOS location this instance wrote, per person: skips the query too. */
+const lastWrittenFix = new Map<string, number>();
+
+/** Tests only. */
+export function __resetSosTrackingForTests(): void {
+  lastWrittenFix.clear();
+}
+
+function tooSoon(lastMs: number | null | undefined, atMs: number): boolean {
+  return typeof lastMs === "number" && Math.abs(atMs - lastMs) < SOS_LOCATION_MIN_INTERVAL_MS;
+}
+
 /**
  * Move the person's open SOS (if any) to this position, unless the SOS already has
  * a clearly newer fix (a replayed offline report must not move the guardians' map
- * back). Ordered against the SOS document's own `fixAt`, never user_telemetry: an
- * SOS opened before this field existed always takes the report. Returns whether an
- * SOS was updated. Never throws into the location report.
+ * back) or one less than SOS_LOCATION_MIN_INTERVAL_MS away. Ordered against the SOS
+ * document's own `fixAt`, never user_telemetry: an SOS opened before this field
+ * existed always takes the report. Returns whether an SOS was updated. Never throws
+ * into the location report.
  */
 export async function recordSOSLocation(
   userId: string, latitude: unknown, longitude: unknown, at: Date = new Date()
 ): Promise<boolean> {
   if (!isCoordinate(latitude, longitude)) return false;
+  const atMs = at.getTime();
+  if (tooSoon(lastWrittenFix.get(userId), atMs)) return false;
   try {
     const open = await activeSOSDoc(userId);
     if (!open) return false;
-    return await db().runTransaction(async (t) => {
+    const seen = open.data()?.fixAt;
+    if (tooSoon(typeof seen?.toMillis === "function" ? seen.toMillis() : null, atMs)) return false;
+    const written = await db().runTransaction(async (t) => {
       const data = (await t.get(open.ref)).data() ?? {};
       const fixAtMs = typeof data.fixAt?.toMillis === "function" ? data.fixAt.toMillis() as number : null;
-      const atMs = at.getTime();
       if (fixAtMs !== null && atMs < fixAtMs - SOS_FIX_ORDER_MARGIN_MS) return false;
+      if (tooSoon(fixAtMs, atMs)) return false;
       const trail: TrailPoint[] = Array.isArray(data.trail) ? data.trail : [];
       const point: TrailPoint = { latitude, longitude: longitude as number, at: at.toISOString() };
       const update: Record<string, unknown> = {
@@ -79,15 +121,35 @@ export async function recordSOSLocation(
       const last = trail[trail.length - 1];
       const inOrder = fixAtMs === null || !last || Date.parse(last.at) <= atMs;
       if (inOrder && shouldAppend(last, point)) {
-        update.trail = [...trail, point].slice(-TRAIL_MAX_POINTS);
+        update.trail = withTrailPoint(trail, point);
+        t.set(open.ref.collection("trail").doc(String(atMs)), { ...point, atMs });
       }
       t.update(open.ref, update);
       return true;
     });
+    if (written) lastWrittenFix.set(userId, atMs);
+    return written;
   } catch (error) {
     console.warn("[SOS] live location update failed:", error);
     return false;
   }
+}
+
+/**
+ * The whole trail of an SOS, oldest first: the trail subcollection, merged with the
+ * document's own `trail` (SOS from before the subcollection kept up to 300 points
+ * there, and one open across the change has both).
+ */
+export async function fullSOSTrail(doc: admin.firestore.DocumentSnapshot): Promise<TrailPoint[]> {
+  const parent: TrailPoint[] = Array.isArray(doc.data()?.trail) ? doc.data()!.trail : [];
+  const snap = await doc.ref.collection("trail").orderBy("atMs").get();
+  const byAt = new Map<string, TrailPoint>();
+  for (const p of parent) if (p && typeof p.at === "string") byAt.set(p.at, { latitude: p.latitude, longitude: p.longitude, at: p.at });
+  for (const d of snap.docs) {
+    const p = d.data();
+    if (typeof p.at === "string") byAt.set(p.at, { latitude: p.latitude, longitude: p.longitude, at: p.at });
+  }
+  return [...byAt.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 // ---------------------------------------------------------------------------

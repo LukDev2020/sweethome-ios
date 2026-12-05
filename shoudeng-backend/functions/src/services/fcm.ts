@@ -359,8 +359,12 @@ async function isNotifEnabled(
   prefKey: string
 ): Promise<boolean> {
   const userDoc = await db.collection("users").doc(userId).get();
-  if (!userDoc.exists) return true;
-  const prefs = userDoc.data()?.notificationPrefs;
+  return prefEnabled(userDoc.exists ? userDoc.data() : undefined, prefKey);
+}
+
+/** A notification preference from an already-read user document (default on). */
+function prefEnabled(user: admin.firestore.DocumentData | undefined, prefKey: string): boolean {
+  const prefs = user?.notificationPrefs;
   if (!prefs || prefs[prefKey] === undefined) return true;
   return prefs[prefKey] === true;
 }
@@ -382,16 +386,21 @@ export async function sendSOSAlert(
   guardianId: string,
   protectedPersonName: string,
   sosEventId: string,
-  detailsOrLocation?: SOSAlertDetails | string
+  detailsOrLocation?: SOSAlertDetails | string,
+  /** The guardian's user document when the caller already read it (SOS fan-out reads each once) */
+  recipient?: admin.firestore.DocumentData | null
 ): Promise<PushResult> {
   const details: SOSAlertDetails =
     typeof detailsOrLocation === "string"
       ? { locationDescription: detailsOrLocation }
       : detailsOrLocation ?? {};
+  // One read of the guardian (language + Critical Alerts consent), or none when passed in
+  const user = recipient !== undefined && recipient !== null
+    ? recipient
+    : (await db.collection("users").doc(guardianId).get()).data();
   // SOS alerts ignore the sosAlerts preference on purpose: a guardian cannot
   // opt out of being told that someone they protect is calling for help.
-  const locale = await getUserLocale(guardianId);
-  const s = getStrings(locale);
+  const s = getStrings(user?.locale || "zh");
   const battery = typeof details.batteryLevel === "number" && details.batteryLevel >= 0
     ? s.sosBattery(Math.round(details.batteryLevel * 100))
     : null;
@@ -399,7 +408,7 @@ export async function sendSOSAlert(
     .filter(Boolean).join(" · ");
   // Guardians opt in to Critical Alerts when they join a circle and can turn
   // them off in the app; without consent the SOS is sent as Time Sensitive.
-  const critical = await isNotifEnabled(guardianId, "sosCriticalAlerts");
+  const critical = prefEnabled(user, "sosCriticalAlerts");
 
   const result = await sendPushToUser(guardianId, {
     notification: { title: s.sosTitle, body },

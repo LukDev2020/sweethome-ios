@@ -24,8 +24,11 @@ jest.mock("../services/bigquery", () => ({
 
 import express from "express";
 import request from "supertest";
-import { resetFakeAdmin, seed, readDoc, ts, tokenFor } from "./helpers/fakeAdmin";
-import { recordSOSLocation, shouldAppend, parseRoute, TRAIL_MAX_POINTS } from "../services/sosTracking";
+import { resetFakeAdmin, seed, readDoc, listDocs, ts, tokenFor } from "./helpers/fakeAdmin";
+import {
+  recordSOSLocation, shouldAppend, parseRoute, fullSOSTrail, withTrailPoint, __resetSosTrackingForTests,
+  TRAIL_MAX_POINTS, TRAIL_RECENT_POINTS, SOS_LOCATION_MIN_INTERVAL_MS, TrailPoint,
+} from "../services/sosTracking";
 import { sosStatus, activeSOSDoc } from "../services/escalation";
 
 const app = express();
@@ -38,6 +41,7 @@ const as = (uid: string) => ({
 
 beforeEach(() => {
   resetFakeAdmin();
+  __resetSosTrackingForTests();
   mockPushes.length = 0;
   seed("users/mom", { displayName: "秀兰", avatarInitial: "秀", role: "protected" });
   seed("guardian_links/sarah_mom", { guardianId: "sarah", protectedPersonId: "mom", status: "active" });
@@ -74,12 +78,52 @@ describe("recordSOSLocation", () => {
     expect(d.trail).toHaveLength(2);
   });
 
-  it("caps the trail", async () => {
+  it("keeps every point in the trail subcollection and a bounded overview on the SOS", async () => {
     openSOS();
-    for (let i = 0; i < TRAIL_MAX_POINTS + 5; i++) {
+    const n = 305;
+    for (let i = 0; i < n; i++) {
       await recordSOSLocation("mom", 30 + i * 0.001, 104, new Date(1_000_000 + i * 20_000));
     }
-    expect(readDoc("sos_events/s1")!.trail).toHaveLength(TRAIL_MAX_POINTS);
+    const overview: TrailPoint[] = readDoc("sos_events/s1")!.trail;
+    expect(overview.length).toBeLessThanOrEqual(TRAIL_MAX_POINTS);
+    // The whole path, coarse at the start, full detail at the end
+    expect(overview[0].at).toBe(new Date(1_000_000).toISOString());
+    const recent = overview.slice(-TRAIL_RECENT_POINTS).map((p) => Date.parse(p.at));
+    expect(recent).toEqual(Array.from({ length: TRAIL_RECENT_POINTS }, (_, i) => 1_000_000 + (n - TRAIL_RECENT_POINTS + i) * 20_000));
+    expect(listDocs("sos_events/s1/trail")).toHaveLength(n);
+    const full = await fullSOSTrail((await activeSOSDoc("mom"))!);
+    expect(full).toHaveLength(n);
+    expect(full.map((p) => Date.parse(p.at))).toEqual([...full.map((p) => Date.parse(p.at))].sort((a, b) => a - b));
+  });
+
+  it("writes the SOS at most once per 5 s of fix time", async () => {
+    openSOS();
+    const t0 = 2_000_000;
+    expect(await recordSOSLocation("mom", 30.60, 104, new Date(t0))).toBe(true);
+    // A phone reporting every second: only one write per 5 s
+    for (let s = 1; s < 5; s++) expect(await recordSOSLocation("mom", 30.60 + s * 0.001, 104, new Date(t0 + s * 1000))).toBe(false);
+    expect(readDoc("sos_events/s1")!.latitude).toBe(30.60);
+    expect(await recordSOSLocation("mom", 30.61, 104, new Date(t0 + SOS_LOCATION_MIN_INTERVAL_MS))).toBe(true);
+    expect(readDoc("sos_events/s1")!.latitude).toBe(30.61);
+    // Another instance (no memory of the last write) is held back by the SOS's own fixAt
+    __resetSosTrackingForTests();
+    expect(await recordSOSLocation("mom", 30.62, 104, new Date(t0 + SOS_LOCATION_MIN_INTERVAL_MS + 1000))).toBe(false);
+  });
+
+  it("an SOS from before the subcollection keeps its stored trail", async () => {
+    const old = [{ latitude: 30, longitude: 104, at: new Date(500_000).toISOString() }];
+    seed("sos_events/s1", { protectedPersonId: "mom", triggeredAt: ts(400_000), resolvedAt: null, trail: old });
+    await recordSOSLocation("mom", 30.01, 104, new Date(600_000));
+    const full = await fullSOSTrail((await activeSOSDoc("mom"))!);
+    expect(full.map((p) => p.at)).toEqual([old[0].at, new Date(600_000).toISOString()]);
+  });
+
+  it("thins the older part of the overview, never the newest points", () => {
+    let trail: TrailPoint[] = [];
+    for (let i = 0; i < 1000; i++) trail = withTrailPoint(trail, { latitude: i, longitude: 0, at: new Date(i * 1000).toISOString() });
+    expect(trail.length).toBeLessThanOrEqual(TRAIL_MAX_POINTS);
+    expect(trail[0].latitude).toBe(0);
+    expect(trail.slice(-TRAIL_RECENT_POINTS).map((p) => p.latitude)).toEqual(Array.from({ length: TRAIL_RECENT_POINTS }, (_, i) => 980 + i));
   });
 
   it("ignores bad coordinates", async () => {

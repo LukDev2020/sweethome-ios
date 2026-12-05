@@ -1,27 +1,38 @@
-import { alertCrewOfSOS } from "../services/crew";
-import * as functions from "firebase-functions";
+import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import * as admin from "firebase-admin";
-import { initialEscalationFields, runEscalationInline } from "../services/escalation";
+import { initialEscalationFields, startEscalation } from "../services/escalation";
 import { SOS_SECRETS } from "../config/params";
 
 /**
- * Firestore trigger: a new SOS event starts the escalation state machine
- * (see services/escalation.ts). The steps run inline while this instance is
- * alive; the advanceEscalations scheduler takes over for anything still due
- * after the budget, after a crash, or when this trigger is re-delivered —
- * step claims make re-delivery harmless.
+ * Firestore trigger (2nd gen): a new SOS event starts the escalation state machine
+ * (see services/escalation.ts). It runs what is due at once — hop 1 (the on-duty
+ * guardians) and the crew alert — and enqueues one Cloud Task per later step at
+ * triggeredAt + offset (runEscalationStep, src/tasks/index.ts). It never sleeps
+ * waiting for a step: an instance is busy for seconds per SOS, not minutes.
+ *
+ * The advanceEscalations scheduler is the backstop for anything a task or this
+ * trigger missed (crash, failed enqueue). Step and target claims make a
+ * re-delivered trigger harmless; retry stays off (the backstop retries instead).
  */
-export const onSOSCreated = functions
-  .runWith({ timeoutSeconds: 300, memory: "512MB", secrets: SOS_SECRETS })
-  .firestore.document("sos_events/{sosId}")
-  .onCreate(async (snapshot, context) => {
-    const sosId = context.params.sosId;
+export const onSOSCreated = onDocumentCreated(
+  {
+    document: "sos_events/{sosId}",
+    timeoutSeconds: 540,
+    memory: "512MiB",
+    retry: false,
+    secrets: SOS_SECRETS,
+  },
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
+    const sosId = event.params.sosId;
     const data = snapshot.data();
     console.log(`[Escalation] SOS ${sosId} created for person ${data.protectedPersonId}`);
 
+    const triggeredAt: admin.firestore.Timestamp = data.triggeredAt ?? admin.firestore.Timestamp.now();
     // Documents created by older clients/paths may lack the state-machine fields
     if (data.escalationNextStep === undefined) {
-      const init = initialEscalationFields(data.triggeredAt ?? admin.firestore.Timestamp.now());
+      const init = initialEscalationFields(triggeredAt);
       await snapshot.ref.update({
         escalationNextStep: init.escalationNextStep,
         escalationNextAt: init.escalationNextAt,
@@ -30,12 +41,6 @@ export const onSOSCreated = functions
       });
     }
 
-    // A rider's crew mates are alerted straight away (nearest first), at the same
-    // time as the guardians' first alert — the crew lookup must not delay hop 1.
-    // A crew failure is logged, never allowed to stop the guardian escalation.
-    await Promise.all([
-      alertCrewOfSOS(sosId, data).catch((e) => console.error(`[Escalation] crew alert for ${sosId} failed`, e)),
-      // Leave headroom under the 300 s function timeout
-      runEscalationInline(sosId, 270_000),
-    ]);
-  });
+    await startEscalation(sosId, triggeredAt.toMillis());
+  }
+);

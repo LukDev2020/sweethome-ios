@@ -60,7 +60,7 @@ describe("POST /v1/device/token", () => {
     expect(tokensOf("sarah")).toEqual([IPHONE, IPAD]);
 
     const r = await sendPushToUser("sarah", msg, "SOS");
-    expect(r).toEqual({ successCount: 2, failureCount: 0, allFailed: false });
+    expect(r).toEqual({ successCount: 2, failureCount: 0, allFailed: false, deviceCount: 2 });
     expect(sentMessages.map((m) => m.token).sort()).toEqual([IPHONE, IPAD]);
   });
 
@@ -184,7 +184,7 @@ describe("dead tokens with the new ids", () => {
     failingTokens.add(IPAD);
 
     const r = await sendPushToUser("sarah", msg, "SOS");
-    expect(r).toEqual({ successCount: 1, failureCount: 1, allFailed: false });
+    expect(r).toEqual({ successCount: 1, failureCount: 1, allFailed: false, deviceCount: 2 });
     expect(readDoc(`device_tokens/${deviceTokenDocId(IPAD)}`)).toBeUndefined();
     expect(readDoc(`device_tokens/${deviceTokenDocId(IPHONE)}`)).toBeDefined();
   });

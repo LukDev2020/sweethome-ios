@@ -182,8 +182,8 @@ describe("push sink", () => {
     const real = await sendPushToUser("sarah", msg, "t");
     const bot = await sendPushToUser("synthbot-sh-guardian-1", msg, "t");
 
-    expect(real).toEqual({ successCount: 1, failureCount: 0, allFailed: false });
-    expect(bot).toEqual({ successCount: 1, failureCount: 0, allFailed: false });
+    expect(real).toEqual({ successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 });
+    expect(bot).toEqual({ successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 });
     expect(apnsTokens()).toEqual([tokenOf("sarah")]);
     expect(sentMessages[0].payload).toMatchObject({ action: "test", aps: { alert: { title: "Hi", body: "There" } } });
     expect(inbox("synthbot-sh-guardian-1")).toEqual([

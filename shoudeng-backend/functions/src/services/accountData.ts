@@ -556,6 +556,8 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
   const sosSnap = await db.collection("sos_events").where("protectedPersonId", "==", uid).get();
   const sosEvents = await Promise.all(sosSnap.docs.map(async (s) => ({
     id: s.id, ...s.data(), voiceNotes: rows(await s.ref.collection("voice_notes").get()),
+    // Every kept point of the SOS's live trail (the document's `trail` is an overview)
+    trailPoints: rows(await s.ref.collection("trail").get()),
   })));
 
   return {

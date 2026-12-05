@@ -1,7 +1,9 @@
 import { localeFromPhone, normalizeLocale } from "./locale";
 import * as admin from "firebase-admin";
-import { twilioConfig, missingTwilioParams, reportMissingConfig } from "../config/params";
+import { twilioConfig, missingTwilioParams, reportMissingConfig, TWILIO_SMS_FROM } from "../config/params";
+import { messagingServiceSid } from "../config/sosParams";
 import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
+import { TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, TransientSendError } from "./twilioErrors";
 
 const db = admin.firestore();
 
@@ -61,24 +63,58 @@ function getSmsStrings(locale: string) {
   return smsStrings[lang] || smsStrings.zh;
 }
 
-async function getUserLocale(userId: string): Promise<string> {
-  const userDoc = await db.collection("users").doc(userId).get();
-  return userDoc.exists ? userDoc.data()?.locale || "zh" : "zh";
-}
-
 // Twilio client for SMS — initialized lazily from the TWILIO_* params (config/params.ts)
 let twilioClient: ReturnType<typeof createClient> | null = null;
 
 function createClient() {
   const cfg = twilioConfig();
-  const missing = missingTwilioParams("sms", cfg);
+  // With a Messaging Service the sender comes from its number pool: no from-number needed
+  const missing = missingTwilioParams("sms", cfg)
+    .filter((m) => !(messagingServiceSid() && m.includes(TWILIO_SMS_FROM.name)));
   if (missing.length > 0) {
     reportMissingConfig("SMS", missing, "SOS reaches guardians by push only; emergency contacts get no text.");
     return null;
   }
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const twilio = require("twilio");
-  return twilio(cfg.accountSid, cfg.authToken);
+  // Retries 429s itself; a 10 s timeout so one slow request never holds up an SOS
+  return twilio(cfg.accountSid, cfg.authToken, { ...TWILIO_CLIENT_OPTIONS });
+}
+
+/** Who an SMS is sent from: the Messaging Service when configured, else the from-number. */
+function senderFields(): { messagingServiceSid: string } | { from: string } | null {
+  const service = messagingServiceSid();
+  if (service) return { messagingServiceSid: service };
+  const from = twilioConfig().smsFrom;
+  return from ? { from } : null;
+}
+
+export interface SmsSendOptions {
+  /**
+   * Throw TransientSendError when Twilio is busy or unreachable (429, 5xx, timeout)
+   * instead of answering false, so a task queue can retry. Permanent failures (invalid
+   * number, unsubscribed…) still answer false: retrying them is pointless.
+   */
+  throwOnTransient?: boolean;
+}
+
+/** Create one message. true = accepted by Twilio. */
+async function createMessage(
+  client: NonNullable<ReturnType<typeof createClient>>, to: string, body: string, label: string, opts: SmsSendOptions = {},
+): Promise<boolean> {
+  const sender = senderFields();
+  if (!sender) return false;
+  try {
+    const message = await client.messages.create({ body, to, ...sender });
+    console.log(`[SMS] ${label} sent: ${message?.sid ?? "-"}`);
+    return true;
+  } catch (error) {
+    const kind = classifyTwilioError(error);
+    // Never log the error text itself: Twilio puts the phone number in it
+    console.error(`[SMS] ${label} failed (${kind}): ${describeTwilioError(error)}`);
+    if (kind === "transient" && opts.throwOnTransient) throw new TransientSendError("sms", error);
+    return false;
+  }
 }
 
 /** Tests only. */
@@ -101,7 +137,8 @@ export async function sendSOSSms(
   guardianId: string,
   protectedPersonName: string,
   sosEventId: string,
-  shareUrl?: string
+  shareUrl?: string,
+  opts: SmsSendOptions & { recipient?: FirebaseFirestore.DocumentData | null } = {}
 ): Promise<boolean> {
   // Bot accounts (synthbot-*): never call Twilio; record the text in their inbox
   if (isSyntheticUid(guardianId)) {
@@ -113,31 +150,19 @@ export async function sendSOSSms(
   const client = getClient();
   if (!client) return false;
 
-  const phone = await getUserPhone(guardianId);
+  // One read of the guardian for both the number and the language (or none: passed in)
+  const user = opts.recipient !== undefined && opts.recipient !== null
+    ? opts.recipient
+    : (await db.collection("users").doc(guardianId).get()).data();
+  const phone: string | null = user?.phone ?? null;
   if (!phone) {
     console.warn(`[SMS] No phone for guardian ${guardianId}`);
     return false;
   }
 
-  const fromNumber = twilioConfig().smsFrom;
-  if (!fromNumber) return false;
-
-  const locale = await getUserLocale(guardianId);
-  const s = getSmsStrings(locale);
+  const s = getSmsStrings(user?.locale || "zh");
   const body = s.sosBody(protectedPersonName, shareUrl);
-
-  try {
-    const message = await client.messages.create({
-      body,
-      to: phone,
-      from: fromNumber,
-    });
-    console.log(`[SMS] SOS SMS sent to ${guardianId}: ${message.sid}`);
-    return true;
-  } catch (error) {
-    console.error(`[SMS] Failed to send to ${guardianId}:`, error);
-    return false;
-  }
+  return createMessage(client, phone, body, `SOS SMS to ${guardianId} (${sosEventId})`, opts);
 }
 
 /**
@@ -151,7 +176,8 @@ export async function sendEmergencyContactSms(
   protectedPersonName: string,
   locale: string,
   shareUrl: string | undefined,
-  forUserId: string
+  forUserId: string,
+  opts: SmsSendOptions = {}
 ): Promise<boolean> {
   if (isSyntheticUid(forUserId)) {
     return recordSyntheticDelivery(forUserId, {
@@ -161,19 +187,8 @@ export async function sendEmergencyContactSms(
   }
   const client = getClient();
   if (!client) return false;
-  const fromNumber = twilioConfig().smsFrom;
-  if (!fromNumber) return false;
-  try {
-    await client.messages.create({
-      body: getSmsStrings(locale).contactSosBody(protectedPersonName, shareUrl),
-      to: phone,
-      from: fromNumber,
-    });
-    return true;
-  } catch (error) {
-    console.error("[SMS] Emergency contact SMS failed:", error);
-    return false;
-  }
+  return createMessage(client, phone, getSmsStrings(locale).contactSosBody(protectedPersonName, shareUrl),
+    `emergency contact SMS for ${forUserId}`, opts);
 }
 
 /**
@@ -189,26 +204,12 @@ export async function sendCheckinReminderSms(
   const client = getClient();
   if (!client) return false;
 
-  const phone = await getUserPhone(guardianId);
+  const userDoc = await db.collection("users").doc(guardianId).get();
+  const phone: string | null = userDoc.data()?.phone ?? null;
   if (!phone) return false;
 
-  const fromNumber = twilioConfig().smsFrom;
-  if (!fromNumber) return false;
-
-  const locale = await getUserLocale(guardianId);
-  const s = getSmsStrings(locale);
-
-  try {
-    await client.messages.create({
-      body: s.checkinBody(protectedPersonName),
-      to: phone,
-      from: fromNumber,
-    });
-    return true;
-  } catch (error) {
-    console.error(`[SMS] Checkin reminder failed:`, error);
-    return false;
-  }
+  const s = getSmsStrings(userDoc.data()?.locale || "zh");
+  return createMessage(client, phone, s.checkinBody(protectedPersonName), `check-in reminder to ${guardianId}`);
 }
 
 /**
@@ -227,29 +228,15 @@ export async function sendVerificationSms(
   const client = getClient();
   if (!client) return false;
 
-  const fromNumber = twilioConfig().smsFrom;
-  if (!fromNumber) return false;
-
   // Verification SMS uses phone's country to guess locale (no userId available)
-  const locale = localeFromPhone(phone);
-  const s = getSmsStrings(locale);
-
-  try {
-    await client.messages.create({
-      body: s.verifyBody(code),
-      to: phone,
-      from: fromNumber,
-    });
-    return true;
-  } catch (error) {
-    console.error(`[SMS] Verification SMS failed:`, error);
-    return false;
-  }
+  const s = getSmsStrings(localeFromPhone(phone));
+  return createMessage(client, phone, s.verifyBody(code), "verification SMS");
 }
 
 /**
  * Check if a guardian has the app installed (has device tokens).
- * If not, SMS is the fallback notification channel.
+ * SOS escalation no longer asks: the push result's deviceCount says the same
+ * without another query. Kept for other callers.
  */
 export async function hasAppInstalled(userId: string): Promise<boolean> {
   const tokens = await db
@@ -258,12 +245,4 @@ export async function hasAppInstalled(userId: string): Promise<boolean> {
     .limit(1)
     .get();
   return !tokens.empty;
-}
-
-/**
- * Get phone number for a user.
- */
-async function getUserPhone(userId: string): Promise<string | null> {
-  const userDoc = await db.collection("users").doc(userId).get();
-  return userDoc.exists ? userDoc.data()?.phone ?? null : null;
 }

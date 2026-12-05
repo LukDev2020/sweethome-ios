@@ -18,6 +18,11 @@ export interface PushResult {
   successCount: number;
   failureCount: number;
   allFailed: boolean;
+  /**
+   * Devices registered for the user (0 = no app installed). Optional so code that
+   * builds a PushResult itself (tests, mocks) keeps compiling; sendPushToUser always sets it.
+   */
+  deviceCount?: number;
 }
 
 export interface PushMessage {
@@ -150,9 +155,9 @@ export async function sendPushToUser(userId: string, msg: PushMessage, label = "
     devices = await devicesForUser(userId);
   } catch (error) {
     console.error(`[Push] could not read device tokens of ${userId}:`, error);
-    return { successCount: 0, failureCount: 0, allFailed: true };
+    return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0 };
   }
-  if (devices.length === 0) return { successCount: 0, failureCount: 0, allFailed: true };
+  if (devices.length === 0) return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0 };
 
   const notification = buildApnsNotification(msg);
   const results = await Promise.all(devices.map((d) => sendApns(d.token, d.environment, notification)));
@@ -164,7 +169,7 @@ export async function sendPushToUser(userId: string, msg: PushMessage, label = "
     console.warn(`[Push] ${label} to ${userId}: ${successCount} delivered, ${failures.length} failed (` +
       failures.map((r) => `${r.status || "-"} ${r.reason ?? ""}`.trim()).join("; ") + ")");
   }
-  return { successCount, failureCount: failures.length, allFailed: successCount === 0 };
+  return { successCount, failureCount: failures.length, allFailed: successCount === 0, deviceCount: devices.length };
 }
 
 /**
@@ -185,6 +190,6 @@ async function sinkSyntheticPush(userId: string, msg: PushMessage, label: string
     data: { ...(msg.data ?? {}), ...(Object.keys(apsRest).length > 0 ? { aps: apsRest } : {}) },
   });
   return ok
-    ? { successCount: 1, failureCount: 0, allFailed: false }
-    : { successCount: 0, failureCount: 1, allFailed: true };
+    ? { successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 }
+    : { successCount: 0, failureCount: 1, allFailed: true, deviceCount: 1 };
 }
