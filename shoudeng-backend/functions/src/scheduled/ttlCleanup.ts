@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { cleanupRateLimits } from "../middleware/rateLimit";
 import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
+import { continuePendingRetentionRecomputes } from "../services/retentionRecompute";
 import { purgeSyntheticData } from "../services/synthetic";
 import {
   applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests,
@@ -31,6 +32,9 @@ async function inBatches(
     await batch.commit();
   }
 }
+
+/** Time the nightly run gives to expireAt recomputes left over from purchases */
+export const RETENTION_RECOMPUTE_BUDGET_MS = 60_000;
 
 /** An SOS nobody closed is treated as over after this long */
 export const STALE_SOS_HOURS = 24;
@@ -88,6 +92,12 @@ export async function runTtlCleanup(clock: () => number = Date.now): Promise<voi
     console.log(`[TTL] Active evidence holds: ${holds.length}`);
     // Per-plan retention (free 7/30 days; paid plans longer — see PLANS.ttlDays)
     await applyBigQueryRetention(holds);
+  });
+
+  await step("retention after plan changes", async () => {
+    // Before anything is swept: docs of people whose plan now keeps them longer
+    const r = await continuePendingRetentionRecomputes(RETENTION_RECOMPUTE_BUDGET_MS);
+    console.log(`[TTL] expireAt recomputed for ${r.done} people, ${r.left} left for the next run`);
   });
 
   await step("firestore history", async () => {

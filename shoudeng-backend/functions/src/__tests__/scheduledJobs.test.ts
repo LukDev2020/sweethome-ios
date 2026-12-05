@@ -55,6 +55,10 @@ import { escalateExpiredSafetyTimers, SAFETY_TIMER_GRACE_MS } from "../services/
 import { checkOverdueShifts, checkStillOk } from "../services/crew";
 import { MerkleAccumulator, computeDailyMerkleRoot } from "../services/bigquery";
 import { sweepExpired, retentionFields, __clearRetentionCacheForTests, RETENTION_CURSORS } from "../services/accountData";
+import {
+  RETENTION_RECOMPUTE, requestRetentionRecompute, continueRetentionRecompute, continuePendingRetentionRecomputes,
+} from "../services/retentionRecompute";
+import { applyTransaction } from "../services/payment";
 
 const NOW = new Date("2026-12-05T12:00:00Z");
 const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
@@ -666,6 +670,101 @@ describe("retention sweep: time budget + cursor", () => {
     const second = await sweepExpired({ ...opts, deadlineMs: undefined });
     expect(second.complete).toBe(true);
     expect(listDocs("timeline_entries")).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// expireAt after a plan change (an upgrade keeps the history)
+// ---------------------------------------------------------------------------
+
+describe("plan upgrade: expireAt written under the free plan is cleared / extended", () => {
+  const DAY = 86400_000;
+  const base = Date.parse("2026-11-20T00:00:00Z");
+  /** Docs written under the free plan: expireAt = timestamp + 30 d */
+  const freeDocs = (uid: string, n = 2) => {
+    for (const c of ["checkins", "arrival_reports", "timeline_entries"]) {
+      for (let i = 0; i < n; i++) {
+        const t = base + i * 60_000;
+        seed(`${c}/${uid}_${i}`, { userId: uid, timestamp: ts(new Date(t)), expireAt: ts(new Date(t + 30 * DAY)) });
+      }
+    }
+  };
+  const withExpire = (uid: string) =>
+    ["checkins", "arrival_reports", "timeline_entries"].flatMap((c) => listDocs(c))
+      .filter((d) => d.data.userId === uid && d.data.expireAt !== undefined);
+  const buy = (uid: string) => applyTransaction({
+    userId: uid,
+    transaction: {
+      productId: "com.shoudeng.app.family.monthly", originalTransactionId: `otid-${uid}`,
+      purchaseDate: Date.now() - 1000, expiresDate: Date.now() + 30 * DAY,
+    } as never,
+  });
+
+  it("a purchase clears expireAt for the payer and the people they look after; others untouched", async () => {
+    watched("mom", ["sarah"]);
+    freeDocs("mom");
+    freeDocs("sarah");
+    freeDocs("stranger");
+    expect(await retentionFields("mom", "checkin")).toHaveProperty("expireAt");   // cached as free
+    await buy("sarah");
+    expect(withExpire("sarah")).toHaveLength(0);
+    expect(withExpire("mom")).toHaveLength(0);
+    expect(withExpire("stranger")).toHaveLength(6);
+    expect(listDocs(RETENTION_RECOMPUTE)).toHaveLength(0);
+    // The cache was refreshed: new docs of mom are kept too
+    expect(await retentionFields("mom", "checkin")).toEqual({});
+  });
+
+  it("not finished inline: ttlCleanup's step continues it; re-running is a no-op", async () => {
+    watched("mom", ["sarah"]);
+    seed("subscriptions/sarah", { userId: "sarah", planId: "family", status: "active", currentPeriodEnd: ts(new Date(Date.now() + 30 * DAY)) });
+    freeDocs("mom");
+    await requestRetentionRecompute("sarah", 0);   // no time inline
+    expect(withExpire("mom")).toHaveLength(6);
+    expect(listDocs(RETENTION_RECOMPUTE).map((d) => d.id).sort()).toEqual(["mom", "sarah"]);
+    const r = await continuePendingRetentionRecomputes(60_000);
+    expect(r).toEqual({ done: 2, left: 0 });
+    expect(withExpire("mom")).toHaveLength(0);
+    expect(await continuePendingRetentionRecomputes(60_000)).toEqual({ done: 0, left: 0 });
+  });
+
+  it("paged, and resumes from its cursor when the budget runs out", async () => {
+    seed("users/sarah", { displayName: "Sarah" });
+    seed("subscriptions/sarah", { userId: "sarah", planId: "single", status: "active", currentPeriodEnd: ts(new Date(Date.now() + 30 * DAY)) });
+    for (let i = 0; i < 650; i++) {
+      const t = base + i * 1000;
+      seed(`timeline_entries/s${i}`, { userId: "sarah", timestamp: ts(new Date(t)), expireAt: ts(new Date(t + 30 * DAY)) });
+    }
+    seed(`${RETENTION_RECOMPUTE}/sarah`, { userId: "sarah", requestedAt: ts(NOW), family: false });
+    let calls = 0;
+    const clock = () => (calls++ < 3 ? 0 : 10);   // time runs out after the first page
+    expect(await continueRetentionRecompute("sarah", 5, clock)).toBe(false);
+    expect(withExpire("sarah").length).toBe(350);
+    expect(readDoc(`${RETENTION_RECOMPUTE}/sarah`)!.cursors.timeline_entries).toEqual(expect.any(Number));
+    expect(await continueRetentionRecompute("sarah", Number.MAX_SAFE_INTEGER)).toBe(true);
+    expect(withExpire("sarah")).toHaveLength(0);
+  });
+
+  it("never shortens: a person still on the free plan keeps the expireAt they have", async () => {
+    seed("users/solo", { displayName: "Solo" });
+    freeDocs("solo");
+    await requestRetentionRecompute("solo");
+    expect(withExpire("solo").map((d) => d.data.expireAt.toMillis() - d.data.timestamp.toMillis()))
+      .toEqual(Array(6).fill(30 * DAY));
+  });
+
+  it("an expired or refunded subscription does not trigger it", async () => {
+    watched("mom", ["sarah"]);
+    freeDocs("mom");
+    await applyTransaction({
+      userId: "sarah",
+      transaction: {
+        productId: "com.shoudeng.app.family.monthly", originalTransactionId: "otid-x",
+        purchaseDate: Date.now() - 40 * DAY, expiresDate: Date.now() - 10 * DAY,
+      } as never,
+    });
+    expect(withExpire("mom")).toHaveLength(6);
+    expect(listDocs(RETENTION_RECOMPUTE)).toHaveLength(0);
   });
 });
 

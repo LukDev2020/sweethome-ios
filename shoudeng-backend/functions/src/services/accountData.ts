@@ -83,8 +83,14 @@ export async function retentionOfUser(uid: string, now = Date.now()): Promise<Re
   return result;
 }
 
+/** Drop one person's cached retention (their plan just changed); no uid = everyone. */
+export function forgetRetentionOf(uid?: string): void {
+  if (uid === undefined) retentionCache.clear();
+  else retentionCache.delete(uid);
+}
+
 export function __clearRetentionCacheForTests(): void {
-  retentionCache.clear();
+  forgetRetentionOf();
 }
 
 /** Firestore TTL field on retention-bound docs (deployer enables a TTL policy on it). */
