@@ -192,31 +192,8 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     return;
   }
 
-  // Real-time state in Firestore (guardian dashboard, widget) and the BigQuery
-  // history run side by side; the Firestore write never depends on BigQuery.
-  const ref = db.collection("user_telemetry").doc(userId);
-  const firestoreWrite = db.runTransaction(async (t) => {
-    // The heartbeat's timestamp is when it was sent, not when its fix was taken
-    // (on a relaunch it carries iOS's cached fix, which can be old), and the app
-    // sends it just before the /location/report for the same fix. So its position
-    // is only a fallback until the first report: it never writes fixAt and never
-    // replaces a report's position (and so can't make that report look stale).
-    const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
-    t.set(ref, {
-      ...(typeof batteryLevel === "number" && { batteryLevel }),
-      ...(batteryState && { batteryState }),
-      ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
-        latitude,
-        longitude,
-        accuracy: typeof accuracy === "number" ? accuracy : null,
-        locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
-      }),
-      lastHeartbeat: admin.firestore.Timestamp.now(),
-    }, { merge: true });
-  }).catch((error) => {
-    console.warn("[Telemetry] user_telemetry heartbeat write failed:", error);
-  });
-
+  // The BigQuery history insert starts first and runs alongside the Firestore
+  // write below; neither waits for the other.
   const bigQueryInsert = insertHeartbeat({
     userId,
     timestamp,
@@ -231,7 +208,34 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     return false;
   });
 
-  const [, stored] = await Promise.all([firestoreWrite, bigQueryInsert]);
+  // Real-time state in Firestore first (guardian dashboard, widget) — it must not
+  // depend on BigQuery being reachable.
+  try {
+    // The heartbeat's timestamp is when it was sent, not when its fix was taken
+    // (on a relaunch it carries iOS's cached fix, which can be old), and the app
+    // sends it just before the /location/report for the same fix. So its position
+    // is only a fallback until the first report: it never writes fixAt and never
+    // replaces a report's position (and so can't make that report look stale).
+    const ref = db.collection("user_telemetry").doc(userId);
+    await db.runTransaction(async (t) => {
+      const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
+      t.set(ref, {
+        ...(typeof batteryLevel === "number" && { batteryLevel }),
+        ...(batteryState && { batteryState }),
+        ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
+          latitude,
+          longitude,
+          accuracy: typeof accuracy === "number" ? accuracy : null,
+          locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
+        }),
+        lastHeartbeat: admin.firestore.Timestamp.now(),
+      }, { merge: true });
+    });
+  } catch (error) {
+    console.warn("[Telemetry] user_telemetry heartbeat write failed:", error);
+  }
+
+  const stored = await bigQueryInsert;
   // Don't fail the request — heartbeats are best-effort (non-fatal; the next one follows)
   res.json(stored ? { success: true } : { success: true, warning: "Heartbeat not stored" });
 });
