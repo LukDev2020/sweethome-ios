@@ -114,12 +114,13 @@ describe("allowance", () => {
 });
 
 describe("escalation over the allowance falls back to push, never blocks the SOS", () => {
-  function seedFamily() {
+  /** `app: false` — nobody has the app (no device registered): every guardian is reached by SMS */
+  function seedFamily(opts: { app?: boolean } = {}) {
     seed("users/mom", { displayName: "Mom", role: "protected", timeZone: "Asia/Shanghai", phone: "+8613800000001" });
     for (const g of ["sarah", "kevin"]) {
       seed(`users/${g}`, { displayName: g, role: "guardian", phone: "+14165550101" });
       seed(`guardian_links/${g}_mom`, { guardianId: g, protectedPersonId: "mom", status: "active" });
-      seed(`device_tokens/t_${g}`, { userId: g, token: `tok-${g}` });
+      if (opts.app !== false) seed(`device_tokens/t_${g}`, { userId: g, token: `tok-${g}` });
     }
     seed("sos_events/sos1", {
       protectedPersonId: "mom", triggeredAt: ts(T0), resolvedAt: null, acknowledgedBy: null,
@@ -133,12 +134,12 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
   const channels = () => (sos().escalationLog as { channel: string }[]).map((e) => e.channel);
 
   test("within the allowance: SMS and calls go out and are counted", async () => {
-    seedFamily();
+    seedFamily({ app: false });
     await runAll();
     expect(sos().escalationState).toBe("exhausted");
-    // hop2 SMS × 2 + share link SMS × 2
-    expect(mockSms.sendSOSSms).toHaveBeenCalledTimes(4);
-    expect(usage()?.smsCount).toBe(4);
+    // hop1 fallback SMS × 2 + hop2 SMS × 2 + share link SMS × 2
+    expect(mockSms.sendSOSSms).toHaveBeenCalledTimes(6);
+    expect(usage()?.smsCount).toBe(6);
     // 3 rounds × 2 guardians, each with a reservation
     expect(mockCalls).toHaveLength(6);
     expect(mockCalls.every((c) => (c.fairUse as { personId: string }).personId === "mom")).toBe(true);
@@ -147,15 +148,14 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
   });
 
   test("SMS allowance used up: each guardian's first fallback text still goes out, repeats don't", async () => {
-    seedFamily();
+    seedFamily({ app: false });
     seed("sos_usage/mom_2026-10", { smsCount: 50 });
     await runAll();
-    // hop2 (no app) × 2 = safety floor, sent and counted; share-link repeats are capped
+    // hop1 (no app) × 2 = safety floor, sent and counted; hop2 and share-link repeats are capped
     expect(mockSms.sendSOSSms).toHaveBeenCalledTimes(2);
     expect(usage()?.smsCount).toBe(52);
     expect(channels().filter((c) => c === "sms_fallback")).toHaveLength(2);
-    expect(channels().filter((c) => c === "sms_fair_use_limit")).toHaveLength(2);
-    expect(sentMessages.length).toBeGreaterThan(0);
+    expect(channels().filter((c) => c === "sms_fair_use_limit")).toHaveLength(4);
     expect(mockCalls).toHaveLength(6); // calls are a separate allowance
     expect(sos().fairUseLimited).toBe(true);
     expect(sos().escalationState).toBe("exhausted");
@@ -187,8 +187,11 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
     // Dead push tokens: hop1 falls back to SMS (floor); hop2 must not text again past the cap
     seed("device_tokens/t_sarah", { userId: "sarah", token: "" });
     seed("device_tokens/t_kevin", { userId: "kevin", token: "" });
-    await advanceEscalation("sos1", T0);
-    await advanceEscalation("sos1", new Date(T0.getTime() + ESCALATION_PLAN[1].offsetMs));
+    // hop1, crew, hop2
+    for (const step of ["hop1", "crew", "hop2"]) {
+      await advanceEscalation("sos1", new Date(T0.getTime() + ESCALATION_PLAN.find((p) => p.step === step)!.offsetMs));
+    }
+    expect(sos().escalationSent["hop2:sarah"]).toBe("skipped"); // hop2 ran; its repeat text was capped
     const smsTo = mockSms.sendSOSSms.mock.calls.map((c) => c[0]);
     expect(smsTo.filter((g) => g === "sarah")).toHaveLength(1);
     expect(smsTo.filter((g) => g === "kevin")).toHaveLength(1);
@@ -196,7 +199,7 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
   });
 
   test("a failed SMS gives its allowance back", async () => {
-    seedFamily();
+    seedFamily({ app: false });
     mockSms.sendSOSSms.mockResolvedValue(false);
     await runAll();
     expect(usage()?.smsCount ?? 0).toBe(0);

@@ -1,23 +1,26 @@
 import * as admin from "firebase-admin";
-import { crewResponsesFor } from "./crew";
+import * as crypto from "crypto";
+import { alertCrewOfSOS, crewResponsesFor } from "./crew";
 import {
   sendSOSAlert,
   sendSOSAcknowledgedToGuardian,
   sendSOSAcknowledgedToProtected,
-  SOSAlertDetails,
 } from "./fcm";
-import { sendSOSSms, sendEmergencyContactSms, hasAppInstalled } from "./sms";
-import { initiateVoiceCall, publicLinkBaseUrl } from "./twilio";
-import { reserveSms, recordSms, reserveVoiceMinute, forceVoiceMinute, releaseVoiceMinute } from "./fairUse";
-import { createShareToken } from "./evidence";
+import { cancelActiveCalls } from "./twilio";
 import { localTime, onDutyAt } from "./localTime";
-import { userLang } from "./locale";
 import { toIso } from "./time";
 import { sosVehicleExitOut } from "./autoTrips";
 import { sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
+import { getDocsById } from "./batchRead";
+import { pLimit as pLimitLocal } from "./pLimit";
+import { enqueue } from "./taskDispatch";
+import {
+  LEASE_MS, CLAIM_STALE_MS, isTargetDone, isActiveSOS, logLength, logRecord, sosRef, finishTarget,
+  alertDetailsFor, linkSeesLocation, linkSeesBattery,
+} from "./escalationStore";
+import { queueSosSms, queueSosCall, emergencyContactsOf } from "./escalationDelivery";
 
-/** Matches MAX_CONTACTS in routes/emergencyContacts.ts */
-const MAX_EMERGENCY_CONTACTS = 10;
+export { linkSeesLocation, linkSeesBattery };
 
 const db = admin.firestore();
 
@@ -25,27 +28,39 @@ const db = admin.firestore();
  * SOS escalation as a durable state machine on the sos_events document.
  *
  *   hop1   +0s    push the on-duty guardian(s) (SMS if push fails)
+ *   crew   +0s    a rider's crew mates (nearest first)
  *   hop2   +30s   push every guardian (SMS if no app / push fails)
  *   voice1 +90s   phone call to every guardian ("press 1 = I'm handling it")
  *   share  +120s  SMS every guardian; those allowed to see location get their own 48 h link
  *   voice2 +210s  call again
  *   voice3 +330s  call again (last round) → "exhausted"
  *
- * The next step and its due time live on the document
- * (escalationNextStep / escalationNextAt). onSOSCreated drives the steps inline
- * while its instance is alive; the advanceEscalations scheduler (every minute)
- * picks up anything due — so a crashed or timed-out instance never loses the
- * escalation. Each step is claimed with a lease in a transaction, and each
- * (step, target) send is recorded, so a re-delivered trigger or a concurrent
- * scheduler run never double-calls anyone.
+ * Who drives it (nobody sleeps waiting for the next step):
+ *   - onSOSCreated runs the steps due at once (hop1, crew) and enqueues one Cloud
+ *     Task per step at triggeredAt + offset (runEscalationStep);
+ *   - each task runs whatever is due, and schedules a wake-up task when the next
+ *     step moved (a slow or failed step);
+ *   - the advanceEscalations scheduler (every minute) pages through everything
+ *     due as the backstop.
  *
- * Acknowledging (app button or keypad 1) freezes the machine.
+ * Exactly-once-ish: a runner claims the step with a random lease token (and pushes
+ * escalationNextAt past the lease, so a running SOS drops out of the backstop
+ * query); every target is claimed in its own transaction that checks the token and
+ * renews the lease ("pending" → "queued" / "sent" / "failed", see escalationStore.ts);
+ * progress is committed only by the token's owner. A step that throws is retried
+ * with exponential backoff, and skipped after MAX_STEP_ATTEMPTS so one broken step
+ * never blocks the rest of the chain (or the backstop) for a day.
+ *
+ * Texts and calls go through rate-limited task queues (services/escalationDelivery.ts).
+ * Acknowledging (app button or keypad 1) freezes the machine and cancels calls
+ * that have not been answered yet.
  */
 
-export type EscalationStep = "hop1" | "hop2" | "voice1" | "share" | "voice2" | "voice3";
+export type EscalationStep = "hop1" | "crew" | "hop2" | "voice1" | "share" | "voice2" | "voice3";
 
 export const ESCALATION_PLAN: { step: EscalationStep; offsetMs: number; state: string }[] = [
   { step: "hop1", offsetMs: 0, state: "hop1_notified" },
+  { step: "crew", offsetMs: 0, state: "hop1_notified" },
   { step: "hop2", offsetMs: 30_000, state: "hop2_allNotified" },
   { step: "voice1", offsetMs: 90_000, state: "hop3_voiceCalling" },
   { step: "share", offsetMs: 120_000, state: "hop4_shareSent" },
@@ -53,7 +68,19 @@ export const ESCALATION_PLAN: { step: EscalationStep; offsetMs: number; state: s
   { step: "voice3", offsetMs: 330_000, state: "hop3_voiceCalling" },
 ];
 export const VOICE_ROUNDS = 3;
-const LEASE_MS = 90_000;
+/** A step that keeps failing is given up after this many attempts (the next step goes on). */
+export const MAX_STEP_ATTEMPTS = 5;
+/** Guardians sent to at once within one step */
+export const FAN_OUT = 5;
+/** Least gap between two steps at different offsets (a late step never fires right after the previous one) */
+const MIN_STEP_GAP_MS = 5_000;
+
+/** 5 s, 10 s, 20 s, 40 s … (at most 2 min) before retrying a step that threw. */
+export function stepBackoffMs(attempt: number): number {
+  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 120_000);
+}
+
+export { LEASE_MS };
 
 export const RESOLUTIONS = [
   "guardianConfirmedSafe",
@@ -75,7 +102,8 @@ export function initialEscalationFields(now: admin.firestore.Timestamp) {
     escalationNextStep: "hop1" as EscalationStep,
     escalationNextAt: now,
     escalationLeaseUntil: null,
-    escalationSent: {} as Record<string, boolean>,
+    escalationLeaseToken: null,
+    escalationSent: {} as Record<string, unknown>,
     escalationLog: [],
   };
 }
@@ -97,7 +125,10 @@ interface SOSDoc {
   escalationNextStep: EscalationStep | null;
   escalationNextAt: admin.firestore.Timestamp | null;
   escalationLeaseUntil: admin.firestore.Timestamp | null;
-  escalationSent?: Record<string, boolean>;
+  escalationLeaseToken?: string | null;
+  escalationAttempts?: number;
+  escalationSent?: Record<string, unknown>;
+  escalationPending?: Record<string, number>;
   /** Guardians already texted about this SOS (any SMS step) */
   escalationSms?: Record<string, boolean>;
   latitude?: number | null;
@@ -110,68 +141,123 @@ export interface AdvanceResult {
   ran: EscalationStep | null;
   /** When the next step is due (ms epoch), or null when the machine has stopped. */
   nextAt: number | null;
+  /** The step due at nextAt */
+  nextStep?: EscalationStep | null;
+  /** When that step was planned (triggeredAt + offset): a task is already scheduled then */
+  plannedAt?: number | null;
 }
+
+type Clock = () => Date;
+
+/** A fixed time (tests), a clock, or the real time read afresh on every use. */
+function clockOf(now?: Date | Clock): Clock {
+  if (typeof now === "function") return now;
+  if (now instanceof Date) return () => now;
+  return () => new Date();
+}
+
+/** Another runner took the step over (our lease expired): stop without touching anything. */
+class LeaseLost extends Error {}
+/** The SOS was acknowledged or resolved mid-step: stop sending. */
+class Halted extends Error {}
 
 /**
  * Run the due step of one SOS, if any. Safe to call concurrently and repeatedly.
+ * `now`: a fixed time (tests) or a clock; default the real time, read afresh for
+ * every claim.
  */
-export async function advanceEscalation(sosId: string, now: Date = new Date()): Promise<AdvanceResult> {
-  const ref = db.collection("sos_events").doc(sosId);
-  const nowMs = now.getTime();
+export async function advanceEscalation(sosId: string, now?: Date | Clock): Promise<AdvanceResult> {
+  const clock = clockOf(now);
+  const ref = sosRef(sosId);
+  const token = crypto.randomUUID();
 
   // 1. Claim the due step
   const claim = await db.runTransaction(async (tx) => {
+    const nowMs = clock().getTime();
     const snap = await tx.get(ref);
     if (!snap.exists) return { kind: "stop" as const };
     const d = snap.data() as SOSDoc;
-    if (d.resolvedAt || d.escalationState === "frozen" || !d.escalationNextStep) {
+    if (!isActiveSOS(d) || !d.escalationNextStep || planIndex(d.escalationNextStep) < 0) {
+      // Nothing left to run: make sure the backstop stops finding it
+      if (!d.resolvedAt && d.escalationNextAt) tx.update(ref, { escalationNextAt: null });
       return { kind: "stop" as const };
     }
     const dueAt = millis(d.escalationNextAt) ?? nowMs;
-    if (dueAt > nowMs) return { kind: "wait" as const, nextAt: dueAt };
+    if (dueAt > nowMs) return { kind: "wait" as const, nextAt: dueAt, nextStep: d.escalationNextStep };
     const leaseUntil = millis(d.escalationLeaseUntil);
-    if (leaseUntil && leaseUntil > nowMs) return { kind: "wait" as const, nextAt: leaseUntil };
-    tx.update(ref, { escalationLeaseUntil: ts(nowMs + LEASE_MS) });
+    if (leaseUntil && leaseUntil > nowMs) return { kind: "wait" as const, nextAt: leaseUntil, nextStep: d.escalationNextStep };
+    tx.update(ref, {
+      escalationLeaseToken: token,
+      escalationLeaseUntil: ts(nowMs + LEASE_MS),
+      // Out of the backstop's "due" query while this runner holds it; due again if it dies
+      escalationNextAt: ts(nowMs + LEASE_MS),
+    });
     return { kind: "run" as const, step: d.escalationNextStep, data: d };
   });
 
-  if (claim.kind === "stop") return { ran: null, nextAt: null };
-  if (claim.kind === "wait") return { ran: null, nextAt: claim.nextAt };
+  if (claim.kind === "stop") return { ran: null, nextAt: null, nextStep: null };
+  if (claim.kind === "wait") return { ran: null, nextAt: claim.nextAt, nextStep: claim.nextStep };
 
   const { step, data } = claim;
-  let stop = false;
-  let stateOverride: string | null = null;
+  const ctx: StepContext = { sosId, ref, token, clock, sos: data, personId: data.protectedPersonId };
+  let outcome: StepOutcome | null = null;
+  let failure: unknown = null;
+  let halted = false;
   try {
-    const outcome = await runStep(sosId, step, data, now);
-    stop = outcome.stop;
-    stateOverride = outcome.state ?? null;
+    outcome = await runStep(ctx, step);
   } catch (err) {
-    // Leave the lease to expire: the scheduler retries this step; per-target
-    // markers prevent repeating sends that already went out.
-    console.error(`[Escalation] ${sosId} step ${step} failed:`, err);
-    return { ran: null, nextAt: nowMs + LEASE_MS };
+    if (err instanceof LeaseLost) {
+      console.warn(`[Escalation] ${sosId} step ${step}: lease taken over by another runner`);
+      return { ran: null, nextAt: null, nextStep: null };
+    }
+    if (err instanceof Halted) halted = true;
+    else failure = err;
   }
 
-  // 2. Commit progress
+  // 2. Commit progress — only while we still own the lease
   const idx = planIndex(step);
-  const next = stop ? undefined : ESCALATION_PLAN[idx + 1];
-  const triggeredMs = millis(data.triggeredAt) ?? nowMs;
-  const nextAtMs = next ? Math.max(triggeredMs + next.offsetMs, nowMs + 5_000) : null;
-
-  return db.runTransaction(async (tx) => {
+  const cur = ESCALATION_PLAN[idx];
+  return db.runTransaction(async (tx): Promise<AdvanceResult> => {
+    const nowMs = clock().getTime();
     const snap = await tx.get(ref);
     const d = snap.data() as SOSDoc | undefined;
-    const halted = !d || d.resolvedAt || d.escalationState === "frozen";
-    const update: Record<string, unknown> = {
-      escalationLeaseUntil: null,
-      escalationNextStep: halted || !next ? null : next.step,
-      escalationNextAt: halted || nextAtMs === null ? null : ts(nextAtMs),
-    };
-    if (!halted) {
-      update.escalationState = stateOverride ?? (next ? ESCALATION_PLAN[idx].state : "exhausted");
+    if (!d || d.escalationLeaseToken !== token) return { ran: null, nextAt: null, nextStep: null };
+    const release = { escalationLeaseUntil: null, escalationLeaseToken: null };
+
+    if (halted || !isActiveSOS(d)) {
+      tx.update(ref, { ...release, escalationNextStep: null, escalationNextAt: null });
+      return { ran: step, nextAt: null, nextStep: null };
     }
+
+    const update: Record<string, unknown> = { ...release };
+    if (failure) {
+      const attempts = (d.escalationAttempts ?? 0) + 1;
+      const reason = String((failure as Error)?.message ?? failure).slice(0, 200);
+      if (attempts < MAX_STEP_ATTEMPTS) {
+        const retryAt = nowMs + stepBackoffMs(attempts);
+        console.error(`[Escalation] ${sosId} step ${step} failed (attempt ${attempts}), retry in ${retryAt - nowMs} ms:`, failure);
+        tx.update(ref, { ...update, escalationAttempts: attempts, escalationNextAt: ts(retryAt), escalationLastError: reason });
+        return { ran: null, nextAt: retryAt, nextStep: step, plannedAt: null };
+      }
+      // Give up on this step; the next one still goes out
+      console.error(`[Escalation] ${sosId} step ${step} failed ${attempts} times; moving on:`, failure);
+      update.escalationLastError = reason;
+      update.escalationLog = admin.firestore.FieldValue.arrayUnion(logRecord({ hop: "step_failed", step }));
+    }
+
+    const triggeredMs = millis(d.triggeredAt) ?? nowMs;
+    const next = outcome?.stop ? undefined : ESCALATION_PLAN[idx + 1];
+    const plannedAt = next ? triggeredMs + next.offsetMs : null;
+    // A late guardian step keeps a short gap before the next one (no two alerts back to
+    // back); the crew step alerts nobody on the guardian side, so no gap after it
+    const gap = next && next.offsetMs !== cur.offsetMs && cur.step !== "crew" ? MIN_STEP_GAP_MS : 0;
+    const nextAtMs = next ? Math.max(plannedAt!, nowMs + gap) : null;
+    update.escalationAttempts = 0;
+    update.escalationNextStep = next ? next.step : null;
+    update.escalationNextAt = nextAtMs === null ? null : ts(nextAtMs);
+    update.escalationState = outcome?.state ?? (next ? cur.state : "exhausted");
     tx.update(ref, update);
-    return { ran: step, nextAt: halted ? null : nextAtMs };
+    return { ran: failure ? null : step, nextAt: nextAtMs, nextStep: next?.step ?? null, plannedAt };
   });
 }
 
@@ -180,6 +266,86 @@ export async function advanceEscalation(sosId: string, now: Date = new Date()): 
 // ---------------------------------------------------------------------------
 
 interface StepOutcome { stop: boolean; state?: string }
+
+interface StepContext {
+  sosId: string;
+  ref: admin.firestore.DocumentReference;
+  /** Our lease token: every target claim checks it */
+  token: string;
+  clock: Clock;
+  /** The SOS as read when the step was claimed */
+  sos: SOSDoc;
+  personId: string;
+}
+
+type ClaimResult = { result: "claimed"; logLen: number } | { result: "done" | "busy" };
+
+/**
+ * Claim one target of the running step: checks our lease token, skips a target
+ * already done (or being sent by someone else), marks it "pending", renews the lease.
+ */
+async function claimTarget(ctx: StepContext, key: string): Promise<ClaimResult> {
+  return db.runTransaction(async (tx): Promise<ClaimResult> => {
+    const nowMs = ctx.clock().getTime();
+    const d = (await tx.get(ctx.ref)).data() as SOSDoc | undefined;
+    if (!d || d.escalationLeaseToken !== ctx.token) throw new LeaseLost();
+    if (!isActiveSOS(d)) throw new Halted();
+    const status = d.escalationSent?.[key];
+    if (isTargetDone(status)) return { result: "done" };
+    if (status === "pending") {
+      const at = d.escalationPending?.[key];
+      if (typeof at === "number" && nowMs - at < CLAIM_STALE_MS) return { result: "busy" };
+    }
+    tx.update(ctx.ref, {
+      [`escalationSent.${key}`]: "pending",
+      [`escalationPending.${key}`]: nowMs,
+      escalationLeaseUntil: ts(nowMs + LEASE_MS),
+      escalationNextAt: ts(nowMs + LEASE_MS),
+    });
+    return { result: "claimed", logLen: logLength(d) };
+  });
+}
+
+/** A send that threw: give the target back so the step's retry sends it. */
+async function releaseTarget(ctx: StepContext, key: string): Promise<void> {
+  await ctx.ref.update({
+    [`escalationSent.${key}`]: admin.firestore.FieldValue.delete(),
+    [`escalationPending.${key}`]: admin.firestore.FieldValue.delete(),
+  }).catch((err) => console.warn(`[Escalation] could not release ${key} of ${ctx.sosId}:`, err));
+}
+
+/**
+ * Claim and send every target, FAN_OUT at a time. Waits for all of them; then
+ * rethrows the first failure (a lost lease or a halt first). A target someone
+ * else is still sending makes the step retry later instead of skipping it.
+ */
+async function forEachTarget(
+  ctx: StepContext,
+  targets: { key: string; id: string }[],
+  send: (id: string, key: string, logLen: number) => Promise<void>,
+): Promise<void> {
+  const limit = pLimitLocal(FAN_OUT);
+  let busy = false;
+  const errors: unknown[] = [];
+  await Promise.all(targets.map((t) => limit(async () => {
+    try {
+      const c = await claimTarget(ctx, t.key);
+      if (c.result === "busy") { busy = true; return; }
+      if (c.result !== "claimed") return;
+      try {
+        await send(t.id, t.key, c.logLen);
+      } catch (err) {
+        await releaseTarget(ctx, t.key);
+        throw err;
+      }
+    } catch (err) {
+      errors.push(err);
+    }
+  })));
+  const first = errors.find((e) => e instanceof LeaseLost) ?? errors.find((e) => e instanceof Halted) ?? errors[0];
+  if (first) throw first;
+  if (busy) throw new Error("a target is still being sent by another runner");
+}
 
 /**
  * Who an SOS escalates to. Only guardians in the person's world: a bot's drill never
@@ -209,20 +375,6 @@ export async function activeGuardianLinks(
     if (ok.has(gid) && !out.has(gid)) out.set(gid, d.data());
   }
   return out;
-}
-
-/**
- * Whether this guardian link may see the person's location (opt-out: only an explicit
- * `canSeeLocation: false` hides it). Applies during an SOS too: a guardian the person
- * hid her location from still gets the SOS, but never where she is.
- */
-export function linkSeesLocation(link: admin.firestore.DocumentData | undefined | null): boolean {
-  return link?.permissions?.canSeeLocation !== false;
-}
-
-/** Whether this guardian link may see the person's battery (opt-out, like location). */
-export function linkSeesBattery(link: admin.firestore.DocumentData | undefined | null): boolean {
-  return link?.permissions?.canSeeBattery !== false;
 }
 
 /** Guardians on duty right now in the protected person's local time. */
@@ -260,255 +412,221 @@ export async function dutySlotsByGuardian(personId: string): Promise<Map<string,
   return byGuardian;
 }
 
-async function logEntry(sosId: string, entry: Record<string, unknown>, sentKey?: string) {
-  const update: Record<string, unknown> = {
-    escalationLog: admin.firestore.FieldValue.arrayUnion({
-      sentAt: admin.firestore.Timestamp.now(),
-      deliveredAt: null,
-      readAt: null,
-      respondedAt: null,
-      response: null,
-      ...entry,
-    }),
-  };
-  if (sentKey) update[`escalationSent.${sentKey}`] = true;
-  await db.collection("sos_events").doc(sosId).update(update);
-}
-
-/**
- * An SOS SMS within the person's monthly fair-use allowance. null = allowance used up
- * (the guardian still got the push); a send that fails gives its SMS back.
- *
- * `floor`: the guardian's only way to hear of this SOS (their push failed or they have
- * no app) and they haven't been texted about it yet — sent even past the allowance,
- * and counted. A monthly cap must never be the reason nobody hears of an SOS.
- */
-async function fairUseSms(
-  sosId: string, personId: string, gid: string, now: Date, send: () => Promise<boolean>,
-  floor = false,
-): Promise<boolean | null> {
-  const reserved = await reserveSms(personId, 1, now);
-  if (!reserved && !floor) {
-    await markFairUseLimited(sosId);
-    return null;
-  }
-  const ok = await send();
-  if (reserved && !ok) await recordSms(personId, -1, now);
-  if (!reserved && ok) await recordSms(personId, 1, now);
-  if (ok) {
-    await db.collection("sos_events").doc(sosId).update({ [`escalationSms.${gid}`]: true });
-  }
-  return ok;
-}
-
-async function markFairUseLimited(sosId: string) {
-  await db.collection("sos_events").doc(sosId).update({ fairUseLimited: true });
-}
-
-async function stillActive(sosId: string): Promise<boolean> {
-  const d = (await db.collection("sos_events").doc(sosId).get()).data();
-  return !!d && !d.resolvedAt && d.escalationState !== "frozen";
-}
-
-async function runStep(sosId: string, step: EscalationStep, sos: SOSDoc, now: Date): Promise<StepOutcome> {
-  const personId = sos.protectedPersonId;
-  const userDoc = await db.collection("users").doc(personId).get();
-  const user = userDoc.data() ?? {};
-  const personName: string = user.displayName || "Protected Person";
-  const sent = sos.escalationSent ?? {};
-  const texted = sos.escalationSms ?? {};
+async function runStep(ctx: StepContext, step: EscalationStep): Promise<StepOutcome> {
+  const { sosId, personId, sos } = ctx;
   const links = await activeGuardianLinks(personId);
   const guardianIds = [...links.keys()];
-  // Each guardian's alert carries only what their link lets them see
-  const alertDetails = (gid: string): SOSAlertDetails => {
-    const link = links.get(gid);
-    const locate = linkSeesLocation(link);
-    return {
-      protectedPersonId: personId,
-      batteryLevel: linkSeesBattery(link) ? sos.batteryLevel ?? null : null,
-      latitude: locate ? sos.latitude ?? null : null,
-      longitude: locate ? sos.longitude ?? null : null,
-    };
-  };
+
+  if (step === "crew") {
+    await runCrewAlert(ctx);
+    // Nobody else to escalate to after the crew
+    return guardianIds.length === 0 ? { stop: true, state: "no_guardians" } : { stop: false };
+  }
+
+  // Each user read once for the whole step (language, consent, number), not per send
+  const users = await getDocsById("users", [personId, ...guardianIds]);
+  const user = users.get(personId) ?? {};
+  const personName: string = user.displayName || "Protected Person";
+  const at = ctx.clock().getTime();
 
   if (guardianIds.length === 0) {
     if (step !== "hop1") return { stop: true };
-    return notifyWithoutGuardians(sosId, personId, personName, user, sent, now);
+    return notifyWithoutGuardians(ctx);
   }
+
+  const alert = (gid: string) =>
+    sendSOSAlert(gid, personName, sosId, alertDetailsFor(personId, sos, links.get(gid)), users.get(gid) ?? {});
+  const each = (ids: string[], prefix: string) => ids.map((id) => ({ key: `${prefix}:${id}`, id }));
 
   switch (step) {
     case "hop1": {
-      const onDuty = await onDutyGuardians(personId, guardianIds, user.timeZone, now);
+      const onDuty = await onDutyGuardians(personId, guardianIds, user.timeZone, ctx.clock());
       const targets = onDuty.length > 0 ? onDuty : guardianIds;
-      for (const gid of targets) {
-        const key = `hop1:${gid}`;
-        if (sent[key]) continue;
-        const push = await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
-        let channel = "push";
+      await forEachTarget(ctx, each(targets, "hop1"), async (gid, key, logLen) => {
+        const push = await alert(gid);
         if (push.allFailed) {
-          const ok = await fairUseSms(sosId, personId, gid, now,
-            () => sendSOSSms(gid, personName, sosId), !texted[gid]);
-          if (ok) texted[gid] = true;
-          channel = ok === null ? "sms_fair_use_limit" : ok ? "sms_fallback" : "failed";
+          await queueSosSms({ sosId, key, kind: "fallback", hop: 1, guardianId: gid, failChannel: "failed", at });
+        } else {
+          await finishTarget(sosId, key, "sent", { hop: 1, targetId: gid, channel: "push" }, logLen);
         }
-        await logEntry(sosId, { hop: 1, targetId: gid, channel }, key);
-      }
+      });
       return { stop: false };
     }
     case "hop2": {
-      for (const gid of guardianIds) {
-        const key = `hop2:${gid}`;
-        if (sent[key]) continue;
-        const push = await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
-        let channel = "push";
-        const hasApp = await hasAppInstalled(gid);
+      await forEachTarget(ctx, each(guardianIds, "hop2"), async (gid, key, logLen) => {
+        const push = await alert(gid);
+        // The push already looked up the guardian's devices: none = no app
+        const hasApp = (push.deviceCount ?? push.successCount + push.failureCount) > 0;
         if (!hasApp || push.allFailed) {
-          const ok = await fairUseSms(sosId, personId, gid, now,
-            () => sendSOSSms(gid, personName, sosId), !texted[gid]);
-          if (ok) texted[gid] = true;
-          channel = ok === null ? "sms_fair_use_limit" : ok ? "sms_fallback" : hasApp ? "push_failed" : "sms_failed";
+          await queueSosSms({
+            sosId, key, kind: "fallback", hop: 2, guardianId: gid, failChannel: hasApp ? "push_failed" : "sms_failed", at,
+          });
+        } else {
+          await finishTarget(sosId, key, "sent", { hop: 2, targetId: gid, channel: "push" }, logLen);
         }
-        await logEntry(sosId, { hop: 2, targetId: gid, channel }, key);
-      }
+      });
       return { stop: false };
     }
     case "voice1":
     case "voice2":
     case "voice3": {
       const round = Number(step.slice(5));
-      for (const gid of guardianIds) {
-        const key = `${step}:${gid}`;
-        if (sent[key]) continue;
-        // Stop ringing phones the moment someone acknowledges
-        if (!(await stillActive(sosId))) return { stop: true };
-        // First round always rings (safety floor); later rounds within the allowance
-        const reservation = (await reserveVoiceMinute(personId, now))
-          ?? (round === 1 ? await forceVoiceMinute(personId, now) : null);
-        if (!reservation) {
-          // Monthly call minutes used up: remind by push instead of calling
-          await markFairUseLimited(sosId);
-          await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
-          await logEntry(sosId, { hop: 3, round, targetId: gid, channel: "push_fair_use_limit" }, key);
-          continue;
-        }
-        const callSid = await initiateVoiceCall(gid, sosId, personName, {
-          round,
-          isLastRound: round === VOICE_ROUNDS,
-          fairUse: reservation,
-        });
-        if (!callSid) {
-          await releaseVoiceMinute(reservation);
-          // Twilio not configured or the call failed: remind by push instead
-          await sendSOSAlert(gid, personName, sosId, alertDetails(gid));
-        }
-        await logEntry(sosId, {
-          hop: 3,
-          round,
-          targetId: gid,
-          channel: callSid ? "voice" : "push_voice_unavailable",
-          callSid: callSid ?? null,
-        }, key);
-      }
+      // Each call is its own task: it re-checks the SOS is still open right before dialling
+      await forEachTarget(ctx, each(guardianIds, step), (gid, key) =>
+        queueSosCall({ sosId, key, guardianId: gid, round, isLastRound: round === VOICE_ROUNDS, at }));
       return { stop: false };
     }
     case "share": {
-      if (sent["share:link"]) return { stop: false };
-      for (const gid of guardianIds) {
-        const key = `share:${gid}`;
-        if (sent[key]) continue;
-        // One link per recipient, and only for a guardian allowed to see the location;
-        // the others are texted about the SOS without a link
-        const withLink = linkSeesLocation(links.get(gid));
-        const ok = await fairUseSms(sosId, personId, gid, now, async () => {
-          const share = withLink ? await createEmergencyShare(personId, gid) : null;
-          const delivered = await sendSOSSms(gid, personName, sosId, share?.url);
-          // An undelivered link (SMS off or failed) must not stay usable
-          if (!delivered && share) await deleteShare(share.token);
-          return delivered;
-        });
-        await logEntry(sosId, {
-          hop: 4, targetId: gid,
-          channel: ok === null ? "sms_fair_use_limit" : !ok ? "sms_failed" : withLink ? "sms_link" : "sms_no_link",
-        }, key);
-      }
-      await db.collection("sos_events").doc(sosId).update({
+      if (isTargetDone(sos.escalationSent?.["share:link"])) return { stop: false };
+      // One link per recipient, and only for a guardian allowed to see the location;
+      // the others are texted about the SOS without a link
+      await forEachTarget(ctx, each(guardianIds, "share"), (gid, key) =>
+        queueSosSms({ sosId, key, kind: "share", hop: 4, guardianId: gid, withLink: linkSeesLocation(links.get(gid)), at }));
+      await ctx.ref.update({
         shareLinkSentAt: admin.firestore.Timestamp.now(),
-        "escalationSent.share:link": true,
+        "escalationSent.share:link": "sent",
       });
       return { stop: false };
     }
   }
+  return { stop: false };
 }
 
-/**
- * Public 48 h emergency link. The token itself is never logged. A link sent to a
- * guardian names them (`recipientGuardianId`): it stops working when they lose
- * location access, and is deleted with their link.
- */
-async function createEmergencyShare(
-  personId: string, recipientGuardianId?: string
-): Promise<{ token: string; url: string }> {
-  const token = await createShareToken({
-    protectedPersonId: personId,
-    createdBy: "system_escalation",
-    expiresInHours: 48,
-    ...(recipientGuardianId && { recipientGuardianId }),
+/** The crew step: a rider's crew mates, once per SOS (also when there are no guardians). */
+async function runCrewAlert(ctx: StepContext): Promise<void> {
+  await forEachTarget(ctx, [{ key: "crew:alert", id: "crew" }], async (_id, key) => {
+    const fresh = (await ctx.ref.get()).data() ?? ctx.sos;
+    // Never throws (a crew failure must not stop the guardian escalation)
+    await alertCrewOfSOS(ctx.sosId, fresh);
+    await finishTarget(ctx.sosId, key, "sent", null, 0);
   });
-  return { token, url: `${publicLinkBaseUrl()}/v1/evidence/share/${token}` };
-}
-
-async function createEmergencyShareUrl(personId: string): Promise<string> {
-  return (await createEmergencyShare(personId)).url;
-}
-
-async function deleteShare(token: string): Promise<void> {
-  await db.collection("evidence_shares").doc(token).delete()
-    .catch((err) => console.warn("[Escalation] undelivered share link cleanup failed:", err));
 }
 
 /**
- * Nobody to escalate to: text the user's personal emergency contacts (with the
+ * Nobody to escalate to: text the user's personal emergency contacts (each their own
  * emergency link) and mark the SOS so the app tells the user to call the local
  * emergency number instead of claiming "family notified".
  */
-async function notifyWithoutGuardians(
-  sosId: string,
-  personId: string,
-  personName: string,
-  user: admin.firestore.DocumentData,
-  sent: Record<string, boolean>,
-  now: Date,
-): Promise<StepOutcome> {
-  const contactsDoc = await db.collection("emergency_contacts").doc(personId).get();
-  // Same limits the contacts API enforces (10, phone-shaped), re-applied here in
-  // case the stored list did not come through the API
-  const stored: unknown = contactsDoc.exists ? contactsDoc.data()?.contacts : [];
-  const contacts = (Array.isArray(stored) ? stored : [])
-    .filter((c): c is { id: string; phone: string } =>
-      !!c && typeof c.id === "string" && c.id.length > 0
-      && typeof c.phone === "string" && /^\+?[0-9 ()-]{3,32}$/.test(c.phone))
-    .slice(0, MAX_EMERGENCY_CONTACTS);
-  let texted = 0;
-  if (contacts.length > 0) {
-    const url = await createEmergencyShareUrl(personId);
-    for (const c of contacts) {
-      const key = `contact:${c.id}`;
-      if (sent[key]) { texted++; continue; }
-      // The only way anyone hears of this SOS: counted, never capped
-      const ok = await sendEmergencyContactSms(c.phone, personName, userLang(user), url, personId);
-      if (ok) {
-        texted++;
-        await recordSms(personId, 1, now);
-      }
-      await logEntry(sosId, { hop: 1, targetId: `contact:${c.id}`, channel: ok ? "sms_contact" : "sms_failed" }, key);
-    }
+async function notifyWithoutGuardians(ctx: StepContext): Promise<StepOutcome> {
+  const { sosId, personId, sos } = ctx;
+  const contacts = await emergencyContactsOf(personId);
+  const sent = sos.escalationSent ?? {};
+  const already = contacts.filter((c) => {
+    const s = sent[`contact:${c.id}`];
+    return s === true || s === "sent";
+  }).length;
+  // Each delivered text adds one (escalationDelivery.ts)
+  await ctx.ref.update({ noGuardians: true, emergencyContactsNotified: already });
+  const at = ctx.clock().getTime();
+  // The only way anyone hears of this SOS: counted, never capped
+  await forEachTarget(ctx, contacts.map((c) => ({ key: `contact:${c.id}`, id: c.id })), (contactId, key) =>
+    queueSosSms({ sosId, key, kind: "contact", hop: 1, contactId, at }));
+  console.warn(`[Escalation] SOS ${sosId}: no guardians; texting ${contacts.length} emergency contact(s)`);
+  // The crew step still follows (a rider's crew mates), then the machine stops
+  return { stop: false, state: "no_guardians" };
+}
+
+// ---------------------------------------------------------------------------
+// Drivers: trigger, task queue, scheduler
+// ---------------------------------------------------------------------------
+
+/**
+ * One Cloud Task per escalation step at triggeredAt + offset (de-duplicated by
+ * id, so a re-delivered trigger enqueues nothing new). Never throws.
+ */
+export async function enqueueEscalationTasks(sosId: string, triggeredMs: number): Promise<void> {
+  const offsets = [...new Set(ESCALATION_PLAN.map((p) => p.offsetMs))];
+  await Promise.all(offsets.map((offset) =>
+    enqueue("runEscalationStep", { sosId }, { id: `step|${sosId}|${offset}`, scheduleTime: new Date(triggeredMs + offset) })
+      .catch((err) => console.error(`[Escalation] could not enqueue step +${offset / 1000}s of ${sosId}:`, err))));
+}
+
+/** A wake-up task at `atMs` (a step that moved: slow, retried after a failure). Never throws. */
+async function enqueueWake(sosId: string, atMs: number): Promise<void> {
+  await enqueue("runEscalationStep", { sosId }, { id: `wake|${sosId}|${atMs}`, scheduleTime: new Date(atMs) })
+    .catch((err) => console.error(`[Escalation] could not enqueue wake-up of ${sosId}:`, err));
+}
+
+/**
+ * Run every step of this SOS that is due now (catching up after a delay), then make
+ * sure something wakes it for the next one. Used by the trigger, the step tasks and
+ * the backstop. Returns how many steps ran.
+ */
+export async function runDueSteps(sosId: string, opts: { clock?: Clock } = {}): Promise<number> {
+  const clock = opts.clock ?? (() => new Date());
+  let ran = 0;
+  let last: AdvanceResult = { ran: null, nextAt: null };
+  for (let i = 0; i < ESCALATION_PLAN.length * 2; i++) {
+    last = await advanceEscalation(sosId, clock);
+    if (last.ran) ran++;
+    if (!last.ran || last.nextAt === null || last.nextAt > clock().getTime()) break;
   }
-  await db.collection("sos_events").doc(sosId).update({
-    noGuardians: true,
-    emergencyContactsNotified: texted,
-  });
-  console.warn(`[Escalation] SOS ${sosId}: no guardians; texted ${texted} emergency contact(s)`);
-  return { stop: true, state: "no_guardians" };
+  // The planned step tasks cover the plan's own times; anything else needs its own wake-up
+  if (last.nextAt !== null && last.nextAt !== last.plannedAt) await enqueueWake(sosId, last.nextAt);
+  return ran;
+}
+
+/** onSOSCreated: schedule the step tasks and run what is due right away (hop1, crew). */
+export async function startEscalation(sosId: string, triggeredMs: number, clock?: Clock): Promise<void> {
+  await Promise.all([
+    enqueueEscalationTasks(sosId, triggeredMs),
+    runDueSteps(sosId, { clock }),
+  ]);
+}
+
+export interface BackstopOptions {
+  /** Fixed time (tests); default: the real time, read afresh for every page and step */
+  now?: Date;
+  pageSize?: number;
+  /** Stop starting new pages after this long (the function times out at 300 s) */
+  budgetMs?: number;
+  /** SOS advanced at once */
+  concurrency?: number;
+}
+
+/**
+ * Scheduler body (every minute): advance every unresolved SOS whose next step is
+ * due, a page at a time (oldest due first, startAfter the last one) until none is
+ * left or the time budget runs out — no fixed cap that could starve the newest SOS.
+ * A running or failing SOS has escalationNextAt in the future, so it does not hold
+ * up the others.
+ */
+export async function advanceDueEscalations(opts: BackstopOptions | Date = {}): Promise<number> {
+  const o: BackstopOptions = opts instanceof Date ? { now: opts } : opts;
+  const clock = clockOf(o.now);
+  const pageSize = o.pageSize ?? 100;
+  const budgetMs = o.budgetMs ?? 240_000;
+  const started = Date.now();
+  let ran = 0;
+  let cursor: admin.firestore.DocumentSnapshot | undefined;
+  for (;;) {
+    if (Date.now() - started > budgetMs) {
+      console.warn(`[Escalation] backstop stopped after ${budgetMs} ms; the next run continues`);
+      break;
+    }
+    let q = db.collection("sos_events")
+      .where("resolvedAt", "==", null)
+      .where("escalationNextAt", "<=", admin.firestore.Timestamp.fromDate(clock()))
+      .orderBy("escalationNextAt")
+      .limit(pageSize);
+    if (cursor) q = q.startAfter(cursor);
+    const page = await q.get();
+    if (page.empty) break;
+    // Each SOS on its own: one slow SOS must not hold up the others
+    const limit = pLimitLocal(o.concurrency ?? 10);
+    const counts = await Promise.all(page.docs.map((doc) => limit(async () => {
+      try {
+        return await runDueSteps(doc.id, { clock });
+      } catch (err) {
+        console.error(`[Escalation] scheduler failed for ${doc.id}:`, err);
+        return 0;
+      }
+    })));
+    ran += counts.reduce((a, b) => a + b, 0);
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < pageSize) break;
+  }
+  return ran;
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +678,8 @@ export async function acknowledgeSOS(
 
   if (result.status === "acknowledged" && !result.alreadyAcknowledged && result.personId) {
     const personId = result.personId;
+    // Phones still ringing for this SOS stop now (an answered call is left alone). Never throws.
+    const cancelling = cancelActiveCalls(sosId);
     try {
       const [guardianDoc, personDoc] = await Promise.all([
         db.collection("users").doc(guardianId).get(),
@@ -582,6 +702,7 @@ export async function acknowledgeSOS(
     } catch (err) {
       console.error(`[Escalation] ack notifications for ${sosId} failed:`, err);
     }
+    await cancelling;
   }
   if (result.status === "acknowledged") {
     return { status: "acknowledged", acknowledgedBy: result.acknowledgedBy, alreadyAcknowledged: result.alreadyAcknowledged };
@@ -712,50 +833,4 @@ export async function activeSOSDoc(personId: string): Promise<admin.firestore.Do
     .get();
   if (snap.empty) return null;
   return [...snap.docs].sort((a, b) => (millis(b.data().triggeredAt) ?? 0) - (millis(a.data().triggeredAt) ?? 0))[0];
-}
-
-/**
- * Drive steps inline while this function instance is alive (precise timing on
- * the happy path). The scheduler covers anything this misses.
- */
-export async function runEscalationInline(
-  sosId: string,
-  budgetMs: number,
-  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))
-): Promise<void> {
-  const deadline = Date.now() + budgetMs;
-  for (;;) {
-    const r = await advanceEscalation(sosId, new Date());
-    if (r.nextAt === null) return;
-    const wait = r.nextAt - Date.now();
-    if (Date.now() + Math.max(wait, 0) > deadline) return; // hand over to the scheduler
-    if (wait > 0) await sleep(wait);
-  }
-}
-
-/** Scheduler body: advance every unresolved SOS whose next step is due. */
-export async function advanceDueEscalations(now: Date = new Date()): Promise<number> {
-  const due = await db
-    .collection("sos_events")
-    .where("resolvedAt", "==", null)
-    .where("escalationNextAt", "<=", admin.firestore.Timestamp.fromDate(now))
-    .limit(50)
-    .get();
-  // Each SOS on its own: one slow Twilio call must not hold up the others
-  const counts = await Promise.all(due.docs.map(async (doc) => {
-    let n = 0;
-    try {
-      // A single scheduler tick may need to catch up several overdue steps
-      for (let i = 0; i < ESCALATION_PLAN.length; i++) {
-        const r = await advanceEscalation(doc.id, now);
-        if (r.ran) n++;
-        if (!r.ran || r.nextAt === null || r.nextAt > now.getTime()) break;
-      }
-    } catch (err) {
-      console.error(`[Escalation] scheduler failed for ${doc.id}:`, err);
-    }
-    return n;
-  }));
-  const ran = counts.reduce((a, b) => a + b, 0);
-  return ran;
 }

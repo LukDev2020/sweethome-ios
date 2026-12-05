@@ -129,7 +129,7 @@ describe("request to Apple", () => {
     const r = await sendSOSAlert("sarah", "Mom", "sos1", {
       protectedPersonId: "mom", locationDescription: "Chengdu", batteryLevel: 0.23, latitude: 30.5, longitude: 104.1,
     });
-    expect(r).toEqual({ successCount: 1, failureCount: 0, allFailed: false });
+    expect(r).toEqual({ successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 });
     expect(received).toHaveLength(1);
     const { host, headers, token, body } = received[0];
     expect(host).toBe("production");
@@ -229,7 +229,7 @@ describe("environments", () => {
     seed("device_tokens/sarah_ios", { userId: "sarah", token: TOKEN_SANDBOX, platform: "ios", environment: "production" });
     answer = (r) => (r.host === "production" ? { status: 400, reason: "BadDeviceToken" } : { status: 200 });
     const res = await sendSOSAlert("sarah", "Mom", "sos1");
-    expect(res).toEqual({ successCount: 1, failureCount: 0, allFailed: false });
+    expect(res).toEqual({ successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 });
     expect(received.map((x) => x.host)).toEqual(["production", "sandbox"]);
     expect(readDoc("device_tokens/sarah_ios")).toMatchObject({ token: TOKEN_SANDBOX, environment: "development" });
   });
@@ -239,7 +239,7 @@ describe("dead tokens", () => {
   it("410 Unregistered removes the token", async () => {
     answer = () => ({ status: 410, reason: "Unregistered" });
     const r = await sendSOSAlert("sarah", "Mom", "sos1");
-    expect(r).toEqual({ successCount: 0, failureCount: 1, allFailed: true });
+    expect(r).toEqual({ successCount: 0, failureCount: 1, allFailed: true, deviceCount: 1 });
     expect(readDoc("device_tokens/sarah_ios")).toBeUndefined();
   });
 

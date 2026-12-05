@@ -41,8 +41,11 @@ import {
   advanceDueEscalations,
   acknowledgeSOS,
   initialEscalationFields,
+  runDueSteps,
   ESCALATION_PLAN,
 } from "../services/escalation";
+import { __setTaskEnqueuerForTests } from "../services/taskDispatch";
+import { handleSosCallTask, SosCallTask } from "../services/escalationDelivery";
 
 // 2026-10-30 03:00 UTC = 11:00 in Chengdu (Asia/Shanghai)
 const T0 = new Date("2026-10-30T03:00:00Z");
@@ -80,6 +83,8 @@ function seedFamily(opts: { guardians?: boolean } = {}) {
 
 const pushTargets = () => sentMessages.map((m) => m.token);
 const sos = () => readDoc("sos_events/sos1")!;
+/** Every step due at `sec` (as the trigger / a step task / the backstop would run them) */
+const runAt = (sec: number) => runDueSteps("sos1", { clock: () => at(sec) });
 
 beforeEach(() => {
   resetFakeAdmin();
@@ -99,8 +104,13 @@ describe("hop 1 — on-duty guardian in the PROTECTED PERSON's time zone", () =>
     expect(sentMessages[0].payload.aps.alert.body).toContain("23%");
     expect(sentMessages[0].payload).toMatchObject({ action: "sos_alert", sos_id: "sos1", person_id: "mom" });
     expect(sos().escalationState).toBe("hop1_notified");
+    // The crew step follows at once (no crew here: nothing sent), then hop2 at +30 s
+    expect(sos().escalationNextStep).toBe("crew");
+    expect((await advanceEscalation("sos1", at(0))).ran).toBe("crew");
+    expect(sos().escalationState).toBe("hop1_notified");
     expect(sos().escalationNextStep).toBe("hop2");
     expect(sos().escalationNextAt.toMillis()).toBe(at(30).getTime());
+    expect(pushTargets()).toEqual(["tok-kevin"]);
   });
 
   it("at 23:00 Chengdu the overnight guardian (Sarah, 20→08) is on duty", async () => {
@@ -125,7 +135,7 @@ describe("hop 1 — on-duty guardian in the PROTECTED PERSON's time zone", () =>
 });
 
 describe("full chain until someone responds", () => {
-  it("runs hop2 → voice1 → share → voice2 → voice3 → exhausted on schedule", async () => {
+  it("runs crew → hop2 → voice1 → share → voice2 → voice3 → exhausted on schedule", async () => {
     seedFamily();
     const logSpy = jest.spyOn(console, "log");
     const steps: (string | null)[] = [];
@@ -137,7 +147,7 @@ describe("full chain until someone responds", () => {
       }
       steps.push((await advanceEscalation("sos1", new Date(T0.getTime() + p.offsetMs))).ran);
     }
-    expect(steps).toEqual(["hop1", "hop2", "voice1", "share", "voice2", "voice3"]);
+    expect(steps).toEqual(["hop1", "crew", "hop2", "voice1", "share", "voice2", "voice3"]);
     expect(sos().escalationState).toBe("exhausted");
     expect(sos().escalationNextStep).toBeNull();
 
@@ -163,17 +173,19 @@ describe("full chain until someone responds", () => {
   it("the scheduler picks up a due step after the inline runner died", async () => {
     seedFamily();
     await advanceEscalation("sos1", at(0));
-    // Instance crashed: nothing ran hop2. One minute later the scheduler does.
+    // Instance crashed after hop1: nothing ran the crew step or hop2. One minute later the scheduler does both.
     const ran = await advanceDueEscalations(at(60));
-    expect(ran).toBe(1);
+    expect(ran).toBe(2);
     expect(sos().escalationState).toBe("hop2_allNotified");
+    expect(sos().escalationSent["crew:alert"]).toBe("sent");
   });
 });
 
 describe("idempotency", () => {
   it("re-running the same due step (re-delivered trigger) does not notify twice", async () => {
     seedFamily();
-    await advanceEscalation("sos1", at(0));
+    await runAt(0); // hop1 + crew
+    expect(await runAt(0)).toBe(0); // the trigger delivered again
     const again = await advanceEscalation("sos1", at(0));
     expect(again.ran).toBeNull();
     expect(sentMessages).toHaveLength(1);
@@ -189,8 +201,7 @@ describe("idempotency", () => {
 
   it("a retried step skips targets already sent before a crash", async () => {
     seedFamily();
-    await advanceEscalation("sos1", at(0));
-    await advanceEscalation("sos1", at(30)); // hop2
+    await runAt(30); // hop1, crew, hop2
     // Simulate a crash mid-voice1: Sarah was called, then the lease expired
     seed("sos_events/sos1", {
       ...sos(),
@@ -245,20 +256,34 @@ describe("acknowledge (\"I've got it\")", () => {
 
   it("stops voice calls that have not been placed yet in the current round", async () => {
     seedFamily();
-    for (const sec of [0, 30]) await advanceEscalation("sos1", at(sec));
+    await runAt(30);
+    // Each call is its own (queued) task
+    const queued: SosCallTask[] = [];
+    __setTaskEnqueuerForTests(async (queue, data) => {
+      if (queue === "placeSosCall") queued.push(data as unknown as SosCallTask);
+      return "enqueued";
+    });
+    try {
+      await advanceEscalation("sos1", at(90));
+    } finally {
+      __setTaskEnqueuerForTests(null);
+    }
+    expect(queued.map((t) => t.guardianId)).toEqual(["sarah", "kevin", "lucy"]);
     const twilio = require("../services/twilio");
     twilio.initiateVoiceCall.mockImplementationOnce(async (g: string) => {
       mockCalls.push({ guardianId: g, sosId: "sos1", round: 1, isLastRound: false });
       await acknowledgeSOS("sos1", "sarah", "voice"); // Sarah presses 1 during her call
       return "CA-sarah";
     });
-    await advanceEscalation("sos1", at(90));
+    for (const t of queued) await handleSosCallTask(t);
+    // The other calls re-checked the SOS before dialling
     expect(mockCalls.map((c) => c.guardianId)).toEqual(["sarah"]);
+    expect(sos().escalationSent).toMatchObject({ "voice1:sarah": "sent", "voice1:kevin": "skipped", "voice1:lucy": "skipped" });
   });
 
   it("pushes instead when a call cannot be placed (Twilio not configured)", async () => {
     seedFamily();
-    for (const sec of [0, 30]) await advanceEscalation("sos1", at(sec));
+    await runAt(30);
     const twilio = require("../services/twilio");
     for (let i = 0; i < 3; i++) twilio.initiateVoiceCall.mockResolvedValueOnce(null);
     sentMessages.length = 0;
@@ -281,7 +306,8 @@ describe("no guardians", () => {
       ],
     });
     const r = await advanceEscalation("sos1", at(0));
-    expect(r.nextAt).toBeNull();
+    expect(r.nextStep).toBe("crew"); // a rider's crew would still be alerted
+    expect((await advanceEscalation("sos1", at(0))).nextAt).toBeNull();
     expect(mockSms.sendEmergencyContactSms.mock.calls.map((c) => c[0])).toEqual(["+8613800000009", "+8613800000010"]);
     expect(String(mockSms.sendEmergencyContactSms.mock.calls[0][3])).toContain("/v1/evidence/share/");
     expect(sos()).toMatchObject({ noGuardians: true, emergencyContactsNotified: 2, escalationState: "no_guardians" });
@@ -289,8 +315,9 @@ describe("no guardians", () => {
 
   it("still marks the SOS when there are no contacts either (app tells the user to call emergency services)", async () => {
     seedFamily({ guardians: false });
-    await advanceEscalation("sos1", at(0));
+    await runAt(0);
     expect(sos()).toMatchObject({ noGuardians: true, emergencyContactsNotified: 0, escalationState: "no_guardians" });
+    expect(sos().escalationNextStep).toBeNull();
     expect(listDocs("evidence_shares")).toHaveLength(0);
   });
 });

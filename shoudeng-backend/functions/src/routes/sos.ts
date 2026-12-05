@@ -15,6 +15,8 @@ import {
 } from "../services/escalation";
 import { createSOSEvent } from "../services/sosTrigger";
 import { sameSyntheticWorld } from "../services/synthetic";
+import { cancelActiveCalls } from "../services/twilio";
+import { appendLog, logLength } from "../services/escalationStore";
 
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
@@ -201,6 +203,8 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       resolvedBy: uid,
       resolution,
     });
+    // Phones still ringing for this SOS stop now (never throws)
+    const cancelling = cancelActiveCalls(sosRef.id);
 
     await db.collection("timeline_entries").add({
       userId: sosData.protectedPersonId,
@@ -228,6 +232,7 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       );
     }
 
+    await cancelling;
     res.json({ success: true, sosEventId: sosRef.id });
   } catch (error) {
     console.error("[SOS] resolve error:", error);
@@ -334,21 +339,15 @@ router.post("/voice-call", authMiddleware, createRateLimiter(RATE_LIMITS.voiceCa
     if (!callSid) await releaseVoiceMinute(reservation);
 
     if (callSid) {
-      await sosRef.update({
-        escalationLog: admin.firestore.FieldValue.arrayUnion({
-          hop: 3,
-          round: 0,
-          targetId: guardianId,
-          channel: "voice",
-          sentAt: admin.firestore.Timestamp.now(),
-          deliveredAt: null,
-          readAt: null,
-          respondedAt: null,
-          response: null,
-          callSid,
-          requestedBy: uid,
-        }),
-      });
+      // Bounded: past the cap the entry goes to the SOS's escalation_log subcollection
+      await appendLog(sosRef.id, {
+        hop: 3,
+        round: 0,
+        targetId: guardianId,
+        channel: "voice",
+        callSid,
+        requestedBy: uid,
+      }, logLength(sosData));
     }
 
     res.json({ success: !!callSid, callSid });

@@ -387,7 +387,23 @@ class FakeWriteBatch {
 }
 
 class FakeTransaction extends FakeWriteBatch {
-  async get(refOrQuery: FakeDocRef | FakeQuery) { return refOrQuery.get(); }
+  /** Write time of every doc read (undefined = didn't exist), for the commit-time conflict check */
+  private readonly reads = new Map<string, number | undefined>();
+  async get(refOrQuery: FakeDocRef | FakeQuery) {
+    const r: any = await refOrQuery.get();
+    const docs: FakeDocSnapshot[] = refOrQuery instanceof FakeDocRef ? [r] : r.docs;
+    // The version the snapshot was read at (not "now": another write may have landed since)
+    for (const d of docs) if (!this.reads.has(d.ref.path)) this.reads.set(d.ref.path, d.updateTime?.toMillis());
+    return r;
+  }
+  /** Something this transaction read was written since (Firestore would retry it) */
+  conflicted(): boolean {
+    for (const [p, at] of this.reads) {
+      const now = store.has(p) ? updateTimes.get(p)?.toMillis() : undefined;
+      if (now !== at) return true;
+    }
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -460,11 +476,22 @@ export const fakeDb = {
   collectionGroup: (name: string) => new FakeCollectionGroup(name),
   doc: (p: string) => new FakeDocRef(p),
   batch: () => new FakeWriteBatch(),
+  /**
+   * Optimistic like Firestore: a transaction whose reads were overwritten by a
+   * concurrent write before it commits runs again (so concurrent read-modify-write
+   * transactions never lose an update).
+   */
   runTransaction: async <T>(fn: (t: FakeTransaction) => Promise<T>) => {
-    const t = new FakeTransaction();
-    const result = await fn(t);
-    await t.commit();
-    return result;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const t = new FakeTransaction();
+      const result = await fn(t);
+      if (t.conflicted()) continue;
+      await t.commit();
+      return result;
+    }
+    const err: any = new Error("ABORTED: too much contention on these documents");
+    err.code = 10;
+    throw err;
   },
   getAll: async (...refs: FakeDocRef[]) => Promise.all(refs.map((r) => r.get())),
   /** The doc and everything under it (subcollections) */

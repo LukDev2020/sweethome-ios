@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { queryLocations, queryHeartbeats } from "./bigquery";
-import { distanceMeters } from "./sosTracking";
+import { distanceMeters, fullSOSTrail, TrailPoint } from "./sosTracking";
 import { fallsBetween } from "./safetyEvents";
 import { sendIncidentReportCreated } from "./fcm";
 import { toIso } from "./time";
@@ -304,16 +304,19 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
       accuracy: n(r.accuracy), speed: n(r.speed), altitude: n(r.altitude),
       activity: typeof r.activityType === "string" ? r.activityType : null, source: "trip" });
   }
-  for (const d of sosDocs) {
+  // Every kept point of each SOS (the document itself only holds an overview)
+  const sosTrails: TrailPoint[][] = await Promise.all(sosDocs.map((d) =>
+    fullSOSTrail(d).catch((): TrailPoint[] => (Array.isArray(d.data().trail) ? d.data().trail : []))));
+  sosDocs.forEach((d, i) => {
     const x = d.data();
     const at = toIso(x.triggeredAt);
     if (isCoord(x.latitude, x.longitude) && at) {
       raw.push({ at, latitude: x.latitude, longitude: x.longitude, accuracy: n(x.accuracy), speed: null, altitude: null, activity: null, source: "sos" });
     }
-    for (const p of Array.isArray(x.trail) ? x.trail : []) {
+    for (const p of sosTrails[i]) {
       if (inWindow(p.at)) raw.push({ at: p.at, latitude: p.latitude, longitude: p.longitude, accuracy: null, speed: null, altitude: null, activity: null, source: "sos" });
     }
-  }
+  });
   for (const c of checkins) {
     const at = toIso(c.timestamp);
     if (at && isCoord(c.latitude, c.longitude)) {
@@ -329,7 +332,7 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
   const merged = mergePoints(raw);
   const points = merged.points;
 
-  const sos = want("sos") ? await Promise.all(sosDocs.map(async (d) => {
+  const sos = want("sos") ? await Promise.all(sosDocs.map(async (d, i) => {
     const x = d.data();
     return {
       id: d.id,
@@ -342,7 +345,7 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
       acknowledgedAt: toIso(x.acknowledgedAt),
       resolvedAt: toIso(x.resolvedAt),
       resolution: x.resolution ?? null,
-      trail: (Array.isArray(x.trail) ? x.trail : []).map((p: Record<string, unknown>) => ({ latitude: p.latitude, longitude: p.longitude, at: p.at })),
+      trail: sosTrails[i].map((p) => ({ latitude: p.latitude, longitude: p.longitude, at: p.at })),
     };
   })) : [];
 

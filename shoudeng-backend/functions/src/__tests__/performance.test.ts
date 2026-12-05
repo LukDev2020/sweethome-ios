@@ -63,12 +63,15 @@ const adaptiveLocationSource = readiOS("ShouDeng/Core/Algorithms/AdaptiveLocatio
 // --- Tests ---
 
 describe("Performance — Cloud Function Resources", () => {
-  it("onSOSCreated uses 300s timeout (escalation chain requires 120s+)", () => {
-    expect(triggerSource).toMatch(/timeoutSeconds:\s*300/);
+  it("onSOSCreated is a 2nd-gen trigger with the 540 s event maximum and no sleeping", () => {
+    expect(triggerSource).toMatch(/onDocumentCreated\(/);
+    expect(triggerSource).toMatch(/timeoutSeconds:\s*540/);
+    // Steps run from Cloud Tasks; the trigger never waits for them
+    expect(triggerSource).not.toMatch(/runEscalationInline|setTimeout/);
   });
 
-  it("onSOSCreated uses 512MB memory", () => {
-    expect(triggerSource).toMatch(/memory:\s*["']512MB["']/);
+  it("onSOSCreated uses 512 MiB memory", () => {
+    expect(triggerSource).toMatch(/memory:\s*["']512MiB["']/);
   });
 
   it("scheduled functions use appropriate resources", () => {

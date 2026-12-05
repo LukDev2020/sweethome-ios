@@ -33,12 +33,22 @@ function signed(req: Request): boolean {
   );
 }
 
-router.post("/voice-callback", limit, async (req: Request, res: Response) => {
-  if (!signed(req)) {
-    console.warn("[VoiceCallback] Rejected request with invalid Twilio signature");
-    res.status(403).send("Forbidden");
-    return;
-  }
+/**
+ * The signature is checked first: it costs no Firestore write, so unsigned traffic
+ * never touches (or exhausts) the rate-limit bucket real Twilio callbacks share.
+ */
+function requireSignature(label: string) {
+  return (req: Request, res: Response, next: () => void) => {
+    if (!signed(req)) {
+      console.warn(`[${label}] Rejected request with invalid Twilio signature`);
+      res.status(403).send("Forbidden");
+      return;
+    }
+    next();
+  };
+}
+
+router.post("/voice-callback", requireSignature("VoiceCallback"), limit, async (req: Request, res: Response) => {
   const { Digits, CallSid } = req.body ?? {};
   let callDoc: FirebaseFirestore.DocumentSnapshot | null = null;
   try {
@@ -81,11 +91,7 @@ router.post("/voice-callback", limit, async (req: Request, res: Response) => {
   twiml(res, voiceReplyTwiml(lang, "invalid"));
 });
 
-router.post("/voice-replay", limit, async (req: Request, res: Response) => {
-  if (!signed(req)) {
-    res.status(403).send("Forbidden");
-    return;
-  }
+router.post("/voice-replay", requireSignature("VoiceReplay"), limit, async (req: Request, res: Response) => {
   const { CallSid } = req.body ?? {};
   let callDoc: FirebaseFirestore.DocumentSnapshot | null = null;
   try {
