@@ -1,0 +1,82 @@
+# SOS burst (an earthquake, a festival crush): many people press SOS within a
+# minute. Each SOS = trigger → live location every few seconds → resolve, and every
+# guardian woken by the push refetches the dashboard and the active SOS
+# (concurrency.md F5). SOS requests must keep low latency while telemetry is busy:
+# watch the p95 of /v1/sos/trigger in the report.
+#
+# Seeded users have no device tokens or phone numbers, so onSOSCreated finds nobody
+# to push, text or call. Never point this at production (run.js refuses).
+#
+#   node run.js sos-burst --profile smoke
+config:
+  target: "http://127.0.0.1:5001/demo-loadtest/us-central1/api"
+  processor: "../processor.js"
+  http:
+    timeout: 30
+  defaults:
+    headers:
+      content-type: application/json
+  ensure:
+    maxErrorRate: 1
+    thresholds:
+      - http.response_time.p95: 2000
+  environments:
+    smoke:
+      phases:
+        - { name: burst, duration: 20, arrivalRate: 2 }
+    1k:
+      # ~50 SOS/s for 2 minutes (6,000 SOS) plus their guardians' refetches
+      phases:
+        - { name: burst, duration: 120, arrivalRate: 250 }
+    5k:
+      phases:
+        - { name: burst, duration: 120, arrivalRate: 1000 }
+
+scenarios:
+  - name: SOS (trigger, live location, resolve)
+    weight: 30
+    flow:
+      - function: asSosPerson
+      - post:
+          url: "/v1/sos/trigger"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            protectedPersonId: "{{ uid }}"
+            triggerMethod: "loadtest"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+            batteryLevel: "{{ battery }}"
+            clientSOSId: "{{ clientSOSId }}"
+            clientTriggeredAt: "{{ now }}"
+          capture:
+            - json: "$.sosEventId"
+              as: sosEventId
+      - loop:
+          - function: move
+          - post:
+              url: "/v1/location/report"
+              headers: { authorization: "Bearer {{ token }}" }
+              json:
+                userId: "{{ uid }}"
+                latitude: "{{ lat }}"
+                longitude: "{{ lng }}"
+                accuracy: "{{ accuracy }}"
+                timestamp: "{{ now }}"
+          - think: 2
+        count: 3
+      - post:
+          url: "/v1/sos/resolve"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            sosEventId: "{{ sosEventId }}"
+            resolution: "falseAlarm"
+  - name: guardian woken by the SOS push
+    weight: 70
+    flow:
+      - function: asSosGuardian
+      - get:
+          url: "/v1/guardian/sos/active?personId={{ personId }}"
+          headers: { authorization: "Bearer {{ token }}" }
+      - get:
+          url: "/v1/guardian/protected-persons"
+          headers: { authorization: "Bearer {{ token }}" }

@@ -163,16 +163,23 @@ const GDACS_REACH_KM: Record<string, number> = { TC: 400, VO: 150, TS: 300 };
 
 /** GDACS's list is the same for everyone: one download per 30 minutes per instance */
 let gdacsCache: { at: number; data: any } | undefined;
+/** The download in progress: requests that miss at the same moment (one instance serves many at once) share it */
+let gdacsInflight: Promise<any> | undefined;
 const GDACS_CACHE_MS = 30 * 60 * 1000;
-export function clearGdacsCache(): void { gdacsCache = undefined; }
+export function clearGdacsCache(): void { gdacsCache = undefined; gdacsInflight = undefined; }
 
 export async function fetchGdacs(fetchFn: Fetch, lat: number, lng: number, radiusKm: number): Promise<NearbyAlert[]> {
   let data = gdacsCache && Date.now() - gdacsCache.at < GDACS_CACHE_MS ? gdacsCache.data : undefined;
   if (!data) {
-    const url = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
-      + `?fromDate=${isoDaysAgo(14).slice(0, 10)}&toDate=${new Date().toISOString().slice(0, 10)}&alertlevel=Green;Orange;Red`;
-    data = await getJSON(fetchFn, url, {}, 10000);
-    gdacsCache = { at: Date.now(), data };
+    if (!gdacsInflight) {
+      const url = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
+        + `?fromDate=${isoDaysAgo(14).slice(0, 10)}&toDate=${new Date().toISOString().slice(0, 10)}&alertlevel=Green;Orange;Red`;
+      const download: Promise<any> = getJSON(fetchFn, url, {}, 10000)
+        .then((d) => { gdacsCache = { at: Date.now(), data: d }; return d; })
+        .finally(() => { if (gdacsInflight === download) gdacsInflight = undefined; });
+      gdacsInflight = download;
+    }
+    data = await gdacsInflight;
   }
   const out: NearbyAlert[] = [];
   for (const f of data.features ?? []) {

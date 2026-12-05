@@ -44,9 +44,7 @@ import sosRoutes from "./routes/sos";
 import deviceRoutes from "./routes/device";
 import safezoneRoutes from "./routes/safezone";
 import dutyRoutes from "./routes/duty";
-import evidenceRoutes from "./routes/evidence";
 import familyRoutes from "./routes/family";
-import paymentRoutes from "./routes/payment";
 import webhookRoutes from "./routes/webhooks";
 import timelineRoutes from "./routes/timeline";
 import homeTimerRoutes from "./routes/homeTimer";
@@ -70,10 +68,25 @@ import watchBackRoutes from "./routes/watchBack";
 import voiceRoutes from "./routes/voice";
 import safetyEventRoutes from "./routes/safetyEvents";
 import safetyTimerRoutes from "./routes/safetyTimer";
-import incidentReportRoutes from "./routes/incidentReports";
 import nearbyRoutes from "./routes/nearby";
 import syntheticRoutes from "./routes/synthetic";
 import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
+
+/**
+ * A router whose module loads on the first request under its prefix, not at cold
+ * start. For rarely used route modules (payments, evidence, incident reports) so
+ * a new instance serves its first requests sooner. require() is synchronous, so
+ * concurrent first requests still load the module once.
+ */
+function lazyRouter(load: () => express.Router): express.RequestHandler {
+  let router: express.Router | undefined;
+  return (req, res, next) => (router ??= load())(req, res, next);
+}
+/* eslint-disable @typescript-eslint/no-var-requires */
+const evidenceRoutes = lazyRouter(() => require("./routes/evidence").default);
+const paymentRoutes = lazyRouter(() => require("./routes/payment").default);
+const incidentReportRoutes = lazyRouter(() => require("./routes/incidentReports").default);
+/* eslint-enable @typescript-eslint/no-var-requires */
 
 // --- Mount Routes ---
 // Phase 1: Auth & Users

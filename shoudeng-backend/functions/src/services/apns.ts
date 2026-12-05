@@ -150,10 +150,18 @@ export function normalizeP8(key: string): string {
   return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join("\n") ?? body}\n-----END PRIVATE KEY-----`;
 }
 
+/**
+ * A forced re-sign (after 403 ExpiredProviderToken) reuses a token signed in the last
+ * minute: one instance sends many pushes at once (gen 2), and a burst of 403s for the
+ * same stale token must cause one new token, not one each (TooManyProviderTokenUpdates).
+ */
+const FORCED_RESIGN_MIN_AGE_SECONDS = 60;
+
 function providerToken(cfg: Required<Pick<ApnsConfig, "teamId" | "keyId" | "privateKey">>, force = false): string {
   const now = Math.floor(Date.now() / 1000);
-  if (!force && cachedJwt && cachedJwt.keyId === cfg.keyId && cachedJwt.teamId === cfg.teamId &&
-      now - cachedJwt.issuedAt < JWT_REUSE_SECONDS) {
+  const maxAge = force ? FORCED_RESIGN_MIN_AGE_SECONDS : JWT_REUSE_SECONDS;
+  if (cachedJwt && cachedJwt.keyId === cfg.keyId && cachedJwt.teamId === cfg.teamId &&
+      now - cachedJwt.issuedAt < maxAge) {
     return cachedJwt.token;
   }
   // Apple needs iss + iat. (Don't pass noTimestamp: jsonwebtoken would drop our iat.)

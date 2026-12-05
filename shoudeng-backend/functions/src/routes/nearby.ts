@@ -9,9 +9,15 @@ router.use(authMiddleware);
 /** Same area (~1 km) and radius within 10 minutes: one set of upstream calls */
 const CACHE_MS = 10 * 60 * 1000;
 const cache = new Map<string, { at: number; result: NearbyResult }>();
+/**
+ * Lookups in progress. One instance serves many requests at once (gen 2), so when an
+ * area's entry expires, the requests that miss together share one set of upstream
+ * calls instead of each starting its own (police.uk ~15 rps, TomTom is paid).
+ */
+const inflight = new Map<string, Promise<NearbyResult>>();
 
 /** For tests */
-export function clearNearbyCache(): void { cache.clear(); }
+export function clearNearbyCache(): void { cache.clear(); inflight.clear(); }
 
 /**
  * GET /v1/nearby/alerts?lat=..&lng=..&radiusKm=30
@@ -36,11 +42,19 @@ router.get("/alerts", createRateLimiter(RATE_LIMITS.general), async (req: Reques
     return;
   }
   try {
-    // Up to 20: the home shows 3–5, the "all nearby" page the rest
-    const result = await nearbyAlerts(rLat, rLng, radiusKm, { tomtomKey: process.env.TOMTOM_API_KEY?.trim() || undefined, limit: 20 });
-    if (cache.size > 2000) cache.clear();
-    cache.set(key, { at: Date.now(), result });
-    res.json(result);
+    let pending = inflight.get(key);
+    if (!pending) {
+      // Up to 20: the home shows 3–5, the "all nearby" page the rest
+      pending = nearbyAlerts(rLat, rLng, radiusKm, { tomtomKey: process.env.TOMTOM_API_KEY?.trim() || undefined, limit: 20 })
+        .then((result) => {
+          if (cache.size > 2000) cache.clear();
+          cache.set(key, { at: Date.now(), result });
+          return result;
+        })
+        .finally(() => inflight.delete(key));
+      inflight.set(key, pending);
+    }
+    res.json(await pending);
   } catch (error) {
     console.error("[Nearby] alerts error:", error);
     res.status(500).json({ error: "Failed to load nearby alerts" });

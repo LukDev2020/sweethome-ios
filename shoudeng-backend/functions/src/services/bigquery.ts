@@ -1,9 +1,8 @@
-import { BigQuery } from "@google-cloud/bigquery";
+import { bigquery } from "./bigqueryClient";
 import * as crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { isSyntheticUid } from "./synthetic";
 
-const bigquery = new BigQuery();
 const DATASET = "shoudeng";
 
 /** Bot accounts (synthbot-*) never reach BigQuery: analytics and integrity proofs stay real-only. */

@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import { BigQuery } from "@google-cloud/bigquery";
+import { bigquery } from "./bigqueryClient";
 import { PLANS, paidPlanOf, SUBSCRIPTION_OWNERS } from "./payment";
 import { leaveCrew } from "./crew";
 import { eraseIncidentReportsOf, incidentReportsFor } from "./incidentReport";
@@ -10,7 +10,6 @@ import { EVIDENCE_PREFIX } from "./storage";
 // change both together.
 
 const db = admin.firestore();
-const bigquery = new BigQuery();
 const DATASET = "shoudeng";
 
 
