@@ -6,6 +6,7 @@ import {
   generateEvidenceBundle,
   generateGPX,
   createShareToken,
+  shareHolder,
 } from "../services/evidence";
 import { queryLocations, queryHeartbeats } from "../services/bigquery";
 import { uploadEvidenceBundle } from "../services/storage";
@@ -182,6 +183,19 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
       return;
     }
 
+    // A link made by or sent to a guardian lives only while that guardian may see the
+    // location: checked on every open, not just when the link was made
+    const holder = shareHolder(shareData);
+    let hideBattery = false;
+    if (holder) {
+      const link = (await db.collection("guardian_links").doc(`${holder}_${shareData.protectedPersonId}`).get()).data();
+      if (link?.status !== "active" || link.permissions?.canSeeLocation === false) {
+        res.status(410).json({ error: "Share link has expired" });
+        return;
+      }
+      hideBattery = link.permissions?.canSeeBattery === false;
+    }
+
     // Check access count
     if (shareData.accessCount >= shareData.maxAccess) {
       res.status(410).json({ error: "Share link access limit reached" });
@@ -199,7 +213,10 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
 
     const [locations, heartbeats, userDoc, telemetryDoc, sosSnapshot] = await Promise.all([
       queryLocations(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
-      queryHeartbeats(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
+      // Battery history is battery: not for a holder the person hid it from
+      hideBattery
+        ? Promise.resolve([] as Awaited<ReturnType<typeof queryHeartbeats>>)
+        : queryHeartbeats(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
       db.collection("users").doc(protectedPersonId).get(),
       db.collection("user_telemetry").doc(protectedPersonId).get(),
       db.collection("sos_events")
@@ -217,7 +234,7 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
         triggeredAt: toIso(x.triggeredAt),
         latitude: x.latitude ?? null,
         longitude: x.longitude ?? null,
-        batteryLevel: x.batteryLevel ?? null,
+        batteryLevel: hideBattery ? null : x.batteryLevel ?? null,
         acknowledged: !!x.acknowledgedBy,
       };
     });
@@ -225,7 +242,8 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
       latitude: typeof tel.latitude === "number" ? tel.latitude : activeSOS[0]?.latitude ?? null,
       longitude: typeof tel.longitude === "number" ? tel.longitude : activeSOS[0]?.longitude ?? null,
       at: toIso(tel.locationTimestamp) ?? activeSOS[0]?.triggeredAt ?? null,
-      batteryLevel: typeof tel.batteryLevel === "number" ? tel.batteryLevel : activeSOS[0]?.batteryLevel ?? null,
+      batteryLevel: hideBattery ? null
+        : typeof tel.batteryLevel === "number" ? tel.batteryLevel : activeSOS[0]?.batteryLevel ?? null,
     };
 
     if (wantsHtml) {

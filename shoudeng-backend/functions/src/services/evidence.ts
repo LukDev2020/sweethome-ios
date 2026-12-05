@@ -176,6 +176,8 @@ export async function createShareToken(params: {
   protectedPersonId: string;
   createdBy: string;
   expiresInHours: number;
+  /** The guardian this link was made for (the SOS escalation's per-recipient link) */
+  recipientGuardianId?: string;
 }): Promise<string> {
   // Never longer than 48 h, whoever asks (privacy policy)
   const hours = Math.min(Math.max(params.expiresInHours, 0), 48);
@@ -191,6 +193,7 @@ export async function createShareToken(params: {
     ),
     accessCount: 0,
     maxAccess: 10,
+    ...(params.recipientGuardianId && { recipientGuardianId: params.recipientGuardianId }),
   });
 
   // Log in consent audit (best effort — BigQuery may be unavailable)
@@ -203,4 +206,38 @@ export async function createShareToken(params: {
   }).catch((err) => console.warn("[Evidence] consent audit insert failed:", err));
 
   return token;
+}
+
+/**
+ * The guardian who holds a share link: the guardian it was sent to, or the guardian
+ * who made it. null for links the person made themselves, and for the old escalation
+ * links sent to everyone (no recipient recorded; they expire within 48 h).
+ */
+export function shareHolder(share: admin.firestore.DocumentData): string | null {
+  if (typeof share.recipientGuardianId === "string" && share.recipientGuardianId) return share.recipientGuardianId;
+  const creator = share.createdBy;
+  if (typeof creator !== "string" || !creator || creator === share.protectedPersonId || creator === "system_escalation") {
+    return null;
+  }
+  return creator;
+}
+
+/**
+ * Delete every share link of this person that a guardian made or was sent (the person
+ * removed the guardian, or hid her location from them). Batched; the person's own
+ * links and other guardians' links stay.
+ */
+export async function revokeGuardianShares(guardianId: string, personId: string): Promise<number> {
+  // One equality query (no composite index); a person has few live links (48 h max)
+  const snap = await db.collection("evidence_shares").where("protectedPersonId", "==", personId).get();
+  const docs = snap.docs.filter((d) => {
+    const x = d.data();
+    return x.createdBy === guardianId || x.recipientGuardianId === guardianId;
+  });
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  return docs.length;
 }
