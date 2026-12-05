@@ -164,9 +164,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Medical cards — owner and guardians read; written through the API only
+    // An active guardian the person lets see their health (medical card). Opt-in:
+    // only an explicit permissions.canSeeHealth == true grants it, as in the API
+    // (services/access.ts).
+    function guardianSeesHealthOf(protectedPersonId) {
+      return isGuardianOf(protectedPersonId)
+        && get(/databases/$(database)/documents/guardian_links/$(request.auth.uid + '_' + protectedPersonId)).data
+             .get('permissions', {}).get('canSeeHealth', false) == true;
+    }
+
+    // Medical cards — the owner, and guardians with the health permission, read;
+    // written through the API only
     match /medical_cards/{userId} {
-      allow read: if isOwner(userId) || isGuardianOf(userId);
+      allow read: if isOwner(userId) || guardianSeesHealthOf(userId);
       allow write: if false; // Server-side only (medical card routes)
     }
 

@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { toIso } from "../services/time";
 import { withoutPlaces } from "../services/timelinePrivacy";
+import { linkAllows } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -20,6 +21,7 @@ router.get("/", async (req: Request, res: Response) => {
   const personId = typeof req.query.personId === "string" ? req.query.personId : "";
   let uid = caller;
   let hideLocation = false;
+  let hideAudio = false;
   // Everything below runs inside try: a Firestore error (or a personId Firestore
   // rejects as a document path) must answer 500, never leave the request hanging.
   try {
@@ -37,6 +39,9 @@ router.get("/", async (req: Request, res: Response) => {
       // The person hid their location from this guardian: events stay visible,
       // the places in them do not.
       hideLocation = link.data()?.permissions?.canSeeLocation === false;
+      // A voice note's entry carries the start of its transcript: only for a
+      // guardian the person lets hear their emergency audio
+      hideAudio = !linkAllows(link.data(), "audio");
     }
     const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
     const before = typeof req.query.before === "string" ? req.query.before : undefined;
@@ -74,7 +79,8 @@ router.get("/", async (req: Request, res: Response) => {
         detail: (data.detail || null) as unknown,
         timestamp,
       };
-      return [hideLocation ? withoutPlaces(entry) : entry];
+      const heard = hideAudio && entry.type === "voiceNote" ? { ...entry, detail: null } : entry;
+      return [hideLocation ? withoutPlaces(heard) : heard];
     });
 
     res.json({

@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import { endWatchBackWith } from "../services/watchBack";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
-import { guardiansOf } from "../services/guardianList";
+import { DEFAULT_LINK_PERMISSIONS, guardiansOf } from "../services/guardianList";
 import { revokeGuardianShares } from "../services/evidence";
 export { isoToCalendarWeekday } from "../services/guardianList";
 
@@ -57,19 +57,22 @@ router.get("/guardians", async (req: Request, res: Response) => {
 /**
  * PUT /v1/protected/guardians/:guardianId/permissions
  * Update the permissions a protected person grants to a specific guardian.
+ * Each switch is a boolean; one left out keeps its current value (or the default
+ * for a new link), so an older app never grants or removes a permission by
+ * omission. Health and emergency audio are only ever on when sent as true.
  */
 router.put(
   "/guardians/:guardianId/permissions",
   async (req: Request, res: Response) => {
     const uid = req.uid!;
     const { guardianId } = req.params;
-    const {
-      canSeeLocation,
-      canSeeBattery,
-      canSeeHealth,
-      canSeePhoneActivity,
-      canHearEmergencyAudio,
-    } = req.body;
+    const fields = Object.keys(DEFAULT_LINK_PERMISSIONS) as (keyof typeof DEFAULT_LINK_PERMISSIONS)[];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const invalid = fields.filter((f) => body[f] !== undefined && typeof body[f] !== "boolean");
+    if (invalid.length > 0) {
+      res.status(400).json({ error: `Permissions must be true or false: ${invalid.join(", ")}` });
+      return;
+    }
 
     try {
       const linkId = `${guardianId}_${uid}`;
@@ -87,14 +90,15 @@ router.put(
         return;
       }
 
+      const current = (linkDoc.data()!.permissions ?? {}) as Record<string, unknown>;
+      const permissions = { ...DEFAULT_LINK_PERMISSIONS };
+      for (const f of fields) {
+        const v = body[f] ?? current[f];
+        if (typeof v === "boolean") permissions[f] = v;
+      }
+
       await linkRef.update({
-        permissions: {
-          canSeeLocation: canSeeLocation ?? true,
-          canSeeBattery: canSeeBattery ?? true,
-          canSeeHealth: canSeeHealth ?? false,
-          canSeePhoneActivity: canSeePhoneActivity ?? false,
-          canHearEmergencyAudio: canHearEmergencyAudio ?? true,
-        },
+        permissions,
         permissionsUpdatedAt: admin.firestore.Timestamp.now(),
       });
 

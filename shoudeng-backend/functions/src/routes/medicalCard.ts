@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
+import { guardianAccess } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -213,24 +214,16 @@ router.delete("/share", authMiddleware, async (req: Request, res: Response) => {
 
 /**
  * GET /v1/medical-card/:userId
- * Guardian reads a protected person's medical card.
- * Verifies guardianship before allowing access.
+ * Guardian reads a protected person's medical card: needs an active link with
+ * permissions.canSeeHealth === true (the person's "Health" switch).
  */
 router.get("/:userId", authMiddleware, async (req: Request, res: Response) => {
   const guardianId = req.uid!;
   const { userId } = req.params;
 
   try {
-    // Verify guardianship
-    const relSnap = await db
-      .collection("guardian_links")
-      .where("guardianId", "==", guardianId)
-      .where("protectedPersonId", "==", userId)
-      .where("status", "==", "active")
-      .limit(1)
-      .get();
-
-    if (relSnap.empty) {
+    // An active guardian the person lets see their health (opt-in, default off)
+    if (!(await guardianAccess(guardianId, userId)).can("health")) {
       res.status(403).json({ error: "Not authorized to view this medical card" });
       return;
     }
@@ -263,8 +256,8 @@ router.get("/:userId", authMiddleware, async (req: Request, res: Response) => {
 
 /**
  * PUT /v1/medical-card/:userId
- * Guardian edits a protected person's medical card.
- * Verifies guardianship before allowing write.
+ * Guardian edits a protected person's medical card: needs canSeeHealth === true,
+ * as reading does.
  */
 router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
   const guardianId = req.uid!;
@@ -284,16 +277,8 @@ router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
   } = req.body;
 
   try {
-    // Verify guardianship
-    const relSnap = await db
-      .collection("guardian_links")
-      .where("guardianId", "==", guardianId)
-      .where("protectedPersonId", "==", userId)
-      .where("status", "==", "active")
-      .limit(1)
-      .get();
-
-    if (relSnap.empty) {
+    // Editing needs the same health permission as reading (lastEditedBy records who)
+    if (!(await guardianAccess(guardianId, userId)).can("health")) {
       res.status(403).json({ error: "Not authorized to edit this medical card" });
       return;
     }

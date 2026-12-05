@@ -287,6 +287,10 @@ describe("POST /v1/insurance/claim-materials", () => {
   const body = (extra: object = {}) => ({ incidentDate: new Date(incident).toISOString(), windowHours: 24, ...extra });
 
   test("a guardian exports the person's records, not their own", async () => {
+    // The medical card needs the person's health permission (T3, healthPermissions.test.ts)
+    seed("guardian_links/sarah_mom", {
+      guardianId: "sarah", protectedPersonId: "mom", status: "active", permissions: { canSeeLocation: true, canSeeHealth: true },
+    });
     const res = await as("sarah").post("/v1/insurance/claim-materials", body({ protectedPersonId: "mom" }));
     expect(res.status).toBe(200);
     expect(res.body.personName).toBe("Mom");

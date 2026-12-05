@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { v4 as uuidv4 } from "uuid";
+import { guardianAccess } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -91,7 +92,10 @@ router.post("/:sosId/voice-notes", createRateLimiter(RATE_LIMITS.general), async
 
 /**
  * GET /v1/sos/:sosId/voice-notes
- * List voice notes for an SOS event.
+ * List voice notes for an SOS event. A guardian hears the person's own notes
+ * (their transcripts) only with the person's "emergency audio" permission
+ * (permissions.canHearEmergencyAudio, opt-in); without it they still see what
+ * guardians sent, and `personNotesHidden` says the rest was left out.
  */
 router.get("/:sosId/voice-notes", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -110,10 +114,11 @@ router.get("/:sosId/voice-notes", async (req: Request, res: Response) => {
     const sosData = sosDoc.data()!;
     const isProtected = sosData.protectedPersonId === uid;
     let isGuardian = false;
+    let hearsPerson = isProtected;
     if (!isProtected) {
-      const linkId = `${uid}_${sosData.protectedPersonId}`;
-      const linkDoc = await db.collection("guardian_links").doc(linkId).get();
-      isGuardian = linkDoc.exists && linkDoc.data()?.status === "active";
+      const access = await guardianAccess(uid, sosData.protectedPersonId);
+      isGuardian = access.active;
+      hearsPerson = access.can("audio");
     }
 
     if (!isProtected && !isGuardian) {
@@ -127,13 +132,16 @@ router.get("/:sosId/voice-notes", async (req: Request, res: Response) => {
       .limit(50)
       .get();
 
-    const notes = notesSnap.docs.map((doc) => ({
+    const fromPerson = (d: FirebaseFirestore.DocumentData) =>
+      d.senderRole === "protected" || d.senderId === sosData.protectedPersonId;
+    const shown = notesSnap.docs.filter((doc) => hearsPerson || !fromPerson(doc.data()));
+    const notes = shown.map((doc) => ({
       id: doc.id,
       ...doc.data(),
       createdAt: doc.data().createdAt?.toDate().toISOString(),
     }));
 
-    res.json({ notes });
+    res.json({ notes, ...(!hearsPerson && { personNotesHidden: shown.length < notesSnap.size }) });
   } catch (error) {
     console.error("[VoiceNote] list error:", error);
     res.status(500).json({ error: "Failed to fetch voice notes" });
