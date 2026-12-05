@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "加入于 %@";
 "guardian.detail.delayExplanation" = "高隐私模式：位置信息延迟 6 小时后守护者才可见";
 "guardian.detail.emergencyAuto" = "紧急时自动";
-"guardian.detail.healthFall" = "健康";
+"guardian.detail.healthFall" = "健康 / 医疗卡";
 "guardian.detail.highFreqLocation" = "高频定位";
 "guardian.detail.myLocation" = "我的位置";
 "guardian.detail.notFound" = "未找到";

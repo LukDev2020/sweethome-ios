@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "%@に参加";
 "guardian.detail.delayExplanation" = "高プライバシー：位置情報は6時間遅れて見守る人に表示されます";
 "guardian.detail.emergencyAuto" = "緊急時に自動";
-"guardian.detail.healthFall" = "健康";
+"guardian.detail.healthFall" = "健康 / 医療カード";
 "guardian.detail.highFreqLocation" = "高頻度の位置情報";
 "guardian.detail.myLocation" = "自分の位置";
 "guardian.detail.notFound" = "見つかりません";

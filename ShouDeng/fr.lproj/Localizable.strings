@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "Rejoint le %@";
 "guardian.detail.delayExplanation" = "Confidentialité : localisation visible après 6h de délai";
 "guardian.detail.emergencyAuto" = "Auto en urgence";
-"guardian.detail.healthFall" = "Santé";
+"guardian.detail.healthFall" = "Santé / carte médicale";
 "guardian.detail.highFreqLocation" = "Localisation haute fréq.";
 "guardian.detail.myLocation" = "Ma position";
 "guardian.detail.notFound" = "Introuvable";

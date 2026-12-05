@@ -456,7 +456,7 @@
 "guardian.detail.dateFormat" = "Joined %@";
 "guardian.detail.delayExplanation" = "High privacy: location visible to guardian after 6-hour delay";
 "guardian.detail.emergencyAuto" = "Auto in emergency";
-"guardian.detail.healthFall" = "Health";
+"guardian.detail.healthFall" = "Health / medical card";
 "guardian.detail.highFreqLocation" = "High-freq location";
 "guardian.detail.myLocation" = "My location";
 "guardian.detail.notFound" = "Not found";
