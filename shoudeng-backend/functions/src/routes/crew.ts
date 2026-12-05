@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import { createHash } from "crypto";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import {
@@ -32,8 +33,35 @@ function fail(res: Response, error: unknown, what: string) {
   res.status(500).json({ error: `Failed to ${what}` });
 }
 
+/** Weak ETag of a JSON body: same crew view → same tag */
+export function weakEtag(body: unknown): string {
+  return `W/"${createHash("sha1").update(JSON.stringify(body)).digest("base64url")}"`;
+}
+
+/** If-None-Match (a list, or *) names this tag; W/ prefixes compare weakly */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const strip = (t: string) => t.trim().replace(/^W\//, "");
+  return header.split(",").some((t) => t.trim() === "*" || strip(t) === strip(etag));
+}
+
+/**
+ * GET /v1/crew. Riders on shift poll this every ~20 s: the answer carries a weak
+ * ETag, and a request whose If-None-Match still matches gets 304 with no body.
+ */
 router.get("/", async (req: Request, res: Response) => {
-  try { res.json({ crew: await crewView(req.uid!) }); } catch (e) { fail(res, e, "load crew"); }
+  try {
+    const body = { crew: await crewView(req.uid!) };
+    const etag = weakEtag(body);
+    res.set("ETag", etag);
+    // Per user, and always revalidated (a position may change any second)
+    res.set("Cache-Control", "private, no-cache");
+    if (etagMatches(req.get("If-None-Match"), etag)) {
+      res.status(304).end();
+      return;
+    }
+    res.json(body);
+  } catch (e) { fail(res, e, "load crew"); }
 });
 
 router.post("/", async (req: Request, res: Response) => {

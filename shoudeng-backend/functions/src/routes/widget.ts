@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { guardianCountOf, lastCheckInIso } from "../services/telemetryState";
 
 const router = Router();
 const db = admin.firestore();
@@ -16,47 +17,32 @@ router.get("/data", async (req: Request, res: Response) => {
   const uid = req.uid!;
 
   try {
-    // User profile
-    const userDoc = await db.collection("users").doc(uid).get();
+    // Profile, telemetry (battery, plus the recorded guardian count / last check-in)
+    // and the open SOS in parallel
+    const [userDoc, telDoc, sosSnap] = await Promise.all([
+      db.collection("users").doc(uid).get(),
+      db.collection("user_telemetry").doc(uid).get(),
+      // Active SOS: sos_events are keyed by protectedPersonId (there is no userId
+      // field, so querying userId always said "no SOS")
+      db.collection("sos_events")
+        .where("protectedPersonId", "==", uid)
+        .where("resolvedAt", "==", null)
+        .limit(1)
+        .get(),
+    ]);
     if (!userDoc.exists) {
       res.status(404).json({ error: "User not found" });
       return;
     }
     const user = userDoc.data()!;
-
-    // Latest check-in
-    const checkinSnap = await db
-      .collection("checkins")
-      .where("userId", "==", uid)
-      .orderBy("timestamp", "desc")
-      .limit(1)
-      .get();
-    const lastCheckIn = checkinSnap.empty
-      ? null
-      : checkinSnap.docs[0].data().timestamp.toDate().toISOString();
-
-    // Active SOS
-    const sosSnap = await db
-      .collection("sos_events")
-      .where("userId", "==", uid)
-      .where("resolvedAt", "==", null)
-      .limit(1)
-      .get();
+    const tel = telDoc.exists ? telDoc.data() : undefined;
     const hasActiveSOS = !sosSnap.empty;
 
-    // Guardian count
-    const guardianCount = await db
-      .collection("guardian_links")
-      .where("protectedPersonId", "==", uid)
-      .where("status", "==", "active")
-      .count()
-      .get();
-
-    // Battery from user telemetry doc
-    const telDoc = await db.collection("user_telemetry").doc(uid).get();
-    const batteryLevel = telDoc.exists
-      ? telDoc.data()?.batteryLevel ?? null
-      : null;
+    const [lastCheckIn, guardianCount] = await Promise.all([
+      lastCheckInIso(uid, tel),
+      guardianCountOf(uid, tel),
+    ]);
+    const batteryLevel = tel?.batteryLevel ?? null;
 
     res.json({
       displayName: user.displayName || "",
@@ -64,7 +50,7 @@ router.get("/data", async (req: Request, res: Response) => {
       cityName: user.cityName || "",
       lastCheckIn,
       hasActiveSOS,
-      guardianCount: guardianCount.data().count,
+      guardianCount,
       batteryLevel,
       updatedAt: new Date().toISOString(),
     });

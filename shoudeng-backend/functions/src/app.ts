@@ -90,11 +90,12 @@ const incidentReportRoutes = lazyRouter(() => require("./routes/incidentReports"
 
 // --- Mount Routes ---
 // Phase 1: Auth & Users
-// Sign-in attempts: 5/min per IP. Session refresh, the provider list and Alipay's
-// return trip carry no guessable secret, and many people share one carrier IP
-// (CGNAT), so they get the general limit instead.
-const authLimiter = createRateLimiter(RATE_LIMITS.auth, (req) => req.ip || "unknown");
-const authLightLimiter = createRateLimiter(RATE_LIMITS.general, (req) => req.ip || "unknown");
+// Per caller IP, counted in memory (no hot Firestore document per carrier-NAT
+// address). Sign-in / sign-up need a provider-signed token, so the limit only stops
+// floods. Session refresh, the provider list and Alipay's return trip carry no
+// guessable secret and everyone does them: a far higher ceiling, never fail-closed.
+const authLimiter = createRateLimiter(RATE_LIMITS.auth, (req) => `ip:${req.ip || "unknown"}`);
+const authLightLimiter = createRateLimiter(RATE_LIMITS.authRefresh, (req) => `ip:${req.ip || "unknown"}`);
 const LIGHT_AUTH_PATHS = new Set(["/refresh", "/providers", "/alipay/callback", "/alipay/complete", "/methods"]);
 app.use("/v1/auth", (req, res, next) => (LIGHT_AUTH_PATHS.has(req.path) ? authLightLimiter : authLimiter)(req, res, next), authRoutes);
 app.use("/v1/user", userRoutes);

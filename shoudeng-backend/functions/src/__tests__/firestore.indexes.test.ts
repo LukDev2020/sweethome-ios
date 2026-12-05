@@ -70,3 +70,42 @@ describe("firestore.indexes.json covers every query", () => {
       [{ field: "timestamp", dir: "desc" }])).not.toThrow();
   });
 });
+
+describe("fieldOverrides: index exemptions and TTL", () => {
+  const file = path.resolve(__dirname, "../../../firestore.indexes.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8")) as {
+    indexes: { collectionGroup: string; fields: { fieldPath: string }[] }[];
+    fieldOverrides: { collectionGroup: string; fieldPath: string; ttl?: boolean; indexes: unknown[] }[];
+  };
+  // A field with `indexes: []` has no single-field index: any query filtering or
+  // ordering on it alone fails in production
+  const exempt = json.fieldOverrides.filter((o) => Array.isArray(o.indexes) && o.indexes.length === 0);
+  const chains = scanQueries(path.resolve(__dirname, ".."));
+
+  it("exempts the hot, never-queried fields", () => {
+    const names = exempt.map((o) => `${o.collectionGroup}.${o.fieldPath}`);
+    expect(names).toEqual(expect.arrayContaining([
+      "rate_limits.expiresAt",
+      "user_telemetry.lastHeartbeat", "user_telemetry.fixAt", "user_telemetry.locationTimestamp",
+      "users.lastActiveAt",
+      "sos_events.escalationLog", "sos_events.escalationSent", "sos_events.escalationSms", "sos_events.escalationLeaseUntil",
+    ]));
+  });
+
+  it("no query in src/ filters or orders on an exempt field", () => {
+    const offending = chains.filter((c) => exempt.some((o) => o.collectionGroup === c.collection &&
+      [...c.filters.map((f) => f.field), ...c.orders.map((x) => x.field)]
+        .some((f) => f === o.fieldPath || f.startsWith(`${o.fieldPath}.`))));
+    expect(offending.map((c) => `${c.file}:${c.line}`)).toEqual([]);
+  });
+
+  it("no composite index uses an exempt field", () => {
+    const used = json.indexes.flatMap((i) => i.fields.map((f) => `${i.collectionGroup}.${f.fieldPath}`));
+    expect(exempt.map((o) => `${o.collectionGroup}.${o.fieldPath}`).filter((n) => used.includes(n))).toEqual([]);
+  });
+
+  it("rate limits and the nearby cache expire by TTL", () => {
+    const ttl = json.fieldOverrides.filter((o) => o.ttl).map((o) => `${o.collectionGroup}.${o.fieldPath}`);
+    expect(ttl).toEqual(expect.arrayContaining(["rate_limits.expiresAt", "nearby_cache.expiresAt"]));
+  });
+});

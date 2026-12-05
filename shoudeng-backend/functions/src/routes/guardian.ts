@@ -1,11 +1,13 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
-import { getLatestHeartbeat } from "../services/bigquery";
 import { toIso } from "../services/time";
 import { activeSOSDoc, sosStatus, sosFor, SOSStatus } from "../services/escalation";
 import { reverseGeocode } from "../services/geocoding";
 import { guardiansOf } from "../services/guardianList";
+import { getDocsById } from "../services/batchRead";
+import { mapLimit } from "../services/concurrency";
+import { addressFor, guardianCountOf, lastCheckInIso } from "../services/telemetryState";
 
 const router = Router();
 const db = admin.firestore();
@@ -35,18 +37,27 @@ router.get(
         return;
       }
 
-      // Everyone at once (was one person after another); the order of the links is kept.
-      // One person with bad data must not blank the whole dashboard.
-      const rows = await Promise.all(linksSnapshot.docs.map(async (linkDoc) => {
+      // Profiles and telemetry for everyone in two batched reads; then each person's
+      // remaining lookups, a few people at a time (a carer watching many people must
+      // not fan out unboundedly). The order of the links is kept. One person with
+      // bad data must not blank the whole dashboard.
+      const personIds = linksSnapshot.docs.map((d) => d.data().protectedPersonId as string);
+      const [users, telemetry] = await Promise.all([
+        getDocsById("users", personIds),
+        getDocsById("user_telemetry", personIds),
+      ]);
+      const rows = await mapLimit(linksSnapshot.docs, DASHBOARD_PARALLELISM, async (linkDoc) => {
         const link = linkDoc.data();
         const personId = link.protectedPersonId;
         try {
-          return await loadPersonStatus(personId, link);
+          const user = users.get(personId);
+          if (!user) return null;
+          return await loadPersonStatus(personId, link, user, telemetry.get(personId) ?? null);
         } catch (err) {
           console.error(`[Guardian] status for ${personId} failed:`, err);
           return null;
         }
-      }));
+      });
       const result = rows.filter((row) => row);
 
       res.json(result);
@@ -57,45 +68,25 @@ router.get(
   }
 );
 
+/** People whose dashboard rows are built at once */
+const DASHBOARD_PARALLELISM = 8;
+
+/**
+ * One dashboard row from the person's user_telemetry document: position, battery,
+ * heartbeat, and the denormalised guardianCount / lastCheckInAt / address (each
+ * falls back to its query when not recorded yet). No BigQuery on this path.
+ */
 async function loadPersonStatus(
   personId: string,
-  link: admin.firestore.DocumentData
+  link: admin.firestore.DocumentData,
+  user: admin.firestore.DocumentData,
+  telemetry: admin.firestore.DocumentData | null
 ): Promise<ProtectedPersonStatus | null> {
-  const userDoc = await db.collection("users").doc(personId).get();
-  if (!userDoc.exists) return null;
-  const user = userDoc.data()!;
-
-  // Count protection layers (number of active guardians)
-  const guardianCount = await db
-    .collection("guardian_links")
-    .where("protectedPersonId", "==", personId)
-    .where("status", "==", "active")
-    .count()
-    .get();
-
-  // Real-time telemetry (Firestore) first; BigQuery history as fallback.
-  const telemetryDoc = await db.collection("user_telemetry").doc(personId).get();
-  const telemetry = telemetryDoc.exists ? telemetryDoc.data()! : null;
-  let heartbeat: Record<string, unknown> | null = null;
-  if (!telemetry?.lastHeartbeat) {
-    try {
-      heartbeat = await getLatestHeartbeat(personId);
-    } catch (err) {
-      console.warn(`[Guardian] BigQuery heartbeat lookup failed for ${personId}:`, err);
-    }
-  }
-
-  const checkinSnapshot = await db
-    .collection("checkins")
-    .where("userId", "==", personId)
-    .orderBy("timestamp", "desc")
-    .limit(1)
-    .get();
-  const lastCheckIn = checkinSnapshot.empty
-    ? null
-    : toIso(checkinSnapshot.docs[0].data().timestamp);
-
-  const sosDoc = await activeSOSDoc(personId);
+  const [protectionLayers, lastCheckIn, sosDoc] = await Promise.all([
+    guardianCountOf(personId, telemetry),
+    lastCheckInIso(personId, telemetry),
+    activeSOSDoc(personId),
+  ]);
   // Location and battery during the SOS follow this guardian's permissions (same as /sos/active)
   const activeSOS = sosDoc ? sosFor(link, await sosStatus(sosDoc)) : null;
 
@@ -104,10 +95,10 @@ async function loadPersonStatus(
     user,
     permissions: link.permissions,
     telemetry,
-    heartbeat,
+    heartbeat: null,
     lastCheckIn,
-    protectionLayers: guardianCount.data().count,
-    reverseGeocode,
+    protectionLayers,
+    reverseGeocode: (lat, lng) => addressFor(telemetry, lat, lng, reverseGeocode),
   });
   return {
     ...row,

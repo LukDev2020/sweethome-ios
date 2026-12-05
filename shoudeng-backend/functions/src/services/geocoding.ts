@@ -1,12 +1,34 @@
 import * as admin from "firebase-admin";
 import { googleMapsApiKey, reportMissingConfig, GOOGLE_MAPS_API_KEY } from "../config/params";
+import { TtlCache, singleFlight } from "./concurrency";
 
 const db = admin.firestore();
 
-// Cache geocoding results to reduce API calls
-// Key: lat,lng rounded to 4 decimal places (~11m precision)
+// Cache geocoding results to reduce API calls. Key: a ~200 m grid cell (see
+// geocodeCellKey), shared by everyone in it: the dashboard shows a street /
+// district, which doesn't change within a cell, and Google is asked once per cell
+// per CACHE_TTL_DAYS instead of once per ~11 m.
 const CACHE_COLLECTION = "geocoding_cache";
 const CACHE_TTL_DAYS = 30;
+const CACHE_TTL_MS = CACHE_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+/** Grid step in degrees: 0.002° ≈ 222 m of latitude (less longitude away from the equator) */
+export const GEOCODE_CELL_DEGREES = 0.002;
+
+/** The ~200 m cell a coordinate falls in (cache document id) */
+export function geocodeCellKey(latitude: number, longitude: number): string {
+  const snap = (v: number) => (Math.round(v / GEOCODE_CELL_DEGREES) * GEOCODE_CELL_DEGREES).toFixed(3);
+  return `c:${snap(latitude)},${snap(longitude)}`;
+}
+
+/** Per instance in front of Firestore: a busy cell is read once a day per instance */
+const memoryCache = new TtlCache<string | null>(24 * 60 * 60 * 1000, 20_000);
+const inflight = singleFlight<string | null>();
+
+/** Tests only */
+export function __clearGeocodeMemoryCache(): void {
+  memoryCache.clear();
+}
 
 /**
  * Reverse geocode coordinates to a human-readable address.
@@ -22,15 +44,21 @@ export async function reverseGeocode(
     return null;
   }
 
-  // Round to 4 decimal places for cache key (~11m precision)
-  const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+  const cacheKey = geocodeCellKey(latitude, longitude);
+  const remembered = memoryCache.get(cacheKey);
+  if (remembered) return remembered;
+  // Concurrent lookups of one cell on this instance share a single read / API call
+  return inflight(cacheKey, () => lookUp(apiKey, cacheKey, latitude, longitude));
+}
 
+async function lookUp(apiKey: string, cacheKey: string, latitude: number, longitude: number): Promise<string | null> {
   // Check cache first
   const cached = await db.collection(CACHE_COLLECTION).doc(cacheKey).get();
   if (cached.exists) {
     const data = cached.data()!;
     const age = Date.now() - data.cachedAt.toDate().getTime();
-    if (age < CACHE_TTL_DAYS * 24 * 60 * 60 * 1000) {
+    if (age < CACHE_TTL_MS && typeof data.address === "string") {
+      memoryCache.set(cacheKey, data.address);
       return data.address;
     }
   }
@@ -67,6 +95,7 @@ export async function reverseGeocode(
         longitude,
         cachedAt: admin.firestore.Timestamp.now(),
       });
+    memoryCache.set(cacheKey, address);
 
     return address;
   } catch (error) {

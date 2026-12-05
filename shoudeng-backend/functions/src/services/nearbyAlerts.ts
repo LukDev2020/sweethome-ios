@@ -16,6 +16,9 @@
  *             reported within ~1.6 km, never single reports
  */
 
+import * as admin from "firebase-admin";
+import { TtlCache, singleFlight } from "./concurrency";
+
 export type Category = "disaster" | "traffic" | "crime";
 export type Status = "found" | "clear" | "noData";
 
@@ -406,4 +409,65 @@ export async function nearbyAlerts(
   const alerts = [...firstOfEach.sort(rank), ...rest].slice(0, limit);
 
   return { radiusKm, updatedAt: new Date().toISOString(), coverage, alerts };
+}
+
+// ---------------------------------------------------------------------------
+// Caching: per instance, then shared through Firestore
+// ---------------------------------------------------------------------------
+
+/** Same area (~1 km) and radius within 10 minutes: one set of upstream calls */
+export const NEARBY_CACHE_MS = 10 * 60 * 1000;
+/** Shared cache: nearby_cache/{cell}. Holds only the public result for a ~1 km cell (no user); TTL on expiresAt */
+export const NEARBY_CACHE_COLLECTION = "nearby_cache";
+
+const nearbyMemory = new TtlCache<NearbyResult>(NEARBY_CACHE_MS, 2000);
+const nearbyInflight = singleFlight<NearbyResult>();
+
+/** Tests only */
+export function clearNearbyMemoryCache(): void {
+  nearbyMemory.clear();
+}
+
+/**
+ * nearbyAlerts() for a point already rounded to ~1 km, cached twice: in this
+ * instance's memory, and in Firestore so that one instance's lookup serves every
+ * other instance for NEARBY_CACHE_MS (a miss no longer means 4–6 upstream calls —
+ * police.uk allows ~15 per second, TomTom is paid — on every instance). Concurrent
+ * misses on one instance share one lookup. Cache trouble never fails the request.
+ */
+export async function cachedNearbyAlerts(
+  rLat: number, rLng: number, radiusKm: number,
+  opts: { fetchFn?: Fetch; tomtomKey?: string; limit?: number } = {},
+  nowMs = Date.now(),
+): Promise<NearbyResult> {
+  const key = `${rLat},${rLng},${radiusKm}`;
+  const hit = nearbyMemory.get(key, nowMs);
+  if (hit) return hit;
+  return nearbyInflight(key, async () => {
+    const ref = admin.firestore().collection(NEARBY_CACHE_COLLECTION).doc(key);
+    try {
+      const shared = (await ref.get()).data();
+      const expires = typeof shared?.expiresAt?.toMillis === "function" ? shared.expiresAt.toMillis() as number : 0;
+      if (shared && expires > nowMs && typeof shared.json === "string") {
+        const result = JSON.parse(shared.json) as NearbyResult;
+        // Kept here only for what is left of the shared entry's life
+        nearbyMemory.set(key, result, expires - NEARBY_CACHE_MS);
+        return result;
+      }
+    } catch (error) {
+      console.warn("[Nearby] shared cache read failed:", (error as Error).message);
+    }
+    const result = await nearbyAlerts(rLat, rLng, radiusKm, opts);
+    nearbyMemory.set(key, result, nowMs);
+    try {
+      await ref.set({
+        json: JSON.stringify(result),
+        cachedAt: admin.firestore.Timestamp.fromMillis(nowMs),
+        expiresAt: admin.firestore.Timestamp.fromMillis(nowMs + NEARBY_CACHE_MS),
+      });
+    } catch (error) {
+      console.warn("[Nearby] shared cache write failed:", (error as Error).message);
+    }
+    return result;
+  });
 }

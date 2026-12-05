@@ -388,7 +388,10 @@ describe("POST /v1/org/roll-call/respond", () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(second.body.alreadyConfirmed).toBe(true);
-    expect(readDoc("org_alerts/al1")!.confirmedCount).toBe(1);
+    // The alert document is no longer written per answer; the total is counted
+    expect(readDoc("org_alerts/al1")!.confirmedCount).toBe(0);
+    const { rollCallConfirmedCount } = require("../services/orgAlerts");
+    expect(await rollCallConfirmedCount("al1")).toBe(1);
     expect(readDoc("org_roll_calls/r1")!.status).toBe("confirmed");
   });
 

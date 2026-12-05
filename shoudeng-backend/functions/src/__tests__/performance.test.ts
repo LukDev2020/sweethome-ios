@@ -127,16 +127,16 @@ describe("Performance — Firestore Batch Limits", () => {
   it("TTL cleanup uses batch within 500-doc limit", () => {
     // Firestore batch writes are limited to 500 operations
     expect(ttlSource).toContain("batch");
-    // The rate limit cleanup limits to 500
-    expect(rateLimitSource).toContain("limit(500)");
   });
 
-  it("rate limit cleanup processes in batches of 500", () => {
-    expect(rateLimitSource).toContain("limit(500)");
-    expect(rateLimitSource).toContain("batch.delete");
-    expect(rateLimitSource).toContain("batch.commit()");
+  it("rate limit documents expire through a Firestore TTL policy, not a daily batch", () => {
+    const indexes = JSON.parse(readSource("../../firestore.indexes.json") || "{}");
+    const ttl = (indexes.fieldOverrides ?? []).find((o: any) => o.collectionGroup === "rate_limits" && o.fieldPath === "expiresAt");
+    expect(ttl?.ttl).toBe(true);
+    expect(rateLimitSource).toContain("expiresAt");
   });
 });
+
 
 describe("Performance — Telemetry Input Validation", () => {
   it("heartbeat requires userId and timestamp", () => {

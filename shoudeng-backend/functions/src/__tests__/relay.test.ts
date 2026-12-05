@@ -101,13 +101,18 @@ describe("sign-in rate limit behind the relay (full app)", () => {
   const { app } = require("../app");
   const login = (xff: string) => request(app).post("/v1/auth/login").set("X-Forwarded-For", xff).send({});
 
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RATE_LIMITS, __resetMemoryRateLimits } = require("../middleware/rateLimit");
+  const LIMIT: number = RATE_LIMITS.auth.maxRequests;
+
   beforeEach(() => {
     resetFakeAdmin();
+    __resetMemoryRateLimits();
     process.env.TRUSTED_RELAY_IPS = RELAY;
   });
 
   it("counts each phone on its own, not everyone in China as one", async () => {
-    for (let i = 0; i < 5; i++) expect((await login(`${PHONE_A}, ${RELAY}`)).status).not.toBe(429);
+    for (let i = 0; i < LIMIT; i++) expect((await login(`${PHONE_A}, ${RELAY}`)).status).not.toBe(429);
     expect((await login(`${PHONE_A}, ${RELAY}`)).status).toBe(429);
     // Another person behind the same relay is not locked out
     expect((await login(`${PHONE_B}, ${RELAY}`)).status).not.toBe(429);
@@ -115,7 +120,7 @@ describe("sign-in rate limit behind the relay (full app)", () => {
 
   it("without TRUSTED_RELAY_IPS everyone behind the relay shares one bucket (why it matters)", async () => {
     delete process.env.TRUSTED_RELAY_IPS;
-    for (let i = 0; i < 5; i++) await login(`${PHONE_A}, ${RELAY}`);
+    for (let i = 0; i < LIMIT; i++) await login(`${PHONE_A}, ${RELAY}`);
     expect((await login(`${PHONE_B}, ${RELAY}`)).status).toBe(429);
   });
 });

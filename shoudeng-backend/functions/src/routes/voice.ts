@@ -14,8 +14,11 @@ import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
  */
 const router = Router();
 const db = admin.firestore();
-// Per route (never router.use): this router is mounted at bare /v1
-const limit = createRateLimiter(RATE_LIMITS.webhook, (req) => `ip:${req.ip}`);
+// Per route (never router.use): this router is mounted at bare /v1. Counted per
+// call (CallSid), and only for requests Twilio really signed; unsigned ones go
+// straight to the handler's 403 without touching the limiter.
+const callLimit = createRateLimiter(RATE_LIMITS.webhook, (req) => `call:${String(req.body?.CallSid ?? "none")}`);
+const limit = (req: Request, res: Response, next: () => void) => (signed(req) ? callLimit(req, res, next) : next());
 
 function twiml(res: Response, xml: string) {
   res.set("Content-Type", "text/xml");

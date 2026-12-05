@@ -607,6 +607,81 @@
           "queryScope": "COLLECTION_GROUP"
         }
       ]
+    },
+    {
+      "collectionGroup": "rate_limits",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "nearby_cache",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "nearby_cache",
+      "fieldPath": "json",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "user_telemetry",
+      "fieldPath": "lastHeartbeat",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "user_telemetry",
+      "fieldPath": "fixAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "user_telemetry",
+      "fieldPath": "locationTimestamp",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "users",
+      "fieldPath": "lastActiveAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "sos_events",
+      "fieldPath": "escalationLog",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "sos_events",
+      "fieldPath": "escalationSent",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "sos_events",
+      "fieldPath": "escalationSms",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "sos_events",
+      "fieldPath": "escalationLeaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "checkins",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "timeline_entries",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "arrival_reports",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }
