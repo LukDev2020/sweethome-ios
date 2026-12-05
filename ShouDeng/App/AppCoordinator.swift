@@ -208,6 +208,9 @@ final class AppCoordinator: ObservableObject {
     var syncFingerprints: SyncFingerprints { SyncFingerprints(defaults: defaults) }
     /// Re-sent after this long even if unchanged (in case the server lost it).
     static let syncResendAge: TimeInterval = 7 * 24 * 3600
+    /// The push token is re-sent daily: a token the server lost means SOS alerts that
+    /// never arrive, which a week is too long to leave.
+    static let deviceTokenResendAge: TimeInterval = 24 * 3600
     /// The login burst waits for the foreground when the process started in the
     /// background (significant location change, silent push, background task).
     var foregroundBurstPending = false
@@ -221,6 +224,8 @@ final class AppCoordinator: ObservableObject {
     var sosPushFetch: Task<Void, Never>?
     /// Last location report a watched-back guardian sent (lower cadence).
     var lastGuardianLocationReport: (at: Date, latitude: Double, longitude: Double)?
+    /// Last heartbeat a guardian nobody watches sent (one per `unwatchedHeartbeatInterval`).
+    var lastUnwatchedHeartbeat: Date?
     /// Automatic trips, vehicle exits and places (AppCoordinator+AutoTrips.swift)
     lazy var autoTripEngine: AutoTripEngine = makeAutoTripEngine()
 
@@ -334,6 +339,9 @@ final class AppCoordinator: ObservableObject {
             guard let self, case .loggedIn = self.authState else { return }
             Task { await self.apiClient.flushOfflineQueue() }
         }
+        // Items held back by a breaker / backoff go when the hold ends (not in the
+        // sample family, nor in the unit-test host, whose stub server is shared)
+        apiClient.flushesWhenHoldEnds = !environment.isDemo && !hostingUnitTests
         connectivity.onSatelliteChanged = { [weak self] onSatellite in
             guard let self else { return }
             self.apiClient.satellitePolicy.isOnSatellite = onSatellite
@@ -742,7 +750,7 @@ final class AppCoordinator: ObservableObject {
         MedicalCardCache.clear()
         // Preserve SOS-critical requests across logout — they must reach the server.
         // They are tagged with their owner and only replay when that user signs in again.
-        offlineQueue.retainOnly { $0.isSOS && $0.ownerId != nil }
+        offlineQueue.retainOnly { ($0.isSOS || $0.duringSOS == true) && $0.ownerId != nil }
         sosRetryTask?.cancel()
         sosRetryTask = nil
         guardianSOS = [:]
@@ -789,7 +797,11 @@ final class AppCoordinator: ObservableObject {
         sosPushFetch?.cancel()
         sosPushFetch = nil
         lastGuardianLocationReport = nil
+        lastUnwatchedHeartbeat = nil
         defaults.removeObject(forKey: Self.watchedBackKey)
+        defaults.removeObject(forKey: Self.watchedBackAtKey)
+        // The next account starts without this one's backoff / open breaker
+        apiClient.resetResilienceState()
         let deduper = loadDeduper
         Task { @MainActor in deduper.reset() }
     }
@@ -1540,6 +1552,10 @@ final class AppCoordinator: ObservableObject {
         pushService.onCancelPendingSOS = { [weak self] in
             self?.cancelPendingSOS()
         }
+        pushService.onWatchStateMayHaveChanged = { [weak self] in
+            guard let self, !self.isDemo, case .loggedIn = self.authState else { return }
+            Task { await self.fetchWatchBack(force: true) }
+        }
         pushService.onShiftStillOk = { [weak self] in self?.confirmStillOk() }
         pushService.onShiftTemplate = { [weak self] id in self?.pendingShiftTemplateId = id }
         pushService.onAutoTripRequest = { [weak self] name in
@@ -2001,9 +2017,10 @@ final class AppCoordinator: ObservableObject {
                 guard case .loggedIn = self.authState else { continue }
                 Diag.log(.sos, "retry", ["attempt": "\(attempt)"])
                 let bg = UIApplication.shared.beginBackgroundTask(withName: "sos.retry")
-                // The SOS only: heartbeats and locations wait for a normal flush (their
+                // SOS and safety items only (the SOS trail's location reports included):
+                // ordinary heartbeats and locations wait for a normal flush (their
                 // backoff), they don't ride along every few seconds
-                await self.apiClient.flushOfflineQueue(scope: .sosOnly)
+                await self.apiClient.flushOfflineQueue(scope: .criticalOnly)
                 if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
             }
         }
@@ -2494,6 +2511,7 @@ final class AppCoordinator: ObservableObject {
             lastGuardianLocationReport = (Date(), location.latitude, location.longitude)
         }
 
+        // During an SOS every report is part of the trail: never held back, merged or expired
         apiClient.postQueued("/v1/location/report", body: LocationReportRequest(
             userId: currentUser?.id ?? "",
             latitude: location.latitude,
@@ -2506,7 +2524,7 @@ final class AppCoordinator: ObservableObject {
             safeZoneName: location.safeZoneName,
             activityType: location.activityType?.rawValue,
             encryptedPayload: encryptedPayload
-        ))
+        ), duringSOS: activeSOSEvent != nil, onResult: nil)
 
         // Live Activity is updated via startLiveActivityIfNeeded / sync calls
     }
@@ -2551,26 +2569,54 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - Own telemetry: who sees it
 
+    /// Whether someone watches this account (it has a guardian of its own, or someone
+    /// it looks after watches it back), from GET /v1/watch-back; and when that was read.
     static let watchedBackKey = "telemetry.watchedBack"
+    static let watchedBackAtKey = "telemetry.watchedBack.at"
+    /// A stored "nobody watches me" is believed this long, then counts as unknown
+    /// (a link made on the other phone must not leave me silent for long).
+    static let unwatchedFlagMaxAge: TimeInterval = 4 * 3600
 
     /// Whose eyes my heartbeats and location reports serve.
     enum TelemetryAudience: Equatable {
         /// Family looks after me (or I'm on a rider shift / in an SOS): every report.
         case full
-        /// A guardian someone watches back (or not known yet): their dashboard shows my
-        /// place — sent at a lower cadence — and the server's 30-minute heartbeat check
-        /// covers me, so heartbeats go as before.
+        /// A guardian who is watched (a guardian of their own, or watched back) — or
+        /// not known yet: their family sees my place — sent at a lower cadence — and the
+        /// server's 30-minute heartbeat check covers me, so heartbeats go as before.
         case reduced
-        /// A guardian nobody watches (known from GET /v1/watch-back): no one reads them,
-        /// and the heartbeat check doesn't cover me. Nothing is sent.
+        /// A guardian nobody watches (known from GET /v1/watch-back, a few hours at
+        /// most): no location; a heartbeat now and then (`unwatchedHeartbeatInterval`),
+        /// so a stale flag can't make the 30-minute check raise a false "missing" alert.
         case none
     }
 
     var telemetryAudience: TelemetryAudience {
         Self.telemetryAudience(protectedSide: isProtectedSide, workRole: hasWorkRole,
                                inSOS: activeSOSEvent != nil,
-                               watchedBack: defaults.object(forKey: Self.watchedBackKey) as? Bool,
+                               watchedBack: Self.storedWatchedFlag(defaults),
                                demo: isDemo)
+    }
+
+    /// Someone watches this account: it has a guardian of its own (whatever its role),
+    /// or a person it looks after watches it back.
+    static func isWatched(_ overview: WatchBackOverview) -> Bool {
+        !overview.guardians.isEmpty || overview.people.contains { $0.state == "active" }
+    }
+
+    static func storeWatchedFlag(_ watched: Bool, in defaults: UserDefaults, now: Date = Date()) {
+        defaults.set(watched, forKey: watchedBackKey)
+        defaults.set(now.timeIntervalSince1970, forKey: watchedBackAtKey)
+    }
+
+    /// The stored flag; a "not watched" older than `unwatchedFlagMaxAge` (or of unknown
+    /// age) reads as nil — not known.
+    static func storedWatchedFlag(_ defaults: UserDefaults, now: Date = Date()) -> Bool? {
+        guard let watched = defaults.object(forKey: watchedBackKey) as? Bool else { return nil }
+        if watched { return true }
+        let at = defaults.double(forKey: watchedBackAtKey)
+        guard at > 0, now.timeIntervalSince1970 - at < unwatchedFlagMaxAge, now.timeIntervalSince1970 >= at else { return nil }
+        return false
     }
 
     /// - Parameter watchedBack: nil = not known yet (treated as watched: never silence
@@ -2585,9 +2631,19 @@ final class AppCoordinator: ObservableObject {
     /// significant-change monitoring gives).
     static let reducedLocationInterval: TimeInterval = 15 * 60
     static let reducedLocationDistance: CLLocationDistance = 500
+    /// Heartbeats of a guardian nobody watches: at most this often — well inside the
+    /// server's 30-minute "missing" threshold, should the flag be wrong.
+    static let unwatchedHeartbeatInterval: TimeInterval = 15 * 60
 
-    static func shouldSendHeartbeat(audience: TelemetryAudience) -> Bool {
-        audience != .none
+    /// - Parameter lastSent: when the last heartbeat went out under `.none`.
+    static func shouldSendHeartbeat(audience: TelemetryAudience, lastSent: Date? = nil, now: Date = Date()) -> Bool {
+        switch audience {
+        case .full, .reduced: return true
+        case .none:
+            guard let lastSent else { return true }
+            let since = now.timeIntervalSince(lastSent)
+            return since >= unwatchedHeartbeatInterval || since < 0
+        }
     }
 
     static func shouldSendLocation(audience: TelemetryAudience,
@@ -2606,7 +2662,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func reportHeartbeatToServer(_ signal: HeartbeatSignal) {
-        guard Self.shouldSendHeartbeat(audience: telemetryAudience) else { return }
+        let audience = telemetryAudience
+        guard Self.shouldSendHeartbeat(audience: audience, lastSent: lastUnwatchedHeartbeat) else { return }
+        lastUnwatchedHeartbeat = audience == .none ? Date() : nil
         apiClient.postQueued("/v1/heartbeat", body: HeartbeatRequest(
             userId: signal.userId,
             timestamp: signal.timestamp,
@@ -2656,12 +2714,12 @@ final class AppCoordinator: ObservableObject {
             #endif
         }()
         // iOS hands the token over on every launch: send it only when it (or the
-        // account) changed, or a week went by. Sign-out clears the record.
+        // account) changed, or a day went by. Sign-out clears the record.
         let account = authManager.currentUserId ?? ""
         let fingerprint = [tokenString, environment]
         let fingerprints = syncFingerprints
         if !account.isEmpty,
-           fingerprints.isCurrent("deviceToken", account: account, payload: fingerprint, maxAge: Self.syncResendAge) {
+           fingerprints.isCurrent("deviceToken", account: account, payload: fingerprint, maxAge: Self.deviceTokenResendAge) {
             return
         }
         apiClient.postQueued("/v1/device/token", body: DeviceTokenRequest(

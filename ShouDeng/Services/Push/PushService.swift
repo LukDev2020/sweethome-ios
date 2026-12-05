@@ -51,6 +51,23 @@ final class PushService: NSObject {
     var onCancelPendingSOS: (() -> Void)?
     /// A guardian closed my SOS (push "sos_resolved")
     var onOwnSOSResolved: (() -> Void)?
+    /// Who watches me may have changed (watch back asked / started / stopped, the
+    /// server's heartbeat wake): read it again so heartbeats aren't silenced on old news.
+    var onWatchStateMayHaveChanged: (() -> Void)?
+
+    /// Pushes after which `onWatchStateMayHaveChanged` runs.
+    static let watchStateActions: Set<String> = ["watch_back", "watch_back_request", "watch_back_started", "heartbeat_wake"]
+
+    static func changesWatchState(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let action = userInfo["action"] as? String ?? userInfo["type"] as? String else { return false }
+        return watchStateActions.contains(action)
+    }
+
+    /// Any push, in front, tapped or silent: refresh who watches me if it says so.
+    func noteWatchStatePush(_ userInfo: [AnyHashable: Any]) {
+        guard Self.changesWatchState(userInfo) else { return }
+        DispatchQueue.main.async { [weak self] in self?.onWatchStateMayHaveChanged?() }
+    }
 
     // MARK: - Registration
 
@@ -382,6 +399,7 @@ extension PushService: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         let categoryId = notification.request.content.categoryIdentifier
+        noteWatchStatePush(notification.request.content.userInfo)
         if (notification.request.content.userInfo["action"] as? String) == "sos_resolved" {
             DispatchQueue.main.async { [weak self] in self?.onOwnSOSResolved?() }
         }
@@ -401,6 +419,7 @@ extension PushService: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
+        noteWatchStatePush(userInfo)
         PushService.route(
             actionIdentifier: response.actionIdentifier,
             categoryIdentifier: response.notification.request.content.categoryIdentifier,

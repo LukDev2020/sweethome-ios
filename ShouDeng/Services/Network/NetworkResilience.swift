@@ -7,20 +7,30 @@ import CryptoKit
 // step (audit 2026-12-05, section F):
 //   - every retry waits an exponentially growing, randomised time (full jitter);
 //   - a server's Retry-After is honoured;
-//   - after repeated 5xx / timeouts, non-critical traffic pauses for 30–120 s;
-//   - SOS and sign-in never wait on any of this.
+//   - after repeated server-wide failures (5xx other than 503, upload timeouts),
+//     non-critical traffic pauses for 30–120 s, and a flush is due when it ends;
+//   - SOS, safety answers (check-in, timers, crew) and sign-in never wait on any of
+//     this, nor do location reports made during an SOS.
 
-/// Which requests may be held back. SOS (and what belongs to an SOS) and auth always go.
+/// Which requests may be held back. SOS (and what belongs to an SOS), other safety
+/// answers (check-in, timers, crew answers, arrival) and auth always go.
 enum RequestPolicy {
 
     /// Never delayed, coalesced, dropped or paused by the breaker.
+    static let criticalPrefixes = [
+        "/v1/sos/", "/v1/auth/", "/v1/guardian/sos/", "/v1/crew/alerts",
+        "/v1/silent-alarm/", "/v1/safety-events/", "/v1/voice-call",
+        "/v1/safety-timer", "/v1/home-timer",
+        // "I'm OK" answers and arrival: a held one is a false "missing" / overdue alert
+        "/v1/checkin", "/v1/arrival-report",
+        "/v1/crew/shift/ok", "/v1/crew/respond", "/v1/crew/caution",
+        // Agreeing to be watched (back): until it lands nobody watches
+        "/v1/watch-back/respond", "/v1/watch-back/offer",
+    ]
+
     static func isCritical(path: String) -> Bool {
         let p = DiagnosticLog.pathOnly(path)
-        return p.hasPrefix("/v1/sos/") || p.hasPrefix("/v1/auth/")
-            || p.hasPrefix("/v1/guardian/sos/") || p.hasPrefix("/v1/crew/alerts")
-            || p.hasPrefix("/v1/silent-alarm/") || p.hasPrefix("/v1/safety-events/")
-            || p.hasPrefix("/v1/voice-call") || p.contains("/ble-separation")
-            || p.hasPrefix("/v1/safety-timer") || p.hasPrefix("/v1/home-timer")
+        return criticalPrefixes.contains { p.hasPrefix($0) } || p.contains("/ble-separation")
     }
 
     /// Periodic background reports: only the latest one matters.
@@ -30,6 +40,13 @@ enum RequestPolicy {
 
     static func isHeartbeat(path: String) -> Bool { path == "/v1/heartbeat" }
     static func isLocationReport(path: String) -> Bool { path == "/v1/location/report" }
+
+    /// Heartbeats and location uploads (single or batch): a failure there is that
+    /// endpoint's own trouble (e.g. its BigQuery write), not the whole server's.
+    static func isTelemetryFamily(path: String) -> Bool {
+        let p = DiagnosticLog.pathOnly(path)
+        return p == "/v1/heartbeat" || p.hasPrefix("/v1/location/")
+    }
 }
 
 // MARK: - Backoff
@@ -148,7 +165,7 @@ final class FlushBackoff {
 
 // MARK: - Circuit breaker
 
-/// After `threshold` server failures (5xx / timeout) in a row within `window`, non-critical
+/// After `threshold` server-wide failures (see `verdict`) within `window`, non-critical
 /// requests are refused locally for a random 30–120 s. Then one more failure opens it
 /// again at once; a success closes it.
 final class CircuitBreaker {
@@ -180,6 +197,14 @@ final class CircuitBreaker {
         }
     }
 
+    /// When an open breaker lets ordinary requests go again (nil: closed).
+    var reopensAt: Date? {
+        lock.withLock {
+            guard let until = openUntil, now() < until else { return nil }
+            return until
+        }
+    }
+
     /// Critical paths always pass.
     func allows(path: String) -> Bool {
         RequestPolicy.isCritical(path: path) || !isOpen
@@ -208,7 +233,7 @@ final class CircuitBreaker {
         if let openedFor { Diag.log(.network, "breakerOpen", ["for": "\(Int(openedFor))s"]) }
     }
 
-    /// A server failure for the breaker: 5xx, or a timeout. Offline is not one.
+    /// A server failure for the queue's backoff: 5xx, or a timeout. Offline is not one.
     static func isServerFailure(status: Int?) -> Bool {
         guard let status else { return false }
         return (500...599).contains(status)
@@ -216,6 +241,27 @@ final class CircuitBreaker {
 
     static func isServerFailure(_ error: Error) -> Bool {
         (error as? URLError)?.code == .timedOut
+    }
+
+    /// What an answer says about the server as a whole.
+    enum Verdict: Equatable { case success, failure, neutral }
+
+    /// Only trouble of the whole server opens the breaker: a 5xx other than 503 from
+    /// anything but heartbeat / location uploads. A 503 is one endpoint saying "not
+    /// now" (Retry-After), and telemetry endpoints fail on their own (BigQuery):
+    /// neither may pause everyone's check-ins and screens.
+    static func verdict(status: Int, path: String) -> Verdict {
+        guard (500...599).contains(status) else { return .success }
+        if status == 503 || RequestPolicy.isTelemetryFamily(path: path) { return .neutral }
+        return .failure
+    }
+
+    /// A timeout of an upload (not a GET: one slow screen query is not an outage, and
+    /// not telemetry) counts against the server; being offline doesn't.
+    static func verdict(error: Error, path: String, method: String?) -> Verdict {
+        guard isServerFailure(error) else { return .neutral }
+        if (method ?? "GET") == "GET" || RequestPolicy.isTelemetryFamily(path: path) { return .neutral }
+        return .failure
     }
 }
 

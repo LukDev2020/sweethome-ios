@@ -299,8 +299,9 @@ extension AppCoordinator {
             let overview: WatchBackOverview = try await apiClient.get("/v1/watch-back")
             await MainActor.run {
                 watchBack = overview
-                // Someone I look after watches me back: my place and heartbeats are seen
-                defaults.set(overview.people.contains { $0.state == "active" }, forKey: Self.watchedBackKey)
+                // I have a guardian of my own, or someone I look after watches me back:
+                // my place and heartbeats are seen (and the server's heartbeat check covers me)
+                Self.storeWatchedFlag(Self.isWatched(overview), in: defaults)
             }
             // The person cared for sees the guardians they watch back on their home screen
             if userRole == .protected_, overview.guardians.contains(where: { $0.state == "active" }) {
