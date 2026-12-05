@@ -47,13 +47,76 @@ export async function paidRetentionByUser(): Promise<Map<string, Retention>> {
     if (plan) paid.push({ uid: doc.id, ttl: PLANS[plan.planId].ttlDays });
   }
   const add = (uid: string, ttl: Retention) => result.set(uid, result.has(uid) ? longer(result.get(uid)!, ttl) : ttl);
-  for (const { uid, ttl } of paid) {
+  // The subscribers' families, a few at a time (was one query after another)
+  const families = await mapLimit(paid, 10, ({ uid }) => db.collection("guardian_links")
+    .where("guardianId", "==", uid).where("status", "==", "active").get());
+  paid.forEach(({ uid, ttl }, i) => {
     add(uid, ttl);
-    const links = await db.collection("guardian_links")
-      .where("guardianId", "==", uid).where("status", "==", "active").get();
-    links.docs.forEach((l) => add(l.data().protectedPersonId, ttl));
-  }
+    families[i].docs.forEach((l) => add(l.data().protectedPersonId, ttl));
+  });
   return result;
+}
+
+/**
+ * One person's retention: their own paid plan, else the longest plan of a guardian
+ * who pays for them, else the free plan (same rule as paidRetentionByUser).
+ * Cached per instance for a few minutes: it is read on write paths.
+ */
+const RETENTION_CACHE_MS = 10 * 60_000;
+const retentionCache = new Map<string, { at: number; ttl: Retention }>();
+
+export async function retentionOfUser(uid: string, now = Date.now()): Promise<Retention> {
+  const hit = retentionCache.get(uid);
+  if (hit && now - hit.at < RETENTION_CACHE_MS) return hit.ttl;
+  const links = await db.collection("guardian_links")
+    .where("protectedPersonId", "==", uid).where("status", "==", "active").get();
+  const payers = [uid, ...links.docs.map((l) => l.data().guardianId).filter((g): g is string => typeof g === "string")];
+  const subs = await db.getAll(...[...new Set(payers)].map((id) => db.collection("subscriptions").doc(id)));
+  let ttl: Retention | null = null;
+  for (const sub of subs) {
+    const plan = sub.exists ? paidPlanOf(sub.data() ?? {}) : null;
+    if (plan) ttl = ttl ? longer(ttl, PLANS[plan.planId].ttlDays) : PLANS[plan.planId].ttlDays;
+  }
+  const result = ttl ?? PLANS.free.ttlDays;
+  if (retentionCache.size > 5_000) retentionCache.clear();
+  retentionCache.set(uid, { at: now, ttl: result });
+  return result;
+}
+
+export function __clearRetentionCacheForTests(): void {
+  retentionCache.clear();
+}
+
+/** Firestore TTL field on retention-bound docs (deployer enables a TTL policy on it). */
+export const EXPIRE_AT_FIELD = "expireAt";
+
+/**
+ * `{ expireAt }` for a new doc owned by `uid` that follows `kind` retention, from the
+ * owner's plan when it is written; `{}` when that plan keeps it (paid check-in
+ * history) or the plan cannot be read. Docs without expireAt are still removed by
+ * the nightly sweep (applyFirestoreRetention), which also applies a later downgrade.
+ */
+export async function retentionFields(uid: string, kind: keyof Retention, atMs = Date.now())
+  : Promise<{ expireAt?: FirebaseFirestore.Timestamp }> {
+  try {
+    const days = (await retentionOfUser(uid))[kind];
+    return days === -1 ? {} : { [EXPIRE_AT_FIELD]: admin.firestore.Timestamp.fromMillis(atMs + days * DAY_MS) };
+  } catch (error) {
+    console.warn("[Retention] plan lookup failed, no expireAt:", error);
+    return {};
+  }
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
 }
 
 const TABLE_FIELD: Record<PersonalTable, keyof Retention> = {
@@ -144,7 +207,13 @@ export interface SweepOptions {
   pageSize?: number;
   /** Most docs one run may read; the next run continues where this one stopped. */
   maxScan?: number;
+  /** Stop (and save the cursor) at this time (ms); the next run continues from there. */
+  deadlineMs?: number;
+  clock?: () => number;
 }
+
+/** Default read cap of one collection's sweep (the time budget usually stops it first) */
+export const SWEEP_MAX_SCAN = 200_000;
 
 const millisOf = (v: unknown): number => {
   const t = v as { toMillis?: () => number } | Date | null | undefined;
@@ -160,7 +229,8 @@ const millisOf = (v: unknown): number => {
  */
 export async function sweepExpired(o: SweepOptions): Promise<{ scanned: number; removed: number; complete: boolean }> {
   const pageSize = o.pageSize ?? 500;
-  const maxScan = o.maxScan ?? 20_000;
+  const maxScan = o.maxScan ?? SWEEP_MAX_SCAN;
+  const clock = o.clock ?? Date.now;
   const cursorRef = db.collection(RETENTION_CURSORS).doc(o.collection);
   const saved = (await cursorRef.get()).data()?.after;
   let after: unknown = saved && millisOf(saved) < o.olderThan ? saved : undefined;
@@ -193,7 +263,7 @@ export async function sweepExpired(o: SweepOptions): Promise<{ scanned: number; 
       return { scanned, removed, complete: true };
     }
     after = page.docs[page.docs.length - 1].get(o.field);
-    if (scanned >= maxScan) {
+    if (scanned >= maxScan || (o.deadlineMs !== undefined && clock() >= o.deadlineMs)) {
       await cursorRef.set({ after, updatedAt: admin.firestore.Timestamp.now() });
       return { scanned, removed, complete: false };
     }
@@ -221,28 +291,56 @@ function sweepByPlan(retentionFor: RetentionOf, now: number, kind: keyof Retenti
   });
 }
 
+/** Time the nightly Firestore retention steps may take (ttlCleanup runs 540 s in all) */
+export const FIRESTORE_RETENTION_BUDGET_MS = 180_000;
+export const PLACE_VISIT_RETENTION_BUDGET_MS = 40_000;
+export const OPERATIONAL_LOG_BUDGET_MS = 40_000;
+
+/**
+ * Split a time budget between collections, each swept on its own (one failing or
+ * slow collection never starves the others): each gets an equal share of what is
+ * left when it starts, so time a quick one leaves over goes to the next.
+ */
+async function sweepEach<T>(items: T[], budgetMs: number, clock: () => number,
+  sweep: (item: T, deadlineMs: number) => Promise<void>): Promise<void> {
+  const end = clock() + budgetMs;
+  for (const [i, item] of items.entries()) {
+    const left = end - clock();
+    if (left <= 0) {
+      console.warn(`[Retention] no time left for ${items.length - i} collection(s); next run continues`);
+      return;
+    }
+    await sweep(item, clock() + left / (items.length - i));
+  }
+}
+
 /**
  * Firestore copies of history, per plan (same lengths as BigQuery and the policy):
  *  - check-in retention: check-ins, arrival reports and the timeline (place names);
  *  - location retention: trips (manual and automatic, with their points) and
  *    safety events (falls and crashes, with where they happened).
+ * The fallback for docs without expireAt (Firestore TTL removes the rest); each
+ * collection is paged on its own share of the budget and continues next night.
  */
-export async function applyFirestoreRetention(now = Date.now()): Promise<Record<string, number>> {
+export async function applyFirestoreRetention(now = Date.now(), budgetMs = FIRESTORE_RETENTION_BUDGET_MS,
+  clock: () => number = Date.now): Promise<Record<string, number>> {
   const retentionFor = await retentionLookup();
   const removed: Record<string, number> = {};
-  const run = async (name: string, kind: keyof Retention, field: string, extra: Partial<SweepOptions> = {}) => {
+  const collections: [string, keyof Retention, string, Partial<SweepOptions>][] = [
+    ["checkins", "checkin", "timestamp", {}],
+    ["arrival_reports", "checkin", "timestamp", {}],
+    ["timeline_entries", "checkin", "timestamp", {}],
+    ["trips", "location", "startTime", { recursive: true, maxScan: 20_000 }],
+    ["safety_events", "location", "detectedAt", {}],
+  ];
+  await sweepEach(collections, budgetMs, clock, async ([name, kind, field, extra], deadlineMs) => {
     try {
-      removed[name] = (await sweepByPlan(retentionFor, now, kind, name, field, extra)).removed;
+      removed[name] = (await sweepByPlan(retentionFor, now, kind, name, field, { deadlineMs, clock, ...extra })).removed;
     } catch (error) {
       // One collection failing must not stop the others
       console.error(`[Retention] ${name} failed:`, error);
     }
-  };
-  await run("checkins", "checkin", "timestamp");
-  await run("arrival_reports", "checkin", "timestamp");
-  await run("timeline_entries", "checkin", "timestamp");
-  await run("trips", "location", "startTime", { recursive: true, maxScan: 5_000 });
-  await run("safety_events", "location", "detectedAt");
+  });
   console.log("[Retention] Firestore removed: " +
     Object.entries(removed).map(([k, v]) => `${v} ${k}`).join(", "));
   return removed;
@@ -252,9 +350,11 @@ export async function applyFirestoreRetention(now = Date.now()): Promise<Record<
  * Places stayed (automatic trips) follow location retention like trips, by arrival
  * time: free 7 days; paid plans longer, for the subscriber and the people they look after.
  */
-export async function applyPlaceVisitRetention(now = Date.now()): Promise<number> {
+export async function applyPlaceVisitRetention(now = Date.now(), budgetMs = PLACE_VISIT_RETENTION_BUDGET_MS,
+  clock: () => number = Date.now): Promise<number> {
   const retentionFor = await retentionLookup();
-  const { removed } = await sweepByPlan(retentionFor, now, "location", "place_visits", "arrivalTime");
+  const { removed } = await sweepByPlan(retentionFor, now, "location", "place_visits", "arrivalTime",
+    { deadlineMs: clock() + budgetMs, clock });
   console.log(`[Retention] Firestore: ${removed} place visits removed`);
   return removed;
 }
@@ -274,21 +374,24 @@ const OPERATIONAL_LOG_FIELD: Record<keyof typeof OPERATIONAL_LOG_TTL_DAYS, strin
   sms_delivery_log: "timestamp", voice_calls: "createdAt", crash_reports: "receivedAt", geocoding_cache: "cachedAt",
 };
 
-export async function cleanupOperationalLogs(now = Date.now()): Promise<Record<string, number>> {
+export async function cleanupOperationalLogs(now = Date.now(), budgetMs = OPERATIONAL_LOG_BUDGET_MS,
+  clock: () => number = Date.now): Promise<Record<string, number>> {
   const removed: Record<string, number> = {};
-  for (const [collection, days] of Object.entries(OPERATIONAL_LOG_TTL_DAYS)) {
+  await sweepEach(Object.entries(OPERATIONAL_LOG_TTL_DAYS), budgetMs, clock, async ([collection, days], deadlineMs) => {
     try {
       const { removed: n } = await sweepExpired({
         collection,
         field: OPERATIONAL_LOG_FIELD[collection as keyof typeof OPERATIONAL_LOG_TTL_DAYS],
         olderThan: now - days * DAY_MS,
         expired: () => true,
+        deadlineMs,
+        clock,
       });
       removed[collection] = n;
     } catch (error) {
       console.error(`[Retention] ${collection} failed:`, error);
     }
-  }
+  });
   return removed;
 }
 

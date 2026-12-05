@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { armSilentAlarm } from "../services/dueAt";
 
 const router = Router();
 const db = admin.firestore();
@@ -42,6 +43,7 @@ router.post("/schedule", authMiddleware, async (req: Request, res: Response) => 
       consecutiveMisses: 0,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
+    await armSilentAlarm(userId);
     return res.json({ success: true });
   } catch (error) {
     console.error("[SilentAlarm] schedule error:", error);

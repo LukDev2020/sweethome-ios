@@ -5,6 +5,7 @@ import { sendFallDismissed, sendCrashReported } from "./fcm";
 import { watchersOf, currentWatchers, crewIdOf } from "./crew";
 import { getDocsById } from "./batchRead";
 import { sameWorldRecipients } from "./synthetic";
+import { Budget, Stats, forEachDue, logStats, startBudget } from "./dueAt";
 
 // ---------------------------------------------------------------------------
 // Safety events: detected falls
@@ -155,45 +156,89 @@ async function noteDismissedFall(uid: string, afterSec: number | null): Promise<
   }
 }
 
+/** How long the server's claim on a fall holds before a later run may finish it */
+export const SERVER_CLAIM_LEASE_MS = 2 * 60_000;
+/** Falls read per page; pages continue until the run's time budget is used */
+const FALL_PAGE = 50;
+
 /**
  * Every minute: a fall still pending past its countdown + grace means the phone
  * never answered — send the SOS from here. Returns how many were escalated.
+ *
+ * Paged (no cap), a few at a time. Each fall is claimed in a transaction (outcome
+ * "escalated_by_server" + serverClaimUntil) before its SOS; a run that dies between
+ * the claim and recording the SOS leaves serverClaimUntil behind, and a later run
+ * finishes it (recovery). The SOS joins the phone's own (same clientSOSId), so a
+ * retry never makes a second one.
  */
-export async function escalateUnansweredFalls(now = Date.now()): Promise<number> {
-  const due = await db().collection("safety_events")
+export async function escalateUnansweredFalls(now = Date.now(), budget: Budget = startBudget(50_000)): Promise<number> {
+  let escalated = 0;
+  const count = (r: string) => { if (r === "escalated") escalated++; return r; };
+  const stats: Stats = {};
+  await forEachDue("Fall", db().collection("safety_events")
     .where("outcome", "==", "pending")
     .where("escalateAt", "<=", admin.firestore.Timestamp.fromMillis(now - SERVER_GRACE_MS))
-    .limit(50)
-    .get();
+    .orderBy("escalateAt"),
+  async (doc) => count(await escalateFall(doc.ref, now, false)), { budget, stats, pageSize: FALL_PAGE });
+  // Claims whose SOS was never recorded (the run died in between)
+  await forEachDue("Fall", db().collection("safety_events")
+    .where("serverClaimUntil", "<=", admin.firestore.Timestamp.fromMillis(now))
+    .orderBy("serverClaimUntil"),
+  async (doc) => count(await escalateFall(doc.ref, now, true)), { budget, stats, pageSize: FALL_PAGE });
+  logStats("Fall", stats);
+  return escalated;
+}
 
-  let escalated = 0;
-  for (const doc of due.docs) {
-    // Claim it first: a late "I'm OK" or the phone's own SOS may land meanwhile
-    const claimed = await db().runTransaction(async (tx) => {
-      const fresh = (await tx.get(doc.ref)).data();
-      if (fresh?.outcome !== "pending") return null;
-      tx.update(doc.ref, { outcome: "escalated_by_server", updatedAt: admin.firestore.Timestamp.now() });
+async function escalateFall(docRef: FirebaseFirestore.DocumentReference, now: number, recovering: boolean): Promise<string> {
+  const lease = { serverClaimUntil: admin.firestore.Timestamp.fromMillis(now + SERVER_CLAIM_LEASE_MS) };
+  // Claim it first: a late "I'm OK" or the phone's own SOS may land meanwhile
+  const claimed = await db().runTransaction(async (tx) => {
+    const fresh = (await tx.get(docRef)).data();
+    if (!fresh) return null;
+    if (recovering) {
+      if (fresh.outcome !== "escalated_by_server" || fresh.sosEventId) {
+        tx.update(docRef, { serverClaimUntil: null });
+        return null;
+      }
+      const until = fresh.serverClaimUntil?.toMillis?.() ?? 0;
+      if (until > now) return null;
+      tx.update(docRef, lease);
       return fresh;
-    });
-    if (!claimed) continue;
-    try {
-      const sos = await createSOSEvent({
+    }
+    if (fresh.outcome !== "pending") return null;
+    tx.update(docRef, { outcome: "escalated_by_server", updatedAt: admin.firestore.Timestamp.now(), ...lease });
+    return fresh;
+  });
+  if (!claimed) return "skipped";
+  try {
+    const sosEventId = (recovering ? await sosWithClientId(claimed.userId, claimed.clientSOSId) : null) ??
+      (await createSOSEvent({
         personId: claimed.userId,
         triggerMethod: "fallDetection",
         latitude: claimed.latitude,
         longitude: claimed.longitude,
         batteryLevel: claimed.batteryLevel,
         clientSOSId: claimed.clientSOSId,
-      });
-      await doc.ref.update({ sosEventId: sos.sosEventId });
-      escalated++;
-    } catch (error) {
-      // Give it back so the next run tries again
-      console.error("[Fall] server SOS failed:", error);
-      await doc.ref.update({ outcome: "pending" }).catch(() => undefined);
-    }
+      })).sosEventId;
+    await docRef.update({ sosEventId, serverClaimUntil: null });
+    return recovering ? "recovered" : "escalated";
+  } catch (error) {
+    // Give it back so the next run tries again
+    console.error("[Fall] server SOS failed:", error);
+    await docRef.update({ outcome: "pending", serverClaimUntil: null }).catch(() => undefined);
+    return "failed";
   }
-  return escalated;
+}
+
+/** An SOS already raised for this device-side id (by the phone, or a run that died before recording it). */
+export async function sosWithClientId(personId: string, clientSOSId: unknown): Promise<string | null> {
+  if (typeof clientSOSId !== "string" || !CLIENT_ID_RE.test(clientSOSId)) return null;
+  const snap = await db().collection("sos_events")
+    .where("protectedPersonId", "==", personId)
+    .where("clientSOSIds", "array-contains", clientSOSId)
+    .limit(1)
+    .get();
+  return snap.empty ? null : snap.docs[0].id;
 }
 
 // ---------------------------------------------------------------------------

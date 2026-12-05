@@ -5,6 +5,8 @@ import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { getDocsById } from "../services/batchRead";
 import { deliverableTo } from "../services/synthetic";
+import { noteCheckin } from "../services/dueAt";
+import { retentionFields } from "../services/accountData";
 
 const router = Router();
 const db = admin.firestore();
@@ -23,6 +25,7 @@ router.post("/", async (req: Request, res: Response) => {
   try {
     const now = admin.firestore.Timestamp.now();
     const reportId = `${uid}_${Date.now()}`;
+    const keep = await retentionFields(uid, "checkin", now.toMillis());
 
     await db.collection("arrival_reports").doc(reportId).set({
       userId: uid,
@@ -30,6 +33,7 @@ router.post("/", async (req: Request, res: Response) => {
       longitude: longitude || null,
       placeName: placeName || null,
       timestamp: now,
+      ...keep,
     });
 
     // Also counts as a check-in
@@ -39,7 +43,9 @@ router.post("/", async (req: Request, res: Response) => {
       latitude: latitude || null,
       longitude: longitude || null,
       note: `到达报告：${placeName || "当前位置"}`,
+      ...keep,
     });
+    await noteCheckin(uid, now.toDate());
 
     // Add timeline entry
     await db.collection("timeline_entries").add({
@@ -48,6 +54,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "arrivalReport",
       description: `已安全到达${placeName ? "「" + placeName + "」" : ""}`,
       detail: null,
+      ...keep,
     });
 
     // Notify all guardians

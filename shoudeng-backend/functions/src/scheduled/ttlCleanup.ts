@@ -1,4 +1,4 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { cleanupRateLimits } from "../middleware/rateLimit";
 import { PUSH_SECRETS } from "../config/params";
@@ -51,15 +51,18 @@ export function syntheticPurgeDeadline(runStartedMs: number, purgeStartMs: numbe
  * Scheduled function: runs daily at 3 AM (Asia/Shanghai).
  * Cleans up expired data from BigQuery, respecting evidence holds.
  */
-export const ttlCleanup = functions
+export const ttlCleanup = onSchedule({
+  schedule: "0 3 * * *",
+  timeZone: "Asia/Shanghai",
+  timeoutSeconds: TTL_TIMEOUT_SECONDS,
+  memory: "512MiB",
   // Push secrets: queued account erasures reach the crew/push services
-  .runWith({ timeoutSeconds: TTL_TIMEOUT_SECONDS, secrets: PUSH_SECRETS })
-  .pubsub
-  .schedule("0 3 * * *")
-  .timeZone("Asia/Shanghai")
-  .onRun(async () => {
-    await runTtlCleanup();
-  });
+  secrets: PUSH_SECRETS,
+  // Every step is idempotent and logs its own failure; a crashed run is retried once
+  retryCount: 1,
+}, async () => {
+  await runTtlCleanup();
+});
 
 /**
  * Every cleanup step, real users' first. The remote verification bots' purge is

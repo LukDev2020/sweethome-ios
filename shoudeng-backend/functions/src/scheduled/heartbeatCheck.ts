@@ -1,89 +1,112 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { PUSH_SECRETS } from "../config/params";
-import { getLatestHeartbeat, bqTimestampToIso } from "../services/bigquery";
 import { sendHeartbeatMissingAlert } from "../services/fcm";
-import { watchedPeople } from "../services/watchedPeople";
-import { deliverableTo } from "../services/synthetic";
+import {
+  HEARTBEAT_MISSING_THRESHOLD_MIN, HEARTBEAT_MISSING_THRESHOLD_MS, Budget, Stats, bump, deliverOutbox, displayNameOf,
+  forEachDue, guardiansToTell, logStats, millisOf, openOutbox, startBudget, telemetryRef, tsOf,
+} from "../services/dueAt";
 
-const db = admin.firestore();
+export { HEARTBEAT_MISSING_THRESHOLD_MIN };
 
-// Threshold in minutes before alerting guardians
-const HEARTBEAT_MISSING_THRESHOLD_MIN = 30;
-
-/**
- * Scheduled function: runs every 5 minutes.
- * Checks for protected persons whose heartbeat is missing beyond threshold.
- * Sends alert to their guardians.
- */
-export const checkHeartbeatMissing = functions
-  .runWith({ secrets: PUSH_SECRETS, timeoutSeconds: 240 })
-  .pubsub
-  .schedule("every 5 minutes")
-  .onRun(async () => {
-    console.log("[Scheduled] Running heartbeat missing check");
-
-    try {
-      // Everyone someone looks after (not only accounts with role "protected")
-      for (const person of await watchedPeople()) {
-        try {
-          await checkUser(person.id, person.displayName);
-        } catch (err) {
-          console.error(`[Scheduled] Heartbeat check failed for ${person.id}:`, err);
-        }
-      }
-    } catch (error) {
-      console.error("[Scheduled] Heartbeat check error:", error);
-    }
-  });
+const db = () => admin.firestore();
+const PREFIX = "heartbeatOutbox";
+/** Function timeout; the run stops starting new work well before it */
+const TIMEOUT_SECONDS = 300;
+const BUDGET_MS = 240_000;
 
 /**
- * Returns the ISO time of the user's last heartbeat: Firestore real-time
- * telemetry first, BigQuery history as fallback.
+ * Every 5 minutes: people whose phone has been silent for more than 30 minutes.
+ * Reads only user_telemetry docs with heartbeatAlertDueAt <= now (set by every
+ * heartbeat), then outboxes left by a run that died mid-send.
  */
-export async function lastHeartbeatIso(userId: string): Promise<string | null> {
-  const tel = await db.collection("user_telemetry").doc(userId).get();
-  const fromFirestore = tel.exists ? tel.data()?.lastHeartbeat : null;
-  if (fromFirestore?.toDate) return fromFirestore.toDate().toISOString();
-  const latest = await getLatestHeartbeat(userId);
-  return bqTimestampToIso(latest?.timestamp);
+export const checkHeartbeatMissing = onSchedule({
+  schedule: "every 5 minutes",
+  secrets: PUSH_SECRETS,
+  timeoutSeconds: TIMEOUT_SECONDS,
+  memory: "512MiB",
+  // A failed run is simply the next run's work (claims make overlap safe)
+  retryCount: 0,
+}, async () => {
+  await runHeartbeatCheck();
+});
+
+export async function runHeartbeatCheck(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {
+  const stats: Stats = {};
+  const nowTs = tsOf(now.getTime());
+  try {
+    await forEachDue("Heartbeat", db().collection("user_telemetry").where("heartbeatAlertDueAt", "<=", nowTs).orderBy("heartbeatAlertDueAt"),
+      async (doc) => {
+        const outcome = await claimHeartbeatAlert(doc.id, now);
+        if (outcome === "armed") bump(stats, `delivery_${(await deliverHeartbeatAlert(doc.id, now)).status}`);
+        return outcome;
+      }, { budget, stats });
+    // Outboxes whose sender died (lease ran out)
+    await forEachDue("Heartbeat", db().collection("user_telemetry").where("heartbeatOutboxUntil", "<=", nowTs).orderBy("heartbeatOutboxUntil"),
+      async (doc) => `recovered_${(await deliverHeartbeatAlert(doc.id, now)).status}`, { budget, stats });
+  } catch (error) {
+    console.error("[Heartbeat] run failed:", error);
+  }
+  logStats("Heartbeat", stats);
+  return stats;
 }
 
-export async function checkUser(
-  userId: string,
-  userName: string,
-  now: Date = new Date()
-): Promise<boolean> {
-  const lastIso = await lastHeartbeatIso(userId);
-  // No heartbeat ever recorded — skip (might be new user)
-  if (!lastIso) return false;
+const isoOf = (ms: number) => new Date(ms).toISOString();
 
-  const minutesAgo = (now.getTime() - new Date(lastIso).getTime()) / (1000 * 60);
-  if (!(minutesAgo > HEARTBEAT_MISSING_THRESHOLD_MIN)) return false;
+/**
+ * Claim the alert for this silent period (keyed by the last heartbeat's time) in one
+ * transaction: a period is claimed once, however many runs overlap.
+ * Someone who never sent a heartbeat is never alerted ("never_seen").
+ */
+export async function claimHeartbeatAlert(userId: string, now: Date): Promise<string> {
+  const ref = telemetryRef(userId);
+  return db().runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!data) return "gone";
+    const lastMs = millisOf(data.lastHeartbeat);
+    if (lastMs === null) {
+      tx.update(ref, { heartbeatAlertDueAt: null });
+      return "never_seen";
+    }
+    if (!(now.getTime() - lastMs > HEARTBEAT_MISSING_THRESHOLD_MS)) {
+      tx.update(ref, { heartbeatAlertDueAt: tsOf(lastMs + HEARTBEAT_MISSING_THRESHOLD_MS + 1) });
+      return "not_due";
+    }
+    const window = isoOf(lastMs);
+    // Alert once per silent period, not every 5 minutes
+    if (data.heartbeatAlertedFor === window) {
+      tx.update(ref, { heartbeatAlertDueAt: null });
+      return "already";
+    }
+    tx.update(ref, { heartbeatAlertDueAt: null, heartbeatAlertedFor: window, ...openOutbox(PREFIX, window, now.getTime()) });
+    return "armed";
+  });
+}
 
-  // Alert once per silent period, not every 5 minutes.
-  const telRef = db.collection("user_telemetry").doc(userId);
-  const tel = await telRef.get();
-  if (tel.exists && tel.data()?.heartbeatAlertedFor === lastIso) return false;
+export function deliverHeartbeatAlert(userId: string, now: Date) {
+  return deliverOutbox(telemetryRef(userId), {
+    prefix: PREFIX,
+    now: now.getTime(),
+    // The phone came back before anyone was told: nothing to say
+    wanted: (data, outbox) => {
+      const lastMs = millisOf(data.lastHeartbeat);
+      return lastMs !== null && isoOf(lastMs) === outbox.window;
+    },
+    prepare: async (_data, outbox) => {
+      const [name, guardians] = await Promise.all([displayNameOf(userId), guardiansToTell(userId, "heartbeat missing")]);
+      const minutes = Math.round((now.getTime() - Date.parse(outbox.window)) / 60_000);
+      if (guardians.length > 0) console.log(`[Heartbeat] missing for ${userId} (${minutes} min), telling ${guardians.length}`);
+      return { recipients: guardians, send: (g) => sendHeartbeatMissingAlert(g, name, minutes) };
+    },
+  });
+}
 
-  console.log(
-    `[Scheduled] Heartbeat missing for ${userName} (${Math.round(minutesAgo)} min)`
-  );
-
-  const linksSnapshot = await db
-    .collection("guardian_links")
-    .where("protectedPersonId", "==", userId)
-    .where("status", "==", "active")
-    .get();
-
-  for (const linkDoc of linksSnapshot.docs) {
-    if (!deliverableTo(userId, linkDoc.data().guardianId, "heartbeat missing")) continue;
-    await sendHeartbeatMissingAlert(
-      linkDoc.data().guardianId,
-      userName,
-      Math.round(minutesAgo)
-    );
-  }
-  await telRef.set({ heartbeatAlertedFor: lastIso }, { merge: true });
+/**
+ * One person, now (tests and tools): alert if silent past the threshold and not
+ * yet alerted for this silence. Returns true when an alert was started.
+ */
+export async function checkUser(userId: string, _userName?: string, now: Date = new Date()): Promise<boolean> {
+  if ((await claimHeartbeatAlert(userId, now)) !== "armed") return false;
+  await deliverHeartbeatAlert(userId, now);
   return true;
 }
