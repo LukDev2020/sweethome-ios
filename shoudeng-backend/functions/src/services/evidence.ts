@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import { queryLocations, queryHeartbeats } from "./bigquery";
 import { insertConsentAudit } from "./bigquery";
 import { guardianAccess, Capability } from "./access";
+import { TtlCache, singleFlight } from "./concurrency";
 
 const db = admin.firestore();
 
@@ -263,4 +264,84 @@ export async function revokeGuardianShares(guardianId: string, personId: string)
     await batch.commit();
   }
   return docs.length;
+}
+
+// ---------------------------------------------------------------------------
+// Share link read path (GET /v1/evidence/share/:token)
+// ---------------------------------------------------------------------------
+
+/**
+ * A share link is opened by whoever got the SMS — during an SOS that can be several
+ * people refreshing at once. The 24 h trail and battery history (two BigQuery
+ * queries) are kept per link for SHARE_HISTORY_CACHE_MS; the live position, SOS and
+ * permissions are still read fresh on every open.
+ */
+export const SHARE_HISTORY_CACHE_MS = 45_000;
+/** A share-link query is cancelled after this long */
+export const SHARE_QUERY_TIMEOUT_MS = 10_000;
+/** …and refused if it would bill more than this (24 h of one person is far less) */
+export const SHARE_QUERY_MAX_BYTES = String(2 * 1024 * 1024 * 1024);
+
+interface ShareHistory {
+  locations: Record<string, unknown>[];
+  heartbeats: Record<string, unknown>[];
+}
+
+const shareHistoryCache = new TtlCache<ShareHistory>(SHARE_HISTORY_CACHE_MS, 2000);
+const shareHistoryInflight = singleFlight<ShareHistory>();
+
+/** Tests only */
+export function __clearShareHistoryCache(): void {
+  shareHistoryCache.clear();
+}
+
+/**
+ * The last 24 h of locations and (when the holder may see phone activity) heartbeats
+ * for a share link, cached per link and per what the holder may see.
+ */
+export async function shareHistory(
+  token: string,
+  personId: string,
+  see: { battery: boolean; activity: boolean },
+  now = new Date()
+): Promise<ShareHistory> {
+  const key = `${token}|${see.battery ? 1 : 0}${see.activity ? 1 : 0}`;
+  const hit = shareHistoryCache.get(key);
+  if (hit) return hit;
+  return shareHistoryInflight(key, async () => {
+    const from = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const to = now.toISOString();
+    const limits = { jobTimeoutMs: SHARE_QUERY_TIMEOUT_MS, maximumBytesBilled: SHARE_QUERY_MAX_BYTES };
+    const [locations, heartbeats] = await Promise.all([
+      queryLocations(personId, from, to, limits).catch(() => [] as Record<string, unknown>[]),
+      // Battery history is phone activity (when the phone was in use) and battery:
+      // a holder gets only what the person lets them see
+      see.activity
+        ? queryHeartbeats(personId, from, to, limits)
+          .then((rows) => redactHeartbeats(rows, see.battery))
+          .catch(() => [] as Record<string, unknown>[])
+        : Promise.resolve([] as Record<string, unknown>[]),
+    ]);
+    const history = { locations, heartbeats };
+    shareHistoryCache.set(key, history);
+    return history;
+  });
+}
+
+/**
+ * Count one open of a share link, atomically: "expired" when it has run out of
+ * opens (or vanished / expired meanwhile), else "ok" with the open counted. Two
+ * people opening the last allowed view at once can no longer both get in.
+ */
+export async function claimShareAccess(ref: admin.firestore.DocumentReference, now = new Date()): Promise<"ok" | "gone" | "expired" | "limit"> {
+  return db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return "gone";
+    const d = snap.data()!;
+    if (!d.expiresAt?.toDate || d.expiresAt.toDate() < now) return "expired";
+    const count = typeof d.accessCount === "number" ? d.accessCount : 0;
+    if (typeof d.maxAccess === "number" && count >= d.maxAccess) return "limit";
+    t.update(ref, { accessCount: count + 1 });
+    return "ok";
+  });
 }

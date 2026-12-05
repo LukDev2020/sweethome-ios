@@ -390,6 +390,7 @@ router.post("/start", async (req: Request, res: Response) => {
       primaryTransportMode: null,
       segments: [],
       createdAt: now,
+      running: emptyRunning(),
       ...syntheticTag(uid),
     });
 
@@ -461,29 +462,39 @@ router.post("/:tripId/points", async (req: Request, res: Response) => {
     // Batch write points (cap at 100 per request). Points are ordered by their
     // timestamp and /end sums distances between them, so only real coordinates
     // and readable times are stored; the rest are skipped and counted.
-    const batch = db.batch();
+    const tripRef = db.collection("trips").doc(tripId);
     const capped = points.slice(0, 100);
     const nowIso = new Date().toISOString();
-    let added = 0;
-    for (const raw of capped) {
-      const point = cleanTripPoint(raw, nowIso);
-      if (!point) continue;
-      const pointRef = db.collection("trips").doc(tripId).collection("points").doc();
-      batch.set(pointRef, point);
-      added++;
-    }
+    const clean = capped
+      .map((raw: unknown) => cleanTripPoint(raw, nowIso))
+      .filter((p: Record<string, unknown> | null): p is Record<string, unknown> => p !== null);
+    const added = clean.length;
     const rejected = capped.length - added;
     if (added === 0) {
       res.status(400).json({ error: "Invalid point", rejected });
       return;
     }
 
-    // Update point count on trip doc
-    batch.update(db.collection("trips").doc(tripId), {
-      pointCount: admin.firestore.FieldValue.increment(added),
-    });
-
-    await batch.commit();
+    // The running distance moves on with these points (trips started before it
+    // existed have no `running` and are summed at /end as before)
+    const running = advanceRunning(tripDoc.data()?.running, clean);
+    const write = (runningUpdate: Record<string, unknown>, precondition?: { lastUpdateTime: admin.firestore.Timestamp }) => {
+      const batch = db.batch();
+      for (const point of clean) batch.set(tripRef.collection("points").doc(), point);
+      const update = { pointCount: admin.firestore.FieldValue.increment(added), ...runningUpdate };
+      if (precondition) batch.update(tripRef, update, precondition);
+      else batch.update(tripRef, update);
+      return batch.commit();
+    };
+    const updateTime = (tripDoc as { updateTime?: admin.firestore.Timestamp }).updateTime;
+    try {
+      // Only if nobody else changed the trip since it was read (two uploads at once)
+      await write(running ? { running } : {}, running && updateTime ? { lastUpdateTime: updateTime } : undefined);
+    } catch (error) {
+      if (!running || !isPreconditionFailure(error)) throw error;
+      // Lost the race: store the points anyway; /end will sum the distance from them
+      await write({ "running.dirty": true });
+    }
     res.json({ success: true, added, ...(rejected > 0 && { rejected }) });
   } catch (error) {
     console.error("[Trip] add points error:", error);
@@ -516,36 +527,44 @@ router.post("/:tripId/end", async (req: Request, res: Response) => {
     const startTime = tripData.startTime.toDate();
     const durationSeconds = (now.toDate().getTime() - startTime.getTime()) / 1000;
 
-    // Fetch all points to compute distance and segments
-    const pointsSnap = await tripRef.collection("points")
-      .orderBy("timestamp", "asc")
-      .get();
-
     let totalDistance = 0;
-    let prevLat = 0, prevLng = 0;
-    const speeds: number[] = [];
-
-    // Points stored before validation existed may be unusable: skip them so one
-    // bad point can't turn the whole distance into NaN.
-    let havePrev = false;
     let usable = 0;
-    pointsSnap.docs.forEach((doc) => {
-      const p = doc.data();
-      if (!isLatitude(p.latitude) || !isLongitude(p.longitude)) return;
-      usable++;
-      if (havePrev) {
-        totalDistance += haversine(prevLat, prevLng, p.latitude, p.longitude);
-      }
-      prevLat = p.latitude;
-      prevLng = p.longitude;
-      havePrev = true;
-      if (isNonNegative(p.speed)) speeds.push(p.speed);
-    });
+    let speedSum = 0;
+    let speedCount = 0;
+    const running = tripData.running as Running | undefined;
+    if (running && !running.dirty && isNonNegative(running.distanceMeters)) {
+      // Every point arrived in time order: the running totals are exact, no need
+      // to read the (possibly thousands of) points again
+      totalDistance = running.distanceMeters;
+      usable = running.usable ?? 0;
+      speedSum = running.speedSum ?? 0;
+      speedCount = running.speedCount ?? 0;
+    } else {
+      // Older trips, or points that came out of order: sum them all, in time order
+      const pointsSnap = await tripRef.collection("points")
+        .orderBy("timestamp", "asc")
+        .get();
+
+      let prevLat = 0, prevLng = 0;
+      // Points stored before validation existed may be unusable: skip them so one
+      // bad point can't turn the whole distance into NaN.
+      let havePrev = false;
+      pointsSnap.docs.forEach((doc) => {
+        const p = doc.data();
+        if (!isLatitude(p.latitude) || !isLongitude(p.longitude)) return;
+        usable++;
+        if (havePrev) {
+          totalDistance += haversine(prevLat, prevLng, p.latitude, p.longitude);
+        }
+        prevLat = p.latitude;
+        prevLng = p.longitude;
+        havePrev = true;
+        if (isNonNegative(p.speed)) { speedSum += p.speed; speedCount++; }
+      });
+    }
 
     // Infer primary transport mode from average speed
-    const avgSpeed = speeds.length > 0
-      ? speeds.reduce((a, b) => a + b, 0) / speeds.length
-      : 0;
+    const avgSpeed = speedCount > 0 ? speedSum / speedCount : 0;
     const avgSpeedKmh = avgSpeed * 3.6;
     let primaryMode = "stationary";
     if (avgSpeedKmh > 80) primaryMode = "driving";
@@ -599,6 +618,82 @@ router.post("/:tripId/cancel", async (req: Request, res: Response) => {
     res.status(500).json({ error: "Failed to cancel trip" });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Running totals (so /end doesn't re-read every point) and point paging
+// ---------------------------------------------------------------------------
+
+/**
+ * trips/{id}.running: distance and speed totals kept as points arrive, valid while
+ * every batch came in time order. A batch older than the last point (an offline
+ * replay) or a lost race sets `dirty`, and /end sums the points as before.
+ */
+export interface Running {
+  distanceMeters: number;
+  usable: number;
+  speedSum: number;
+  speedCount: number;
+  last: { latitude: number; longitude: number; timestamp: string } | null;
+  dirty: boolean;
+}
+
+export function emptyRunning(): Running {
+  return { distanceMeters: 0, usable: 0, speedSum: 0, speedCount: 0, last: null, dirty: false };
+}
+
+/**
+ * The running totals after these (clean) points, or null when the trip keeps none.
+ * Points are taken in time order; a batch that starts before the last stored point
+ * marks the totals dirty.
+ */
+export function advanceRunning(current: unknown, points: Record<string, unknown>[]): Running | null {
+  if (!current || typeof current !== "object") return null;
+  const r = { ...emptyRunning(), ...(current as Partial<Running>) };
+  if (r.dirty) return r;
+  const sorted = [...points].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  if (r.last && sorted.length > 0 && String(sorted[0].timestamp) < r.last.timestamp) return { ...r, dirty: true };
+  let last = r.last;
+  for (const p of sorted) {
+    const lat = p.latitude as number;
+    const lng = p.longitude as number;
+    if (last) r.distanceMeters += haversine(last.latitude, last.longitude, lat, lng);
+    r.usable++;
+    if (isNonNegative(p.speed)) { r.speedSum += p.speed as number; r.speedCount++; }
+    last = { latitude: lat, longitude: lng, timestamp: String(p.timestamp) };
+  }
+  return { ...r, last };
+}
+
+function isPreconditionFailure(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: string };
+  return e?.code === 9 || e?.code === 10 || /FAILED_PRECONDITION|ABORTED/.test(e?.message ?? "");
+}
+
+/** ?since: undefined when absent, the ISO string when valid, false when unreadable */
+export function parseSince(raw: unknown): string | undefined | false {
+  if (raw === undefined) return undefined;
+  const at = typeof raw === "string" ? parseDate(raw) : null;
+  return at ? at.toISOString() : false;
+}
+
+/** Most points one detail / export answer can be thinned to (a ride holds ≤ MAX_RIDE_POINTS) */
+const MAX_POINTS_CAP = 20_000;
+
+/** ?maxPoints: undefined when absent, a number ≥ 2 when valid, false otherwise */
+export function parseMaxPoints(raw: unknown): number | undefined | false {
+  if (raw === undefined) return undefined;
+  const n = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return Number.isInteger(n) && n >= 2 ? Math.min(n, MAX_POINTS_CAP) : false;
+}
+
+/** At most `max` items, evenly spaced, always keeping the first and the last. */
+export function downsample<T>(items: T[], max: number): T[] {
+  if (items.length <= max) return items;
+  const out: T[] = [];
+  const step = (items.length - 1) / (max - 1);
+  for (let i = 0; i < max; i++) out.push(items[Math.round(i * step)]);
+  return out;
+}
 
 /** One trip for the list / detail (shape decoded by iOS TripSummary) */
 function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
@@ -683,6 +778,15 @@ router.get("/:tripId", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tripId } = req.params;
 
+  // Optional (newer apps): ?since=<ISO 8601 point timestamp> → only later points;
+  // ?maxPoints=N → at most N points, evenly thinned (first and last kept)
+  const since = parseSince(req.query.since);
+  const maxPoints = parseMaxPoints(req.query.maxPoints);
+  if (since === false || maxPoints === false) {
+    res.status(400).json({ error: "since must be an ISO 8601 time; maxPoints a whole number from 2" });
+    return;
+  }
+
   try {
     const tripDoc = await db.collection("trips").doc(tripId).get();
     if (!tripDoc.exists) {
@@ -697,20 +801,30 @@ router.get("/:tripId", async (req: Request, res: Response) => {
       return;
     }
 
-    // Fetch points
-    const pointsSnap = await db.collection("trips").doc(tripId)
-      .collection("points")
-      .orderBy("timestamp", "asc")
-      .get();
+    // Fetch points: all of them, or (Live Track polling) only those after ?since
+    const pointsRef = db.collection("trips").doc(tripId).collection("points");
+    const pointsSnap = await (since
+      ? pointsRef.where("timestamp", ">", since).orderBy("timestamp", "asc")
+      : pointsRef.orderBy("timestamp", "asc")
+    ).get();
 
-    const points = pointsSnap.docs.map(doc => doc.data());
+    const all = pointsSnap.docs.map(doc => doc.data());
+    const newest = all.length > 0 ? all[all.length - 1].timestamp : undefined;
+    const points = maxPoints ? downsample(all, maxPoints) : all;
 
     const trip = {
       ...tripSummaryOut(tripDoc.id, tripData),
       start: startSummary(tripData),
     };
 
-    res.json({ trip, points, segments: tripData.segments || [] });
+    res.json({
+      trip,
+      points,
+      segments: tripData.segments || [],
+      // The cursor for the next poll: the newest point's timestamp (or ?since when
+      // nothing newer arrived)
+      latestPointAt: typeof newest === "string" ? newest : since ?? null,
+    });
   } catch (error) {
     console.error("[Trip] detail error:", error);
     res.status(500).json({ error: "Failed to get trip" });
@@ -725,6 +839,12 @@ router.get("/:tripId", async (req: Request, res: Response) => {
 router.get("/:tripId/export", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tripId } = req.params;
+  // Optional: ?maxPoints=N → the track thinned to at most N points
+  const maxPoints = parseMaxPoints(req.query.maxPoints);
+  if (maxPoints === false) {
+    res.status(400).json({ error: "maxPoints must be a whole number from 2" });
+    return;
+  }
 
   try {
     const tripDoc = await db.collection("trips").doc(tripId).get();
@@ -773,9 +893,9 @@ router.get("/:tripId/export", async (req: Request, res: Response) => {
     if (isAuto) gpx += `    <type>automotive</type>\n`;
     gpx += `    <trkseg>\n`;
 
-    for (const doc of pointsSnap.docs) {
-      const p = doc.data();
-      if (!isFiniteNumber(p.latitude) || !isFiniteNumber(p.longitude)) continue;
+    const track = pointsSnap.docs.map((doc) => doc.data())
+      .filter((p) => isFiniteNumber(p.latitude) && isFiniteNumber(p.longitude));
+    for (const p of maxPoints ? downsample(track, maxPoints) : track) {
       gpx += `      <trkpt lat="${p.latitude}" lon="${p.longitude}">\n`;
       if (isFiniteNumber(p.altitude)) gpx += `        <ele>${p.altitude}</ele>\n`;
       if (p.timestamp) gpx += `        <time>${escapeXml(String(p.timestamp))}</time>\n`;

@@ -7,9 +7,9 @@ import {
   generateGPX,
   createShareToken,
   shareHolder,
-  redactHeartbeats,
+  shareHistory,
+  claimShareAccess,
 } from "../services/evidence";
-import { queryLocations, queryHeartbeats } from "../services/bigquery";
 import { guardianAccess, linkAllows } from "../services/access";
 import { uploadEvidenceBundle } from "../services/storage";
 import { publicLinkBaseUrl } from "../services/twilio";
@@ -199,30 +199,24 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
       hideActivity = !linkAllows(link, "phoneActivity");
     }
 
-    // Check access count
-    if (shareData.accessCount >= shareData.maxAccess) {
+    // Check and count the open in one transaction (two people opening the last
+    // allowed view at once can't both get in)
+    const claim = await claimShareAccess(shareDoc.ref);
+    if (claim === "limit") {
       res.status(410).json({ error: "Share link access limit reached" });
       return;
     }
-
-    // Increment access count
-    await shareDoc.ref.update({
-      accessCount: admin.firestore.FieldValue.increment(1),
-    });
+    if (claim !== "ok") {
+      res.status(claim === "gone" ? 404 : 410).json({ error: claim === "gone" ? "Share link not found" : "Share link has expired" });
+      return;
+    }
 
     const protectedPersonId = shareData.protectedPersonId;
     const now = new Date();
-    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-    const [locations, heartbeats, userDoc, telemetryDoc, sosSnapshot] = await Promise.all([
-      queryLocations(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
-      // Battery history is phone activity (when the phone was in use) and battery:
-      // a holder gets only what the person lets them see
-      hideActivity
-        ? Promise.resolve([] as Awaited<ReturnType<typeof queryHeartbeats>>)
-        : queryHeartbeats(protectedPersonId, oneDayAgo.toISOString(), now.toISOString())
-          .then((rows) => redactHeartbeats(rows, !hideBattery))
-          .catch(() => []),
+    const [history, userDoc, telemetryDoc, sosSnapshot] = await Promise.all([
+      // 24 h trail + battery history: cached per link for a few seconds (services/evidence.ts)
+      shareHistory(token, protectedPersonId, { battery: !hideBattery, activity: !hideActivity }, now),
       db.collection("users").doc(protectedPersonId).get(),
       db.collection("user_telemetry").doc(protectedPersonId).get(),
       db.collection("sos_events")
@@ -275,8 +269,8 @@ ${map ? `<a class="btn" href="${esc(map)}">Open location in Maps</a>` : ""}
     res.json({
       personName: userName,
       latest,
-      locations,
-      heartbeats: heartbeats.map((h) => ({
+      locations: history.locations,
+      heartbeats: history.heartbeats.map((h) => ({
         timestamp: h.timestamp,
         batteryLevel: h.battery_level,
         batteryState: h.battery_state,

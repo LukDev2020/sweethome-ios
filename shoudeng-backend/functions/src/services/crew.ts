@@ -199,27 +199,44 @@ export async function leaveCrew(uid: string): Promise<void> {
 
 interface Position { latitude: number; longitude: number; at: string | null }
 
-async function positionOf(uid: string): Promise<Position | null> {
-  const t = (await db().collection("user_telemetry").doc(uid).get()).data();
+function positionFrom(t: FirebaseFirestore.DocumentData | undefined): Position | null {
   if (typeof t?.latitude !== "number" || typeof t?.longitude !== "number") return null;
   return { latitude: t.latitude, longitude: t.longitude, at: iso(t.locationTimestamp) };
 }
 
-/** The caller's crew: members (location only while on shift), active cautions. */
+async function positionOf(uid: string): Promise<Position | null> {
+  return positionFrom((await db().collection("user_telemetry").doc(uid).get()).data());
+}
+
+/**
+ * The caller's crew: members (location only while on shift), active cautions.
+ * Polled every ~20 s by every rider on shift, so it reads in as few round trips as
+ * it can: my profile, the crew, then every member's profile and the positions it
+ * may show (two batched reads) alongside the cautions.
+ */
 export async function crewView(uid: string, now: Date = new Date()) {
-  const crewId = await crewIdOf(uid);
+  const meDoc = (await db().collection("users").doc(uid).get()).data();
+  const crewId = (meDoc?.crewId as string | undefined) ?? null;
   if (!crewId) return null;
   const crew = await db().collection("crews").doc(crewId).get();
   if (!crew.exists) return null;
   const c = crew.data()!;
-  const me = await positionOf(uid);
-  const myWatchers = await watchersOf(uid);
-  const users = await getDocsById("users", c.memberIds as string[]);
-  const members = await Promise.all((c.memberIds as string[]).map(async (id) => {
+  const memberIds = c.memberIds as string[];
+  const myWatchers: string[] = Array.isArray(meDoc?.riderWatchers)
+    ? (meDoc!.riderWatchers as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  const [users, cautions] = await Promise.all([
+    getDocsById("users", memberIds),
+    crew.ref.collection("cautions").where("expiresAt", ">", ts(now)).get(),
+  ]);
+  // Positions only of members on shift, and mine (for the distances)
+  const located = memberIds.filter((id) => id === uid || users.get(id)?.riderOnShift === true);
+  const telemetry = await getDocsById("user_telemetry", located);
+  const me = positionFrom(telemetry.get(uid));
+  const members = await Promise.all(memberIds.map(async (id) => {
     const user = users.get(id) ?? {};
     const theirWatchers: string[] = Array.isArray(user.riderWatchers) ? user.riderWatchers : [];
     const onShift = user.riderOnShift === true;
-    const exact = onShift || id === uid ? await positionOf(id) : null;
+    const exact = onShift || id === uid ? positionFrom(telemetry.get(id)) : null;
     // A mate who chose "approximate" shows ~200 m off — except to themselves and during their SOS
     const blur = !!exact && id !== uid && prefsOf(user).crewPrecision === "approx" && !(await activeSOSDoc(id));
     const pos = exact && blur ? { ...exact, latitude: approx(exact.latitude), longitude: approx(exact.longitude) } : exact;
@@ -239,7 +256,6 @@ export async function crewView(uid: string, now: Date = new Date()) {
       approximate: blur,
     };
   }));
-  const cautions = await crew.ref.collection("cautions").where("expiresAt", ">", ts(now)).get();
   return {
     id: crew.id,
     name: c.name as string,
@@ -247,7 +263,7 @@ export async function crewView(uid: string, now: Date = new Date()) {
     isOwner: c.ownerId === uid,
     members,
     myWatcherIds: myWatchers,
-    myPrefs: prefsOf((await db().collection("users").doc(uid).get()).data()),
+    myPrefs: prefsOf(meDoc),
     cautions: cautions.docs.map((d) => ({
       id: d.id,
       latitude: d.data().latitude as number,

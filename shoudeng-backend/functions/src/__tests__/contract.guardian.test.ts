@@ -14,9 +14,10 @@ jest.mock("../services/geocoding", () => ({
 }));
 
 const mockBigQueryRows: Record<string, unknown>[] = [];
+const mockBigQueryQueries: unknown[] = [];
 jest.mock("@google-cloud/bigquery", () => ({
   BigQuery: jest.fn().mockImplementation(() => ({
-    query: jest.fn(async () => [mockBigQueryRows]),
+    query: jest.fn(async (q: unknown) => { mockBigQueryQueries.push(q); return [mockBigQueryRows]; }),
     dataset: () => ({ table: () => ({ insert: jest.fn(async () => undefined) }) }),
   })),
 }));
@@ -58,12 +59,18 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
 
   afterEach(() => jest.useRealTimers());
 
-  it("normalises BigQuery timestamp objects to ISO-8601 (BigQuery fallback path)", async () => {
-    mockBigQueryRows.push({
-      user_id: "mom",
-      timestamp: new BigQueryTimestamp("2026-10-30T11:55:00.000Z"),
+  it("builds each row from user_telemetry with ISO-8601 dates, and never asks BigQuery", async () => {
+    // (Until 2026-12 a person without real-time telemetry fell back to BigQuery's
+    // latest heartbeat; the dashboard is now Firestore-only. Same rows, same fixture.)
+    mockBigQueryQueries.length = 0;
+    seed("user_telemetry/mom", {
+      lastHeartbeat: ts("2026-10-30T11:55:00Z"),
       latitude: 30.657, longitude: 104.066, accuracy: 12,
-      battery_level: 0.62, battery_state: "unplugged",
+      batteryLevel: 0.62, batteryState: "unplugged",
+    });
+    seed("user_telemetry/dad", {
+      lastHeartbeat: ts("2026-10-30T11:55:00Z"),
+      batteryLevel: 0.62, batteryState: "unplugged",
     });
 
     const res = await request(buildApp())
@@ -89,6 +96,7 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
     const dad = res.body.find((p: any) => p.personId === "dad");
     expect(dad.latitude).toBeNull();
     expect(dad.locationTimestamp).toBeNull();
+    expect(mockBigQueryQueries).toHaveLength(0);
 
     expectMatchesFixture("guardian_protected_persons.json", res.body);
   });

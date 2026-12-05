@@ -2,8 +2,8 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { chunk, getDocsById, IN_LIMIT } from "../services/batchRead";
-import { sendPushToUser } from "../services/push";
-import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { syntheticTag } from "../services/synthetic";
+import { isPartnerRider, orgMemberCount } from "../services/orgAlerts";
 
 import { partnerCodeFor, previewPartner, joinPartner, riderStats, PartnerError } from "../services/partners";
 
@@ -21,14 +21,9 @@ function partnerFail(res: Response, what: string, e: unknown) {
   res.status(500).json({ error: `Failed to ${what}` });
 }
 
-/**
- * Riders who joined through a partner link were promised the organization sees
- * totals only: never their name, place, check-ins or individual events. They are
- * left out of everything below that names or contacts members one by one.
- */
-function isPartnerRider(member: admin.firestore.DocumentData): boolean {
-  return member.role === "rider" || member.joinedVia === "partner_link";
-}
+// isPartnerRider (services/orgAlerts.ts): riders who joined through a partner link
+// were promised the organization sees totals only; they are left out of everything
+// below that names or contacts members one by one.
 
 const text = (v: unknown, max: number): string | null =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
@@ -321,87 +316,31 @@ router.post("/alert", async (req: Request, res: Response) => {
 
     const now = admin.firestore.Timestamp.now();
 
-    // Log the alert
-    const alertRef = await db.collection("org_alerts").add({
-      orgId,
-      title,
-      body,
-      countryCode: countryCode || null,
-      severity: severity || "warning",
-      sentBy: uid,
-      sentAt: now,
-      confirmedCount: 0,
-      noResponseCount: 0,
-    });
-
-    // Get target members
-    let membersQuery = db
-      .collection("org_members")
-      .where("orgId", "==", orgId);
-
-    const membersSnapshot = await membersQuery.get();
-
-    // Only needed to filter by country: everyone's profile in one read
-    const memberUsers = countryCode
-      ? await getDocsById("users", membersSnapshot.docs.map((d) => d.data().userId).filter(Boolean))
-      : new Map<string, FirebaseFirestore.DocumentData>();
-
-    let sentCount = 0;
-    for (const memberDoc of membersSnapshot.docs) {
-      const member = memberDoc.data();
-      if (!member.userId || isPartnerRider(member)) continue;
-      if (!deliverableTo(uid, member.userId, "org alert")) continue;
-
-      // Filter by country if specified
-      if (countryCode) {
-        const user = memberUsers.get(member.userId);
-        if (user && user.countryCode !== countryCode) {
-          continue;
-        }
-      }
-
-      // Send push notification
-      const pushed = await sendPushToUser(member.userId, {
-        notification: { title, body },
-        priority: severity === "critical" ? 10 : 5,
-        aps: {
-          sound: "default",
-          // Critical Alerts are reserved for personal SOS alerts;
-          // urgent organization broadcasts are Time Sensitive.
-          "interruption-level":
-            severity === "critical"
-              ? "time-sensitive"
-              : "active",
-        },
-        data: {
-          action: "org_alert",
-          alertId: alertRef.id,
-          orgId,
-        },
-      }, "org alert");
-      if (!pushed.allFailed) {
-        sentCount++;
-      }
-
-      // Create a roll call entry for tracking responses
-      await db.collection("org_roll_calls").add({
-        alertId: alertRef.id,
+    // Write the alert and answer: the pushes and roll-call entries go out from the
+    // org_alerts trigger (services/orgAlerts.ts), page by page, however large the
+    // organisation is. sentCount there counts delivered pushes as they happen.
+    const [memberCount, alertRef] = await Promise.all([
+      orgMemberCount(orgId).catch(() => 0),
+      db.collection("org_alerts").add({
         orgId,
-        userId: member.userId,
-        displayName: member.displayName,
-        status: "pending",
+        title,
+        body,
+        countryCode: countryCode || null,
+        severity: severity || "warning",
+        sentBy: uid,
         sentAt: now,
-        respondedAt: null,
-      });
-    }
-
-    // Update alert with sent count
-    await alertRef.update({ sentCount });
+        sentCount: 0,
+        fanoutStatus: "pending",
+      }),
+    ]);
 
     res.json({
       success: true,
       alertId: alertRef.id,
-      sentCount,
+      // Members it is being sent to (an upper bound: partner riders and other
+      // countries are left out while sending)
+      sentCount: memberCount,
+      queued: true,
     });
   } catch (error) {
     console.error("[Org] alert error:", error);
@@ -436,20 +375,18 @@ router.post("/roll-call/respond", async (req: Request, res: Response) => {
     }
 
     const rollCallRef = rollCallSnapshot.docs[0].ref;
-    const alertRef = db.collection("org_alerts").doc(alertId);
 
-    // Counted once per member: a second tap or a retried request confirms again
-    // without raising confirmedCount.
+    // Only the member's own entry is written: thousands answering one roll call at
+    // once no longer queue on the alert document. The confirmed total is counted
+    // from the entries (rollCallConfirmedCount, a count() aggregation). A second
+    // tap or a retried request confirms again without changing anything.
     const counted = await db.runTransaction(async (t) => {
-      const [entry, alert] = await Promise.all([t.get(rollCallRef), t.get(alertRef)]);
+      const entry = await t.get(rollCallRef);
       if (entry.data()?.status === "confirmed") return false;
       t.update(rollCallRef, {
         status: "confirmed",
         respondedAt: admin.firestore.Timestamp.now(),
       });
-      if (alert.exists) {
-        t.update(alertRef, { confirmedCount: admin.firestore.FieldValue.increment(1) });
-      }
       return true;
     });
 

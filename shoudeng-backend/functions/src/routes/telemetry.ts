@@ -7,12 +7,18 @@ import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import {
   insertHeartbeat,
   insertLocationReport,
+  insertLocationReports,
   insertCheckin,
 } from "../services/bigquery";
 import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { mapLimit } from "../services/concurrency";
+import { reverseGeocode } from "../services/geocoding";
+import {
+  activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween,
+} from "../services/telemetryState";
 
 const router = Router();
 const db = admin.firestore();
@@ -52,22 +58,50 @@ export const FIX_ORDER_MARGIN_MS = 2 * 60 * 1000;
 const millisOf = (v: unknown): number | null =>
   v && typeof (v as { toMillis?: unknown }).toMillis === "function" ? (v as { toMillis(): number }).toMillis() : null;
 
+interface StoredFix {
+  /** false when a clearly newer fix was already stored (an offline replay) */
+  current: boolean;
+  /**
+   * The person's open SOS per user_telemetry.activeSosId: an id, null when there
+   * is none, undefined when unknown (the transaction failed). Read in the same
+   * transaction, and re-checked against sos_events only when telemetry's answer is
+   * missing or old — instead of one sos_events query per report.
+   */
+  activeSosId: string | null | undefined;
+  /** Where the stored address was looked up (null: none yet) */
+  addressAt: { latitude: number; longitude: number } | null;
+}
+
 /**
  * Store a report's fix in user_telemetry unless a clearly newer report fix is
  * already there (an old report replayed from the offline queue must not move the
  * pin back). Ordering uses `fixAt`, written only here from the phone's fix time:
  * documents from before this field (server-time locationTimestamp) and heartbeats
  * never refuse a report, so a phone whose clock runs behind the server is not
- * locked out. Returns false when the fix was older.
+ * locked out.
  */
 async function storeFixIfNewer(
   userId: string,
   fix: { latitude: number; longitude: number; accuracy: number | null; at: Date }
-): Promise<boolean> {
+): Promise<StoredFix> {
   const ref = db.collection("user_telemetry").doc(userId);
   return db.runTransaction(async (t) => {
-    const storedMs = millisOf((await t.get(ref)).data()?.fixAt);
-    if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) return false;
+    const data = (await t.get(ref)).data();
+    let activeSosId = activeSosFromTelemetry(data);
+    let sosFields: Record<string, unknown> = {};
+    if (activeSosId === undefined) {
+      // Not known (or not confirmed lately): ask sos_events once and remember
+      activeSosId = newestOpenSosId((await t.get(openSosQuery(userId))).docs);
+      sosFields = activeSosFields(activeSosId);
+    }
+    const addressAt = typeof data?.addressLat === "number" && typeof data?.addressLng === "number"
+      ? { latitude: data.addressLat as number, longitude: data.addressLng as number } : null;
+
+    const storedMs = millisOf(data?.fixAt);
+    if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) {
+      if (Object.keys(sosFields).length) t.set(ref, sosFields, { merge: true });
+      return { current: false, activeSosId, addressAt };
+    }
     const at = admin.firestore.Timestamp.fromDate(fix.at);
     t.set(ref, {
       latitude: fix.latitude,
@@ -76,9 +110,59 @@ async function storeFixIfNewer(
       locationTimestamp: at,
       // never moves back (a report inside the margin may be slightly older)
       fixAt: storedMs !== null && storedMs > fix.at.getTime() ? admin.firestore.Timestamp.fromMillis(storedMs) : at,
+      ...sosFields,
     }, { merge: true });
-    return true;
+    return { current: true, activeSosId, addressAt };
   });
+}
+
+/**
+ * Look the address up once the person is ADDRESS_REFRESH_METERS from where it was
+ * last looked up (write time, so the guardian dashboard never geocodes on its own
+ * path). Never throws; a failed lookup is simply tried again on the next report.
+ */
+async function refreshAddressIfMoved(
+  userId: string,
+  fix: { latitude: number; longitude: number },
+  addressAt: { latitude: number; longitude: number } | null
+): Promise<void> {
+  if (addressAt && metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) < ADDRESS_REFRESH_METERS) return;
+  try {
+    const address = await reverseGeocode(fix.latitude, fix.longitude);
+    if (!address) return;
+    await db.collection("user_telemetry").doc(userId).set({
+      address,
+      addressLat: fix.latitude,
+      addressLng: fix.longitude,
+      addressAt: admin.firestore.Timestamp.now(),
+    }, { merge: true });
+  } catch (error) {
+    console.warn("[Telemetry] address refresh failed:", (error as Error).message);
+  }
+}
+
+/**
+ * The fix is stored, then (unless telemetry knows there is no open SOS) the SOS
+ * map follows it, then the address catches up. Never throws.
+ */
+async function applyFix(
+  userId: string,
+  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date }
+): Promise<boolean> {
+  let stored: StoredFix | null = null;
+  try {
+    stored = await storeFixIfNewer(userId, fix);
+  } catch (error) {
+    console.warn("[Telemetry] user_telemetry location write failed:", error);
+  }
+  // During an SOS the guardians' map follows this position. Ordered against the
+  // SOS's own last fix, not user_telemetry: a failed or refused telemetry write
+  // must never freeze the SOS map (only a known "no SOS" skips it).
+  const work: Promise<unknown>[] = [];
+  if (stored?.activeSosId !== null) work.push(recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
+  if (stored?.current) work.push(refreshAddressIfMoved(userId, fix, stored.addressAt));
+  await Promise.all(work);
+  return stored?.current ?? true;
 }
 
 /**
@@ -108,50 +192,48 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     return;
   }
 
-  // Real-time state in Firestore first (guardian dashboard, widget) — it must not
-  // depend on BigQuery being reachable.
-  try {
+  // Real-time state in Firestore (guardian dashboard, widget) and the BigQuery
+  // history run side by side; the Firestore write never depends on BigQuery.
+  const ref = db.collection("user_telemetry").doc(userId);
+  const firestoreWrite = db.runTransaction(async (t) => {
     // The heartbeat's timestamp is when it was sent, not when its fix was taken
     // (on a relaunch it carries iOS's cached fix, which can be old), and the app
     // sends it just before the /location/report for the same fix. So its position
     // is only a fallback until the first report: it never writes fixAt and never
     // replaces a report's position (and so can't make that report look stale).
-    const ref = db.collection("user_telemetry").doc(userId);
-    await db.runTransaction(async (t) => {
-      const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
-      t.set(ref, {
-        ...(typeof batteryLevel === "number" && { batteryLevel }),
-        ...(batteryState && { batteryState }),
-        ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
-          latitude,
-          longitude,
-          accuracy: typeof accuracy === "number" ? accuracy : null,
-          locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
-        }),
-        lastHeartbeat: admin.firestore.Timestamp.now(),
-      }, { merge: true });
-    });
-  } catch (error) {
+    const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
+    t.set(ref, {
+      ...(typeof batteryLevel === "number" && { batteryLevel }),
+      ...(batteryState && { batteryState }),
+      ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
+        latitude,
+        longitude,
+        accuracy: typeof accuracy === "number" ? accuracy : null,
+        locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
+      }),
+      lastHeartbeat: admin.firestore.Timestamp.now(),
+    }, { merge: true });
+  }).catch((error) => {
     console.warn("[Telemetry] user_telemetry heartbeat write failed:", error);
-  }
+  });
 
-  try {
-    await insertHeartbeat({
-      userId,
-      timestamp,
-      source: source || "unknown",
-      batteryLevel,
-      batteryState,
-      latitude,
-      longitude,
-      accuracy,
-    });
-    res.json({ success: true });
-  } catch (error) {
+  const bigQueryInsert = insertHeartbeat({
+    userId,
+    timestamp,
+    source: source || "unknown",
+    batteryLevel,
+    batteryState,
+    latitude,
+    longitude,
+    accuracy,
+  }).then(() => true, (error) => {
     console.error("[Telemetry] heartbeat insert error:", error);
-    // Don't fail the request — heartbeats are best-effort (non-fatal; the next one follows)
-    res.json({ success: true, warning: "Heartbeat not stored" });
-  }
+    return false;
+  });
+
+  const [, stored] = await Promise.all([firestoreWrite, bigQueryInsert]);
+  // Don't fail the request — heartbeats are best-effort (non-fatal; the next one follows)
+  res.json(stored ? { success: true } : { success: true, warning: "Heartbeat not stored" });
 });
 
 /** BigQuery down or overloaded (retry helps) vs. a missing table or rejected row (it doesn't) */
@@ -199,25 +281,15 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
   }
 
   const at = fixTime(timestamp);
-  let current = true;
-  try {
-    current = await storeFixIfNewer(userId, {
+  // Firestore (position, SOS map, address) and the BigQuery history in parallel
+  const [current, bigQueryError] = await Promise.all([
+    applyFix(userId, {
       latitude,
       longitude: longitude as number,
       accuracy: typeof accuracy === "number" ? accuracy : null,
       at,
-    });
-  } catch (error) {
-    console.warn("[Telemetry] user_telemetry location write failed:", error);
-  }
-
-  // During an SOS the guardians' map follows this position. Ordered against the
-  // SOS's own last fix, not user_telemetry: a failed or refused telemetry write
-  // must never freeze the SOS map.
-  await recordSOSLocation(userId, latitude, longitude, at);
-
-  try {
-    await insertLocationReport({
+    }),
+    insertLocationReport({
       userId,
       latitude,
       longitude,
@@ -229,18 +301,20 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
       safeZoneName,
       ...(activityType && { activityType }),
       ...(encryptedPayload && { encryptedPayload }),
-    });
+    }).then(() => null, (error: unknown) => error ?? new Error("insert failed")),
+  ]);
 
+  if (!bigQueryError) {
     res.json({ success: true, ...(!current && { stale: true }) });
-  } catch (error) {
-    console.error("[Telemetry] location insert error:", error);
-    if (bigQueryErrorIsTransient(error)) {
-      // The phone keeps the report in its offline queue and sends it again
-      res.status(503).json({ error: "Location not stored yet, retry later", retryable: true });
-    } else {
-      // Missing table / rejected row: retrying the same report can't help
-      res.json({ success: true, warning: "Location not stored" });
-    }
+    return;
+  }
+  console.error("[Telemetry] location insert error:", bigQueryError);
+  if (bigQueryErrorIsTransient(bigQueryError)) {
+    // The phone keeps the report in its offline queue and sends it again
+    res.status(503).json({ error: "Location not stored yet, retry later", retryable: true });
+  } else {
+    // Missing table / rejected row: retrying the same report can't help
+    res.json({ success: true, warning: "Location not stored" });
   }
 });
 
@@ -266,7 +340,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
   const checkInId = uuidv4();
 
   try {
-    // Write to Firestore for real-time status
+    // The check-in itself: once this is written the check-in counts
     await db
       .collection("checkins")
       .doc(checkInId)
@@ -278,50 +352,49 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
         note: note || null,
         ...syntheticTag(userId),
       });
+  } catch (error) {
+    console.error("[Telemetry] checkin error:", error);
+    res.status(500).json({ error: "Failed to record check-in" });
+    return;
+  }
 
-    // Write to BigQuery for history (non-blocking — table may not exist yet)
-    try {
-      await insertCheckin({
-        userId,
-        timestamp: now.toISOString(),
-        latitude,
-        longitude,
-        note,
-      });
-    } catch (bqError) {
+  // Everything else side by side, none of it able to undo the check-in (a 500
+  // here would make the phone send it again and the family get it twice):
+  // BigQuery history, the timeline entry, the guardians' push ("Mom is home safe ·
+  // Chengdu 18:58", at most once per person per 10 minutes) and a rider's "Still OK?".
+  const [guardiansNotified] = await Promise.all([
+    notifyGuardiansOfCheckin(userId, now, note).catch((pushError) => {
+      console.error("[Telemetry] check-in push failed (non-fatal):", pushError);
+      return 0;
+    }),
+    insertCheckin({
+      userId,
+      timestamp: now.toISOString(),
+      latitude,
+      longitude,
+      note,
+    }).catch((bqError) => {
       console.warn("[Telemetry] BigQuery insertCheckin failed (non-fatal):", bqError);
-    }
-
-    // Add timeline entry
-    await db.collection("timeline_entries").add({
+    }),
+    db.collection("timeline_entries").add({
       userId,
       timestamp: admin.firestore.Timestamp.fromDate(now),
       type: "checkIn",
       description: note || "报平安",
       detail: null,
       ...syntheticTag(userId),
-    });
-
-    // Tell the guardians ("Mom is home safe · Chengdu 18:58"), at most once per
-    // person per 10 minutes so repeated taps / retried requests don't spam.
-    let guardiansNotified = 0;
-    try {
-      guardiansNotified = await notifyGuardiansOfCheckin(userId, now, note);
-    } catch (pushError) {
-      console.error("[Telemetry] check-in push failed (non-fatal):", pushError);
-    }
-
+    }).catch((timelineError) => {
+      console.error("[Telemetry] check-in timeline entry failed (non-fatal):", timelineError);
+    }),
     // A check-in also answers a rider's "Still OK?"
-    await confirmStillOk(userId).catch(() => undefined);
-    res.json({
-      checkInId,
-      timestamp: now.toISOString(),
-      guardiansNotified,
-    });
-  } catch (error) {
-    console.error("[Telemetry] checkin error:", error);
-    res.status(500).json({ error: "Failed to record check-in" });
-  }
+    confirmStillOk(userId).catch(() => undefined),
+  ]);
+
+  res.json({
+    checkInId,
+    timestamp: now.toISOString(),
+    guardiansNotified,
+  });
 });
 
 /**
@@ -377,16 +450,29 @@ router.post("/location/pause", authMiddleware, telemetryLimit, async (req: Reque
 });
 
 export const CHECKIN_PUSH_DEDUPE_MS = 10 * 60 * 1000;
+/** Guardians pushed at once for one check-in */
+export const CHECKIN_PUSH_PARALLELISM = 5;
 
-/** Returns how many guardians were pushed (0 when deduped). */
+/**
+ * Records the check-in on user_telemetry (lastCheckInAt, for the dashboard and
+ * widget) and, unless a push went out in the last 10 minutes, claims and sends
+ * the guardians' push. One telemetry transaction for both.
+ * Returns how many guardians were pushed (0 when deduped).
+ */
 export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?: string): Promise<number> {
   const telRef = db.collection("user_telemetry").doc(userId);
+  const at = admin.firestore.Timestamp.fromDate(now);
   const claimed = await db.runTransaction(async (tx) => {
     const tel = await tx.get(telRef);
-    const last = tel.exists ? tel.data()?.lastCheckinPushAt?.toMillis?.() : undefined;
-    if (last && now.getTime() - last < CHECKIN_PUSH_DEDUPE_MS) return false;
-    tx.set(telRef, { lastCheckinPushAt: admin.firestore.Timestamp.fromDate(now) }, { merge: true });
-    return true;
+    const data = tel.exists ? tel.data() : undefined;
+    const prevCheckIn = millisOf(data?.lastCheckInAt);
+    const update: Record<string, unknown> = {};
+    if (prevCheckIn === null || prevCheckIn < now.getTime()) update.lastCheckInAt = at;
+    const last = millisOf(data?.lastCheckinPushAt);
+    const claim = !(last !== null && now.getTime() - last < CHECKIN_PUSH_DEDUPE_MS);
+    if (claim) update.lastCheckinPushAt = at;
+    if (Object.keys(update).length) tx.set(telRef, update, { merge: true });
+    return claim;
   });
   if (!claimed) return 0;
 
@@ -403,13 +489,16 @@ export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?:
   const time = hhmm(now, user.timeZone);
   const cleanNote = typeof note === "string" && note.trim() && note.trim() !== "报平安" ? note.trim().slice(0, 80) : undefined;
 
-  let sent = 0;
-  for (const link of links.docs) {
-    const guardianId = link.data().guardianId;
-    if (!deliverableTo(userId, guardianId, "check-in")) continue;
-    if (await sendHomeSafeNotification(guardianId, userId, name, city, time, cleanNote)) sent++;
-  }
-  return sent;
+  const guardianIds = links.docs
+    .map((link) => link.data().guardianId as string)
+    .filter((guardianId) => deliverableTo(userId, guardianId, "check-in"));
+  // A few at a time: one slow guardian (APNs, many devices) doesn't hold up the rest
+  const sent = await mapLimit(guardianIds, CHECKIN_PUSH_PARALLELISM, (guardianId) =>
+    sendHomeSafeNotification(guardianId, userId, name, city, time, cleanNote).catch((error) => {
+      console.error(`[Telemetry] check-in push to ${guardianId} failed:`, error);
+      return false;
+    }));
+  return sent.filter(Boolean).length;
 }
 
 /**
@@ -428,70 +517,50 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
 
   // Cap at 100 reports per batch to prevent abuse
   const batch = reports.slice(0, 100);
-  let successCount = 0;
-  let errorCount = 0;
+  const nowMs = Date.now();
 
-  for (const report of batch) {
-    const {
-      userId, latitude, longitude, accuracy, altitude,
-      speed, timestamp, isInSafeZone, safeZoneName,
-      activityType, encryptedPayload,
-    } = report;
-
-    // Skip reports that don't belong to the authenticated user
-    if (userId !== req.uid) {
-      errorCount++;
-      continue;
-    }
-
-    if (!isCoordinatePair(latitude, longitude)) {
-      errorCount++;
-      continue;
-    }
-
-    try {
-      await insertLocationReport({
-        userId,
-        latitude,
-        longitude: longitude as number,
-        accuracy: accuracy || 0,
-        altitude,
-        speed,
-        timestamp: fixTime(timestamp).toISOString(),
-        isInSafeZone,
-        safeZoneName,
-        ...(activityType && { activityType }),
-        ...(encryptedPayload && { encryptedPayload }),
-      });
-      successCount++;
-    } catch (error) {
-      errorCount++;
-      // Continue processing — don't fail the whole batch
-    }
-  }
+  // Only the caller's own reports with real coordinates are kept
+  const valid = batch
+    .filter((r: any) => r && r.userId === req.uid && isCoordinatePair(r.latitude, r.longitude))
+    .map((r: any) => ({ r, at: fixTime(r.timestamp, nowMs) }));
+  const invalidCount = batch.length - valid.length;
 
   // The newest point of the batch is the person's position (sent after a dead
   // zone) and moves an open SOS, unless a newer fix already arrived.
-  const nowMs = Date.now();
-  const newest = batch
-    .filter((r: any) => r.userId === req.uid && isCoordinatePair(r.latitude, r.longitude))
-    .map((r: any) => ({ r, at: fixTime(r.timestamp, nowMs) }))
-    .sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
-  if (newest) {
-    try {
-      await storeFixIfNewer(req.uid!, {
+  const newest = [...valid].sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
+
+  // One BigQuery insert for the whole batch (was one per report, in series), in
+  // parallel with the Firestore position update
+  const [inserted] = await Promise.all([
+    valid.length === 0
+      ? Promise.resolve({ inserted: 0, failed: 0 })
+      : insertLocationReports(valid.map(({ r, at }) => ({
+        userId: r.userId as string,
+        latitude: r.latitude as number,
+        longitude: r.longitude as number,
+        accuracy: r.accuracy || 0,
+        altitude: r.altitude,
+        speed: r.speed,
+        timestamp: at.toISOString(),
+        isInSafeZone: r.isInSafeZone,
+        safeZoneName: r.safeZoneName,
+        ...(r.activityType && { activityType: r.activityType }),
+        ...(r.encryptedPayload && { encryptedPayload: r.encryptedPayload }),
+      }))).catch((error) => {
+        console.error("[Telemetry] batch location insert error:", error);
+        return { inserted: 0, failed: valid.length };
+      }),
+    newest
+      ? applyFix(req.uid!, {
         latitude: newest.r.latitude,
         longitude: newest.r.longitude,
         accuracy: typeof newest.r.accuracy === "number" ? newest.r.accuracy : null,
         at: newest.at,
-      });
-    } catch (error) {
-      console.warn("[Telemetry] user_telemetry batch write failed:", error);
-    }
-    await recordSOSLocation(req.uid!, newest.r.latitude, newest.r.longitude, newest.at);
-  }
+      })
+      : Promise.resolve(true),
+  ]);
 
-  res.json({ success: true, processed: successCount, errors: errorCount });
+  res.json({ success: true, processed: inserted.inserted, errors: invalidCount + inserted.failed });
 });
 
 export default router;

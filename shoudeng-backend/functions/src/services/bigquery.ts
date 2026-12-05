@@ -73,10 +73,7 @@ function isMissingActivityColumn(error: unknown): boolean {
   return /no such field/i.test(text) && text.includes("activity_type");
 }
 
-/**
- * Insert a location report into BigQuery.
- */
-export async function insertLocationReport(data: {
+export interface LocationReportInput {
   userId: string;
   latitude: number;
   longitude: number;
@@ -87,8 +84,9 @@ export async function insertLocationReport(data: {
   isInSafeZone?: boolean;
   safeZoneName?: string;
   activityType?: string;
-}): Promise<void> {
-  if (skip(data.userId)) return;
+}
+
+function locationRow(data: LocationReportInput): Record<string, unknown> {
   const row: Record<string, unknown> = {
     id: uuidv4(),
     user_id: data.userId,
@@ -103,6 +101,27 @@ export async function insertLocationReport(data: {
     activity_type: locationActivityType(data.activityType),
   };
   row.row_hash = computeRowHash(row);
+  return row;
+}
+
+/** The same row for a table that has no activity_type column yet (hash recomputed) */
+function withoutActivityColumn(row: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...row };
+  delete out.activity_type;
+  delete out.row_hash;
+  out.row_hash = computeRowHash(out);
+  return out;
+}
+
+const MISSING_ACTIVITY_WARNING =
+  "[BigQuery] location_reports has no activity_type column — run tools/bigquery/setup.sh; inserting without it";
+
+/**
+ * Insert a location report into BigQuery.
+ */
+export async function insertLocationReport(data: LocationReportInput): Promise<void> {
+  if (skip(data.userId)) return;
+  const row = locationRow(data);
 
   const table = bigquery.dataset(DATASET).table("location_reports");
   try {
@@ -110,13 +129,43 @@ export async function insertLocationReport(data: {
   } catch (error) {
     // Migration not run yet: keep the position, lose only the tag (docs/ops/BIGQUERY.md)
     if (!isMissingActivityColumn(error)) throw error;
-    console.warn("[BigQuery] location_reports has no activity_type column — run tools/bigquery/setup.sh; inserting without it");
-    const withoutActivity = { ...row };
-    delete withoutActivity.activity_type;
-    delete withoutActivity.row_hash;
-    withoutActivity.row_hash = computeRowHash(withoutActivity);
-    await table.insert([withoutActivity]);
+    console.warn(MISSING_ACTIVITY_WARNING);
+    await table.insert([withoutActivityColumn(row)]);
   }
+}
+
+/**
+ * Insert many location reports (an offline-queue batch) in ONE streaming insert.
+ * Rows BigQuery rejects are skipped and counted, the rest are stored (as when each
+ * report was inserted on its own). Throws only when the whole insert failed
+ * (BigQuery unreachable, table missing).
+ */
+export async function insertLocationReports(reports: LocationReportInput[]): Promise<{ inserted: number; failed: number }> {
+  const rows = reports.filter((r) => !skip(r.userId)).map(locationRow);
+  const skipped = reports.length - rows.length; // bots: counted as stored, never written
+  if (rows.length === 0) return { inserted: skipped, failed: 0 };
+
+  const table = bigquery.dataset(DATASET).table("location_reports");
+  /** Rows BigQuery rejected (with the error that said so); throws if the insert failed as a whole */
+  const insert = async (batch: Record<string, unknown>[]): Promise<{ failed: number; error: unknown }> => {
+    try {
+      await table.insert(batch, { skipInvalidRows: true });
+      return { failed: 0, error: null };
+    } catch (error) {
+      const e = error as { name?: string; errors?: unknown[] };
+      if (e?.name === "PartialFailureError" && Array.isArray(e.errors)) return { failed: e.errors.length, error };
+      if (isMissingActivityColumn(error)) return { failed: batch.length, error };
+      throw error;
+    }
+  };
+
+  let result = await insert(rows);
+  if (result.failed > 0 && isMissingActivityColumn(result.error)) {
+    // Migration not run yet: keep the positions, lose only the tags (docs/ops/BIGQUERY.md)
+    console.warn(MISSING_ACTIVITY_WARNING);
+    result = await insert(rows.map(withoutActivityColumn));
+  }
+  return { inserted: rows.length - result.failed + skipped, failed: result.failed };
 }
 
 /**
@@ -209,12 +258,23 @@ export function normalizeBigQueryRow(
 }
 
 /**
+ * Caps for a query on a public or hot path (the share link): the job is cancelled
+ * after jobTimeoutMs, and refused up front if it would bill more than
+ * maximumBytesBilled (a string, as BigQuery takes it).
+ */
+export interface QueryLimits {
+  jobTimeoutMs?: number;
+  maximumBytesBilled?: string;
+}
+
+/**
  * Query heartbeat signals for a user within a time range.
  */
 export async function queryHeartbeats(
   userId: string,
   startTime: string,
-  endTime: string
+  endTime: string,
+  limits: QueryLimits = {}
 ): Promise<Record<string, unknown>[]> {
   const query = `
     SELECT * FROM \`${DATASET}.heartbeat_signals\`
@@ -225,6 +285,7 @@ export async function queryHeartbeats(
   const [rows] = await bigquery.query({
     query,
     params: { userId, startTime, endTime },
+    ...limits,
   });
   return rows.map(normalizeBigQueryRow);
 }
@@ -235,7 +296,8 @@ export async function queryHeartbeats(
 export async function queryLocations(
   userId: string,
   startTime: string,
-  endTime: string
+  endTime: string,
+  limits: QueryLimits = {}
 ): Promise<Record<string, unknown>[]> {
   const query = `
     SELECT * FROM \`${DATASET}.location_reports\`
@@ -246,6 +308,7 @@ export async function queryLocations(
   const [rows] = await bigquery.query({
     query,
     params: { userId, startTime, endTime },
+    ...limits,
   });
   return rows.map(normalizeBigQueryRow);
 }

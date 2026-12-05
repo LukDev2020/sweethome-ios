@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { docsWhereIn } from "../services/batchRead";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
+import { TtlCache } from "../services/concurrency";
 
 const router = Router();
 const db = admin.firestore();
@@ -66,8 +67,27 @@ export async function getFamilyGroup(uid: string): Promise<string[]> {
   return Array.from(familyIds);
 }
 
-/** How long a feed photo link works; the app refetches the feed far more often */
+/** How long a feed photo link works (at least); the app refetches the feed far more often */
 const MEDIA_LINK_HOURS = 24;
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Expiry of a link signed now: the end of the current hour plus MEDIA_LINK_HOURS.
+ * Every signature made within one hour gets the same expiry, so the link for a
+ * photo is the same all hour (one IAM signBlob per photo per hour per instance,
+ * and the phone's image cache keeps hitting).
+ */
+export function familyMediaExpiry(nowMs = Date.now()): number {
+  return (Math.floor(nowMs / HOUR_MS) + 1) * HOUR_MS + MEDIA_LINK_HOURS * HOUR_MS;
+}
+
+/** Signed links by object path, valid while their expiry bucket is current */
+const signedLinks = new TtlCache<{ expires: number; url: string }>(HOUR_MS, 20_000);
+
+/** Tests only */
+export function __clearSignedFamilyMedia(): void {
+  signedLinks.clear();
+}
 
 /**
  * Family photos are private objects. For someone allowed to see the post, turn
@@ -78,15 +98,20 @@ async function signedFamilyMedia(urls: unknown): Promise<string[]> {
   if (!Array.isArray(urls)) return [];
   const bucket = admin.storage().bucket();
   const prefix = `https://storage.googleapis.com/${bucket.name}/`;
+  const expires = familyMediaExpiry();
   return Promise.all(urls.filter((u): u is string => typeof u === "string").map(async (u) => {
     if (!u.startsWith(prefix)) return u;
     const path = decodeURIComponent(u.slice(prefix.length));
     if (!path.startsWith("family/") || path.includes("..")) return u;
+    const cacheKey = `${bucket.name}/${path}`;
+    const cached = signedLinks.get(cacheKey);
+    if (cached && cached.expires === expires) return cached.url;
     try {
       const [signed] = await bucket.file(path).getSignedUrl({
         action: "read",
-        expires: Date.now() + MEDIA_LINK_HOURS * 60 * 60 * 1000,
+        expires,
       });
+      signedLinks.set(cacheKey, { expires, url: signed });
       return signed;
     } catch (error) {
       console.warn("[Family] could not sign a photo link:", (error as Error).message);

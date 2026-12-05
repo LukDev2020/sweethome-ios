@@ -91,8 +91,9 @@ export async function authMiddleware(
     res.status(403).json({ error: "Synthetic accounts are disabled", code: "SYNTHETICS_DISABLED" });
     return;
   }
-  // "Who's online" for the family (throttled, never blocks the request)
-  touchLastActive(uid);
+  // "Who's online" for the family (throttled to once per user per 5 min; awaited so
+  // the write finishes while the instance still has CPU, never fails the request)
+  await touchLastActive(uid);
   // Outside the try: an error thrown by a later handler is not an auth failure
   next();
 }
