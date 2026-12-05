@@ -30,6 +30,7 @@ const integritySource = readScheduledSource("integrityProof.ts");
 const checkinSource = readScheduledSource("checkinOverdue.ts");
 const heartbeatSource = readScheduledSource("heartbeatCheck.ts");
 const homeTimerSource = readScheduledSource("homeTimerCheck.ts");
+const dueAtSource = fs.readFileSync(path.join(__dirname, "..", "services", "dueAt.ts"), "utf-8");
 
 // Read index.ts to verify schedule declarations
 const indexSource = fs.readFileSync(
@@ -113,22 +114,25 @@ describe("Check-in Overdue", () => {
   });
 
   it("uses 8-hour threshold for overdue check-in", () => {
-    // CHECKIN_OVERDUE_HOURS = 8
-    expect(checkinSource).toMatch(/CHECKIN_OVERDUE_HOURS\s*=\s*8|8\s*\*\s*60\s*\*\s*60/);
+    // CHECKIN_OVERDUE_HOURS = 8 (services/dueAt.ts, re-exported by the job)
+    expect(dueAtSource).toMatch(/CHECKIN_OVERDUE_HOURS\s*=\s*8/);
+    expect(checkinSource).toContain("CHECKIN_OVERDUE_HOURS");
   });
 
   it("sends FCM reminder to guardians", () => {
     expect(checkinSource).toMatch(/send.*[Rr]eminder|sendCheckinReminder/);
   });
 
-  it("queries protected users", () => {
-    expect(checkinSource).toMatch(/protected|role/);
+  it("reads only people who are due (checkinOverdueAt), never the whole list", () => {
+    expect(checkinSource).toMatch(/where\("checkinOverdueAt", "<=", nowTs\)/);
+    expect(checkinSource).not.toMatch(/watchedPeople/);
   });
 
-  it("reminds guardians once a day, not on every 15-minute run", () => {
-    const guard = checkinSource.indexOf("if (!existingEntry.empty) continue;");
+  it("reminds guardians once a (local) day, not on every 15-minute run", () => {
+    // Behaviour: scheduledJobs.test.ts; here: the once-a-day key is claimed before any push
+    const guard = checkinSource.indexOf("data.checkinAlertedFor === day");
     expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(checkinSource.indexOf("sendCheckinReminder(guardianId"));
+    expect(guard).toBeLessThan(checkinSource.indexOf("sendCheckinReminder(g"));
   });
 });
 
@@ -138,8 +142,9 @@ describe("Heartbeat Missing", () => {
   });
 
   it("uses 30-minute threshold for missing heartbeat", () => {
-    // HEARTBEAT_MISSING_THRESHOLD_MIN = 30
-    expect(heartbeatSource).toMatch(/HEARTBEAT_MISSING_THRESHOLD_MIN\s*=\s*30|30/);
+    // HEARTBEAT_MISSING_THRESHOLD_MIN = 30 (services/dueAt.ts)
+    expect(dueAtSource).toMatch(/HEARTBEAT_MISSING_THRESHOLD_MIN\s*=\s*30/);
+    expect(heartbeatSource).toContain("HEARTBEAT_MISSING_THRESHOLD_MS");
   });
 
   it("sends FCM alert to guardians", () => {

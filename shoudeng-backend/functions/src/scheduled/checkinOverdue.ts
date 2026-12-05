@@ -1,106 +1,134 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { PUSH_SECRETS } from "../config/params";
 import { sendCheckinReminder } from "../services/fcm";
-import { watchedPeople } from "../services/watchedPeople";
-import { deliverableTo } from "../services/synthetic";
+import {
+  CHECKIN_OVERDUE_HOURS, CHECKIN_OVERDUE_MS, UNWATCHED_RECHECK_MS, Budget, Stats, bump, deliverOutbox, displayNameOf,
+  forEachDue, guardiansToTell, localDateOf, logStats, millisOf, nextCheckinRepeatAt, openOutbox, startBudget,
+  telemetryRef, tsOf,
+} from "../services/dueAt";
+import { retentionFields } from "../services/accountData";
 
-const db = admin.firestore();
+export { CHECKIN_OVERDUE_HOURS };
 
-// Default check-in interval (hours) — can be per-user configurable later
-const CHECKIN_OVERDUE_HOURS = 8;
+const db = () => admin.firestore();
+const PREFIX = "checkinOutbox";
+const TIMEOUT_SECONDS = 300;
+const BUDGET_MS = 240_000;
 
 /**
- * Scheduled function: runs every 15 minutes.
- * Checks for protected persons who haven't checked in within threshold.
- * Sends reminder to their guardians.
+ * Every 15 minutes: watched people who have not checked in for 8 hours. Their
+ * guardians get one reminder per local day (the person's time zone). Reads only
+ * user_telemetry docs with checkinOverdueAt <= now, then outboxes left by a run
+ * that died mid-send.
  */
-export const checkCheckinOverdue = functions
-  .runWith({ secrets: PUSH_SECRETS, timeoutSeconds: 240 })
-  .pubsub
-  .schedule("every 15 minutes")
-  .onRun(async () => {
-    console.log("[Scheduled] Running check-in overdue check");
+export const checkCheckinOverdue = onSchedule({
+  schedule: "every 15 minutes",
+  secrets: PUSH_SECRETS,
+  timeoutSeconds: TIMEOUT_SECONDS,
+  memory: "512MiB",
+  retryCount: 0,
+}, async () => {
+  await runCheckinOverdue();
+});
 
-    try {
-      const cutoff = admin.firestore.Timestamp.fromDate(
-        new Date(Date.now() - CHECKIN_OVERDUE_HOURS * 60 * 60 * 1000)
-      );
+export async function runCheckinOverdue(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {
+  const stats: Stats = {};
+  const nowTs = tsOf(now.getTime());
+  try {
+    await forEachDue("CheckinOverdue", db().collection("user_telemetry").where("checkinOverdueAt", "<=", nowTs).orderBy("checkinOverdueAt"),
+      async (doc) => {
+        const outcome = await claimCheckinReminder(doc.id, now, stats);
+        if (outcome === "armed") bump(stats, `delivery_${(await deliverCheckinReminder(doc.id, now)).status}`);
+        return outcome;
+      }, { budget, stats });
+    await forEachDue("CheckinOverdue", db().collection("user_telemetry").where("checkinOutboxUntil", "<=", nowTs).orderBy("checkinOutboxUntil"),
+      async (doc) => `recovered_${(await deliverCheckinReminder(doc.id, now)).status}`, { budget, stats });
+  } catch (error) {
+    console.error("[CheckinOverdue] run failed:", error);
+  }
+  // Watched people the job met who never sent a heartbeat (no heartbeat alert is possible for them)
+  logStats("CheckinOverdue", stats);
+  return stats;
+}
 
-      // Everyone someone looks after (not only accounts with role "protected")
-      for (const person of await watchedPeople()) {
-        const userId = person.id;
-        const userName = person.displayName;
-
-        // Get latest check-in
-        const checkinSnapshot = await db
-          .collection("checkins")
-          .where("userId", "==", userId)
-          .orderBy("timestamp", "desc")
-          .limit(1)
-          .get();
-
-        let isOverdue = false;
-        if (checkinSnapshot.empty) {
-          // Never checked in — overdue if account is older than threshold
-          const createdAt = person.createdAt;
-          if (createdAt && createdAt.toDate() < cutoff.toDate()) {
-            isOverdue = true;
-          }
-        } else {
-          const lastCheckin = checkinSnapshot.docs[0].data().timestamp;
-          if (lastCheckin.toDate() < cutoff.toDate()) {
-            isOverdue = true;
-          }
-        }
-
-        if (isOverdue) {
-          console.log(`[Scheduled] Check-in overdue for ${userName}`);
-
-          // Add timeline entry (only once — check if already added today)
-          const todayStart = new Date();
-          todayStart.setHours(0, 0, 0, 0);
-
-          const existingEntry = await db
-            .collection("timeline_entries")
-            .where("userId", "==", userId)
-            .where("type", "==", "missedCheckIn")
-            .where(
-              "timestamp",
-              ">=",
-              admin.firestore.Timestamp.fromDate(todayStart)
-            )
-            .limit(1)
-            .get();
-
-          // Once a day: the job runs every 15 min, and guardians used to get a
-          // push on every run while the person stayed overdue (up to 96 a day)
-          if (!existingEntry.empty) continue;
-          {
-            await db.collection("timeline_entries").add({
-              userId,
-              timestamp: admin.firestore.Timestamp.now(),
-              type: "missedCheckIn",
-              description: "超时未报平安",
-              detail: null,
-            });
-          }
-
-          // Notify guardians
-          const linksSnapshot = await db
-            .collection("guardian_links")
-            .where("protectedPersonId", "==", userId)
-            .where("status", "==", "active")
-            .get();
-
-          for (const linkDoc of linksSnapshot.docs) {
-            const guardianId = linkDoc.data().guardianId;
-            if (!deliverableTo(userId, guardianId, "check-in overdue")) continue;
-            await sendCheckinReminder(guardianId, userName);
-          }
-        }
-      }
-    } catch (error) {
-      console.error("[Scheduled] Check-in overdue check error:", error);
+/**
+ * Claim today's reminder (local day) in one transaction. The last check-in comes from
+ * user_telemetry.lastCheckinAt, else the newest check-in doc, else account creation.
+ */
+export async function claimCheckinReminder(userId: string, now: Date, stats: Stats = {}): Promise<string> {
+  const ref = telemetryRef(userId);
+  const nowMs = now.getTime();
+  return db().runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!data) return "gone";
+    const user = (await tx.get(db().collection("users").doc(userId))).data();
+    if (!user) {
+      tx.update(ref, { checkinOverdueAt: null });
+      return "gone";
     }
+    let lastMs = millisOf(data.lastCheckinAt);
+    if (lastMs === null) {
+      const latest = await tx.get(db().collection("checkins")
+        .where("userId", "==", userId).orderBy("timestamp", "desc").limit(1));
+      lastMs = latest.empty ? null : millisOf(latest.docs[0].get("timestamp"));
+    }
+    const fromCheckin = lastMs !== null;
+    lastMs ??= millisOf(user.createdAt);
+    if (lastMs === null) {
+      tx.update(ref, { checkinOverdueAt: tsOf(nowMs + UNWATCHED_RECHECK_MS) });
+      return "no_history";
+    }
+    const known = fromCheckin && data.lastCheckinAt === undefined ? { lastCheckinAt: tsOf(lastMs) } : {};
+    if (nowMs - lastMs <= CHECKIN_OVERDUE_MS) {
+      tx.update(ref, { ...known, checkinOverdueAt: tsOf(lastMs + CHECKIN_OVERDUE_MS + 1) });
+      return "not_due";
+    }
+    if (data.lastHeartbeat === undefined) bump(stats, "neverSentHeartbeat");
+    const tz = user.timeZone;
+    const day = localDateOf(nowMs, tz);
+    const next = tsOf(nextCheckinRepeatAt(nowMs, tz));
+    // Once a day: the job runs every 15 min and the person may stay overdue for days
+    if (data.checkinAlertedFor === day) {
+      tx.update(ref, { ...known, checkinOverdueAt: next });
+      return "already";
+    }
+    tx.update(ref, {
+      ...known,
+      checkinOverdueAt: next,
+      checkinAlertedFor: day,
+      ...openOutbox(PREFIX, day, nowMs, { lastCheckinMs: lastMs }),
+    });
+    return "armed";
   });
+}
+
+export function deliverCheckinReminder(userId: string, now: Date) {
+  return deliverOutbox(telemetryRef(userId), {
+    prefix: PREFIX,
+    now: now.getTime(),
+    // Checked in meanwhile: no reminder
+    wanted: (data, outbox) => {
+      const last = millisOf(data.lastCheckinAt);
+      return last === null || last <= (outbox.lastCheckinMs as number);
+    },
+    prepare: async () => {
+      const [name, guardians] = await Promise.all([displayNameOf(userId), guardiansToTell(userId, "check-in overdue")]);
+      if (guardians.length > 0) console.log(`[CheckinOverdue] ${userId} overdue, reminding ${guardians.length}`);
+      return { recipients: guardians, send: (g) => sendCheckinReminder(g, name) };
+    },
+    // Timeline after the reminders went out, once per local day (deterministic id)
+    finish: async (tx, _data, outbox, told) => {
+      if (told === 0) return;
+      const keep = await retentionFields(userId, "checkin", now.getTime());
+      tx.set(db().collection("timeline_entries").doc(`missedCheckIn_${userId}_${outbox.window}`), {
+        userId,
+        timestamp: tsOf(now.getTime()),
+        type: "missedCheckIn",
+        description: "超时未报平安",
+        detail: null,
+        ...keep,
+      });
+    },
+  });
+}

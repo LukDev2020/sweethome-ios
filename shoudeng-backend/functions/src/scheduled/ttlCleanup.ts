@@ -1,8 +1,9 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { cleanupRateLimits } from "../middleware/rateLimit";
 import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
+import { continuePendingRetentionRecomputes } from "../services/retentionRecompute";
 import { purgeSyntheticData } from "../services/synthetic";
 import {
   applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests,
@@ -32,6 +33,9 @@ async function inBatches(
   }
 }
 
+/** Time the nightly run gives to expireAt recomputes left over from purchases */
+export const RETENTION_RECOMPUTE_BUDGET_MS = 60_000;
+
 /** An SOS nobody closed is treated as over after this long */
 export const STALE_SOS_HOURS = 24;
 
@@ -51,15 +55,18 @@ export function syntheticPurgeDeadline(runStartedMs: number, purgeStartMs: numbe
  * Scheduled function: runs daily at 3 AM (Asia/Shanghai).
  * Cleans up expired data from BigQuery, respecting evidence holds.
  */
-export const ttlCleanup = functions
+export const ttlCleanup = onSchedule({
+  schedule: "0 3 * * *",
+  timeZone: "Asia/Shanghai",
+  timeoutSeconds: TTL_TIMEOUT_SECONDS,
+  memory: "512MiB",
   // Push secrets: queued account erasures reach the crew/push services
-  .runWith({ timeoutSeconds: TTL_TIMEOUT_SECONDS, secrets: PUSH_SECRETS })
-  .pubsub
-  .schedule("0 3 * * *")
-  .timeZone("Asia/Shanghai")
-  .onRun(async () => {
-    await runTtlCleanup();
-  });
+  secrets: PUSH_SECRETS,
+  // Every step is idempotent and logs its own failure; a crashed run is retried once
+  retryCount: 1,
+}, async () => {
+  await runTtlCleanup();
+});
 
 /**
  * Every cleanup step, real users' first. The remote verification bots' purge is
@@ -85,6 +92,12 @@ export async function runTtlCleanup(clock: () => number = Date.now): Promise<voi
     console.log(`[TTL] Active evidence holds: ${holds.length}`);
     // Per-plan retention (free 7/30 days; paid plans longer — see PLANS.ttlDays)
     await applyBigQueryRetention(holds);
+  });
+
+  await step("retention after plan changes", async () => {
+    // Before anything is swept: docs of people whose plan now keeps them longer
+    const r = await continuePendingRetentionRecomputes(RETENTION_RECOMPUTE_BUDGET_MS);
+    console.log(`[TTL] expireAt recomputed for ${r.done} people, ${r.left} left for the next run`);
   });
 
   await step("firestore history", async () => {

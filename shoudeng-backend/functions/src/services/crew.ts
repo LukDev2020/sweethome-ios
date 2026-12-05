@@ -11,6 +11,7 @@ import { localTime } from "./localTime";
 import { getDocsById } from "./batchRead";
 import { randomInt } from "crypto";
 import { deliverableTo, sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
+import { Budget, Stats, bump, deliverOutbox, forEachDue, logStats, openOutbox, startBudget } from "./dueAt";
 
 // ---------------------------------------------------------------------------
 // Rider crews
@@ -496,46 +497,94 @@ export async function crewAlerts(uid: string) {
 // Shift not ended (scheduled)
 // ---------------------------------------------------------------------------
 
-/** Shifts past their planned end + grace: tell the shift's watchers once. */
-export async function checkOverdueShifts(now: Date = new Date()): Promise<number> {
-  const due = await db().collection("rider_shifts").where("checkDueAt", "<=", ts(now)).get();
+const OVERDUE = "overdueOutbox";
+const STILL_OK = "stillOkOutbox";
+/** A run that died mid-send is finished this long after it took the outbox */
+const SHIFT_LEASE_MS = 2 * 60_000;
+
+/**
+ * Shifts past their planned end + grace: tell the shift's watchers once. The claim
+ * (overdueAlerted + checkDueAt cleared, in one transaction) happens once per shift
+ * plan; the alerts go through an outbox, so a run that dies mid-send is finished by
+ * a later one (`overdueOutboxUntil`). Paged, a few shifts at a time.
+ */
+export async function checkOverdueShifts(now: Date = new Date(), budget: Budget = startBudget(50_000)): Promise<number> {
   let alerted = 0;
-  for (const doc of due.docs) {
-    const shift = doc.data();
-    if (shift.overdueAlerted === true) continue;
-    const uid = doc.id;
-    const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
-    const planned = shift.plannedEnd instanceof admin.firestore.Timestamp ? shift.plannedEnd.toDate() : now;
-    const minutes = Math.max(1, Math.round((now.getTime() - planned.getTime()) / 60000));
-    // The shift's watchers that still are crew mates or guardians NOW (the list is a
-    // snapshot from shift start). If the rider chose watchers and none is left, only
-    // their current guardians (as checkStillOk): never people they did not pick.
-    // Only a shift with no watchers chosen at all goes to the rider's current crew
-    // (not the one at shift start) and current guardians.
-    const watchers = await currentWatchers(uid, shift.watcherIds);
-    const choseWatchers = Array.isArray(shift.watcherIds)
-      && shift.watcherIds.some((w: unknown) => typeof w === "string" && w !== uid);
-    let recipients: Set<string>;
-    if (watchers.length > 0) {
-      recipients = new Set(watchers);
-    } else if (choseWatchers) {
-      recipients = new Set(await activeGuardianIds(uid));
-    } else {
-      const crewId = await crewIdOf(uid);
-      const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
-      recipients = new Set<string>([
-        ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
-        ...(await activeGuardianIds(uid)),
-      ]);
+  const stats: Stats = {};
+  await forEachDue("Crew", db().collection("rider_shifts").where("checkDueAt", "<=", ts(now)).orderBy("checkDueAt"), async (doc) => {
+    const outcome = await claimOverdueShift(doc.id, now);
+    if (outcome === "armed") {
+      alerted++;
+      bump(stats, `overdue_${(await deliverOverdueShift(doc.id, now)).status}`);
     }
-    await Promise.all(sameWorldRecipients(uid, recipients, "shift overdue")
-      .map((to) => sendShiftOverdueNotification(to, name, minutes, uid)));
+    return outcome;
+  }, { budget, stats });
+  await forEachDue("Crew", db().collection("rider_shifts").where("overdueOutboxUntil", "<=", ts(now)).orderBy("overdueOutboxUntil"),
+    async (doc) => `overdue_recovered_${(await deliverOverdueShift(doc.id, now)).status}`, { budget, stats });
+  logStats("Crew overdue", stats);
+  return alerted;
+}
+
+async function claimOverdueShift(uid: string, now: Date): Promise<string> {
+  const ref = db().collection("rider_shifts").doc(uid);
+  return db().runTransaction(async (tx) => {
+    const shift = (await tx.get(ref)).data();
+    if (!shift) return "gone";
+    const due = shift.checkDueAt?.toMillis?.();
+    if (due === undefined || due > now.getTime()) return "not_due";
     // Alerted once: drop the due time so the every-minute scan stops reading
     // this shift (a new plan sets it again)
-    await doc.ref.update({ overdueAlerted: true, checkDueAt: null });
-    alerted++;
-  }
-  return alerted;
+    if (shift.overdueAlerted === true) {
+      tx.update(ref, { checkDueAt: null });
+      return "already";
+    }
+    const planned = shift.plannedEnd instanceof admin.firestore.Timestamp ? shift.plannedEnd.toDate() : now;
+    const minutes = Math.max(1, Math.round((now.getTime() - planned.getTime()) / 60000));
+    tx.update(ref, {
+      overdueAlerted: true,
+      checkDueAt: null,
+      ...openOutbox(OVERDUE, String(planned.getTime()), now.getTime(), { minutes }),
+    });
+    return "armed";
+  });
+}
+
+function deliverOverdueShift(uid: string, now: Date) {
+  return deliverOutbox(db().collection("rider_shifts").doc(uid), {
+    prefix: OVERDUE,
+    now: now.getTime(),
+    leaseMs: SHIFT_LEASE_MS,
+    // setShift writes a fresh shift (overdueAlerted false): this alert is moot
+    wanted: (shift) => shift.overdueAlerted === true,
+    prepare: async (shift, outbox) => {
+      const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
+      // The shift's watchers that still are crew mates or guardians NOW (the list is a
+      // snapshot from shift start). If the rider chose watchers and none is left, only
+      // their current guardians (as checkStillOk): never people they did not pick.
+      // Only a shift with no watchers chosen at all goes to the rider's current crew
+      // (not the one at shift start) and current guardians.
+      const watchers = await currentWatchers(uid, shift.watcherIds);
+      const choseWatchers = Array.isArray(shift.watcherIds)
+        && shift.watcherIds.some((w: unknown) => typeof w === "string" && w !== uid);
+      let recipients: Set<string>;
+      if (watchers.length > 0) {
+        recipients = new Set(watchers);
+      } else if (choseWatchers) {
+        recipients = new Set(await activeGuardianIds(uid));
+      } else {
+        const crewId = await crewIdOf(uid);
+        const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
+        recipients = new Set<string>([
+          ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
+          ...(await activeGuardianIds(uid)),
+        ]);
+      }
+      return {
+        recipients: sameWorldRecipients(uid, recipients, "shift overdue"),
+        send: (to) => sendShiftOverdueNotification(to, name, outbox.minutes as number, uid),
+      };
+    },
+  });
 }
 
 
@@ -551,37 +600,76 @@ function inHours(hour: number, from: number, to: number): boolean {
  * Every minute (checkHomeTimerExpiry): ask "Still OK?" when due inside the chosen
  * hours; no answer within 10 minutes → the shift's watchers are told, and the next
  * check is scheduled. Returns how many riders were asked or reported.
+ *
+ * The step (ask / missed) is decided and the next check scheduled in one
+ * transaction, so overlapping runs never ask or report twice; the push itself goes
+ * through an outbox that a later run finishes if this one dies mid-send.
  */
-export async function checkStillOk(now: Date = new Date()): Promise<number> {
-  const due = await db().collection("rider_shifts").where("stillOk.nextAt", "<=", ts(now)).get();
+export async function checkStillOk(now: Date = new Date(), budget: Budget = startBudget(50_000)): Promise<number> {
   let acted = 0;
-  for (const doc of due.docs) {
-    const shift = doc.data();
-    const cfg = shift.stillOk;
-    if (!cfg) continue;
-    const uid = doc.id;
-    const user = (await db().collection("users").doc(uid).get()).data() ?? {};
-    const next = ts(new Date(now.getTime() + cfg.everyMin * 60_000));
+  const stats: Stats = {};
+  await forEachDue("Crew", db().collection("rider_shifts").where("stillOk.nextAt", "<=", ts(now)).orderBy("stillOk.nextAt"), async (doc) => {
+    const outcome = await claimStillOk(doc.id, now);
+    if (outcome === "ask" || outcome === "missed") {
+      acted++;
+      bump(stats, `stillOk_${(await deliverStillOk(doc.id, now)).status}`);
+    }
+    return outcome;
+  }, { budget, stats });
+  await forEachDue("Crew", db().collection("rider_shifts").where("stillOkOutboxUntil", "<=", ts(now)).orderBy("stillOkOutboxUntil"),
+    async (doc) => `stillOk_recovered_${(await deliverStillOk(doc.id, now)).status}`, { budget, stats });
+  logStats("Crew still OK", stats);
+  return acted;
+}
+
+async function claimStillOk(uid: string, now: Date): Promise<string> {
+  const ref = db().collection("rider_shifts").doc(uid);
+  const nowMs = now.getTime();
+  return db().runTransaction(async (tx) => {
+    const shift = (await tx.get(ref)).data();
+    const cfg = shift?.stillOk;
+    if (!cfg) return "gone";
+    const nextAt = cfg.nextAt?.toMillis?.();
+    if (nextAt === undefined || nextAt > nowMs) return "not_due";
+    const next = ts(new Date(nowMs + cfg.everyMin * 60_000));
     if (cfg.sentAt) {
-      if (now.getTime() - cfg.sentAt.toMillis() < STILL_OK_ANSWER_MS) continue;
+      const sentMs = cfg.sentAt.toMillis();
+      if (nowMs - sentMs < STILL_OK_ANSWER_MS) return "waiting";
+      // No answer: tell the watchers; the next check is scheduled
+      tx.update(ref, {
+        "stillOk.sentAt": null, "stillOk.nextAt": next, "stillOk.missedAt": ts(now),
+        ...openOutbox(STILL_OK, `missed:${sentMs}`, nowMs, { kind: "missed" }),
+      });
+      return "missed";
+    }
+    const user = (await tx.get(db().collection("users").doc(uid))).data() ?? {};
+    if (!inHours(localTime(now, user.timeZone).hour, cfg.fromHour, cfg.toHour)) {
+      tx.update(ref, { "stillOk.nextAt": next });
+      return "out_of_hours";
+    }
+    // Answer window: checked again once it has passed
+    tx.update(ref, {
+      "stillOk.sentAt": ts(now), "stillOk.nextAt": ts(new Date(nowMs + STILL_OK_ANSWER_MS)),
+      ...openOutbox(STILL_OK, `ask:${nextAt}`, nowMs, { kind: "ask" }),
+    });
+    return "ask";
+  });
+}
+
+function deliverStillOk(uid: string, now: Date) {
+  return deliverOutbox(db().collection("rider_shifts").doc(uid), {
+    prefix: STILL_OK,
+    now: now.getTime(),
+    leaseMs: SHIFT_LEASE_MS,
+    prepare: async (shift, outbox) => {
+      if (outbox.kind === "ask") return { recipients: [uid], send: (to) => sendShiftStillOk(to) };
       // No answer: the shift's watchers still allowed now (else the current guardians)
+      const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
       const kept = await currentWatchers(uid, shift.watcherIds);
       const watchers: string[] = sameWorldRecipients(uid, kept.length ? kept : await activeGuardianIds(uid), "still OK missed");
-      await Promise.all(watchers.map((w) => sendShiftStillOkMissed(w, (user.displayName as string) ?? "", uid).catch(() => undefined)));
-      await doc.ref.update({ "stillOk.sentAt": null, "stillOk.nextAt": next, "stillOk.missedAt": ts(now) });
-      acted++;
-      continue;
-    }
-    if (!inHours(localTime(now, user.timeZone).hour, cfg.fromHour, cfg.toHour)) {
-      await doc.ref.update({ "stillOk.nextAt": next });
-      continue;
-    }
-    await sendShiftStillOk(uid).catch(() => undefined);
-    // Answer window: checked again once it has passed
-    await doc.ref.update({ "stillOk.sentAt": ts(now), "stillOk.nextAt": ts(new Date(now.getTime() + STILL_OK_ANSWER_MS)) });
-    acted++;
-  }
-  return acted;
+      return { recipients: watchers, send: (w) => sendShiftStillOkMissed(w, name, uid) };
+    },
+  });
 }
 
 /** The rider answered (the "Still OK?" button, or any check-in). */

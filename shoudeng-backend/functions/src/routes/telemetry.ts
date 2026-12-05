@@ -13,6 +13,8 @@ import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { heartbeatDueFields, noteCheckin } from "../services/dueAt";
+import { retentionFields } from "../services/accountData";
 
 const router = Router();
 const db = admin.firestore();
@@ -118,7 +120,8 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     // replaces a report's position (and so can't make that report look stale).
     const ref = db.collection("user_telemetry").doc(userId);
     await db.runTransaction(async (t) => {
-      const hasReportFix = millisOf((await t.get(ref)).data()?.fixAt) !== null;
+      const current = (await t.get(ref)).data();
+      const hasReportFix = millisOf(current?.fixAt) !== null;
       t.set(ref, {
         ...(typeof batteryLevel === "number" && { batteryLevel }),
         ...(batteryState && { batteryState }),
@@ -129,6 +132,7 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
           locationTimestamp: admin.firestore.Timestamp.fromDate(fixTime(timestamp)),
         }),
         lastHeartbeat: admin.firestore.Timestamp.now(),
+        ...heartbeatDueFields(new Date(), current),
       }, { merge: true });
     });
   } catch (error) {
@@ -277,7 +281,9 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
         longitude: longitude || null,
         note: note || null,
         ...syntheticTag(userId),
+        ...(await retentionFields(userId, "checkin", now.getTime())),
       });
+    await noteCheckin(userId, now);
 
     // Write to BigQuery for history (non-blocking — table may not exist yet)
     try {
@@ -300,6 +306,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
       description: note || "报平安",
       detail: null,
       ...syntheticTag(userId),
+      ...(await retentionFields(userId, "checkin", now.getTime())),
     });
 
     // Tell the guardians ("Mom is home safe · Chengdu 18:58"), at most once per

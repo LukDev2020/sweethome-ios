@@ -1,137 +1,214 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { sendPushToUser } from "../services/push";
 import { PUSH_SECRETS } from "../config/params";
-
-import { localTime } from "../services/localTime";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
-import { deliverableTo } from "../services/synthetic";
+import {
+  Budget, Stats, bump, deliverOutbox, displayNameOf, forEachDue, guardiansToTell, logStats, millisOf, nextSilentEvents,
+  openOutbox, silentWindowMinutes, startBudget, tsOf,
+} from "../services/dueAt";
+import { retentionFields } from "../services/accountData";
 
-const db = admin.firestore();
+const db = () => admin.firestore();
+const schedules = () => db().collection("silent_alarm_schedules");
+
+/** Escalation to guardians (several misses in a row) */
+const ALERT = "alertOutbox";
+/** The silent push that asks the person to check in, at each scheduled time */
+const PROMPT = "promptOutbox";
+const TIMEOUT_SECONDS = 300;
+const BUDGET_MS = 240_000;
+/** A window that closed longer ago than this (job down) is skipped, not counted as a miss */
+export const STALE_WINDOW_MS = 60 * 60_000;
+const PROMPT_LEASE_MS = 2 * 60_000;
 
 /**
- * Runs every 5 minutes. For each enabled silent alarm schedule,
- * checks if a check-in was due and not confirmed within the window.
- * If consecutiveMisses >= gracePeriodMisses, escalates to guardians.
+ * Every 5 minutes. Per enabled schedule (silent_alarm_schedules/{uid}):
+ *  - nextPromptAt <= now: a silent push asks the phone to show the check-in;
+ *  - nextWindowCloseAt <= now: the window closed — confirmed in it, or one more miss;
+ *    after gracePeriodMisses misses in a row, the guardians are told.
+ * Each window is handled exactly once: the transaction that counts it also moves
+ * nextWindowCloseAt to the next window. The guardians' alert goes through an outbox,
+ * so a run that dies mid-send is finished by a later one.
  */
-export const checkSilentAlarms = functions
-  .runWith({ secrets: PUSH_SECRETS })
-  .pubsub
-  .schedule("every 5 minutes")
-  .onRun(async () => {
-    const now = new Date();
+export const checkSilentAlarms = onSchedule({
+  schedule: "every 5 minutes",
+  secrets: PUSH_SECRETS,
+  timeoutSeconds: TIMEOUT_SECONDS,
+  memory: "512MiB",
+  retryCount: 0,
+}, async () => {
+  await runSilentAlarmCheck();
+});
 
-    const schedulesSnapshot = await db
-      .collection("silent_alarm_schedules")
-      .where("enabled", "==", true)
-      .get();
-
-    for (const doc of schedulesSnapshot.docs) {
-      const data = doc.data();
-      const userId = doc.id;
-      const times: { hour: number; minute: number }[] = data.times || [];
-      const windowMinutes: number = data.windowMinutes || 30;
-      const gracePeriodMisses: number = data.gracePeriodMisses || 3;
-      const consecutiveMisses: number = data.consecutiveMisses || 0;
-
-      // Scheduled times are the user's wall-clock times; the server runs in UTC.
-      const tz = data.timeZone ?? (await db.collection("users").doc(userId).get()).data()?.timeZone;
-      const lt = localTime(now, tz);
-      const currentHour = lt.hour;
-      const currentMinute = lt.minute;
-
-      // Check if any scheduled time has passed within the last window
-      for (const t of times) {
-        const scheduledMinutes = t.hour * 60 + t.minute;
-        const nowMinutes = currentHour * 60 + currentMinute;
-        // Minutes since the most recent occurrence of this time (a window that
-        // runs past midnight, e.g. 23:45 + 30 min, is still measured correctly)
-        const elapsed = (((nowMinutes - scheduledMinutes) % 1440) + 1440) % 1440;
-
-        // Check if we're past the window end (scheduled time + window)
-        if (elapsed >= windowMinutes && elapsed < windowMinutes + 5) {
-          // Window just closed — check if user confirmed
-          const lastConfirmed = data.lastConfirmedAt?.toDate();
-          // Scheduled instant = now minus the elapsed local minutes
-          const windowStart = new Date(now.getTime() - elapsed * 60 * 1000);
-          windowStart.setSeconds(0, 0);
-
-          const confirmed = lastConfirmed && lastConfirmed >= windowStart;
-
-          if (!confirmed) {
-            const newMisses = consecutiveMisses + 1;
-            await doc.ref.update({ consecutiveMisses: newMisses });
-
-            // Log the miss
-            await db.collection("timeline_entries").add({
-              userId,
-              type: "silent_alarm_missed",
-              description: `Silent alarm check-in missed (${newMisses}/${gracePeriodMisses})`,
-              timestamp: admin.firestore.FieldValue.serverTimestamp(),
-            });
-
-            if (newMisses >= gracePeriodMisses) {
-              // ESCALATE: notify all guardians
-              console.log(`[SilentAlarm] Escalating for user ${userId} — ${newMisses} consecutive misses`);
-              await escalateToGuardians(userId);
-              // Reset counter after escalation
-              await doc.ref.update({ consecutiveMisses: 0 });
-            }
-          }
-        }
-
-        // Check if a check-in is due now (within 2 minutes of scheduled time)
-        if (elapsed >= 0 && elapsed < 5) {
-          // Send silent push to trigger local notification
-          await sendCheckInPush(userId);
-        }
-      }
+export async function runSilentAlarmCheck(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {
+  const stats: Stats = {};
+  const nowTs = tsOf(now.getTime());
+  const step = async (name: string, run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (error) {
+      console.error(`[SilentAlarm] ${name} failed:`, error);
     }
-  });
-
-async function sendCheckInPush(userId: string): Promise<void> {
-  await sendPushToUser(userId, {
-    data: { action: "silent_alarm_checkin" },
-    aps: { "content-available": 1 },
-  }, "silent alarm check-in");
+  };
+  // Windows first: they are what alerts guardians
+  await step("windows", () => forEachDue("SilentAlarm", db().collection("silent_alarm_schedules").where("nextWindowCloseAt", "<=", nowTs).orderBy("nextWindowCloseAt"),
+    async (doc) => {
+      const outcome = await closeWindow(doc.id, now);
+      if (outcome === "escalated") bump(stats, `delivery_${(await deliverEscalation(doc.id, now)).status}`);
+      return outcome;
+    }, { budget, stats }));
+  await step("prompts", () => forEachDue("SilentAlarm", db().collection("silent_alarm_schedules").where("nextPromptAt", "<=", nowTs).orderBy("nextPromptAt"),
+    async (doc) => {
+      const outcome = await claimPrompt(doc.id, now);
+      if (outcome === "prompt") bump(stats, `prompt_${(await deliverPrompt(doc.id, now)).status}`);
+      return outcome;
+    }, { budget, stats }));
+  await step("alert recovery", () => forEachDue("SilentAlarm", db().collection("silent_alarm_schedules").where("alertOutboxUntil", "<=", nowTs).orderBy("alertOutboxUntil"),
+    async (doc) => `recovered_${(await deliverEscalation(doc.id, now)).status}`, { budget, stats }));
+  await step("prompt recovery", () => forEachDue("SilentAlarm", db().collection("silent_alarm_schedules").where("promptOutboxUntil", "<=", nowTs).orderBy("promptOutboxUntil"),
+    async (doc) => `prompt_recovered_${(await deliverPrompt(doc.id, now)).status}`, { budget, stats }));
+  logStats("SilentAlarm", stats);
+  return stats;
 }
 
-async function escalateToGuardians(userId: string): Promise<void> {
-  const linksSnapshot = await db
-    .collection("guardian_links")
-    .where("protectedPersonId", "==", userId)
-    .where("status", "==", "active")
-    .get();
+async function timeZoneOf(tx: FirebaseFirestore.Transaction, userId: string, data: FirebaseFirestore.DocumentData) {
+  return data.timeZone ?? (await tx.get(db().collection("users").doc(userId))).data()?.timeZone;
+}
 
-  if (linksSnapshot.empty) {
-    console.warn(`[SilentAlarm] No guardians found for user ${userId}`);
-    return;
-  }
+/**
+ * The window closing at nextWindowCloseAt: confirmed, or a miss (counted once, with
+ * its timeline entry, in the same transaction that moves to the next window).
+ * Returns "escalated" when the guardians must be told.
+ */
+export async function closeWindow(userId: string, now: Date): Promise<string> {
+  const ref = schedules().doc(userId);
+  const nowMs = now.getTime();
+  const keep = await retentionFields(userId, "checkin", nowMs);
+  return db().runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!data) return "gone";
+    const closeAt = millisOf(data.nextWindowCloseAt);
+    if (closeAt === null || closeAt > nowMs) return "not_due";
+    const times = Array.isArray(data.times) ? data.times : [];
+    if (data.enabled !== true || times.length === 0) {
+      tx.update(ref, { nextWindowCloseAt: null, nextPromptAt: null });
+      return "disabled";
+    }
+    const tz = await timeZoneOf(tx, userId, data);
+    const windowMinutes = silentWindowMinutes(data);
+    // The next window: after this one, and never one already long gone
+    const next = nextSilentEvents(times, windowMinutes, tz, Math.max(closeAt, nowMs - STALE_WINDOW_MS)).closeAt;
+    const advance = { nextWindowCloseAt: next === null ? null : tsOf(next), lastWindowClosedAt: tsOf(closeAt) };
+    // Handled already (an older schedule doc moved back by hand): never twice
+    const handled = millisOf(data.lastWindowClosedAt);
+    if (handled !== null && handled >= closeAt) {
+      tx.update(ref, advance);
+      return "already";
+    }
+    if (nowMs - closeAt > STALE_WINDOW_MS) {
+      tx.update(ref, advance);
+      return "stale";
+    }
+    const windowStart = closeAt - windowMinutes * 60_000;
+    const confirmed = millisOf(data.lastConfirmedAt);
+    if (confirmed !== null && confirmed >= windowStart) {
+      tx.update(ref, advance);
+      return "confirmed";
+    }
+    const grace: number = data.gracePeriodMisses || 3;
+    const misses = (data.consecutiveMisses || 0) + 1;
+    tx.set(db().collection("timeline_entries").doc(`silentAlarmMissed_${userId}_${closeAt}`), {
+      userId,
+      type: "silent_alarm_missed",
+      description: `Silent alarm check-in missed (${misses}/${grace})`,
+      timestamp: tsOf(nowMs),
+      ...keep,
+    });
+    if (misses < grace) {
+      tx.update(ref, { ...advance, consecutiveMisses: misses });
+      return "missed";
+    }
+    console.log(`[SilentAlarm] Escalating for user ${userId} — ${misses} consecutive misses`);
+    // Counter starts over after an escalation
+    tx.update(ref, { ...advance, consecutiveMisses: 0, ...openOutbox(ALERT, String(closeAt), nowMs) });
+    return "escalated";
+  });
+}
 
-  const userDoc = await db.collection("users").doc(userId).get();
-  const userName = userDoc.data()?.displayName;
+export function deliverEscalation(userId: string, now: Date) {
+  const ref = schedules().doc(userId);
+  return deliverOutbox(ref, {
+    prefix: ALERT,
+    now: now.getTime(),
+    wanted: (data) => data.enabled === true,
+    prepare: async () => {
+      const [name, guardians] = await Promise.all([displayNameOf(userId), guardiansToTell(userId, "silent alarm")]);
+      if (guardians.length === 0) console.warn(`[SilentAlarm] No guardians found for user ${userId}`);
+      return {
+        recipients: guardians,
+        send: async (guardianId) => {
+          const copy = await alertCopyFor(guardianId);
+          await sendPushToUser(guardianId, {
+            notification: { title: copy.silentAlarmTitle, body: copy.silentAlarmBody(nameOr(name, copy)) },
+            data: { action: "silent_alarm_escalation", protectedPersonId: userId },
+          }, "silent alarm escalation");
+        },
+      };
+    },
+    finish: async (tx, _data, outbox, told) => {
+      if (told === 0) return;
+      const [copy, keep] = await Promise.all([alertCopyFor(userId), retentionFields(userId, "checkin", now.getTime())]);
+      tx.set(db().collection("timeline_entries").doc(`silentAlarmEscalated_${userId}_${outbox.window}`), {
+        userId,
+        type: "silent_alarm_escalated",
+        description: copy.silentAlarmTimeline,
+        timestamp: tsOf(now.getTime()),
+        ...keep,
+      });
+    },
+  });
+}
 
-  for (const linkDoc of linksSnapshot.docs) {
-    const guardianId = linkDoc.data().guardianId;
-    if (!deliverableTo(userId, guardianId, "silent alarm")) continue;
-    const copy = await alertCopyFor(guardianId);
-    await sendPushToUser(guardianId, {
-      notification: {
-        title: copy.silentAlarmTitle,
-        body: copy.silentAlarmBody(nameOr(userName, copy)),
+/** The scheduled time came: move to the next one and open the prompt (if the window is still open). */
+export async function claimPrompt(userId: string, now: Date): Promise<string> {
+  const ref = schedules().doc(userId);
+  const nowMs = now.getTime();
+  return db().runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!data) return "gone";
+    const promptAt = millisOf(data.nextPromptAt);
+    if (promptAt === null || promptAt > nowMs) return "not_due";
+    const times = Array.isArray(data.times) ? data.times : [];
+    if (data.enabled !== true || times.length === 0) {
+      tx.update(ref, { nextWindowCloseAt: null, nextPromptAt: null });
+      return "disabled";
+    }
+    const tz = await timeZoneOf(tx, userId, data);
+    const windowMs = silentWindowMinutes(data) * 60_000;
+    const next = nextSilentEvents(times, silentWindowMinutes(data), tz, Math.max(promptAt, nowMs)).promptAt;
+    const advance = { nextPromptAt: next === null ? null : tsOf(next) };
+    // Too late to answer this one (job was down): no point asking
+    if (nowMs - promptAt >= windowMs) {
+      tx.update(ref, advance);
+      return "prompt_late";
+    }
+    tx.update(ref, { ...advance, ...openOutbox(PROMPT, String(promptAt), nowMs) });
+    return "prompt";
+  });
+}
+
+export function deliverPrompt(userId: string, now: Date) {
+  return deliverOutbox(schedules().doc(userId), {
+    prefix: PROMPT,
+    now: now.getTime(),
+    leaseMs: PROMPT_LEASE_MS,
+    wanted: (data, outbox) => data.enabled === true && now.getTime() - Number(outbox.window) < silentWindowMinutes(data) * 60_000,
+    prepare: async () => ({
+      recipients: [userId],
+      send: async (to) => {
+        await sendPushToUser(to, { data: { action: "silent_alarm_checkin" }, aps: { "content-available": 1 } }, "silent alarm check-in");
       },
-      data: {
-        action: "silent_alarm_escalation",
-        protectedPersonId: userId,
-      },
-    }, "silent alarm escalation");
-  }
-
-  // Log escalation
-  await db.collection("timeline_entries").add({
-    userId,
-    type: "silent_alarm_escalated",
-    description: (await alertCopyFor(userId)).silentAlarmTimeline,
-    timestamp: admin.firestore.FieldValue.serverTimestamp(),
+    }),
   });
 }

@@ -163,16 +163,25 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
   });
 });
 
-describe("heartbeat-missing check parses BigQuery timestamps", () => {
+describe("heartbeat-missing check (Firestore only, no BigQuery fallback)", () => {
   beforeEach(() => {
     resetFakeAdmin();
     mockBigQueryRows.length = 0;
   });
 
-  it("alerts guardians once per silent period", async () => {
+  it("a heartbeat only in BigQuery counts as never seen: no alert", async () => {
     const { checkUser } = require("../scheduled/heartbeatCheck");
     const now = new Date("2026-10-30T12:00:00Z");
     mockBigQueryRows.push({ user_id: "mom", timestamp: new BigQueryTimestamp("2026-10-30T11:00:00.000Z") });
+    seed("user_telemetry/mom", { batteryLevel: 0.5 });
+    seed("guardian_links/sarah_mom", { guardianId: "sarah", protectedPersonId: "mom", status: "active" });
+    expect(await checkUser("mom", "Mom", now)).toBe(false);
+  });
+
+  it("alerts guardians once per silent period", async () => {
+    const { checkUser } = require("../scheduled/heartbeatCheck");
+    const now = new Date("2026-10-30T12:00:00Z");
+    seed("user_telemetry/mom", { lastHeartbeat: ts("2026-10-30T11:00:00.000Z") });
     seed("users/sarah", { locale: "en" });
     seed("device_tokens/t1", { userId: "sarah", token: "tok-sarah" });
     seed("guardian_links/sarah_mom", { guardianId: "sarah", protectedPersonId: "mom", status: "active" });

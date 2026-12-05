@@ -1,5 +1,7 @@
 import * as admin from "firebase-admin";
 import { createSOSEvent, CLIENT_ID_RE } from "./sosTrigger";
+import { Budget, Stats, forEachDue, logStats, startBudget } from "./dueAt";
+import { sosWithClientId } from "./safetyEvents";
 
 /**
  * The safety timer ("dead man's switch") on the server.
@@ -67,40 +69,69 @@ export async function setSafetyTimer(uid: string, body: Record<string, unknown>,
   return { active: true, deadline: new Date(deadline).toISOString() };
 }
 
-/** Scheduler (every minute): timers past deadline + grace become an SOS. */
-export async function escalateExpiredSafetyTimers(now = Date.now()): Promise<number> {
-  const due = await db().collection(COLLECTION)
+/** How long the server's claim on a timer holds before a later run may finish it */
+export const SERVER_CLAIM_LEASE_MS = 2 * 60_000;
+
+/**
+ * Scheduler (every minute): timers past deadline + grace become an SOS. Paged (no
+ * cap), a few at a time; claimed in a transaction ("fired" + serverClaimUntil) before
+ * the SOS, and a claim whose SOS was never recorded (the run died) is finished by a
+ * later run.
+ */
+export async function escalateExpiredSafetyTimers(now = Date.now(), budget: Budget = startBudget(50_000)): Promise<number> {
+  let fired = 0;
+  const count = (r: string) => { if (r === "fired") fired++; return r; };
+  const stats: Stats = {};
+  await forEachDue("SafetyTimer", db().collection("safety_timers")
     .where("status", "==", "active")
     .where("deadline", "<=", admin.firestore.Timestamp.fromMillis(now - SAFETY_TIMER_GRACE_MS))
-    .limit(50)
-    .get();
-  let fired = 0;
-  for (const doc of due.docs) {
-    // Claim it first: a late check-in may land meanwhile
-    const claimed = await db().runTransaction(async (tx) => {
-      const fresh = (await tx.get(doc.ref)).data();
-      if (fresh?.status !== "active") return null;
-      tx.update(doc.ref, { status: "fired", firedAt: admin.firestore.Timestamp.fromMillis(now) });
+    .orderBy("deadline"),
+  async (doc) => count(await fireTimer(doc.ref, now, false)), { budget, stats, pageSize: 50 });
+  await forEachDue("SafetyTimer", db().collection("safety_timers")
+    .where("serverClaimUntil", "<=", admin.firestore.Timestamp.fromMillis(now))
+    .orderBy("serverClaimUntil"),
+  async (doc) => count(await fireTimer(doc.ref, now, true)), { budget, stats, pageSize: 50 });
+  logStats("SafetyTimer", stats);
+  return fired;
+}
+
+async function fireTimer(ref: FirebaseFirestore.DocumentReference, now: number, recovering: boolean): Promise<string> {
+  const lease = { serverClaimUntil: admin.firestore.Timestamp.fromMillis(now + SERVER_CLAIM_LEASE_MS) };
+  // Claim it first: a late check-in may land meanwhile
+  const claimed = await db().runTransaction(async (tx) => {
+    const fresh = (await tx.get(ref)).data();
+    if (!fresh) return null;
+    if (recovering) {
+      if (fresh.status !== "fired" || fresh.sosEventId) {
+        tx.update(ref, { serverClaimUntil: null });
+        return null;
+      }
+      if ((fresh.serverClaimUntil?.toMillis?.() ?? 0) > now) return null;
+      tx.update(ref, lease);
       return fresh;
-    });
-    if (!claimed) continue;
-    try {
-      const sos = await createSOSEvent({
+    }
+    if (fresh.status !== "active") return null;
+    tx.update(ref, { status: "fired", firedAt: admin.firestore.Timestamp.fromMillis(now), ...lease });
+    return fresh;
+  });
+  if (!claimed) return "skipped";
+  try {
+    const sosEventId = (recovering ? await sosWithClientId(claimed.userId, claimed.clientSOSId) : null) ??
+      (await createSOSEvent({
         personId: claimed.userId,
         triggerMethod: "deadManSwitch",
         latitude: claimed.latitude ?? undefined,
         longitude: claimed.longitude ?? undefined,
         batteryLevel: claimed.batteryLevel ?? undefined,
         clientSOSId: claimed.clientSOSId ?? undefined,
-      });
-      await doc.ref.update({ sosEventId: sos.sosEventId });
-      fired++;
-      console.warn(`[SafetyTimer] ${claimed.userId}: no check-in by the deadline, server raised SOS ${sos.sosEventId}`);
-    } catch (error) {
-      // Give it back so the next run tries again
-      console.error("[SafetyTimer] server SOS failed:", error);
-      await doc.ref.update({ status: "active", firedAt: null }).catch(() => undefined);
-    }
+      })).sosEventId;
+    await ref.update({ sosEventId, serverClaimUntil: null });
+    console.warn(`[SafetyTimer] ${claimed.userId}: no check-in by the deadline, server raised SOS ${sosEventId}`);
+    return recovering ? "recovered" : "fired";
+  } catch (error) {
+    // Give it back so the next run tries again
+    console.error("[SafetyTimer] server SOS failed:", error);
+    await ref.update({ status: "active", firedAt: null, serverClaimUntil: null }).catch(() => undefined);
+    return "failed";
   }
-  return fired;
 }

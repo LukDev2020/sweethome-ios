@@ -892,11 +892,14 @@ describe("sender-side isolation over a deliberately mixed link", () => {
     const closed = new Date(Date.now() - 31 * 60_000); // a check-in window that just closed
     const run = async (actor: string, other: string) => {
       seed(`users/${actor}`, { ...readDoc(`users/${actor}`)!, createdAt: longAgo });
+      // The jobs read only what is due (services/dueAt.ts)
+      seed(`user_telemetry/${actor}`, { ...(readDoc(`user_telemetry/${actor}`) ?? {}), checkinOverdueAt: lapsed });
       seed(`checkins/${other}-fresh`, { userId: other, timestamp: justNow });
       seed(`home_timers/${actor}`, { userId: actor, status: "active", deadline: lapsed, label: "home", createdAt: longAgo });
       seed(`silent_alarm_schedules/${actor}`, {
         enabled: true, timeZone: "UTC", times: [{ hour: closed.getUTCHours(), minute: closed.getUTCMinutes() }],
         windowMinutes: 30, gracePeriodMisses: 3, consecutiveMisses: 2,
+        nextWindowCloseAt: ts(new Date(closed.getTime() + 30 * 60_000)),
       });
       for (const job of [checkCheckinOverdue, checkHomeTimerExpiry, checkSilentAlarms]) await job.run({}, {});
       for (const p of [`home_timers/${actor}`, `silent_alarm_schedules/${actor}`]) seed(p, { ...readDoc(p)!, status: "done", enabled: false });

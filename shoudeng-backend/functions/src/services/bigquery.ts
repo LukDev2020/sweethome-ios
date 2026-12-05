@@ -255,9 +255,12 @@ export async function queryLocations(
 export async function getLatestHeartbeat(
   userId: string
 ): Promise<Record<string, unknown> | null> {
+  // Partition filter: only the last LATEST_HEARTBEAT_LOOKBACK_DAYS days are scanned
+  // (an unfiltered query read the whole table on every call)
   const query = `
     SELECT * FROM \`${DATASET}.heartbeat_signals\`
     WHERE user_id = @userId
+      AND timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${LATEST_HEARTBEAT_LOOKBACK_DAYS} DAY)
     ORDER BY timestamp DESC
     LIMIT 1
   `;
@@ -265,8 +268,55 @@ export async function getLatestHeartbeat(
   return rows.length > 0 ? normalizeBigQueryRow(rows[0]) : null;
 }
 
+/** getLatestHeartbeat looks back this far (the guardian dashboard's fallback only) */
+export const LATEST_HEARTBEAT_LOOKBACK_DAYS = 30;
+
 /**
- * Compute Merkle root for integrity proof (daily scheduled job).
+ * Merkle root built one leaf at a time, in O(log n) memory. Same tree as building it
+ * level by level (pairs left to right, an odd last node paired with itself), so the
+ * roots of past proofs still verify.
+ */
+export class MerkleAccumulator {
+  /** pending[k]: root of a complete subtree of 2^k leaves still waiting for its right sibling */
+  private pending: (string | undefined)[] = [];
+  count = 0;
+
+  private static pair(left: string, right: string): string {
+    return crypto.createHash("sha256").update(left + right).digest("hex");
+  }
+
+  add(leaf: string): void {
+    this.count++;
+    let carry = leaf;
+    let k = 0;
+    while (this.pending[k] !== undefined) {
+      carry = MerkleAccumulator.pair(this.pending[k]!, carry);
+      this.pending[k] = undefined;
+      k++;
+    }
+    this.pending[k] = carry;
+  }
+
+  root(): string {
+    if (this.count === 0) return "empty";
+    const top = this.pending.length - 1;
+    let carry: string | undefined;
+    for (let k = 0; k <= top; k++) {
+      const node = this.pending[k];
+      if (k === top && carry === undefined) return node!;   // the only node left
+      if (node !== undefined && carry !== undefined) carry = MerkleAccumulator.pair(node, carry);
+      else if (node !== undefined) carry = MerkleAccumulator.pair(node, node);   // odd last node
+      else if (carry !== undefined) carry = MerkleAccumulator.pair(carry, carry);
+    }
+    return carry!;
+  }
+}
+
+/**
+ * Compute Merkle root for integrity proof (daily scheduled job). Rows are streamed
+ * and hashed as they arrive (a day of location reports no longer has to fit in
+ * memory), from that day's partition only; row_hash breaks timestamp ties so the
+ * order, and the root, is reproducible.
  */
 export async function computeDailyMerkleRoot(
   table: string,
@@ -274,31 +324,13 @@ export async function computeDailyMerkleRoot(
 ): Promise<{ root: string; count: number }> {
   const query = `
     SELECT row_hash FROM \`${DATASET}.${table}\`
-    WHERE DATE(timestamp) = @date
-    ORDER BY timestamp ASC
+    WHERE timestamp >= TIMESTAMP(@date) AND timestamp < TIMESTAMP_ADD(TIMESTAMP(@date), INTERVAL 1 DAY)
+    ORDER BY timestamp ASC, row_hash ASC
   `;
-  const [rows] = await bigquery.query({ query, params: { date } });
-
-  if (rows.length === 0) {
-    return { root: "empty", count: 0 };
+  const acc = new MerkleAccumulator();
+  const stream = bigquery.createQueryStream({ query, params: { date } });
+  for await (const row of stream as AsyncIterable<Record<string, unknown>>) {
+    acc.add(String(row.row_hash));
   }
-
-  // Build Merkle tree from row hashes
-  let hashes = rows.map((r: Record<string, unknown>) => String(r.row_hash));
-
-  while (hashes.length > 1) {
-    const next: string[] = [];
-    for (let i = 0; i < hashes.length; i += 2) {
-      const left = hashes[i];
-      const right = i + 1 < hashes.length ? hashes[i + 1] : left;
-      const combined = crypto
-        .createHash("sha256")
-        .update(left + right)
-        .digest("hex");
-      next.push(combined);
-    }
-    hashes = next;
-  }
-
-  return { root: hashes[0], count: rows.length };
+  return { root: acc.root(), count: acc.count };
 }

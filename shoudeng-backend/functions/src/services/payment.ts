@@ -5,6 +5,7 @@ import type { SignedDataVerifier, Environment } from "@apple/app-store-server-li
 import { v5 as uuidv5 } from "uuid";
 import { insertConsentAudit } from "./bigquery";
 import { SEAT_PRODUCT_IDS } from "./seats";
+import { requestRetentionRecompute } from "./retentionRecompute";
 
 const db = admin.firestore();
 
@@ -579,6 +580,7 @@ export async function applyTransaction(params: {
       revokedAt: tx.revocationDate ? admin.firestore.Timestamp.fromDate(new Date(tx.revocationDate)) : null,
     };
     await ref.set({ userId, lifetime, updatedAt: now, ...(existing ? {} : { createdAt: now }) }, { merge: true });
+    if (!lifetime.revokedAt) await requestRetentionRecompute(userId);   // longer history may now be kept
     if (!lifetime.revokedAt && !(existing?.lifetime && !existing.lifetime.revokedAt)) {
       await insertConsentAudit({
         userId, consentType: "subscription", action: "granted", grantedTo: "system",
@@ -624,6 +626,7 @@ export async function applyTransaction(params: {
     ...(existing ? {} : { createdAt: now }),
   };
   await ref.set(subDoc, { merge: true });
+  if (status === "active") await requestRetentionRecompute(userId);   // longer history may now be kept
 
   if (status === "active" && !(existing && sameSubscription && hasPaidAccess(existing))) {
     await insertConsentAudit({

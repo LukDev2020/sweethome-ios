@@ -1,92 +1,110 @@
-import * as functions from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { sendPushToUser } from "../services/push";
 import { PUSH_SECRETS } from "../config/params";
 import { checkOverdueShifts, checkStillOk } from "../services/crew";
-import { escalateUnansweredFalls } from "../services/safetyEvents";
-import { escalateExpiredSafetyTimers } from "../services/safetyTimer";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
-import { deliverableTo } from "../services/synthetic";
+import {
+  Budget, Stats, bump, deliverOutbox, displayNameOf, forEachDue, guardiansToTell, logStats, millisOf, openOutbox,
+  startBudget, tsOf,
+} from "../services/dueAt";
+import { retentionFields } from "../services/accountData";
 
-const db = admin.firestore();
+const db = () => admin.firestore();
+const timers = () => db().collection("home_timers");
+
+/** Guardians' "late home" alert: escalating → notified */
+const PREFIX = "escalationOutbox";
+const LEASE_MS = 2 * 60_000;
+const TIMEOUT_SECONDS = 300;
+/** Each run stops starting new work after this; overlapping runs are safe (claims) */
+const BUDGET_MS = 100_000;
 
 /**
  * Scheduled function: runs every 1 minute.
- * Checks for expired home timers and sends escalation notifications to guardians.
+ * Expired home timers (guardians told), rider shifts not ended, "Still OK?" checks.
+ * Falls and safety timers (which raise an SOS) run in their own function,
+ * checkSafetyDeadlines (scheduled/safetyChecks.ts), so nothing here can delay them.
  */
-export const checkHomeTimerExpiry = functions
-  .runWith({ secrets: PUSH_SECRETS, timeoutSeconds: 120 })
-  .pubsub
-  .schedule("every 1 minutes")
-  .onRun(async () => {
-    // First: a detected fall the phone never answered (locked face-down, app
-    // killed, battery dead) becomes an SOS — nothing slower may delay it
+export const checkHomeTimerExpiry = onSchedule({
+  schedule: "every 1 minutes",
+  secrets: PUSH_SECRETS,
+  timeoutSeconds: TIMEOUT_SECONDS,
+  memory: "512MiB",
+  retryCount: 0,
+}, async () => {
+  await runHomeTimerChecks();
+});
+
+export async function runHomeTimerChecks(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<void> {
+  const step = async (name: string, run: () => Promise<unknown>) => {
     try {
-      await escalateUnansweredFalls();
+      await run();
     } catch (error) {
-      console.error("[Fall] unanswered fall check failed:", error);
+      console.error(`[HomeTimer] ${name} failed:`, error);
     }
-    // Safety timers whose phone never checked in or raised the SOS (killed, dead battery)
-    try {
-      await escalateExpiredSafetyTimers();
-    } catch (error) {
-      console.error("[SafetyTimer] expired timer check failed:", error);
-    }
-    // Rider shifts past their planned end without a check-in (same 1-minute cadence)
-    try {
-      await checkOverdueShifts();
-    } catch (error) {
-      console.error("[Crew] shift check failed:", error);
-    }
-    // "Still OK?" during night shifts
-    try {
-      await checkStillOk();
-    } catch (error) {
-      console.error("[Crew] still-OK check failed:", error);
-    }
-    try {
-      const now = admin.firestore.Timestamp.now();
+  };
+  await step("home timers", () => escalateExpiredHomeTimers(now, budget));
+  // Rider shifts past their planned end without a check-in (same 1-minute cadence)
+  await step("shift check", () => checkOverdueShifts(now, budget));
+  // "Still OK?" during night shifts
+  await step("still-OK check", () => checkStillOk(now, budget));
+}
 
-      // Find all active timers that have passed their deadline
-      const expiredSnapshot = await db
-        .collection("home_timers")
-        .where("status", "==", "active")
-        .where("deadline", "<=", now)
-        .get();
+/**
+ * Active timers past their deadline: claimed in a transaction (status "escalated",
+ * escalationState "escalating", outbox opened), then every guardian is told and
+ * marked; the timeline entry and escalationState "notified" are written last. A run
+ * that dies mid-send leaves escalationOutboxUntil behind for a later run.
+ */
+export async function escalateExpiredHomeTimers(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {
+  const stats: Stats = {};
+  const nowTs = tsOf(now.getTime());
+  await forEachDue("HomeTimer", db().collection("home_timers").where("status", "==", "active").where("deadline", "<=", nowTs).orderBy("deadline"),
+    async (doc) => {
+      const outcome = await claimHomeTimer(doc.id, now);
+      if (outcome === "escalated") bump(stats, `delivery_${(await deliverHomeTimer(doc.id, now)).status}`);
+      return outcome;
+    }, { budget, stats });
+  await forEachDue("HomeTimer", db().collection("home_timers").where("escalationOutboxUntil", "<=", nowTs).orderBy("escalationOutboxUntil"),
+    async (doc) => `recovered_${(await deliverHomeTimer(doc.id, now)).status}`, { budget, stats });
+  logStats("HomeTimer", stats);
+  return stats;
+}
 
-      for (const timerDoc of expiredSnapshot.docs) {
-        const timer = timerDoc.data();
-        const userId = timer.userId;
+async function claimHomeTimer(timerId: string, now: Date): Promise<string> {
+  const ref = timers().doc(timerId);
+  return db().runTransaction(async (tx) => {
+    const timer = (await tx.get(ref)).data();
+    if (!timer || timer.status !== "active") return "skipped";
+    const deadline = millisOf(timer.deadline);
+    // Extended meanwhile ("+15 min")
+    if (deadline === null || deadline > now.getTime()) return "skipped";
+    tx.update(ref, {
+      status: "escalated",
+      escalatedAt: tsOf(now.getTime()),
+      escalationState: "escalating",
+      ...openOutbox(PREFIX, String(deadline), now.getTime()),
+    });
+    return "escalated";
+  });
+}
 
-        // Mark as escalated
-        await timerDoc.ref.update({
-          status: "escalated",
-          escalatedAt: now,
-        });
-
-        // Add timeline entry
-        await db.collection("timeline_entries").add({
-          userId,
-          timestamp: now,
-          type: "homeTimerExpired",
-          description: `回家计时超时：${timer.label}`,
-          detail: null,
-        });
-
-        // Get user info
-        const userDoc = await db.collection("users").doc(userId).get();
-        const userName = userDoc.data()?.displayName;
-
-        // Notify all guardians
-        const linksSnapshot = await db
-          .collection("guardian_links")
-          .where("protectedPersonId", "==", userId)
-          .where("status", "==", "active")
-          .get();
-
-        for (const linkDoc of linksSnapshot.docs) {
-          const guardianId = linkDoc.data().guardianId;
-          if (!deliverableTo(userId, guardianId, "home timer overdue")) continue;
+function deliverHomeTimer(timerId: string, now: Date) {
+  const ref = timers().doc(timerId);
+  return deliverOutbox(ref, {
+    prefix: PREFIX,
+    now: now.getTime(),
+    leaseMs: LEASE_MS,
+    // "I'm home" (dismissed) or a client-side expiry meanwhile: nothing more to say
+    wanted: (timer) => timer.status === "escalated",
+    prepare: async (timer) => {
+      const userId = timer.userId as string;
+      const [userName, guardians] = await Promise.all([displayNameOf(userId), guardiansToTell(userId, "home timer overdue")]);
+      console.log(`[HomeTimer] Timer expired for ${userId}, telling ${guardians.length} guardians`);
+      return {
+        recipients: guardians,
+        send: async (guardianId) => {
           const copy = await alertCopyFor(guardianId);
           await sendPushToUser(guardianId, {
             notification: {
@@ -103,13 +121,21 @@ export const checkHomeTimerExpiry = functions
               userId,
             },
           }, "home timer expired");
-        }
-
-        console.log(
-          `[HomeTimer] Timer expired for ${userName}, notified ${linksSnapshot.size} guardians`
-        );
-      }
-    } catch (error) {
-      console.error("[HomeTimer] Scheduled check error:", error);
-    }
+        },
+      };
+    },
+    // The timeline entry once (deterministic id), after the guardians were told
+    finish: async (tx, timer, outbox) => {
+      const userId = timer.userId as string;
+      tx.set(db().collection("timeline_entries").doc(`homeTimerExpired_${timerId}_${outbox.window}`), {
+        userId,
+        timestamp: tsOf(now.getTime()),
+        type: "homeTimerExpired",
+        description: `回家计时超时：${timer.label}`,
+        detail: null,
+        ...(await retentionFields(userId, "checkin", now.getTime())),
+      });
+      return { escalationState: "notified" };
+    },
   });
+}
