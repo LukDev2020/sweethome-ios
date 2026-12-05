@@ -4,6 +4,7 @@ import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
 import { requireFeature } from "../middleware/subscription";
 import { withoutPlaces } from "../services/timelinePrivacy";
+import { guardianAccess } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -17,20 +18,21 @@ router.use(authMiddleware);
  * Whose records the caller may export: their own, or (with protectedPersonId) a
  * person they actively guard — e.g. a guardian preparing claim materials after
  * that person's SOS. `withLocation` is false when the person hid their location
- * from this guardian. null = not allowed.
+ * from this guardian; `withHealth` (the medical card) only when the person lets
+ * this guardian see their health. null = not allowed.
  */
 async function exportSubject(
   uid: string, protectedPersonId: unknown
-): Promise<{ targetId: string; withLocation: boolean } | null> {
+): Promise<{ targetId: string; withLocation: boolean; withHealth: boolean } | null> {
   if (protectedPersonId === undefined || protectedPersonId === null || protectedPersonId === "" || protectedPersonId === uid) {
-    return { targetId: uid, withLocation: true };
+    return { targetId: uid, withLocation: true, withHealth: true };
   }
   if (typeof protectedPersonId !== "string" || protectedPersonId.includes("/") || protectedPersonId.length > 128) {
     return null;
   }
-  const link = (await db.collection("guardian_links").doc(`${uid}_${protectedPersonId}`).get()).data();
-  if (link?.status !== "active") return null;
-  return { targetId: protectedPersonId, withLocation: link.permissions?.canSeeLocation !== false };
+  const access = await guardianAccess(uid, protectedPersonId);
+  if (!access.active) return null;
+  return { targetId: protectedPersonId, withLocation: access.can("location"), withHealth: access.can("health") };
 }
 
 /**
@@ -73,7 +75,7 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
       res.status(403).json({ error: "Not authorized" });
       return;
     }
-    const { targetId, withLocation } = subject;
+    const { targetId, withLocation, withHealth } = subject;
     const includeLocation = withLocation && req.body.includeLocation !== false;
 
     const halfWindow = windowHours * 60 * 60 * 1000;
@@ -151,9 +153,10 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
       });
     }
 
-    // Medical card snapshot (user-controlled)
+    // Medical card snapshot (user-controlled; for a guardian only with the person's
+    // health permission, otherwise left out like an unticked box)
     let medicalSnapshot = null;
-    if (includeMedicalCard) {
+    if (includeMedicalCard && withHealth) {
       const medDoc = await db.collection("medical_cards").doc(targetId).get();
       if (medDoc.exists) {
         const md = medDoc.data()!;
@@ -269,13 +272,16 @@ router.post("/claim-report", async (req: Request, res: Response) => {
   try {
     const targetId = typeof protectedPersonId === "string" && protectedPersonId ? protectedPersonId : uid;
 
-    // The person, or an active guardian still allowed to see their location
+    // The person, or an active guardian still allowed to see their location;
+    // the medical card only with the person's health permission
+    let withHealth = true;
     if (targetId !== uid) {
-      const link = (await db.collection("guardian_links").doc(`${uid}_${targetId}`).get()).data();
-      if (link?.status !== "active" || link.permissions?.canSeeLocation === false) {
+      const access = await guardianAccess(uid, targetId);
+      if (!access.can("location")) {
         res.status(403).json({ error: "Not authorized" });
         return;
       }
+      withHealth = access.can("health");
     }
 
     const incidentTime = new Date(incidentDate);
@@ -356,12 +362,11 @@ router.post("/claim-report", async (req: Request, res: Response) => {
       ? userDoc.data()!.displayName
       : "Unknown";
 
-    // Get medical card if exists
-    const medicalDoc = await db
-      .collection("medical_cards")
-      .doc(targetId)
-      .get();
-    const medicalCard = medicalDoc.exists
+    // Get medical card if exists (and the caller may see it)
+    const medicalDoc = withHealth
+      ? await db.collection("medical_cards").doc(targetId).get()
+      : null;
+    const medicalCard = medicalDoc?.exists
       ? {
           bloodType: medicalDoc.data()!.bloodType,
           allergies: medicalDoc.data()!.allergies,

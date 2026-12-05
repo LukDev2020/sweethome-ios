@@ -57,6 +57,16 @@ d("firestore.rules (emulator)", () => {
         guardianId: "kevin", protectedPersonId: "mom", status: "revoked",
         permissions: { canSeeLocation: false },
       });
+      // Health is opt-in per guardian: Hana may see Mom's medical card, Sarah may not
+      await setDoc(doc(db, "guardian_links/hana_mom"), {
+        guardianId: "hana", protectedPersonId: "mom", status: "active",
+        permissions: { canSeeLocation: true, canSeeHealth: true },
+      });
+      await setDoc(doc(db, "guardian_links/ivan_mom"), {
+        guardianId: "ivan", protectedPersonId: "mom", status: "revoked",
+        permissions: { canSeeHealth: true },
+      });
+      await setDoc(doc(db, "medical_cards/mom"), { userId: "mom", bloodType: "O+" });
       await setDoc(doc(db, "medical_card_shares/tok-valid"), { userId: "mom", expiresAt: future() });
       await setDoc(doc(db, "medical_card_shares/tok-expired"), { userId: "mom", expiresAt: past() });
       await setDoc(doc(db, "family_posts/p1"), { authorId: "mom", text: "hi" });
@@ -66,6 +76,23 @@ d("firestore.rules (emulator)", () => {
 
   const as = (uid: string) => env.authenticatedContext(uid).firestore();
   const anon = () => env.unauthenticatedContext().firestore();
+
+  describe("medical_cards (health permission)", () => {
+    it("the owner reads their own card", async () => {
+      await assertSucceeds(getDoc(doc(as("mom"), "medical_cards/mom")));
+    });
+    it("a guardian the person lets see their health reads it", async () => {
+      await assertSucceeds(getDoc(doc(as("hana"), "medical_cards/mom")));
+    });
+    it("an active guardian without the health permission cannot", async () => {
+      await assertFails(getDoc(doc(as("sarah"), "medical_cards/mom")));
+    });
+    it("a revoked guardian (even one that had it) and strangers cannot", async () => {
+      await assertFails(getDoc(doc(as("ivan"), "medical_cards/mom")));
+      await assertFails(getDoc(doc(as("mallory"), "medical_cards/mom")));
+      await assertFails(getDoc(doc(anon(), "medical_cards/mom")));
+    });
+  });
 
   describe("medical_card_shares", () => {
     it("anyone with the token can get a valid share", async () => {

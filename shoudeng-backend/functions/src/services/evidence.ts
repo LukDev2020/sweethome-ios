@@ -3,6 +3,7 @@ import * as crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { queryLocations, queryHeartbeats } from "./bigquery";
 import { insertConsentAudit } from "./bigquery";
+import { guardianAccess } from "./access";
 
 const db = admin.firestore();
 
@@ -93,10 +94,14 @@ export async function generateEvidenceBundle(params: {
     )
     .orderBy("timestamp", "desc")
     .get();
-  const timeline = timelineSnapshot.docs.map((d) => ({
-    id: d.id,
-    ...d.data(),
-  }));
+  // Voice-note transcripts (entry detail) only for the person, or a guardian
+  // they let hear their emergency audio
+  const hideAudio = params.requestedBy !== params.protectedPersonId
+    && !(await guardianAccess(params.requestedBy, params.protectedPersonId)).can("audio");
+  const timeline = timelineSnapshot.docs.map((d) => {
+    const entry: Record<string, unknown> = { id: d.id, ...d.data() };
+    return hideAudio && entry.type === "voiceNote" ? { ...entry, detail: null } : entry;
+  });
 
   // Fetch integrity proofs for covered dates
   const startDate = params.timeWindowStart.substring(0, 10);
