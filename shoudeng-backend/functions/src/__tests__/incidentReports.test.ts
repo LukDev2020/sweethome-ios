@@ -102,8 +102,12 @@ it("a guardian makes a report: merged trail, activity, falls, SOS, gaps — and 
   expect(data.falls[0]).toMatchObject({ outcome: "escalated", metrics: { peakImpactG: 3.6 }, sosEventId: "sos1" });
   expect(data.sos[0]).toMatchObject({ triggerMethod: "fallDetection", acknowledgedBy: "Sarah", trail: [{ latitude: 43.7001 }] });
   expect(data.events.map((e: { type: string }) => e.type)).toEqual(["checkIn"]);
-  expect(data.battery).toEqual([{ at: "2026-11-06T20:00:00.000Z", level: 0.32, state: "unplugged" }]);
-  expect(data.sources).toMatchObject({ locationHistory: "ok", trips: "ok", sos: "ok", falls: "ok" });
+  // Sarah has the default permissions: battery yes, phone activity no, so no
+  // heartbeat history (each row is a moment the phone was in use)
+  expect(data.battery).toEqual([]);
+  expect(data.summary.lastBattery).toBeNull();
+  expect(data.sos[0].batteryLevel).toBe(0.3);
+  expect(data.sources).toMatchObject({ locationHistory: "ok", trips: "ok", sos: "ok", falls: "ok", heartbeats: "skipped" });
 
   // Transparency
   expect(mockPushes).toEqual([{ kind: "report", to: "mom" }]);
@@ -136,6 +140,35 @@ it("still has a trail when BigQuery is down, and says so", async () => {
   // Her own report: nobody is "told"
   expect(mockPushes).toEqual([]);
   expect(data.reporter.role).toBe("self");
+});
+
+it("battery and phone activity: the person gets everything, a guardian what their link allows", async () => {
+  seed("safety_events/mom_f1", { ...readDoc("safety_events/mom_f1")!, batteryLevel: 0.31 });
+  const battery = [{ at: "2026-11-06T20:00:00.000Z", level: 0.32, state: "unplugged" }];
+  const report = async (uid: string) => {
+    const r = await as(uid).post("/v1/incident-reports", body());
+    expect(r.status).toBe(201);
+    return JSON.parse(r.body.canonical);
+  };
+  const mom = await report("mom");
+  expect(mom.battery).toEqual(battery);
+  expect(mom.summary.lastBattery).toEqual(battery[0]);
+  expect(mom.sos[0].batteryLevel).toBe(0.3);
+  expect(mom.falls[0].batteryLevel).toBe(0.31);
+
+  // Phone activity and battery: the heartbeat history
+  seed("guardian_links/sarah_mom", { ...readDoc("guardian_links/sarah_mom")!, permissions: { canSeePhoneActivity: true } });
+  expect((await report("sarah")).battery).toEqual(battery);
+
+  // Phone activity without battery: no levels anywhere
+  seed("guardian_links/sarah_mom", { ...readDoc("guardian_links/sarah_mom")!, permissions: { canSeePhoneActivity: true, canSeeBattery: false } });
+  const noBattery = await report("sarah");
+  expect(noBattery.battery).toEqual([]);
+  expect(noBattery.summary.lastBattery).toBeNull();
+  expect(noBattery.sos[0].batteryLevel).toBeNull();
+  expect(noBattery.falls[0].batteryLevel).toBeNull();
+  expect(noBattery.sos).toHaveLength(1); // the rest of the report is intact
+  expect(noBattery.locations.length).toBeGreaterThan(0);
 });
 
 it("only the person, or a guardian who may see the location", async () => {

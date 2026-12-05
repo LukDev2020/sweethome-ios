@@ -240,6 +240,29 @@ describe("share links follow the holder's access (T4)", () => {
     expect(listDocs("evidence_shares").map((d) => d.id).sort()).toEqual(["kevins", "other", "own"]);
   });
 
+  it("removing a guardian succeeds even if the share cleanup fails: watch-back still ends, links still die", async () => {
+    // Mom watches Sarah back
+    seed("guardian_links/mom_sarah", { guardianId: "mom", protectedPersonId: "sarah", status: "active", watchBack: true });
+    const evidence = require("../services/evidence");
+    const spy = jest.spyOn(evidence, "revokeGuardianShares").mockRejectedValueOnce(new Error("deadline exceeded"));
+    const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const r = await request(app).delete("/v1/protected/guardians/sarah").set(auth("mom"));
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ success: true });
+      expect(spy).toHaveBeenCalledWith("sarah", "mom");
+    } finally {
+      spy.mockRestore();
+      quiet.mockRestore();
+    }
+    expect(readDoc("guardian_links/sarah_mom")).toMatchObject({ status: "revoked", revokedBy: "mom" });
+    expect(readDoc("guardian_links/mom_sarah")).toBeUndefined();
+    // The shares were not deleted, but no longer open
+    expect(listDocs("evidence_shares")).toHaveLength(5);
+    expect((await open("sent")).status).toBe(410);
+    expect((await open("made")).status).toBe(410);
+  });
+
   it("hiding location from a guardian deletes their share links; other permission changes don't", async () => {
     const keep = await request(app).put("/v1/protected/guardians/sarah/permissions").set(auth("mom"))
       .send({ canSeeLocation: true, canSeeBattery: false });

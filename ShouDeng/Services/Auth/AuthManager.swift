@@ -603,8 +603,10 @@ final class AuthManager: ObservableObject {
     // MARK: - Logout
 
     func logout() {
+        // Captured first: the server keeps any registration made after this moment
+        let signedOutAt = Date()
         cancelRestoreRetry()
-        unregisterPushToken()
+        unregisterPushToken(signedOutAt: signedOutAt)
         keychain.deleteAll()
         api.setAccessToken(nil)
         verificationID = nil
@@ -624,9 +626,11 @@ final class AuthManager: ObservableObject {
     /// Best effort, never blocks sign-out: the request is built with the current access
     /// token before the session is cleared and sent in the background. If it fails, the
     /// server still moves the token when the next account registers it on this phone.
-    private func unregisterPushToken() {
+    /// `signedOutAt` lets the server ignore it if it arrives after a new sign-in has
+    /// registered the phone again.
+    private func unregisterPushToken(signedOutAt: Date) {
         guard persistsSession, isLoggedIn, let token = pushDeviceToken else { return }
-        let sent = api.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: token))
+        let sent = api.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: token, signedOutAt: signedOutAt))
         Task {
             let ok = await sent.value
             // Never the token itself

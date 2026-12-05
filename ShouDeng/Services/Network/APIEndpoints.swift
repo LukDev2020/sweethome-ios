@@ -368,9 +368,20 @@ struct DeviceTokenRequest: Codable {
 }
 
 /// DELETE /v1/device/token — sign-out: this phone stops getting the account's
-/// pushes. The server removes the token only if it is registered to the caller.
+/// pushes. The server removes the token only if it is registered to the caller,
+/// and only registrations older than `signedOutAt`: a DELETE that arrives late can't
+/// wipe the registration of a sign-in that came after it.
 struct DeviceTokenUnregisterRequest: Codable {
     let token: String
+    /// When the sign-out started (ISO 8601, UTC, milliseconds)
+    let signedOutAt: String
+
+    init(token: String, signedOutAt: Date = Date()) {
+        self.token = token
+        let iso8601 = ISO8601DateFormatter()
+        iso8601.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.signedOutAt = iso8601.string(from: signedOutAt)
+    }
 }
 
 // MARK: - Safe Zone

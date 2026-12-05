@@ -496,7 +496,7 @@ export async function crewAlerts(uid: string) {
 // Shift not ended (scheduled)
 // ---------------------------------------------------------------------------
 
-/** Shifts past their planned end + grace: tell crew and guardians once. */
+/** Shifts past their planned end + grace: tell the shift's watchers once. */
 export async function checkOverdueShifts(now: Date = new Date()): Promise<number> {
   const due = await db().collection("rider_shifts").where("checkDueAt", "<=", ts(now)).get();
   let alerted = 0;
@@ -508,15 +508,26 @@ export async function checkOverdueShifts(now: Date = new Date()): Promise<number
     const planned = shift.plannedEnd instanceof admin.firestore.Timestamp ? shift.plannedEnd.toDate() : now;
     const minutes = Math.max(1, Math.round((now.getTime() - planned.getTime()) / 60000));
     // The shift's watchers that still are crew mates or guardians NOW (the list is a
-    // snapshot from shift start); none left falls back to the rider's current crew
-    // (not the one at shift start) and current guardians
+    // snapshot from shift start). If the rider chose watchers and none is left, only
+    // their current guardians (as checkStillOk): never people they did not pick.
+    // Only a shift with no watchers chosen at all goes to the rider's current crew
+    // (not the one at shift start) and current guardians.
     const watchers = await currentWatchers(uid, shift.watcherIds);
-    const crewId = watchers.length > 0 ? null : await crewIdOf(uid);
-    const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
-    const recipients = new Set<string>(watchers.length > 0 ? watchers : [
-      ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
-      ...(await activeGuardianIds(uid)),
-    ]);
+    const choseWatchers = Array.isArray(shift.watcherIds)
+      && shift.watcherIds.some((w: unknown) => typeof w === "string" && w !== uid);
+    let recipients: Set<string>;
+    if (watchers.length > 0) {
+      recipients = new Set(watchers);
+    } else if (choseWatchers) {
+      recipients = new Set(await activeGuardianIds(uid));
+    } else {
+      const crewId = await crewIdOf(uid);
+      const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
+      recipients = new Set<string>([
+        ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
+        ...(await activeGuardianIds(uid)),
+      ]);
+    }
     await Promise.all(sameWorldRecipients(uid, recipients, "shift overdue")
       .map((to) => sendShiftOverdueNotification(to, name, minutes, uid)));
     // Alerted once: drop the due time so the every-minute scan stops reading

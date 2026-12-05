@@ -487,6 +487,40 @@ describe("accept never overwrites an existing link (T7)", () => {
     expect(readDoc("invites/i")!.status).toBe("pending");
   });
 
+  it("a code of hers from before the removal stays dead for them", async () => {
+    // Invite made 1 h ago, guardian removed 30 min ago
+    seed("guardian_links/kid_mom", {
+      guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom",
+      revokedAt: ts(Date.now() - HOUR / 2), permissions: custom,
+    });
+    seedInvite("i", { createdBy: "mom", inviterRole: "protected", createdAt: ts(Date.now() - HOUR) });
+    const res = await as("kid").post("/v1/invite/accept", { code: "ABC123" });
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("NOT_FOUND");
+    expect(readDoc("guardian_links/kid_mom")!.status).toBe("revoked");
+  });
+
+  it("a new invite she makes after removing them lets them back in, with her old settings", async () => {
+    seed("guardian_links/kid_mom", {
+      guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom",
+      revokedAt: ts(Date.now() - HOUR), permissions: custom,
+    });
+    // InviteGuardianView: Mom makes a fresh code and the guardian enters it
+    const { code } = await createInvite("mom", "protected");
+    const res = await as("kid").post("/v1/invite/accept", { code });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ guardianId: "kid", protectedPersonId: "mom" });
+    expect(readDoc("guardian_links/kid_mom")).toMatchObject({ status: "active", permissions: custom, revokedAt: null });
+  });
+
+  it("a link revoked without a time is treated as revoked after any invite", async () => {
+    seed("guardian_links/kid_mom", {
+      guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom", permissions: custom,
+    });
+    const { code } = await createInvite("mom", "protected");
+    expect((await as("kid").post("/v1/invite/accept", { code })).status).toBe(404);
+  });
+
   it("the person can re-admit them by accepting their invite, with her old settings", async () => {
     seed("guardian_links/kid_mom", {
       guardianId: "kid", protectedPersonId: "mom", status: "revoked", revokedBy: "mom", permissions: custom,

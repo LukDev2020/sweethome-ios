@@ -141,8 +141,14 @@ router.delete(
         revokedAt: admin.firestore.Timestamp.now(),
         revokedBy: uid,
       });
-      // So do the share links they made or were sent
-      await revokeGuardianShares(guardianId, uid);
+      // The link is revoked now: nothing below may turn this into a failure (a retry
+      // would get 404). Their share links go too; if that fails they still die on
+      // their next open (GET /v1/evidence/share re-checks the link) and expire in 48 h.
+      try {
+        await revokeGuardianShares(guardianId, uid);
+      } catch (error) {
+        console.error("[Protected] share link cleanup after removing a guardian failed:", error);
+      }
       // Watching that guardian back ends with it
       await endWatchBackWith(guardianId, uid);
 

@@ -119,6 +119,20 @@ function inviterRoleOf(invite: FirebaseFirestore.DocumentData, creator: Firebase
   return "guardian";
 }
 
+/**
+ * The person made this invite after she removed the guardian: she wants them back.
+ * Needs both times; a link revoked without revokedAt (or an invite without
+ * createdAt) counts as not after, so such codes keep being refused.
+ */
+export function invitedAfterRemoval(
+  invite: FirebaseFirestore.DocumentData, link: FirebaseFirestore.DocumentData, protectedPersonId: string
+): boolean {
+  if (invite.createdBy !== protectedPersonId) return false;
+  const created = invite.createdAt?.toMillis?.();
+  const revoked = link.revokedAt?.toMillis?.();
+  return typeof created === "number" && typeof revoked === "number" && created > revoked;
+}
+
 async function hasActiveLinks(uid: string, tx: FirebaseFirestore.Transaction): Promise<boolean> {
   const [asGuardian, asProtected] = await Promise.all([
     tx.get(db.collection("guardian_links").where("guardianId", "==", uid).where("status", "==", "active").limit(1)),
@@ -315,12 +329,14 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, asy
 
       // An existing link is never overwritten: an active one keeps its permissions
       // (a re-invite must not un-hide location), and someone the person removed
-      // comes back only when the person themself accepts.
+      // comes back only when the person themself lets them: by accepting their
+      // invite, or with an invite she made AFTER removing them (InviteGuardianView).
+      // A code of hers from before the removal stays dead for them.
       const existing = await transaction.get(linkRef);
       const previous = existing.exists ? existing.data()! : null;
       if (previous?.status === "active") throw new InviteError("ALREADY_LINKED");
       if (previous?.status === "revoked" && (previous.revokedBy ?? protectedPersonId) === protectedPersonId
-          && uid !== protectedPersonId) {
+          && uid !== protectedPersonId && !invitedAfterRemoval(inviteData, previous, protectedPersonId)) {
         throw new InviteError("NOT_FOUND");
       }
 

@@ -33,7 +33,7 @@ import { resetFakeAdmin, seed, readDoc, tokenFor, ts } from "./helpers/fakeAdmin
 import { guardianAccess, linkAllows } from "../services/access";
 import { DEFAULT_LINK_PERMISSIONS } from "../services/guardianList";
 import {
-  classifyLink, migratedPermissions, migrateGuardianHealthAccess, parseArgs,
+  applyMigration, classifyLink, migrationFields, migrateGuardianHealthAccess, parseArgs, planMigration,
 } from "../../scripts/migrate-guardian-health-access";
 
 const app = express();
@@ -245,6 +245,78 @@ describe("emergency audio: voice notes and their transcripts", () => {
 });
 
 // ---------------------------------------------------------------------------
+describe("battery and phone activity in exports", () => {
+  // Heartbeat rows: a moment the phone was in use (phone activity) + its battery
+  const HEARTBEATS = [{ timestamp: new Date(incident - 30 * 60_000).toISOString(), source: "app", battery_level: 0.41, battery_state: "unplugged", latitude: 43.65, longitude: -79.38 }];
+  const window = { protectedPersonId: "mom", timeWindowStart: new Date(incident - HOUR).toISOString(), timeWindowEnd: new Date(incident + HOUR).toISOString() };
+  const bq = () => require("../services/bigquery") as { queryHeartbeats: jest.Mock };
+
+  beforeEach(() => {
+    bq().queryHeartbeats.mockResolvedValue(HEARTBEATS);
+    seed("sos_events/s1", { ...readDoc("sos_events/s1")!, batteryLevel: 0.23 });
+    seed("users/pia", { displayName: "Pia" });
+    seed("users/ben", { displayName: "Ben" });
+    // Pia may see when the phone is used, not its battery; Ben both
+    seed("guardian_links/pia_mom", { guardianId: "pia", protectedPersonId: "mom", status: "active",
+      permissions: { ...DEFAULT_LINK_PERMISSIONS, canSeePhoneActivity: true, canSeeBattery: false } });
+    seed("guardian_links/ben_mom", { guardianId: "ben", protectedPersonId: "mom", status: "active",
+      permissions: { ...DEFAULT_LINK_PERMISSIONS, canSeePhoneActivity: true } });
+  });
+  afterEach(() => bq().queryHeartbeats.mockResolvedValue([]));
+
+  test("evidence bundle: no heartbeat rows without phone activity; no battery on the SOS without battery", async () => {
+    // Sarah (defaults): location and battery, no phone activity
+    const sarah = await as("sarah").post("/v1/evidence/generate", window);
+    expect(sarah.status).toBe(200);
+    expect(sarah.body.heartbeats).toEqual([]);
+    expect(sarah.body.sosEvents[0].batteryLevel).toBe(0.23);
+    // Location only: neither
+    seed("guardian_links/sarah_mom", { ...readDoc("guardian_links/sarah_mom")!, permissions: { ...DEFAULT_LINK_PERMISSIONS, canSeeBattery: false } });
+    const hidden = await as("sarah").post("/v1/evidence/generate", window);
+    expect(hidden.body.heartbeats).toEqual([]);
+    expect(hidden.body.sosEvents).toHaveLength(1);
+    expect(hidden.body.sosEvents[0].batteryLevel).toBeNull();
+    expect(JSON.stringify(hidden.body)).not.toContain("0.41");
+    expect(JSON.stringify(hidden.body)).not.toContain("0.23");
+  });
+
+  test("evidence bundle: phone activity without battery keeps the rows but not their battery", async () => {
+    const pia = await as("pia").post("/v1/evidence/generate", window);
+    expect(pia.status).toBe(200);
+    expect(pia.body.heartbeats).toHaveLength(1);
+    expect(pia.body.heartbeats[0]).toMatchObject({ timestamp: HEARTBEATS[0].timestamp, battery_level: null, battery_state: null });
+    expect(pia.body.sosEvents[0].batteryLevel).toBeNull();
+    const ben = await as("ben").post("/v1/evidence/generate", window);
+    expect(ben.body.heartbeats[0]).toMatchObject({ battery_level: 0.41, battery_state: "unplugged" });
+    expect(ben.body.sosEvents[0].batteryLevel).toBe(0.23);
+  });
+
+  test("evidence bundle: the person keeps everything; no location = no bundle", async () => {
+    const mom = await as("mom").post("/v1/evidence/generate", window);
+    expect(mom.status).toBe(200);
+    expect(mom.body.heartbeats[0]).toMatchObject({ battery_level: 0.41 });
+    expect(mom.body.sosEvents[0].batteryLevel).toBe(0.23);
+    seed("guardian_links/ben_mom", { ...readDoc("guardian_links/ben_mom")!, permissions: { ...DEFAULT_LINK_PERMISSIONS, canSeePhoneActivity: true, canSeeLocation: false } });
+    expect((await as("ben").post("/v1/evidence/generate", window)).status).toBe(403);
+    for (const g of ["kevin", "mallory", "synthbot-g"]) expect((await as(g).post("/v1/evidence/generate", window)).status).toBe(403);
+  });
+
+  test("share link: heartbeat history only for a holder who may see phone activity, battery only with battery", async () => {
+    const open = async (holder: string) => {
+      const made = await as(holder).post("/v1/evidence/share", { protectedPersonId: "mom" });
+      expect(made.status).toBe(200);
+      return request(app).get(`/v1/evidence/share/${made.body.token}`).set("Accept", "application/json");
+    };
+    expect((await open("sarah")).body.heartbeats).toEqual([]);
+    const pia = await open("pia");
+    expect(pia.body.heartbeats).toEqual([{ timestamp: HEARTBEATS[0].timestamp, batteryLevel: null, batteryState: null }]);
+    expect((await open("ben")).body.heartbeats).toEqual([{ timestamp: HEARTBEATS[0].timestamp, batteryLevel: 0.41, batteryState: "unplugged" }]);
+    // The person's own link: everything
+    expect((await open("mom")).body.heartbeats[0]).toMatchObject({ batteryLevel: 0.41 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe("PUT /v1/protected/guardians/:guardianId/permissions", () => {
   test("a field left out keeps its value: never granted (or removed) by omission", async () => {
     const res = await as("mom").put("/v1/protected/guardians/sarah/permissions", { canSeeLocation: false });
@@ -291,9 +363,11 @@ describe("migration: scripts/migrate-guardian-health-access.ts", () => {
     expect(classifyLink("a_b", { status: "active", guardianId: "a", protectedPersonId: "b", createdAt: before, permissions: ALL }, c)).toBe("alreadyMigrated");
   });
 
-  test("migratedPermissions turns on health and audio and keeps the rest", () => {
-    expect(migratedPermissions({ canSeeLocation: false, canSeeBattery: true })).toEqual({ ...DEFAULT_LINK_PERMISSIONS, canSeeLocation: false, canSeeHealth: true, canHearEmergencyAudio: true });
-    expect(migratedPermissions(undefined)).toEqual({ ...DEFAULT_LINK_PERMISSIONS, canSeeHealth: true, canHearEmergencyAudio: true });
+  test("migrationFields sets only the two switches that are not on yet, as dotted fields", () => {
+    expect(migrationFields({ canSeeLocation: false, canSeeBattery: true })).toEqual({ "permissions.canSeeHealth": true, "permissions.canHearEmergencyAudio": true });
+    expect(migrationFields(undefined)).toEqual({ "permissions.canSeeHealth": true, "permissions.canHearEmergencyAudio": true });
+    expect(migrationFields({ canSeeHealth: true, canHearEmergencyAudio: false })).toEqual({ "permissions.canHearEmergencyAudio": true });
+    expect(migrationFields({ canSeeHealth: "true" })).toEqual({ "permissions.canSeeHealth": true, "permissions.canHearEmergencyAudio": true });
   });
 
   test("dry run writes nothing; --apply migrates only the selected links, idempotently", async () => {
@@ -324,11 +398,73 @@ describe("migration: scripts/migrate-guardian-health-access.ts", () => {
     expect(again.counts.alreadyMigrated).toBe(2);
   });
 
+  test("a change the person makes after the scan is never overwritten: counted, not written, picked up on the next run", async () => {
+    resetFakeAdmin();
+    seed("guardian_links/a_p", { guardianId: "a", protectedPersonId: "p", status: "active", createdAt: before, permissions: DEFAULT_LINK_PERMISSIONS });
+    seed("guardian_links/b_p", { guardianId: "b", protectedPersonId: "p", status: "active", createdAt: before, permissions: DEFAULT_LINK_PERMISSIONS });
+    const plan = await planMigration(CUTOFF);
+    expect(plan.todo).toHaveLength(2);
+    // Meanwhile the person hides her location from A (the API writes the whole map)
+    seed("guardian_links/a_p", { ...readDoc("guardian_links/a_p")!, permissions: { ...DEFAULT_LINK_PERMISSIONS, canSeeLocation: false }, permissionsUpdatedAt: ts(Date.now()) });
+
+    const run = await applyMigration(plan.todo, jest.fn());
+    expect(run).toEqual({ written: 1, changedSinceScan: 1, failed: 0 });
+    // Her change stands, untouched by the stale snapshot
+    expect(readDoc("guardian_links/a_p")!.permissions).toEqual({ ...DEFAULT_LINK_PERMISSIONS, canSeeLocation: false });
+    expect(readDoc("guardian_links/a_p")!.healthAccessMigratedAt).toBeUndefined();
+    expect(readDoc("guardian_links/b_p")!.permissions).toEqual({ ...DEFAULT_LINK_PERMISSIONS, canSeeHealth: true, canHearEmergencyAudio: true });
+
+    // Next run: A is migrated from what is stored now
+    const again = await migrateGuardianHealthAccess({ cutoff: CUTOFF, apply: true, log: jest.fn() });
+    expect(again).toMatchObject({ written: 1, changedSinceScan: 0, failed: 0 });
+    expect(readDoc("guardian_links/a_p")!.permissions).toEqual({ ...DEFAULT_LINK_PERMISSIONS, canSeeLocation: false, canSeeHealth: true, canHearEmergencyAudio: true });
+  });
+
+  test("only the missing switches are written; the rest of the map is left as stored", async () => {
+    resetFakeAdmin();
+    seed("guardian_links/a_p", { guardianId: "a", protectedPersonId: "p", status: "active", createdAt: before,
+      permissions: { canSeeLocation: false, canSeeHealth: true, canHearEmergencyAudio: false, futureSwitch: true } });
+    const plan = await planMigration(CUTOFF);
+    expect(plan.todo[0].fields).toEqual({ "permissions.canHearEmergencyAudio": true });
+    await applyMigration(plan.todo, jest.fn());
+    expect(readDoc("guardian_links/a_p")!.permissions).toEqual({ canSeeLocation: false, canSeeHealth: true, canHearEmergencyAudio: true, futureSwitch: true });
+  });
+
+  test("--skip-saved leaves links the person saved; the dry run reports both counts", async () => {
+    resetFakeAdmin();
+    const saved = ts(CUTOFF.getTime() - 3600_000);
+    seed("guardian_links/a_p", { guardianId: "a", protectedPersonId: "p", status: "active", createdAt: before, permissions: DEFAULT_LINK_PERMISSIONS, permissionsUpdatedAt: saved });
+    seed("guardian_links/b_p", { guardianId: "b", protectedPersonId: "p", status: "active", createdAt: before, permissions: DEFAULT_LINK_PERMISSIONS });
+    seed("guardian_links/c_p", { guardianId: "c", protectedPersonId: "p", status: "active", createdAt: before });
+
+    const lines: string[] = [];
+    const dry = await migrateGuardianHealthAccess({ cutoff: CUTOFF, apply: false, log: (l) => lines.push(l) });
+    expect(dry).toMatchObject({ savedByPerson: 1, selected: 3, skippedSaved: 0, written: 0 });
+    expect(lines.join("\n")).toMatch(/to update by default \(saved ones included\): 3/);
+    expect(lines.join("\n")).toMatch(/to update with --skip-saved:\s+2/);
+    const dryCount = await migrateGuardianHealthAccess({ cutoff: CUTOFF, apply: false, skipSaved: true, log: jest.fn() });
+    expect(dryCount).toMatchObject({ selected: 2, skippedSaved: 1, written: 0 });
+
+    const run = await migrateGuardianHealthAccess({ cutoff: CUTOFF, apply: true, skipSaved: true, log: jest.fn() });
+    expect(run).toMatchObject({ written: 2, skippedSaved: 1 });
+    expect(readDoc("guardian_links/a_p")!.permissions).toEqual(DEFAULT_LINK_PERMISSIONS);
+    expect(readDoc("guardian_links/b_p")!.permissions.canSeeHealth).toBe(true);
+    expect(readDoc("guardian_links/c_p")!.permissions).toEqual({ canSeeHealth: true, canHearEmergencyAudio: true });
+
+    // Default (no flag): the saved link is migrated too
+    const all = await migrateGuardianHealthAccess({ cutoff: CUTOFF, apply: true, log: jest.fn() });
+    expect(all).toMatchObject({ written: 1, skippedSaved: 0 });
+    expect(readDoc("guardian_links/a_p")!.permissions.canHearEmergencyAudio).toBe(true);
+  });
+
   test("--before is required and must be a date", () => {
     expect(parseArgs([])).toHaveProperty("error");
     expect(parseArgs(["--before=nope"])).toHaveProperty("error");
     expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--aply"])).toHaveProperty("error");
-    expect(parseArgs(["--before=2026-12-05T00:00:00Z"])).toMatchObject({ apply: false });
-    expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--apply"])).toMatchObject({ apply: true });
+    expect(parseArgs(["--before=2026-12-05T00:00:00Z"])).toMatchObject({ apply: false, skipSaved: false });
+    expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--apply"])).toMatchObject({ apply: true, skipSaved: false });
+    expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--skip-saved"])).toMatchObject({ apply: false, skipSaved: true });
+    expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--skip-saved", "--apply"])).toMatchObject({ apply: true, skipSaved: true });
+    expect(parseArgs(["--before=2026-12-05T00:00:00Z", "--skipsaved"])).toHaveProperty("error");
   });
 });

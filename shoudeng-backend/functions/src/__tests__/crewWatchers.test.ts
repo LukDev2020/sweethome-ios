@@ -123,7 +123,7 @@ describe("watchers are re-checked at send time", () => {
     }
   });
 
-  it("no watcher left: the rider's current crew and current guardians, never the old ones", async () => {
+  it("chosen watchers all gone: only the rider's current guardians, never the crew they didn't pick", async () => {
     await overdueShift();
     for (const g of ["mum", "exg", "dad"]) revoke(g);
     await as("ahmed").post("/v1/crew/leave");
@@ -136,9 +136,33 @@ describe("watchers are re-checked at send time", () => {
     seed("guardian_links/mum_kai", { ...readDoc("guardian_links/mum_kai")!, status: "active" });
     sentMessages.length = 0;
     expect(await checkOverdueShifts()).toBe(1);
-    expect(reached("shift_overdue")).toEqual(["ahmed", "mum"]);
+    expect(reached("shift_overdue")).toEqual(["mum"]);
     expect(await checkStillOk()).toBe(1);
     expect(reached("shift_still_ok_missed")).toEqual(["mum"]);
+  });
+
+  it("no watchers ever chosen: the rider's current crew and current guardians, never the old ones", async () => {
+    await overdueShift();
+    for (const g of ["exg", "dad"]) revoke(g);
+    await as("ahmed").post("/v1/crew/leave");
+    await as("wei").post("/v1/crew/leave");
+    // Kai now rides in another crew
+    await as("kai").post("/v1/crew/leave");
+    const code = (await as("ahmed").post("/v1/crew", { name: "Docklands" })).body.crew.inviteCode as string;
+    await as("kai").post("/v1/crew/join", { code });
+    // A shift saved without watchers (older app)
+    const shift: Record<string, unknown> = { ...readDoc("rider_shifts/kai")!, crewId: "the-old-crew" };
+    delete shift.watcherIds;
+    seed("rider_shifts/kai", shift);
+    sentMessages.length = 0;
+    expect(await checkOverdueShifts()).toBe(1);
+    expect(reached("shift_overdue")).toEqual(["ahmed", "mum"]);
+
+    // An empty list is "none chosen" too
+    seed("rider_shifts/kai", { ...shift, watcherIds: [], overdueAlerted: false, checkDueAt: ts(Date.now() - 60_000) });
+    sentMessages.length = 0;
+    expect(await checkOverdueShifts()).toBe(1);
+    expect(reached("shift_overdue")).toEqual(["ahmed", "mum"]);
   });
 });
 

@@ -42,7 +42,8 @@ final class APIClientTests: XCTestCase {
                                sessionConfiguration: StubURLProtocol.session())
         client.setAccessToken("signed-in")
 
-        let sent = client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123"))
+        let signedOutAt = Date(timeIntervalSince1970: 1_796_000_000.25)
+        let sent = client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123", signedOutAt: signedOutAt))
         client.setAccessToken(nil)
         let ok = await sent.value
 
@@ -53,6 +54,12 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(r.authorization, "Bearer signed-in")
         let json = try JSONSerialization.jsonObject(with: try XCTUnwrap(r.body)) as? [String: Any]
         XCTAssertEqual(json?["token"] as? String, "abc123")
+        // When the sign-out started, ISO 8601 (the server keeps registrations made after it)
+        let sentAt = try XCTUnwrap(json?["signedOutAt"] as? String)
+        XCTAssertEqual(sentAt, "2026-11-30T00:53:20.250Z")
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        XCTAssertEqual(try XCTUnwrap(parser.date(from: sentAt)).timeIntervalSince1970, signedOutAt.timeIntervalSince1970, accuracy: 0.001)
     }
 
     /// A 401 (session already ended) fails quietly: no token refresh, no retry.

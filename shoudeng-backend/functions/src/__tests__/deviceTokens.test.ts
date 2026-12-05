@@ -144,6 +144,33 @@ describe("DELETE /v1/device/token (sign-out)", () => {
     expect((await unregister("sarah", { token: "x/../y" })).status).toBe(400);
   });
 
+  it("a late sign-out (signedOutAt) never removes a registration made after it", async () => {
+    const signedOutAt = new Date(Date.now() - 60_000).toISOString();
+    // Signed out a minute ago; the DELETE is slow. Meanwhile the same account signs
+    // in again on this phone and registers.
+    await register("sarah", IPHONE);
+    const res = await unregister("sarah", { token: IPHONE, signedOutAt });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, removed: 0 });
+    expect(tokensOf("sarah")).toEqual([IPHONE]);
+  });
+
+  it("with signedOutAt, removes the registrations from before the sign-out (legacy docs included)", async () => {
+    seed(`device_tokens/${deviceTokenDocId(IPHONE)}`, { userId: "sarah", token: IPHONE, platform: "ios", updatedAt: ts(Date.now() - 3600_000) });
+    seed("device_tokens/sarah_ios", { userId: "sarah", token: IPHONE, platform: "ios" }); // no updatedAt: old
+    const res = await unregister("sarah", { token: IPHONE, signedOutAt: new Date().toISOString() });
+    expect(res.body).toEqual({ success: true, removed: 2 });
+    expect(tokensOf("sarah")).toEqual([]);
+  });
+
+  it("refuses a signedOutAt that is not a date; null or absent = remove all (older apps)", async () => {
+    await register("sarah", IPHONE);
+    expect((await unregister("sarah", { token: IPHONE, signedOutAt: "yesterday" })).status).toBe(400);
+    expect((await unregister("sarah", { token: IPHONE, signedOutAt: 12 })).status).toBe(400);
+    expect(tokensOf("sarah")).toEqual([IPHONE]);
+    expect((await unregister("sarah", { token: IPHONE, signedOutAt: null })).body.removed).toBe(1);
+  });
+
   it("requires sign-in", async () => {
     const res = await request(app).delete("/v1/device/token").send({ token: IPHONE });
     expect(res.status).toBe(401);

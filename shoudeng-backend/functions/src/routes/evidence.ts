@@ -7,8 +7,10 @@ import {
   generateGPX,
   createShareToken,
   shareHolder,
+  redactHeartbeats,
 } from "../services/evidence";
 import { queryLocations, queryHeartbeats } from "../services/bigquery";
+import { guardianAccess, linkAllows } from "../services/access";
 import { uploadEvidenceBundle } from "../services/storage";
 import { publicLinkBaseUrl } from "../services/twilio";
 import { toIso } from "../services/time";
@@ -50,13 +52,11 @@ router.post("/generate", authMiddleware, requireFeature("export_pdf"), async (re
   }
 
   try {
-    // The person, or an active guardian still allowed to see their location
-    if (uid !== protectedPersonId) {
-      const link = (await db.collection("guardian_links").doc(`${uid}_${protectedPersonId}`).get()).data();
-      if (link?.status !== "active" || link.permissions?.canSeeLocation === false) {
-        res.status(403).json({ error: "Not authorized to access this data" });
-        return;
-      }
+    // The person, or an active guardian still allowed to see their location (the
+    // bundle itself leaves out what else their link hides: battery, phone activity, audio)
+    if (uid !== protectedPersonId && !(await guardianAccess(uid, protectedPersonId)).can("location")) {
+      res.status(403).json({ error: "Not authorized to access this data" });
+      return;
     }
 
     const bundle = await generateEvidenceBundle({
@@ -187,13 +187,16 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
     // location: checked on every open, not just when the link was made
     const holder = shareHolder(shareData);
     let hideBattery = false;
+    let hideActivity = false;
     if (holder) {
       const link = (await db.collection("guardian_links").doc(`${holder}_${shareData.protectedPersonId}`).get()).data();
-      if (link?.status !== "active" || link.permissions?.canSeeLocation === false) {
+      if (!linkAllows(link, "location")) {
         res.status(410).json({ error: "Share link has expired" });
         return;
       }
-      hideBattery = link.permissions?.canSeeBattery === false;
+      hideBattery = !linkAllows(link, "battery");
+      // Heartbeat rows are moments the phone was in use: phone activity
+      hideActivity = !linkAllows(link, "phoneActivity");
     }
 
     // Check access count
@@ -213,10 +216,13 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.publicShare, (req) => 
 
     const [locations, heartbeats, userDoc, telemetryDoc, sosSnapshot] = await Promise.all([
       queryLocations(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
-      // Battery history is battery: not for a holder the person hid it from
-      hideBattery
+      // Battery history is phone activity (when the phone was in use) and battery:
+      // a holder gets only what the person lets them see
+      hideActivity
         ? Promise.resolve([] as Awaited<ReturnType<typeof queryHeartbeats>>)
-        : queryHeartbeats(protectedPersonId, oneDayAgo.toISOString(), now.toISOString()).catch(() => []),
+        : queryHeartbeats(protectedPersonId, oneDayAgo.toISOString(), now.toISOString())
+          .then((rows) => redactHeartbeats(rows, !hideBattery))
+          .catch(() => []),
       db.collection("users").doc(protectedPersonId).get(),
       db.collection("user_telemetry").doc(protectedPersonId).get(),
       db.collection("sos_events")

@@ -7,6 +7,7 @@ import { fallsBetween } from "./safetyEvents";
 import { sendIncidentReportCreated } from "./fcm";
 import { toIso } from "./time";
 import { deliverableTo } from "./synthetic";
+import { guardianAccess, Capability } from "./access";
 
 // ---------------------------------------------------------------------------
 // Incident reports for police (docs/police-incident-report.md)
@@ -43,9 +44,18 @@ export type ReporterRole = "self" | "guardian";
 
 /** The person themselves, or an active guardian allowed to see their location. */
 export async function authorizeReport(uid: string, personId: string): Promise<ReporterRole> {
-  if (uid === personId) return "self";
-  const link = (await db().collection("guardian_links").doc(`${uid}_${personId}`).get()).data();
-  if (link?.status === "active" && link.permissions?.canSeeLocation !== false) return "guardian";
+  return (await reportAccess(uid, personId)).role;
+}
+
+/**
+ * Who is asking and what they may see: the person everything; a guardian what their
+ * link allows now (location is required to make a report at all; battery and phone
+ * activity are left out of it unless allowed).
+ */
+export async function reportAccess(uid: string, personId: string): Promise<{ role: ReporterRole; can: (cap: Capability) => boolean }> {
+  if (uid === personId) return { role: "self", can: () => true };
+  const access = await guardianAccess(uid, personId);
+  if (access.can("location")) return { role: "guardian", can: (cap) => access.can(cap) };
   throw new IncidentReportError(403, "Only the person or their guardian can make this report");
 }
 
@@ -231,9 +241,13 @@ async function nameOf(uid: string | null | undefined): Promise<string | null> {
   return ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? null;
 }
 
-export async function gatherReportData(req: ReportRequest) {
+export async function gatherReportData(req: ReportRequest, can: (cap: Capability) => boolean) {
   const { personId, start, end, sections } = req;
   const want = (s: Section) => sections.includes(s);
+  // Heartbeat rows are moments the phone was in use (phone activity); their levels,
+  // and the battery level on SOS and fall records, are battery
+  const showActivity = can("phoneActivity");
+  const showBattery = can("battery");
   const sources: Record<string, "ok" | "unavailable" | "skipped"> = {};
   const attempt = async <T>(name: string, on: boolean, work: () => Promise<T>, empty: T): Promise<T> => {
     if (!on) { sources[name] = "skipped"; return empty; }
@@ -248,7 +262,7 @@ export async function gatherReportData(req: ReportRequest) {
   const [user, history, heartbeats, sosDocs, timeline, checkins, trips, falls] = await Promise.all([
     db().collection("users").doc(personId).get().then((d) => d.data() ?? {}),
     attempt("locationHistory", needPositions, () => queryLocations(personId, start.toISOString(), end.toISOString()), [] as Record<string, unknown>[]),
-    attempt("heartbeats", want("device"), () => queryHeartbeats(personId, start.toISOString(), end.toISOString()), [] as Record<string, unknown>[]),
+    attempt("heartbeats", want("device") && showActivity, () => queryHeartbeats(personId, start.toISOString(), end.toISOString()), [] as Record<string, unknown>[]),
     attempt("sos", want("sos") || needPositions, async () =>
       (await tsRange(db().collection("sos_events").where("protectedPersonId", "==", personId), "triggeredAt", start, end).get()).docs,
     [] as FirebaseFirestore.QueryDocumentSnapshot[]),
@@ -322,7 +336,7 @@ export async function gatherReportData(req: ReportRequest) {
       triggeredAt: toIso(x.triggeredAt),
       triggerMethod: x.triggerMethod ?? null,
       latitude: n(x.latitude), longitude: n(x.longitude),
-      batteryLevel: n(x.batteryLevel),
+      batteryLevel: showBattery ? n(x.batteryLevel) : null,
       escalationState: x.escalationState ?? null,
       acknowledgedBy: await nameOf(x.acknowledgedBy),
       acknowledgedAt: toIso(x.acknowledgedAt),
@@ -335,7 +349,7 @@ export async function gatherReportData(req: ReportRequest) {
   const fallList = want("falls") ? falls.map((f) => ({
     detectedAt: toIso(f.detectedAt),
     latitude: n(f.latitude), longitude: n(f.longitude), accuracy: n(f.accuracy),
-    batteryLevel: n(f.batteryLevel),
+    batteryLevel: showBattery ? n(f.batteryLevel) : null,
     metrics: f.metrics ?? {},
     outcome: f.outcome,
     respondedAfterSec: n(f.respondedAfterSec),
@@ -350,7 +364,7 @@ export async function gatherReportData(req: ReportRequest) {
     .filter((e) => KEY_EVENT_TYPES.has(String(e.type)))
     .map((e) => ({ at: toIso(e.timestamp), type: String(e.type), description: typeof e.description === "string" ? e.description : "" })) : [];
 
-  const battery = heartbeats
+  const battery = (showBattery ? heartbeats : [])
     .map((h) => ({ at: String(h.timestamp), level: n(h.battery_level), state: (h.battery_state as string) ?? null }))
     .filter((h) => h.level != null)
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -387,13 +401,13 @@ export async function gatherReportData(req: ReportRequest) {
 
 export async function createIncidentReport(uid: string, body: Record<string, unknown>) {
   const req = parseReportRequest(body);
-  const role = await authorizeReport(uid, req.personId);
+  const { role, can } = await reportAccess(uid, req.personId);
   const reportId = `R-${uuidv4().slice(0, 8).toUpperCase()}`;
   const code = verifyCode();
   const now = admin.firestore.Timestamp.now();
   const reporterName = await nameOf(uid);
 
-  const data = await gatherReportData(req);
+  const data = await gatherReportData(req, can);
   const report = {
     reportId,
     verifyCode: code,

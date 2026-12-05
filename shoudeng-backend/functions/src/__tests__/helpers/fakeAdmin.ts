@@ -61,6 +61,24 @@ export const FakeFieldValue = {
 type Data = Record<string, any>;
 const store = new Map<string, Data>(); // full doc path -> data
 let autoId = 0;
+/** Last write time per doc path, strictly increasing (preconditions compare it) */
+const updateTimes = new Map<string, FakeTimestamp>();
+let lastWriteMs = 0;
+function touch(p: string) {
+  lastWriteMs = Math.max(Date.now(), lastWriteMs + 1);
+  updateTimes.set(p, FakeTimestamp.fromMillis(lastWriteMs));
+}
+
+/** `update(data, { lastUpdateTime })`: FAILED_PRECONDITION if the doc changed since */
+function checkPrecondition(p: string, pre?: { lastUpdateTime?: FakeTimestamp }) {
+  if (!pre?.lastUpdateTime) return;
+  const now = updateTimes.get(p);
+  if (!now || !now.isEqual(pre.lastUpdateTime)) {
+    const err: any = new Error(`FAILED_PRECONDITION: the stored version does not match the required base version: ${p}`);
+    err.code = 9;
+    throw err;
+  }
+}
 
 function clone<T>(v: T): T {
   if (v instanceof FakeTimestamp) return v;
@@ -129,6 +147,7 @@ function writeDoc(p: string, data: Data, mode: "set" | "merge" | "update") {
     }
   }
   store.set(p, base);
+  touch(p);
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +243,11 @@ function matches(data: Data, f: Filter): boolean {
 }
 
 export class FakeDocSnapshot {
-  constructor(public readonly ref: FakeDocRef, private readonly _data: Data | undefined) {}
+  /** The doc's last write time when it was read (undefined if it doesn't exist) */
+  public readonly updateTime: FakeTimestamp | undefined;
+  constructor(public readonly ref: FakeDocRef, private readonly _data: Data | undefined) {
+    this.updateTime = _data === undefined ? undefined : updateTimes.get(ref.path);
+  }
   get exists() { return this._data !== undefined; }
   get id() { return this.ref.id; }
   data(): Data | undefined { return this._data === undefined ? undefined : clone(this._data); }
@@ -243,8 +266,12 @@ export class FakeDocRef {
     if (store.has(this.path)) { const e: any = new Error(`ALREADY_EXISTS: ${this.path}`); e.code = 6; throw e; }
     writeDoc(this.path, data, "set"); return {};
   }
-  async update(data: Data) { writeDoc(this.path, data, "update"); return {}; }
-  async delete() { store.delete(this.path); return {}; }
+  async update(data: Data, precondition?: { lastUpdateTime?: FakeTimestamp }) {
+    checkPrecondition(this.path, precondition);
+    writeDoc(this.path, data, "update");
+    return {};
+  }
+  async delete() { store.delete(this.path); updateTimes.delete(this.path); return {}; }
 }
 
 export class FakeQuery {
@@ -344,7 +371,10 @@ export class FakeCollectionRef extends FakeQuery {
 class FakeWriteBatch {
   private ops: (() => void)[] = [];
   set(ref: FakeDocRef, data: Data, opts?: { merge?: boolean }) { this.ops.push(() => writeDoc(ref.path, data, opts?.merge ? "merge" : "set")); return this; }
-  update(ref: FakeDocRef, data: Data) { this.ops.push(() => writeDoc(ref.path, data, "update")); return this; }
+  update(ref: FakeDocRef, data: Data, precondition?: { lastUpdateTime?: FakeTimestamp }) {
+    this.ops.push(() => { checkPrecondition(ref.path, precondition); writeDoc(ref.path, data, "update"); });
+    return this;
+  }
   delete(ref: FakeDocRef) { this.ops.push(() => store.delete(ref.path)); return this; }
   create(ref: FakeDocRef, data: Data) {
     this.ops.push(() => {
@@ -492,6 +522,7 @@ export const queryLog: string[] = [];
 export function resetFakeAdmin() {
   queryLog.length = 0;
   store.clear();
+  updateTimes.clear();
   savedFiles.clear();
   sentMessages.length = 0;
   failingTokens.clear();

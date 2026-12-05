@@ -3,7 +3,7 @@ import * as crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { queryLocations, queryHeartbeats } from "./bigquery";
 import { insertConsentAudit } from "./bigquery";
-import { guardianAccess } from "./access";
+import { guardianAccess, Capability } from "./access";
 
 const db = admin.firestore();
 
@@ -54,12 +54,19 @@ export async function generateEvidenceBundle(params: {
     params.timeWindowEnd
   );
 
-  // Fetch heartbeat signals from BigQuery
-  const heartbeats = await queryHeartbeats(
-    params.protectedPersonId,
-    params.timeWindowStart,
-    params.timeWindowEnd
-  );
+  // What the requester may see: the person everything; a guardian what their link
+  // allows now (the route only checked location)
+  const isOwner = params.requestedBy === params.protectedPersonId;
+  const access = isOwner ? null : await guardianAccess(params.requestedBy, params.protectedPersonId);
+  const can = (cap: Capability) => isOwner || !!access?.can(cap);
+
+  // Heartbeat signals from BigQuery. Each row is a moment the phone was in use
+  // (phone activity) and carries the battery level / state (battery).
+  const heartbeats = can("phoneActivity")
+    ? redactHeartbeats(
+        await queryHeartbeats(params.protectedPersonId, params.timeWindowStart, params.timeWindowEnd),
+        can("battery"))
+    : [];
 
   // Fetch SOS events from Firestore
   const sosSnapshot = await db
@@ -76,7 +83,11 @@ export async function generateEvidenceBundle(params: {
       admin.firestore.Timestamp.fromDate(new Date(params.timeWindowEnd))
     )
     .get();
-  const sosEvents = sosSnapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const showBattery = can("battery");
+  const sosEvents = sosSnapshot.docs.map((d) => {
+    const event: Record<string, unknown> = { id: d.id, ...d.data() };
+    return showBattery || !("batteryLevel" in event) ? event : { ...event, batteryLevel: null };
+  });
 
   // Fetch timeline entries
   const timelineSnapshot = await db
@@ -96,8 +107,7 @@ export async function generateEvidenceBundle(params: {
     .get();
   // Voice-note transcripts (entry detail) only for the person, or a guardian
   // they let hear their emergency audio
-  const hideAudio = params.requestedBy !== params.protectedPersonId
-    && !(await guardianAccess(params.requestedBy, params.protectedPersonId)).can("audio");
+  const hideAudio = !can("audio");
   const timeline = timelineSnapshot.docs.map((d) => {
     const entry: Record<string, unknown> = { id: d.id, ...d.data() };
     return hideAudio && entry.type === "voiceNote" ? { ...entry, detail: null } : entry;
@@ -135,6 +145,14 @@ export async function generateEvidenceBundle(params: {
     integrityProofs,
     generatedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Heartbeat rows for a viewer who may see phone activity: the battery level and state
+ * are nulled unless they may also see the battery.
+ */
+export function redactHeartbeats<T extends Record<string, unknown>>(rows: T[], showBattery: boolean): T[] {
+  return showBattery ? rows : rows.map((h) => ({ ...h, battery_level: null, battery_state: null }));
 }
 
 /**
