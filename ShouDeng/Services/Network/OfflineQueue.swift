@@ -10,6 +10,11 @@ import Foundation
 // The file is protected `.completeUntilFirstUserAuthentication` (not
 // `.complete`): SOS can be raised while the phone is locked (lock-screen /
 // widget / BLE button) and the write must not silently fail then.
+//
+// Load hygiene (audit 2026-12-05 F1): only the newest heartbeat is kept; heartbeats
+// and location reports older than an hour are dropped (a stale one says nothing);
+// at most `maxItems` are kept, telemetry dropped first, SOS never; an item being
+// sent is marked in flight so the immediate send and a flush never send it twice.
 
 final class OfflineQueue {
 
@@ -23,17 +28,27 @@ final class OfflineQueue {
         /// never replayed under another account's token.
         var ownerId: String?
 
-        init(method: String, path: String, body: Data?, ownerId: String? = nil) {
+        init(method: String, path: String, body: Data?, ownerId: String? = nil, createdAt: Date = Date()) {
             self.id = UUID().uuidString
             self.method = method
             self.path = path
             self.body = body
-            self.createdAt = Date()
+            self.createdAt = createdAt
             self.ownerId = ownerId
         }
 
         var isSOS: Bool { path.hasPrefix("/v1/sos/") || path.contains("/ble-separation") }
+        /// SOS and other safety items: never dropped, coalesced or held back.
+        var isCritical: Bool { isSOS || RequestPolicy.isCritical(path: path) }
+        var isTelemetry: Bool { RequestPolicy.isTelemetry(path: path) }
+        var isHeartbeat: Bool { RequestPolicy.isHeartbeat(path: path) }
+        var isLocationReport: Bool { RequestPolicy.isLocationReport(path: path) }
     }
+
+    /// Most items kept; beyond it the oldest telemetry goes first, SOS never.
+    static let maxItems = 500
+    /// Heartbeats and location reports older than this are dropped.
+    static let telemetryMaxAge: TimeInterval = 3600
 
     /// nil = in-memory only (Explore Mode / tests): never touches disk.
     private let fileURL: URL?
@@ -41,6 +56,9 @@ final class OfflineQueue {
     private let queue = DispatchQueue(label: "com.shoudeng.offlinequeue", qos: .utility)
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private let now: () -> Date
+    /// Ids being sent right now (in memory: a relaunch starts with none in flight).
+    private var inFlight = Set<String>()
 
     static let fileProtection = FileProtectionType.completeUntilFirstUserAuthentication
 
@@ -53,8 +71,9 @@ final class OfflineQueue {
         self.init(fileURL: OfflineQueue.defaultFileURL)
     }
 
-    init(fileURL: URL?) {
+    init(fileURL: URL?, now: @escaping () -> Date = Date.init) {
         self.fileURL = fileURL
+        self.now = now
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
     }
@@ -104,19 +123,97 @@ final class OfflineQueue {
     /// request (method + path + body + owner) is already pending, nothing is added
     /// and the EXISTING id is returned — callers must remove by the returned id,
     /// otherwise the earlier copy would linger and replay later.
+    ///
+    /// A new heartbeat replaces an older one still waiting (not one being sent).
     @discardableResult
     func enqueue(_ item: Item) -> String {
+        queue.sync { enqueueLocked(item) }
+    }
+
+    /// Enqueue and mark in flight in one step (the caller sends it right away).
+    /// `claimed` is false when an identical item is already being sent.
+    func enqueueAndClaim(_ item: Item) -> (id: String, claimed: Bool) {
         queue.sync {
-            var items = readItems()
-            if let existing = items.first(where: {
-                $0.method == item.method && $0.path == item.path && $0.body == item.body && $0.ownerId == item.ownerId
-            }) {
-                return existing.id
-            }
-            items.append(item)
-            writeItems(items)
-            return item.id
+            let id = enqueueLocked(item)
+            guard !inFlight.contains(id) else { return (id, false) }
+            inFlight.insert(id)
+            return (id, true)
         }
+    }
+
+    /// Call on `queue`.
+    private func enqueueLocked(_ item: Item) -> String {
+        var items = readItems()
+        if let existing = items.first(where: {
+            $0.method == item.method && $0.path == item.path && $0.body == item.body && $0.ownerId == item.ownerId
+        }) {
+            return existing.id
+        }
+        if item.isHeartbeat {
+            items.removeAll { $0.isHeartbeat && $0.ownerId == item.ownerId && !inFlight.contains($0.id) }
+        }
+        items.append(item)
+        writeItems(Self.pruned(items, now: now(), keep: inFlight.union([item.id])))
+        return item.id
+    }
+
+    /// Expired telemetry removed, then the cap applied (oldest telemetry first, then
+    /// the oldest other non-critical items; SOS and safety items are never dropped).
+    /// Items in `keep` (in flight, just added) are not dropped by the cap.
+    static func pruned(_ items: [Item], now: Date, keep: Set<String> = [],
+                       maxItems: Int = OfflineQueue.maxItems,
+                       telemetryMaxAge: TimeInterval = OfflineQueue.telemetryMaxAge) -> [Item] {
+        var items = items.filter {
+            !($0.isTelemetry && !keep.contains($0.id) && now.timeIntervalSince($0.createdAt) > telemetryMaxAge)
+        }
+        guard items.count > maxItems else { return items }
+        var excess = items.count - maxItems
+        var drop = Set<String>()
+        for pass in [true, false] {   // telemetry first, then other non-critical
+            for item in items.sorted(by: { $0.createdAt < $1.createdAt }) where excess > 0 {
+                guard !item.isCritical, !keep.contains(item.id), !drop.contains(item.id),
+                      item.isTelemetry == pass else { continue }
+                drop.insert(item.id)
+                excess -= 1
+            }
+        }
+        items.removeAll { drop.contains($0.id) }
+        return items
+    }
+
+    /// Drops expired telemetry and applies the cap now (a flush does this first).
+    func prune() {
+        queue.sync {
+            let items = readItems()
+            let kept = Self.pruned(items, now: now(), keep: inFlight)
+            if kept.count != items.count { writeItems(kept) }
+        }
+    }
+
+    // MARK: - In flight
+
+    /// Marks items as being sent. Returns the ids this caller now owns (an id already
+    /// in flight is someone else's: don't send it).
+    func claim(_ ids: [String]) -> Set<String> {
+        queue.sync {
+            let free = Set(ids).subtracting(inFlight)
+            inFlight.formUnion(free)
+            return free
+        }
+    }
+
+    func release(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        queue.sync { inFlight.subtract(ids) }
+    }
+
+    func isInFlight(_ id: String) -> Bool {
+        queue.sync { inFlight.contains(id) }
+    }
+
+    /// Pending items nobody is sending right now.
+    func peekAvailable() -> [Item] {
+        queue.sync { readItems().filter { !inFlight.contains($0.id) } }
     }
 
     // MARK: - Peek All (returns items without clearing)

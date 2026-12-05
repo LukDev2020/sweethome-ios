@@ -87,7 +87,7 @@ struct RiderSetupView: View {
         .sheet(isPresented: $showCrewInvite) {
             if let crew = coordinator.crew { CrewInviteSheet(crew: crew) }
         }
-        .sheet(isPresented: $showGuardianInvite, onDismiss: { Task { await coordinator.fetchGuardians() } }) {
+        .sheet(isPresented: $showGuardianInvite, onDismiss: { Task { await coordinator.fetchGuardians(force: true) } }) {
             InviteGuardianSheet(inviterRole: .protected_).environmentObject(coordinator)
         }
         .sheet(isPresented: $showHandsFree) { HandsFreeSheet() }
@@ -376,7 +376,7 @@ struct RiderSetupView: View {
             if coordinator.isProtectedSide { await coordinator.fetchGuardians() }
             if coordinator.isGuardianSide { await coordinator.fetchProtectedPersons() }
         }
-        .sheet(isPresented: $showPersonInvite, onDismiss: { Task { await coordinator.fetchProtectedPersons() } }) {
+        .sheet(isPresented: $showPersonInvite, onDismiss: { Task { await coordinator.fetchProtectedPersons(force: true) } }) {
             InviteGuardianSheet(inviterRole: .guardian).environmentObject(coordinator)
         }
     }

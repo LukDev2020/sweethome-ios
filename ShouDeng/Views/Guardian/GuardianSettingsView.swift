@@ -57,7 +57,7 @@ struct GuardianSettingsView: View {
             .sheet(isPresented: $showProfileEdit, onDismiss: {
                 Task {
                     await coordinator.fetchUserProfile()
-                    await coordinator.fetchProtectedPersons()
+                    await coordinator.fetchProtectedPersons(force: true)
                 }
             }) {
                 ProfileEditView()

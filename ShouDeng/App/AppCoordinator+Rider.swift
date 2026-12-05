@@ -141,11 +141,20 @@ extension AppCoordinator {
 
     // MARK: Crew
 
+    /// GET /v1/crew with its ETag: an unchanged crew is a 304 with no body (and on the
+    /// server no member reads). The ETag is only sent while the crew on screen is the
+    /// one it described (a create / join / leave since then changed it).
     func refreshCrew() async {
         do {
-            let envelope: CrewEnvelope = try await apiClient.get("/v1/crew")
+            let known = await MainActor.run { () -> String? in
+                guard let tagged = crewETag, tagged.crew == crew else { return nil }
+                return tagged.etag
+            }
+            let result: ConditionalGet<CrewEnvelope> = try await apiClient.getConditional("/v1/crew", etag: known)
+            guard case .fresh(let envelope, let etag) = result else { return }
             await MainActor.run {
                 crew = envelope.crew
+                crewETag = etag.map { ($0, envelope.crew) }
                 applyServerCrewPrefs(envelope.crew?.myPrefs)
                 liveActivityManager.updateRider(riderCardInfo)
             }
@@ -276,10 +285,23 @@ extension AppCoordinator {
     private struct RespondBody: Encodable { let personId: String; let accept: Bool }
     private struct OtherIdBody: Encodable { let otherId: String }
 
-    func fetchWatchBack() async {
+    /// Shared request and freshness window as `fetchProtectedPersons` (foreground and
+    /// sign-in both ask for it); `force` after a change.
+    func fetchWatchBack(force: Bool = false) async {
+        await loadDeduper.run("watchBack", freshness: Self.listFreshness,
+                              notBefore: force ? Date() : nil) { [weak self] in
+            await self?.loadWatchBack()
+        }
+    }
+
+    private func loadWatchBack() async {
         do {
             let overview: WatchBackOverview = try await apiClient.get("/v1/watch-back")
-            await MainActor.run { watchBack = overview }
+            await MainActor.run {
+                watchBack = overview
+                // Someone I look after watches me back: my place and heartbeats are seen
+                defaults.set(overview.people.contains { $0.state == "active" }, forKey: Self.watchedBackKey)
+            }
             // The person cared for sees the guardians they watch back on their home screen
             if userRole == .protected_, overview.guardians.contains(where: { $0.state == "active" }) {
                 await fetchProtectedPersons()
@@ -296,22 +318,22 @@ extension AppCoordinator {
     /// Person cared for: ask to watch this guardian back (they agree in their app).
     func requestWatchBack(guardianId: String) async throws {
         let _: WatchBackStateResponse = try await apiClient.post("/v1/watch-back/request", body: GuardianIdBody(guardianId: guardianId))
-        await fetchWatchBack()
+        await fetchWatchBack(force: true)
     }
 
     /// Guardian: let this person watch over me too.
     func offerWatchBack(personId: String) async throws {
         let _: WatchBackStateResponse = try await apiClient.post("/v1/watch-back/offer", body: PersonIdBody(personId: personId))
-        await fetchWatchBack()
+        await fetchWatchBack(force: true)
     }
 
     func respondWatchBack(personId: String, accept: Bool) async throws {
         let _: WatchBackStateResponse = try await apiClient.post("/v1/watch-back/respond", body: RespondBody(personId: personId, accept: accept))
-        await fetchWatchBack()
+        await fetchWatchBack(force: true)
     }
 
     func stopWatchBack(otherId: String) async throws {
         let _: SuccessResponse = try await apiClient.post("/v1/watch-back/stop", body: OtherIdBody(otherId: otherId))
-        await fetchWatchBack()
+        await fetchWatchBack(force: true)
     }
 }

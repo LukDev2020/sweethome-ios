@@ -165,7 +165,7 @@ struct GuardianHomeView: View {
             }
             // Pull down for the latest place, battery and status of everyone
             .refreshable {
-                await coordinator.fetchProtectedPersons()
+                await coordinator.fetchProtectedPersons(force: true)
             }
         }
     }

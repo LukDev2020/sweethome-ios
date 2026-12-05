@@ -201,8 +201,20 @@ final class RelayFailoverTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.recorded.first { $0.path.hasSuffix("/health") }?.authorization, nil)
     }
 
-    func testIdempotentRequestThatTimedOutIsRetriedOnTheRelay() async throws {
+    /// A plain timeout is not resent on the relay right away: the relay fronts the same
+    /// backend, and a slow backend would get every request twice (audit 2026-12-05 F4).
+    /// The route check finds a blocked primary and the retry then goes to the relay.
+    func testIdempotentRequestThatTimedOutIsNotDoubledOnTheRelay() async throws {
         blocked = ["primary.test": .timedOut]
+        let _: OK = try await client.get("/v1/user/me")
+        let tried = hosts("/v1/user/me")
+        XCTAssertEqual(tried.first, "primary.test")
+        XCTAssertEqual(tried.count, 2, "one retry after a wait, not an immediate copy on the relay")
+        XCTAssertTrue(client.route.isUsingRelay)
+    }
+
+    func testIdempotentRequestWhoseConnectionDroppedIsStillRetriedOnTheRelay() async throws {
+        blocked = ["primary.test": .networkConnectionLost]
         let _: OK = try await client.get("/v1/user/me")
         XCTAssertEqual(hosts("/v1/user/me"), ["primary.test", "relay.test"])
         XCTAssertTrue(client.route.isUsingRelay)
@@ -351,15 +363,21 @@ final class RelayFailoverTests: XCTestCase {
         XCTAssertTrue(client.route.isUsingRelay)
     }
 
-    func testQueuedItemThatTimedOutIsResentOnTheRelay() async {
+    func testQueuedItemThatTimedOutStaysQueuedAndGoesByTheRelayNextFlush() async {
         blocked = ["primary.test": .timedOut]
-        let delivered = expectation(description: "delivered")
+        let answered = expectation(description: "answered")
         client.postQueued("/v1/checkin", body: Body()) { ok in
-            XCTAssertTrue(ok)
-            delivered.fulfill()
+            XCTAssertFalse(ok)
+            answered.fulfill()
         }
-        await fulfillment(of: [delivered], timeout: 3)
-        XCTAssertEqual(hosts("/v1/checkin"), ["primary.test", "relay.test"], "queued items are delivered at least once anyway")
+        await fulfillment(of: [answered], timeout: 3)
+        XCTAssertEqual(hosts("/v1/checkin"), ["primary.test"], "not doubled on the relay at once")
+        XCTAssertEqual(queue.peekAll().count, 1)
+        // The route check finds the blocked primary; the next flush goes by the relay
+        await waitUntil { self.client.route.isUsingRelay }
+        client.flushBackoff.recordSuccess()
+        await client.flushOfflineQueue()
+        XCTAssertEqual(hosts("/v1/checkin").last, "relay.test")
         XCTAssertTrue(queue.peekAll().isEmpty)
     }
 

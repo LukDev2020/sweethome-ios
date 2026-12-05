@@ -376,6 +376,11 @@ final class StoreKitManager: ObservableObject {
     @discardableResult
     func syncEntitlementsWithServer() async -> RestoreResult {
         guard usesStoreKit, accountId != nil else { return .nothingToRestore }
+        return await sendEntitlements(await currentEntitlementList())
+    }
+
+    @MainActor
+    private func currentEntitlementList() async -> [(jws: String, originalID: UInt64)] {
         var entitlements: [(jws: String, originalID: UInt64)] = []
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
@@ -383,7 +388,29 @@ final class StoreKitManager: ObservableObject {
                   transaction.revocationDate == nil else { continue }
             entitlements.append((result.jwsRepresentation, transaction.originalID))
         }
-        return await sendEntitlements(entitlements)
+        return entitlements
+    }
+
+    /// Re-sent at login at most daily, unless the entitlements changed since.
+    static let entitlementSyncInterval: TimeInterval = 24 * 3600
+
+    /// The login sync: skipped when exactly these entitlements reached the server for
+    /// this account within a day (the Restore button always sends).
+    @MainActor
+    @discardableResult
+    func syncEntitlementsWithServerIfDue(fingerprints: SyncFingerprints, account: String) async -> RestoreResult? {
+        guard usesStoreKit, accountId != nil else { return nil }
+        let entitlements = await currentEntitlementList()
+        let payload = entitlements.map(\.jws).sorted()
+        if fingerprints.isCurrent("entitlements", account: account, payload: payload,
+                                  maxAge: Self.entitlementSyncInterval) {
+            return nil
+        }
+        let result = await sendEntitlements(entitlements)
+        if result == .restored || result == .nothingToRestore {
+            fingerprints.record("entitlements", account: account, payload: payload)
+        }
+        return result
     }
 
     /// POST /v1/payment/restore with the given entitlements (separate for tests).

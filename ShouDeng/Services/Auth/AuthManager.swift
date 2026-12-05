@@ -96,6 +96,15 @@ final class AuthManager: ObservableObject {
     private var isRefreshing = false
     private var refreshContinuations: [CheckedContinuation<Void, Error>] = []
 
+    /// When the access token is refreshed ahead of its expiry (~80% of its lifetime,
+    /// jittered per token so a fleet signed in together doesn't refresh together).
+    private let proactiveLock = NSLock()
+    private var _proactiveRefreshAt: Date?
+    private var proactiveRefreshRunning = false
+    var proactiveRefreshAt: Date? { proactiveLock.withLock { _proactiveRefreshAt } }
+    /// Test hook: what a proactive refresh runs (default: `refreshToken()`).
+    var proactiveRefresh: (() async throws -> Void)?
+
     private let defaults: UserDefaults
 
     /// - Parameters:
@@ -221,6 +230,7 @@ final class AuthManager: ObservableObject {
         case .signIn(let token, let userId):
             restoreAttempt = 0
             api.setAccessToken(token)
+            scheduleProactiveRefresh(for: token)
             state = .loggedIn(userId: userId)
             defaults.set(userId, forKey: "currentUserId")
         case .rejectDevToken:
@@ -575,6 +585,72 @@ final class AuthManager: ObservableObject {
     /// The keychain can't be read yet (device not unlocked since reboot)
     struct KeychainLockedError: Error {}
 
+    // MARK: - Proactive refresh
+
+    /// Share of the token's lifetime after which it is refreshed ahead (jittered).
+    static let proactiveRefreshShare: ClosedRange<Double> = 0.75...0.85
+    /// A failed proactive refresh is tried again this much later (the 401 path still works).
+    static let proactiveRetryDelay: ClosedRange<Double> = 45...90
+
+    /// `iat`/`exp` of our own JWT access token (nil for anything else, e.g. a dev token).
+    static func tokenTimes(_ token: String) -> (issuedAt: Date, expiresAt: Date)? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var b64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64),
+              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let iat = (claims["iat"] as? NSNumber)?.doubleValue,
+              let exp = (claims["exp"] as? NSNumber)?.doubleValue, exp > iat else { return nil }
+        return (Date(timeIntervalSince1970: iat), Date(timeIntervalSince1970: exp))
+    }
+
+    /// When to refresh `token` ahead: iat + lifetime · share, share in 75–85%.
+    static func proactiveRefreshDate(for token: String,
+                                     random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> Date? {
+        guard let t = tokenTimes(token) else { return nil }
+        let lifetime = t.expiresAt.timeIntervalSince(t.issuedAt)
+        return t.issuedAt.addingTimeInterval(lifetime * random(proactiveRefreshShare))
+    }
+
+    func scheduleProactiveRefresh(for token: String?) {
+        let at = token.flatMap { Self.proactiveRefreshDate(for: $0) }
+        proactiveLock.withLock { _proactiveRefreshAt = at }
+    }
+
+    /// Called before requests (APIClient.beforeRequest) and on foreground: if the token
+    /// is due, refresh it in the background — the request goes on with the current
+    /// token, which is still valid. Returns at once.
+    func refreshAheadIfDue(now: Date = Date()) {
+        let start: Bool = proactiveLock.withLock {
+            guard !proactiveRefreshRunning, let at = _proactiveRefreshAt, now >= at else { return false }
+            proactiveRefreshRunning = true
+            return true
+        }
+        guard start else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var ok = false
+            if self.isLoggedIn {
+                do {
+                    if let custom = self.proactiveRefresh { try await custom() } else { try await self.refreshToken() }
+                    ok = true
+                } catch {
+                    Diag.log(.auth, "refreshAheadFailed", ["error": DiagnosticLog.describe(error)])
+                }
+            }
+            self.proactiveLock.withLock {
+                self.proactiveRefreshRunning = false
+                // Success set a new date (handleAuthResponse); failure tries again later
+                if !ok, self.isLoggedIn {
+                    self._proactiveRefreshAt = Date().addingTimeInterval(Double.random(in: Self.proactiveRetryDelay))
+                } else if !self.isLoggedIn {
+                    self._proactiveRefreshAt = nil
+                }
+            }
+        }
+    }
+
     /// Only a definitive answer from /refresh ends the session. Timeouts, 5xx and
     /// 429 must not log the user out (and discard queued SOS) in the middle of an
     /// emergency.
@@ -609,6 +685,7 @@ final class AuthManager: ObservableObject {
         unregisterPushToken(signedOutAt: signedOutAt)
         keychain.deleteAll()
         api.setAccessToken(nil)
+        scheduleProactiveRefresh(for: nil)
         verificationID = nil
         verifiedIdToken = nil
         pendingAlipay = nil
@@ -645,6 +722,7 @@ final class AuthManager: ObservableObject {
         keychain.save(response.refreshToken, for: .refreshToken)
         keychain.save(response.userId, for: .userId)
         api.setAccessToken(response.accessToken)
+        scheduleProactiveRefresh(for: response.accessToken)
         defaults.set(response.userId, forKey: "currentUserId")
         DispatchQueue.main.async {
             // Signed in from the screen a failed restore showed: stop re-reading

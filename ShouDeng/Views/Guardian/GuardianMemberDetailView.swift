@@ -71,7 +71,8 @@ struct GuardianMemberDetailView: View {
             while !Task.isCancelled {
                 // Only while the app is in front: no requests from the background
                 if UIApplication.shared.applicationState == .active { await refreshLiveTrip() }
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                // ~30 s, jittered: guardians who opened the screen together drift apart
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(30)))
             }
         }
         .sheet(isPresented: $showLiveTrip) {

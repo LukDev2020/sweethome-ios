@@ -17,7 +17,9 @@ final class SOSDeliveryTests: XCTestCase {
         client = APIClient(
             config: .init(baseURL: "https://api.test", sosTimeoutInterval: 4),
             offlineQueue: queue,
-            sessionConfiguration: StubURLProtocol.session()
+            sessionConfiguration: StubURLProtocol.session(),
+            // The flush backoff is persisted: each test starts without one
+            defaults: UserDefaults(suiteName: "sos-delivery-\(UUID().uuidString)")!
         )
         client.currentOwnerId = { [unowned self] in self.owner }
     }
@@ -39,7 +41,10 @@ final class SOSDeliveryTests: XCTestCase {
     func testDispositionKeepsSOSOn429And5xxAndDropsOnPermanentErrors() {
         XCTAssertEqual(APIClient.disposition(for: 201), .delivered)
         XCTAssertEqual(APIClient.disposition(for: 429), .stopFlush)
-        XCTAssertEqual(APIClient.disposition(for: 503), .keep)
+        // Kept, and the flush stops with a backoff (audit 2026-12-05 F1)
+        XCTAssertEqual(APIClient.disposition(for: 503), .stopFlush)
+        XCTAssertEqual(APIClient.disposition(for: 500), .stopFlush)
+        XCTAssertEqual(APIClient.disposition(for: 408), .stopFlush)
         XCTAssertEqual(APIClient.disposition(for: 401), .keep)
         XCTAssertEqual(APIClient.disposition(for: 400), .drop)
         XCTAssertEqual(APIClient.disposition(for: 403), .drop)
