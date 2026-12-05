@@ -331,9 +331,13 @@ export class FakeQuery {
     const docs = this.run();
     return { docs, empty: docs.length === 0, size: docs.length, forEach: (fn: (d: FakeDocSnapshot) => void) => docs.forEach(fn) };
   }
-  count() {
-    return { get: async () => { const n = this.run().length; return { data: () => ({ count: n }) }; } };
-  }
+  count() { return new FakeAggregateQuery(() => this.run().length); }
+}
+
+/** query.count(): readable alone or inside a transaction (t.get), like Firestore's AggregateQuery */
+export class FakeAggregateQuery {
+  constructor(readonly countNow: () => number) {}
+  async get() { const n = this.countNow(); return { data: () => ({ count: n }) }; }
 }
 
 /** db.collectionGroup(name): every collection called `name`, at any depth (equality filters) */
@@ -389,7 +393,14 @@ class FakeWriteBatch {
 class FakeTransaction extends FakeWriteBatch {
   /** Write time of every doc read (undefined = didn't exist), for the commit-time conflict check */
   private readonly reads = new Map<string, number | undefined>();
-  async get(refOrQuery: FakeDocRef | FakeQuery) {
+  /** Counts read in this transaction: a different count at commit = a conflicting write (Firestore locks the range) */
+  private readonly counts: { query: FakeAggregateQuery; n: number }[] = [];
+  async get(refOrQuery: FakeDocRef | FakeQuery | FakeAggregateQuery) {
+    if (refOrQuery instanceof FakeAggregateQuery) {
+      const n = refOrQuery.countNow();
+      this.counts.push({ query: refOrQuery, n });
+      return { data: () => ({ count: n }) };
+    }
     const r: any = await refOrQuery.get();
     const docs: FakeDocSnapshot[] = refOrQuery instanceof FakeDocRef ? [r] : r.docs;
     // The version the snapshot was read at (not "now": another write may have landed since)
@@ -402,7 +413,7 @@ class FakeTransaction extends FakeWriteBatch {
       const now = store.has(p) ? updateTimes.get(p)?.toMillis() : undefined;
       if (now !== at) return true;
     }
-    return false;
+    return this.counts.some((c) => c.query.countNow() !== c.n);
   }
 }
 

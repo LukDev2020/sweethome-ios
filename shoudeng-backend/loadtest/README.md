@@ -23,6 +23,14 @@ at 100k users — needs several load machines or `artillery run-fargate`).
   every scenario by `processor.js`, so running Artillery directly is guarded too).
   Use that only for a **staging** project. Never production: a load test there costs
   real money, fills BigQuery with fake rows, and competes with real SOS for instances.
+- **Production is refused always, even with `LOADTEST_ALLOW_PROD=1`:** any URL
+  containing `sweethome-b4e82`; the api's Cloud Run hosts (`api-*-uc.a.run.app`,
+  `apicritical-*…`, `api-<number>.<region>.run.app` — load-test a staging project
+  through its `https://us-central1-<staging-id>.cloudfunctions.net/api` URL); and a
+  deny list: `LOADTEST_DENY_HOSTS` (comma-separated hosts or URLs, subdomains
+  included) plus the hosts of `PUBLIC_API_BASE_URL` / `PUBLIC_LINK_BASE_URL` (custom
+  domain, HK relay) from the environment and from `functions/.env` and
+  `functions/.env.sweethome-b4e82`.
 - `seed.js` refuses the production project outright.
 - Seeded users (`lt-*`) have no device tokens or phone numbers, so SOS / check-in
   pushes, SMS and calls have nobody to reach.

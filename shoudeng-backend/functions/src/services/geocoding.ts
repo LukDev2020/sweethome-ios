@@ -23,11 +23,19 @@ export function geocodeCellKey(latitude: number, longitude: number): string {
 
 /** Per instance in front of Firestore: a busy cell is read once a day per instance */
 const memoryCache = new TtlCache<string | null>(24 * 60 * 60 * 1000, 20_000);
+/**
+ * A cell Google had no address for (or failed on) is not asked again for this long:
+ * otherwise every report and dashboard read in that cell would call Google again.
+ * Kept per instance and in the cell's Firestore cache doc (`address: null`).
+ */
+export const GEOCODE_NULL_TTL_MS = 30 * 60 * 1000;
+const missCache = new TtlCache<true>(GEOCODE_NULL_TTL_MS, 20_000);
 const inflight = singleFlight<string | null>();
 
 /** Tests only */
 export function __clearGeocodeMemoryCache(): void {
   memoryCache.clear();
+  missCache.clear();
 }
 
 /**
@@ -47,6 +55,7 @@ export async function reverseGeocode(
   const cacheKey = geocodeCellKey(latitude, longitude);
   const remembered = memoryCache.get(cacheKey);
   if (remembered) return remembered;
+  if (missCache.get(cacheKey)) return null;
   // Concurrent lookups of one cell on this instance share a single read / API call
   return inflight(cacheKey, () => lookUp(apiKey, cacheKey, latitude, longitude));
 }
@@ -61,7 +70,20 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
       memoryCache.set(cacheKey, data.address);
       return data.address;
     }
+    // A recent miss in this cell (any instance): not asked again yet
+    if (data.address === null && age < GEOCODE_NULL_TTL_MS) {
+      missCache.set(cacheKey, true);
+      return null;
+    }
   }
+
+  const miss = async (): Promise<null> => {
+    missCache.set(cacheKey, true);
+    await db.collection(CACHE_COLLECTION).doc(cacheKey)
+      .set({ address: null, cachedAt: admin.firestore.Timestamp.now() })
+      .catch((err) => console.warn("[Geocoding] miss not cached:", (err as Error).message));
+    return null;
+  };
 
   try {
     const url =
@@ -77,7 +99,7 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
 
     if (data.status !== "OK" || !data.results || data.results.length === 0) {
       console.warn(`[Geocoding] No results for ${cacheKey}: ${data.status}`);
-      return null;
+      return miss();
     }
 
     // Extract the most useful address
@@ -100,7 +122,7 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
     return address;
   } catch (error) {
     console.error("[Geocoding] API call failed:", error);
-    return null;
+    return miss();
   }
 }
 

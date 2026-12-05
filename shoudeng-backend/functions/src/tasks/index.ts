@@ -13,7 +13,7 @@ import { SOS_SECRETS } from "../config/params";
 import { SOS_SMS_DISPATCH_PER_SECOND, SOS_VOICE_DISPATCH_PER_SECOND } from "../config/sosParams";
 import { runDueSteps } from "../services/escalation";
 import {
-  handleSosSmsTask, handleSosCallTask, SMS_RETRY, CALL_RETRY, SosSmsTask, SosCallTask,
+  runSosSmsTask, runSosCallTask, SMS_RETRY, CALL_RETRY, SosSmsTask, SosCallTask,
 } from "../services/escalationDelivery";
 
 /**
@@ -35,7 +35,11 @@ export const runEscalationStep = onTaskDispatched<{ sosId: string }>(
   }
 );
 
-/** One SOS text; Twilio busy → thrown → retried by the queue (the last attempt records it failed). */
+/**
+ * One SOS text; Twilio busy → thrown → retried by the queue. The queue's last
+ * attempt never throws: whatever failed, the text is left "queued" for the delivery
+ * backstop (scheduled/escalationCheck.ts), which hands it over again.
+ */
 export const sendSosSms = onTaskDispatched<SosSmsTask>(
   {
     retryConfig: { ...SMS_RETRY, maxDoublings: 4 },
@@ -44,11 +48,11 @@ export const sendSosSms = onTaskDispatched<SosSmsTask>(
     secrets: SOS_SECRETS,
   },
   async (req) => {
-    await handleSosSmsTask(req.data, { final: req.retryCount >= SMS_RETRY.maxAttempts - 1 });
+    await runSosSmsTask(req.data, req.retryCount);
   }
 );
 
-/** One SOS call; re-checks the SOS is still open before dialling. */
+/** One SOS call; re-checks the SOS is still open before dialling. Last attempt: as for texts. */
 export const placeSosCall = onTaskDispatched<SosCallTask>(
   {
     retryConfig: { ...CALL_RETRY, maxDoublings: 2 },
@@ -57,6 +61,6 @@ export const placeSosCall = onTaskDispatched<SosCallTask>(
     secrets: SOS_SECRETS,
   },
   async (req) => {
-    await handleSosCallTask(req.data, { final: req.retryCount >= CALL_RETRY.maxAttempts - 1 });
+    await runSosCallTask(req.data, req.retryCount);
   }
 );

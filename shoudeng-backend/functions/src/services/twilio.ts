@@ -4,7 +4,10 @@ import { Lang, userLang } from "./locale";
 import type { VoiceReservation } from "./fairUse";
 import { twilioConfig, missingTwilioParams, reportMissingConfig } from "../config/params";
 import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
-import { TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, TransientSendError } from "./twilioErrors";
+import {
+  TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, isAmbiguousTwilioError, TransientSendError,
+} from "./twilioErrors";
+import { findRecentCall, findRecentCalls } from "./twilioLookup";
 
 const db = admin.firestore();
 
@@ -203,122 +206,316 @@ export function voiceReplyTwiml(lang: Lang, kind: "ack" | "invalid"): string {
 </Response>`;
 }
 
+// ---------------------------------------------------------------------------
+// Placing a call
+// ---------------------------------------------------------------------------
+//
+// voice_calls/{token}: written BEFORE dialling, with a random token that is also in
+// the call's <Gather> action and status-callback URLs (`?vc=<token>`). Whatever
+// happens to the create request (timeout, crash right after), every call Twilio
+// actually places carries the token back in its callbacks and maps to exactly this
+// SOS and guardian. Twilio signs the full URL, query included, so the signature
+// check still covers it.
+//
+//   status  "dialling"          record written, create request in flight
+//           "cancel_requested"  the SOS was acknowledged while dialling: hang up on success
+//           "queued" … "completed" / "busy" / … (Twilio's status, from the callback)
+//           "unknown"           the create timed out and Twilio could not be asked
+//           "not_placed"        Twilio refused, or the create timed out and no call exists
+//           "canceled"
+//   callSid  Twilio's id once known (from the create answer, the lookup, or the first callback)
+//
+// Records from before the token (doc id = CallSid, no `token`) are still found by
+// their id (callbacks without `?vc`).
+
+/** voice_calls token: "vc_" + 32 hex characters */
+export const VOICE_TOKEN_RE = /^vc_[0-9a-f]{32}$/;
+
+export function newVoiceToken(): string {
+  return `vc_${crypto.randomBytes(16).toString("hex")}`;
+}
+
+/** The voice_calls record a Twilio callback belongs to: by `?vc` token, else (older calls) by CallSid. */
+export function voiceCallRef(token: unknown, callSid: unknown): admin.firestore.DocumentReference | null {
+  if (typeof token === "string" && VOICE_TOKEN_RE.test(token)) return db.collection("voice_calls").doc(token);
+  if (typeof callSid === "string" && /^CA[0-9A-Za-z]{1,64}$/.test(callSid)) return db.collection("voice_calls").doc(callSid);
+  return null;
+}
+
+/** Twilio's CallSid of a record (older records are keyed by it). */
+export function callSidOf(doc: { id: string; data(): admin.firestore.DocumentData | undefined }): string | null {
+  const sid = doc.data()?.callSid;
+  if (typeof sid === "string" && sid) return sid;
+  return doc.id.startsWith("CA") ? doc.id : null;
+}
+
+export interface VoiceCallResult {
+  /** Twilio's CallSid when the call is known to exist */
+  callSid: string | null;
+  /**
+   * placed      the call exists
+   * unknown     the create timed out and Twilio could not be asked: it may ring.
+   *             Never retried (a second call would ring twice).
+   * not_placed  no call (not configured, no number, refused, or none found after a timeout)
+   */
+  outcome: "placed" | "unknown" | "not_placed";
+  /** voice_calls doc id of this attempt (null when none was written) */
+  token: string | null;
+}
+
+const NOT_PLACED: VoiceCallResult = { callSid: null, outcome: "not_placed", token: null };
+
 /**
- * Call a guardian as part of the SOS escalation. The call is recorded in
- * voice_calls/{CallSid} so the keypad callback can be matched to exactly this
- * SOS and guardian. Returns the CallSid, or null if the call could not be placed.
+ * Call a guardian as part of the SOS escalation. Returns the CallSid, or null if
+ * the call could not be placed (or may have been: see placeVoiceCall).
  */
 export async function initiateVoiceCall(
   guardianId: string,
   sosEventId: string,
   protectedPersonName: string,
-  opts: {
-    round: number;
-    isLastRound: boolean;
-    fairUse?: VoiceReservation;
-    /** Throw TransientSendError on 429 / 5xx / timeout (a task queue retries) instead of answering null */
-    throwOnTransient?: boolean;
-    /** The guardian's user document, when the caller already read it */
-    recipient?: admin.firestore.DocumentData | null;
-  } = { round: 1, isLastRound: false }
+  opts: VoiceCallOptions = { round: 1, isLastRound: false }
 ): Promise<string | null> {
+  return (await placeVoiceCall(guardianId, sosEventId, protectedPersonName, opts)).callSid;
+}
+
+export interface VoiceCallOptions {
+  round: number;
+  isLastRound: boolean;
+  fairUse?: VoiceReservation;
+  /** Throw TransientSendError on 429 / 5xx / timeout (a task queue retries) instead of answering not_placed */
+  throwOnTransient?: boolean;
+  /** The guardian's user document, when the caller already read it */
+  recipient?: admin.firestore.DocumentData | null;
+  /**
+   * An earlier attempt timed out at this time (ms): look for a call it may have
+   * placed before dialling again. If Twilio can't be asked, nothing is dialled.
+   */
+  dedupeSince?: number;
+}
+
+/** Whether a call sid already belongs to another SOS / guardian's record. */
+async function belongsElsewhere(sid: string, sosEventId: string, guardianId: string): Promise<boolean> {
+  const snap = await db.collection("voice_calls").where("callSid", "==", sid).limit(5).get();
+  return snap.docs.some((d) => d.data().sosEventId !== sosEventId || d.data().guardianId !== guardianId);
+}
+
+export async function placeVoiceCall(
+  guardianId: string,
+  sosEventId: string,
+  protectedPersonName: string,
+  opts: VoiceCallOptions = { round: 1, isLastRound: false }
+): Promise<VoiceCallResult> {
   // Bot accounts (synthbot-*): never call Twilio. The call is recorded in the
-  // bot's inbox and reported as not placed (null), so the caller releases the
+  // bot's inbox and reported as not placed, so the caller releases the
   // fair-use minute and reminds by push (also to the inbox), as when Twilio is down.
   if (isSyntheticUid(guardianId)) {
     await recordSyntheticDelivery(guardianId, {
       channel: "voice", label: `voice_round_${opts.round}`, body: protectedPersonName,
       data: { sosEventId, round: opts.round, isLastRound: opts.isLastRound },
     });
-    return null;
+    return NOT_PLACED;
   }
   const client = getClient();
-  if (!client) return null; // not configured — reported once by createTwilioClient
+  if (!client) return NOT_PLACED; // not configured — reported once by createTwilioClient
 
   // One read of the guardian for both the number and the language (or none: passed in)
   const guardian = opts.recipient ?? (await db.collection("users").doc(guardianId).get()).data();
   const phone: string | null = guardian?.phone ?? null;
   if (!phone) {
     console.warn(`[Twilio] No phone number for guardian ${guardianId}`);
-    return null;
+    return NOT_PLACED;
   }
   const fromNumber = twilioConfig().voiceFrom;
-  if (!fromNumber) return null;
+  if (!fromNumber) return NOT_PLACED;
+  const exclude = (sid: string) => belongsElsewhere(sid, sosEventId, guardianId);
+
+  // An earlier attempt timed out: did its call go out after all?
+  if (typeof opts.dedupeSince === "number") {
+    try {
+      const earlier = await findRecentCall(client, { to: phone, from: fromNumber, sinceMs: opts.dedupeSince, exclude });
+      if (earlier?.sid) {
+        console.log(`[Twilio] Call ${earlier.sid} of an earlier attempt found for guardian ${guardianId}: not dialling again`);
+        return { callSid: earlier.sid, outcome: "placed", token: null };
+      }
+    } catch (error) {
+      // Can't tell whether the guardian's phone is already ringing: never ring it twice
+      console.error(`[Twilio] Could not check earlier call to ${guardianId}: ${describeTwilioError(error)}; not dialling again`);
+      return { callSid: null, outcome: "unknown", token: null };
+    }
+  }
 
   const lang = userLang(guardian);
   const base = publicApiBaseUrl();
+  const token = newVoiceToken();
+  const ref = db.collection("voice_calls").doc(token);
   const twiml = buildVoiceTwiml({
     lang,
     personName: protectedPersonName,
     isLastRound: opts.isLastRound,
-    gatherUrl: `${base}/v1/voice-callback`,
+    gatherUrl: `${base}/v1/voice-callback?vc=${token}`,
   });
 
-  let call: { sid: string };
+  // The record first: any call Twilio places maps back to this SOS and guardian
+  let recorded = true;
   try {
-    call = await client.calls.create({
-      twiml,
-      to: phone,
-      from: fromNumber,
-      statusCallback: `${base}/v1/webhooks/twilio/call-status`,
-      statusCallbackEvent: ["ringing", "answered", "completed"],
-    });
-  } catch (error) {
-    const kind = classifyTwilioError(error);
-    // Never log the error text itself: Twilio puts the phone number in it
-    console.error(`[Twilio] Failed to call ${guardianId} (${kind}): ${describeTwilioError(error)}`);
-    if (kind === "transient" && opts.throwOnTransient) throw new TransientSendError("voice", error);
-    return null;
-  }
-  try {
-    await db.collection("voice_calls").doc(call.sid).set({
+    await ref.set({
       sosEventId,
       guardianId,
+      token,
+      callSid: null,
+      to: phone,
+      from: fromNumber,
       lang,
       personName: protectedPersonName,
       round: opts.round,
       isLastRound: opts.isLastRound,
       fairUse: opts.fairUse ?? null, // minute reserved by fair use; settled by the status callback
       createdAt: admin.firestore.Timestamp.now(),
-      status: "queued",
+      status: "dialling",
     });
   } catch (error) {
-    // The call is ringing: report it placed even if its record could not be written
-    // (keypad 1 then can't be matched; the app button still acknowledges)
-    console.error(`[Twilio] Call ${call.sid} placed but not recorded:`, error);
+    if (opts.throwOnTransient) throw new TransientSendError("voice", error);
+    // Last attempt: ring anyway (keypad 1 then can't be matched; the app button still acknowledges)
+    recorded = false;
+    console.error(`[Twilio] call record for guardian ${guardianId} not written; dialling anyway:`, error);
   }
+  const note = (fields: Record<string, unknown>) => (recorded
+    ? ref.update(fields).catch((err) => console.error(`[Twilio] call record ${token} not updated:`, err))
+    : Promise.resolve());
+
+  const attemptStart = Date.now();
+  let call: { sid: string };
+  try {
+    call = await client.calls.create({
+      twiml,
+      to: phone,
+      from: fromNumber,
+      statusCallback: `${base}/v1/webhooks/twilio/call-status?vc=${token}`,
+      statusCallbackEvent: ["ringing", "answered", "completed"],
+    });
+  } catch (error) {
+    const kind = classifyTwilioError(error);
+    // Never log the error text itself: Twilio puts the phone number in it
+    console.error(`[Twilio] Failed to call ${guardianId} (${kind}): ${describeTwilioError(error)}`);
+    if (!isAmbiguousTwilioError(error)) {
+      await note({ status: "not_placed" });
+      if (kind === "transient" && opts.throwOnTransient) throw new TransientSendError("voice", error);
+      return { callSid: null, outcome: "not_placed", token };
+    }
+    // Timed out: the call may exist. Ask Twilio before anything is retried.
+    let found: { sid?: string } | null;
+    try {
+      found = await findRecentCall(client, { to: phone, from: fromNumber, sinceMs: attemptStart, exclude });
+    } catch (lookupError) {
+      console.error(`[Twilio] Call to ${guardianId} timed out and Twilio could not be asked ` +
+        `(${describeTwilioError(lookupError)}): recorded as unknown, not retried`);
+      await note({ status: "unknown" });
+      return { callSid: null, outcome: "unknown", token };
+    }
+    if (found?.sid) {
+      console.log(`[Twilio] Call to ${guardianId} timed out but was placed: ${found.sid}`);
+      call = { sid: found.sid };
+    } else {
+      await note({ status: "not_placed" });
+      if (opts.throwOnTransient) throw new TransientSendError("voice", error, attemptStart);
+      return { callSid: null, outcome: "not_placed", token };
+    }
+  }
+
+  // Placed: record the CallSid, unless the SOS was acknowledged while we dialled (hang up)
+  let cancel = false;
+  if (recorded) {
+    try {
+      cancel = await db.runTransaction(async (t) => {
+        const cur = (await t.get(ref)).data();
+        const wanted = cur?.status === "cancel_requested";
+        t.update(ref, { callSid: call.sid, status: wanted ? "canceled" : (cur?.status === "dialling" ? "queued" : cur?.status ?? "queued") });
+        return wanted;
+      });
+    } catch (error) {
+      // The call is ringing: report it placed even if its record could not be updated
+      // (its callbacks still find the record by token)
+      console.error(`[Twilio] Call ${call.sid} placed but not recorded:`, error);
+    }
+  }
+  if (cancel) await hangUp(client, call.sid);
   console.log(`[Twilio] Call ${call.sid} placed to guardian ${guardianId} (round ${opts.round})`);
-  return call.sid;
+  return { callSid: call.sid, outcome: "placed", token: recorded ? token : null };
+}
+
+async function hangUp(client: NonNullable<ReturnType<typeof getClient>>, sid: string): Promise<boolean> {
+  try {
+    await client.calls(sid).update({ status: "canceled" });
+    return true;
+  } catch (error) {
+    // 21220: the call already moved on (answered / ended) — nothing to cancel
+    console.warn(`[Twilio] cancel of call ${sid} failed: ${describeTwilioError(error)}`);
+    return false;
+  }
 }
 
 /** Call states Twilio can still cancel (an answered call is left alone: that guardian is listening). */
 const CANCELLABLE_CALL_STATES = new Set(["queued", "initiated", "ringing"]);
+/** Records whose call may exist without us knowing its sid */
+const UNSURE_STATES = new Set(["dialling", "cancel_requested", "unknown"]);
 
 /**
  * The SOS was acknowledged, resolved or cancelled: stop its calls that have not been
- * answered yet (`calls(sid).update({ status: "canceled" })`). Never throws.
- * Returns how many calls were cancelled.
+ * answered yet (`calls(sid).update({ status: "canceled" })`). A call still being
+ * dialled is flagged so it is hung up the moment Twilio answers the create; one whose
+ * create timed out is looked up at Twilio (to / from / since the attempt) and hung
+ * up too. Never throws. Returns how many calls were cancelled.
  */
 export async function cancelActiveCalls(sosEventId: string): Promise<number> {
   try {
     const snap = await db.collection("voice_calls").where("sosEventId", "==", sosEventId).get();
-    const open = snap.docs.filter((d) => CANCELLABLE_CALL_STATES.has(String(d.data().status ?? "queued")));
-    if (open.length === 0) return 0;
+    const relevant = snap.docs.filter((d) => {
+      const status = String(d.data().status ?? "queued");
+      return !isSyntheticUid(d.data().guardianId) && (CANCELLABLE_CALL_STATES.has(status) || UNSURE_STATES.has(status));
+    });
+    if (relevant.length === 0) return 0;
     const client = getClient();
     if (!client) return 0;
-    const results = await Promise.all(open.map(async (d) => {
-      if (isSyntheticUid(d.data().guardianId)) return false;
-      try {
-        await client.calls(d.id).update({ status: "canceled" });
-        await d.ref.update({ status: "canceled", canceledAt: admin.firestore.Timestamp.now() });
-        return true;
-      } catch (error) {
-        // 21220: the call already moved on (answered / ended) — nothing to cancel
-        console.warn(`[Twilio] cancel of call ${d.id} failed: ${describeTwilioError(error)}`);
-        return false;
+    const done = new Set<string>();
+    const results = await Promise.all(relevant.map(async (d) => {
+      const data = d.data();
+      const status = String(data.status ?? "queued");
+      const sid = callSidOf(d);
+      if (sid && CANCELLABLE_CALL_STATES.has(status)) {
+        if (done.has(sid)) return 0;
+        done.add(sid);
+        if (!(await hangUp(client, sid))) return 0;
+        await d.ref.update({ status: "canceled", canceledAt: admin.firestore.Timestamp.now() }).catch(() => undefined);
+        return 1;
       }
+      if (!UNSURE_STATES.has(status)) return 0;
+      // Still dialling: hang up as soon as the create answers (placeVoiceCall checks this flag)
+      if (status === "dialling") {
+        await db.runTransaction(async (t) => {
+          if ((await t.get(d.ref)).data()?.status === "dialling") t.update(d.ref, { status: "cancel_requested" });
+        }).catch(() => undefined);
+      }
+      // A call whose sid we never learned (timeout): find it at Twilio
+      if (sid || typeof data.to !== "string" || typeof data.from !== "string") return 0;
+      const since = (data.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? Date.now() - 10 * 60_000;
+      let n = 0;
+      try {
+        const calls = await findRecentCalls(client, {
+          to: data.to, from: data.from, sinceMs: since,
+          exclude: (s) => belongsElsewhere(s, sosEventId, String(data.guardianId)),
+        });
+        for (const c of calls) {
+          if (!c.sid || done.has(c.sid) || !CANCELLABLE_CALL_STATES.has(String(c.status ?? ""))) continue;
+          done.add(c.sid);
+          if (await hangUp(client, c.sid)) n++;
+        }
+        if (n > 0) await d.ref.update({ status: "canceled", canceledAt: admin.firestore.Timestamp.now() }).catch(() => undefined);
+      } catch (error) {
+        console.warn(`[Twilio] lookup of unconfirmed call ${d.id} failed: ${describeTwilioError(error)}`);
+      }
+      return n;
     }));
-    const n = results.filter(Boolean).length;
+    const n = results.reduce((a, b) => a + b, 0);
     if (n > 0) console.log(`[Twilio] cancelled ${n} unanswered call(s) of SOS ${sosEventId}`);
     return n;
   } catch (error) {
@@ -327,19 +524,18 @@ export async function cancelActiveCalls(sosEventId: string): Promise<number> {
   }
 }
 
-/** Cancel one call (placed just as the SOS was acknowledged). Never throws. */
-export async function cancelCall(callSid: string): Promise<boolean> {
+/**
+ * Cancel one call (placed just as the SOS was acknowledged). `recordId`: its
+ * voice_calls doc (token), when known. Never throws.
+ */
+export async function cancelCall(callSid: string, recordId?: string | null): Promise<boolean> {
   const client = getClient();
   if (!client) return false;
-  try {
-    await client.calls(callSid).update({ status: "canceled" });
-    await db.collection("voice_calls").doc(callSid).update({ status: "canceled", canceledAt: admin.firestore.Timestamp.now() })
-      .catch(() => undefined);
-    return true;
-  } catch (error) {
-    console.warn(`[Twilio] cancel of call ${callSid} failed: ${describeTwilioError(error)}`);
-    return false;
-  }
+  if (!(await hangUp(client, callSid))) return false;
+  await db.collection("voice_calls").doc(recordId || callSid)
+    .update({ status: "canceled", canceledAt: admin.firestore.Timestamp.now() })
+    .catch(() => undefined);
+  return true;
 }
 
 export { getEmergencyNumber, getTwimlLanguage };

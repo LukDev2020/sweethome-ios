@@ -445,7 +445,9 @@ describe("Twilio errors", () => {
     expect(sos().escalationSent["voice1:sarah"]).toBe("queued");
     await handleSosCallTask(task, { final: false });
     expect(sos().escalationLog.map((e: { channel: string }) => e.channel)).toEqual(["voice"]);
-    expect(readDoc(`voice_calls/${sos().escalationLog[0].callSid}`)).toMatchObject({ sosEventId: "sos1", guardianId: "sarah", status: "queued" });
+    const sid = sos().escalationLog[0].callSid;
+    expect(listDocs("voice_calls").find((d) => d.data.callSid === sid)?.data)
+      .toMatchObject({ sosEventId: "sos1", guardianId: "sarah", status: "queued" });
   });
 
   it("calls: a permanent failure falls back to a push reminder", async () => {

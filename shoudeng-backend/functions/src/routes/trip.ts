@@ -263,7 +263,7 @@ router.post("/auto", async (req: Request, res: Response) => {
     });
     ride.points.forEach((p, i) => {
       // Ordered ids keep the points readable in the console; order comes from timestamp
-      batch.set(ref.collection("points").doc(`p${String(i).padStart(3, "0")}`), p);
+      batch.set(ref.collection("points").doc(`p${String(i).padStart(3, "0")}`), { ...p, seq: i + 1 });
     });
     try {
       await batch.commit();
@@ -447,55 +447,49 @@ router.post("/:tripId/points", async (req: Request, res: Response) => {
     return;
   }
 
+  // Points are ordered by their timestamp and /end sums distances between them,
+  // so only real coordinates and readable times are stored (cap 100 per request);
+  // the rest are skipped and counted.
+  const capped = points.slice(0, 100);
+  const nowIso = new Date().toISOString();
+  const clean = capped
+    .map((raw: unknown) => cleanTripPoint(raw, nowIso))
+    .filter((p: Record<string, unknown> | null): p is Record<string, unknown> => p !== null)
+    .sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  const added = clean.length;
+  const rejected = capped.length - added;
+
   try {
-    // Verify trip ownership
-    const tripDoc = await db.collection("trips").doc(tripId).get();
-    if (!tripDoc.exists || tripDoc.data()?.userId !== uid) {
-      res.status(404).json({ error: "Trip not found" });
-      return;
-    }
-    if (tripDoc.data()?.status !== "recording") {
-      res.status(400).json({ error: "Trip is not recording" });
-      return;
-    }
-
-    // Batch write points (cap at 100 per request). Points are ordered by their
-    // timestamp and /end sums distances between them, so only real coordinates
-    // and readable times are stored; the rest are skipped and counted.
     const tripRef = db.collection("trips").doc(tripId);
-    const capped = points.slice(0, 100);
-    const nowIso = new Date().toISOString();
-    const clean = capped
-      .map((raw: unknown) => cleanTripPoint(raw, nowIso))
-      .filter((p: Record<string, unknown> | null): p is Record<string, unknown> => p !== null);
-    const added = clean.length;
-    const rejected = capped.length - added;
-    if (added === 0) {
+    // One transaction per upload: the points get the next write-order numbers
+    // (`seq`, continuing pointCount) and the running distance moves on from the
+    // trip as it is now. Two uploads at once are serialised (the second runs
+    // again), so seq never repeats and a reader that sees seq N has every seq
+    // below N (Live Track's ?sinceSeq cursor cannot skip a late batch).
+    const outcome = await db.runTransaction(async (t) => {
+      const tripDoc = await t.get(tripRef);
+      const trip = tripDoc.exists ? tripDoc.data() : undefined;
+      if (!trip || trip.userId !== uid) return "not_found" as const;
+      if (trip.status !== "recording") return "not_recording" as const;
+      if (added === 0) return "invalid" as const;
+      const base = typeof trip.pointCount === "number" && trip.pointCount >= 0 ? Math.floor(trip.pointCount) : 0;
+      clean.forEach((point: Record<string, unknown>, i: number) => {
+        t.set(tripRef.collection("points").doc(), { ...point, seq: base + i + 1 });
+      });
+      // Trips started before running totals existed keep none (summed at /end)
+      const running = advanceRunning(trip.running, clean);
+      t.update(tripRef, { pointCount: base + added, ...(running ? { running } : {}) });
+      return "ok" as const;
+    });
+    if (outcome === "not_found") {
+      res.status(404).json({ error: "Trip not found" });
+    } else if (outcome === "not_recording") {
+      res.status(400).json({ error: "Trip is not recording" });
+    } else if (outcome === "invalid") {
       res.status(400).json({ error: "Invalid point", rejected });
-      return;
+    } else {
+      res.json({ success: true, added, ...(rejected > 0 && { rejected }) });
     }
-
-    // The running distance moves on with these points (trips started before it
-    // existed have no `running` and are summed at /end as before)
-    const running = advanceRunning(tripDoc.data()?.running, clean);
-    const write = (runningUpdate: Record<string, unknown>, precondition?: { lastUpdateTime: admin.firestore.Timestamp }) => {
-      const batch = db.batch();
-      for (const point of clean) batch.set(tripRef.collection("points").doc(), point);
-      const update = { pointCount: admin.firestore.FieldValue.increment(added), ...runningUpdate };
-      if (precondition) batch.update(tripRef, update, precondition);
-      else batch.update(tripRef, update);
-      return batch.commit();
-    };
-    const updateTime = (tripDoc as { updateTime?: admin.firestore.Timestamp }).updateTime;
-    try {
-      // Only if nobody else changed the trip since it was read (two uploads at once)
-      await write(running ? { running } : {}, running && updateTime ? { lastUpdateTime: updateTime } : undefined);
-    } catch (error) {
-      if (!running || !isPreconditionFailure(error)) throw error;
-      // Lost the race: store the points anyway; /end will sum the distance from them
-      await write({ "running.dirty": true });
-    }
-    res.json({ success: true, added, ...(rejected > 0 && { rejected }) });
   } catch (error) {
     console.error("[Trip] add points error:", error);
     res.status(500).json({ error: "Failed to add points" });
@@ -664,10 +658,21 @@ export function advanceRunning(current: unknown, points: Record<string, unknown>
   return { ...r, last };
 }
 
-function isPreconditionFailure(error: unknown): boolean {
-  const e = error as { code?: unknown; message?: string };
-  return e?.code === 9 || e?.code === 10 || /FAILED_PRECONDITION|ABORTED/.test(e?.message ?? "");
+/** ?sinceSeq: undefined when absent, a whole number ≥ 0 when valid, false otherwise */
+export function parseSinceSeq(raw: unknown): number | undefined | false {
+  if (raw === undefined) return undefined;
+  const n = typeof raw === "string" && /^\d{1,15}$/.test(raw) ? Number(raw) : NaN;
+  return Number.isSafeInteger(n) ? n : false;
 }
+
+/**
+ * How far back ?since looks before the time it was given. Points are ordered by
+ * their own (phone) timestamp, not by when they reached the server: a batch flushed
+ * late (offline, background) can hold points older than the newest one a viewer
+ * already has. Answers overlap by this much; the client dedupes by timestamp.
+ * ?sinceSeq has no such gap.
+ */
+export const SINCE_OVERLAP_MS = 2 * 60_000;
 
 /** ?since: undefined when absent, the ISO string when valid, false when unreadable */
 export function parseSince(raw: unknown): string | undefined | false {
@@ -771,19 +776,37 @@ async function mayView(uid: string, trip: admin.firestore.DocumentData): Promise
 }
 
 /**
- * GET /v1/trip/:tripId
- * Get trip detail with all points.
+ * GET /v1/trip/:tripId[?sinceSeq=N | ?since=ISO][&maxPoints=N]
+ * Trip detail with its points (all, or the new ones for Live Track polling).
+ *
+ * Answer: { trip, points, segments, latestPointAt, latestSeq }
+ *  - points: time order; each point written since this change carries `seq`, its
+ *    write-order number in the trip (1, 2, 3 … with no gaps, numbered at upload)
+ *  - latestSeq: the cursor for ?sinceSeq on the next poll (the highest seq in this
+ *    answer; ?sinceSeq itself when nothing new; a trip with only older, unnumbered
+ *    points answers its pointCount on a full read)
+ *  - latestPointAt: the newest point time (the ?since cursor, kept for older apps)
+ * Polling: first GET without a cursor, then ?sinceSeq=<latestSeq>; merge the new
+ * points into the list by time (a batch flushed late can be older than points
+ * already shown). ?since=<latestPointAt> still works: it answers every point after
+ * since − 2 minutes (dedupe by timestamp), and can still miss a batch flushed
+ * more than 2 minutes late — prefer ?sinceSeq. Given both, ?sinceSeq wins.
  */
 router.get("/:tripId", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tripId } = req.params;
 
-  // Optional (newer apps): ?since=<ISO 8601 point timestamp> → only later points;
-  // ?maxPoints=N → at most N points, evenly thinned (first and last kept)
-  const since = parseSince(req.query.since);
+  // Optional (Live Track polling):
+  //   ?sinceSeq=N  → only points written after write-order number N (exact: no
+  //                  late batch is skipped); the answer's latestSeq is the next N
+  //   ?since=<ISO> → older cursor by point time: points after since − 2 min (the
+  //                  overlap catches late batches; dedupe by timestamp)
+  //   ?maxPoints=N → at most N points, evenly thinned (first and last kept)
+  const sinceSeq = parseSinceSeq(req.query.sinceSeq);
+  const since = sinceSeq === undefined ? parseSince(req.query.since) : undefined;
   const maxPoints = parseMaxPoints(req.query.maxPoints);
-  if (since === false || maxPoints === false) {
-    res.status(400).json({ error: "since must be an ISO 8601 time; maxPoints a whole number from 2" });
+  if (sinceSeq === false || since === false || maxPoints === false) {
+    res.status(400).json({ error: "sinceSeq must be a whole number; since an ISO 8601 time; maxPoints a whole number from 2" });
     return;
   }
 
@@ -801,16 +824,31 @@ router.get("/:tripId", async (req: Request, res: Response) => {
       return;
     }
 
-    // Fetch points: all of them, or (Live Track polling) only those after ?since
+    // Fetch points: all of them, or (Live Track polling) only the new ones
     const pointsRef = db.collection("trips").doc(tripId).collection("points");
-    const pointsSnap = await (since
-      ? pointsRef.where("timestamp", ">", since).orderBy("timestamp", "asc")
-      : pointsRef.orderBy("timestamp", "asc")
+    const pointsSnap = await (sinceSeq !== undefined
+      ? pointsRef.where("seq", ">", sinceSeq).orderBy("seq", "asc")
+      : since
+        ? pointsRef.where("timestamp", ">", new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString()).orderBy("timestamp", "asc")
+        : pointsRef.orderBy("timestamp", "asc")
     ).get();
 
-    const all = pointsSnap.docs.map(doc => doc.data());
+    // Always answered in time order (a late batch can be older than earlier ones)
+    const all = pointsSnap.docs.map(doc => doc.data())
+      .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
     const newest = all.length > 0 ? all[all.length - 1].timestamp : undefined;
     const points = maxPoints ? downsample(all, maxPoints) : all;
+    // The ?sinceSeq cursor for the next poll: the highest write-order number in
+    // this answer. Points written before seq existed have none: a full read of such
+    // a trip answers its pointCount (new points are numbered after it).
+    let latestSeq = sinceSeq ?? 0;
+    let numbered = false;
+    for (const pt of all) {
+      if (typeof pt.seq === "number") { numbered = true; latestSeq = Math.max(latestSeq, pt.seq); }
+    }
+    if (!numbered && sinceSeq === undefined && !since) {
+      latestSeq = typeof tripData.pointCount === "number" ? tripData.pointCount : 0;
+    }
 
     const trip = {
       ...tripSummaryOut(tripDoc.id, tripData),
@@ -823,7 +861,8 @@ router.get("/:tripId", async (req: Request, res: Response) => {
       segments: tripData.segments || [],
       // The cursor for the next poll: the newest point's timestamp (or ?since when
       // nothing newer arrived)
-      latestPointAt: typeof newest === "string" ? newest : since ?? null,
+      latestPointAt: typeof newest === "string" && (!since || newest > since) ? newest : since ?? newest ?? null,
+      latestSeq,
     });
   } catch (error) {
     console.error("[Trip] detail error:", error);

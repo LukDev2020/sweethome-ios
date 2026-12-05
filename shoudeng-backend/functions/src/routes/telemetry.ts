@@ -1,4 +1,4 @@
-import { recordSOSLocation } from "../services/sosTracking";
+import { recordSOSLocation, recordSOSTrailPoints } from "../services/sosTracking";
 import { confirmStillOk } from "../services/crew";
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
@@ -71,7 +71,16 @@ interface StoredFix {
    */
   activeSosId: string | null | undefined;
   /** Where the stored address was looked up (null: none yet) */
-  addressAt: { latitude: number; longitude: number } | null;
+  addressAt: StoredAddress | null;
+}
+
+interface StoredAddress {
+  latitude: number;
+  longitude: number;
+  /** The lookup there found nothing (or failed) */
+  missing: boolean;
+  /** …and may be tried again from this time (ms) */
+  retryAtMs: number | null;
 }
 
 /**
@@ -96,8 +105,14 @@ async function storeFixIfNewer(
       activeSosId = newestOpenSosId((await t.get(openSosQuery(userId))).docs);
       sosFields = activeSosFields(activeSosId);
     }
-    const addressAt = typeof data?.addressLat === "number" && typeof data?.addressLng === "number"
-      ? { latitude: data.addressLat as number, longitude: data.addressLng as number } : null;
+    const addressAt: StoredAddress | null = typeof data?.addressLat === "number" && typeof data?.addressLng === "number"
+      ? {
+        latitude: data.addressLat as number,
+        longitude: data.addressLng as number,
+        missing: typeof data.address !== "string",
+        retryAtMs: millisOf(data.addressRetryAt),
+      }
+      : null;
 
     const storedMs = millisOf(data?.fixAt);
     if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) {
@@ -118,38 +133,60 @@ async function storeFixIfNewer(
   });
 }
 
+/** A lookup that found nothing (or failed) is tried again at the same place after this long */
+export const ADDRESS_RETRY_MS = 30 * 60 * 1000;
+/** Longest a location report waits for its address lookup (the lookup itself carries on) */
+export const ADDRESS_WAIT_MS = 1000;
+
 /**
  * Look the address up once the person is ADDRESS_REFRESH_METERS from where it was
  * last looked up (write time, so the guardian dashboard never geocodes on its own
- * path). Never throws; a failed lookup is simply tried again on the next report.
+ * path). Every attempt is recorded where it was made (addressLat / addressLng /
+ * addressAt), also when it found nothing: then `address` is null and the same place
+ * is not tried again before addressRetryAt (a failed lookup used to be retried on
+ * every single report). Never throws.
  */
 async function refreshAddressIfMoved(
   userId: string,
   fix: { latitude: number; longitude: number },
-  addressAt: { latitude: number; longitude: number } | null
+  addressAt: StoredAddress | null,
+  nowMs = Date.now(),
 ): Promise<void> {
-  if (addressAt && metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) < ADDRESS_REFRESH_METERS) return;
+  const moved = !addressAt ||
+    metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) >= ADDRESS_REFRESH_METERS;
+  const retryDue = !!addressAt?.missing && (addressAt.retryAtMs === null || addressAt.retryAtMs <= nowMs);
+  if (!moved && !retryDue) return;
   try {
     const address = await reverseGeocode(fix.latitude, fix.longitude);
-    if (!address) return;
     await db.collection("user_telemetry").doc(userId).set({
-      address,
+      address: address ?? null,
       addressLat: fix.latitude,
       addressLng: fix.longitude,
       addressAt: admin.firestore.Timestamp.now(),
+      addressRetryAt: address ? null : admin.firestore.Timestamp.fromMillis(nowMs + ADDRESS_RETRY_MS),
     }, { merge: true });
   } catch (error) {
     console.warn("[Telemetry] address refresh failed:", (error as Error).message);
   }
 }
 
+/** Wait for `work` at most `ms` (it carries on in the background). */
+function atMost(work: Promise<unknown>, ms: number): Promise<unknown> {
+  let timer: NodeJS.Timeout | undefined;
+  const cap = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
+  return Promise.race([work, cap]).finally(() => clearTimeout(timer));
+}
+
 /**
  * The fix is stored, then (unless telemetry knows there is no open SOS) the SOS
- * map follows it, then the address catches up. Never throws.
+ * map follows it, then the address catches up — waited for at most ADDRESS_WAIT_MS,
+ * so a slow geocoder never holds up a location report. `sosPoints`: every point of
+ * a batch, all of which go to an open SOS's trail (the newest is `fix`). Never throws.
  */
 async function applyFix(
   userId: string,
-  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date }
+  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date },
+  sosPoints?: { latitude: number; longitude: number; at: Date }[],
 ): Promise<boolean> {
   let stored: StoredFix | null = null;
   try {
@@ -161,8 +198,12 @@ async function applyFix(
   // SOS's own last fix, not user_telemetry: a failed or refused telemetry write
   // must never freeze the SOS map (only a known "no SOS" skips it).
   const work: Promise<unknown>[] = [];
-  if (stored?.activeSosId !== null) work.push(recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
-  if (stored?.current) work.push(refreshAddressIfMoved(userId, fix, stored.addressAt));
+  if (stored?.activeSosId !== null) {
+    work.push(sosPoints && sosPoints.length > 1
+      ? recordSOSTrailPoints(userId, sosPoints)
+      : recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
+  }
+  if (stored?.current) work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt), ADDRESS_WAIT_MS));
   await Promise.all(work);
   return stored?.current ?? true;
 }
@@ -534,14 +575,16 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
   const invalidCount = batch.length - valid.length;
 
   // The newest point of the batch is the person's position (sent after a dead
-  // zone) and moves an open SOS, unless a newer fix already arrived.
+  // zone) and moves an open SOS, unless a newer fix already arrived. During an SOS
+  // every point of the batch also goes into the SOS trail (the path through the
+  // dead zone), older ones included.
   const newest = [...valid].sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
 
   // One BigQuery insert for the whole batch (was one per report, in series), in
   // parallel with the Firestore position update
   const [inserted] = await Promise.all([
     valid.length === 0
-      ? Promise.resolve({ inserted: 0, failed: 0 })
+      ? Promise.resolve({ inserted: 0, failed: 0, error: null as unknown })
       : insertLocationReports(valid.map(({ r, at }) => ({
         userId: r.userId as string,
         latitude: r.latitude as number,
@@ -554,9 +597,9 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
         safeZoneName: r.safeZoneName,
         ...(r.activityType && { activityType: r.activityType }),
         ...(r.encryptedPayload && { encryptedPayload: r.encryptedPayload }),
-      }))).catch((error) => {
+      }))).then((r) => ({ ...r, error: null as unknown }), (error: unknown) => {
         console.error("[Telemetry] batch location insert error:", error);
-        return { inserted: 0, failed: valid.length };
+        return { inserted: 0, failed: valid.length, error: error ?? new Error("insert failed") };
       }),
     newest
       ? applyFix(req.uid!, {
@@ -564,10 +607,16 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
         longitude: newest.r.longitude,
         accuracy: typeof newest.r.accuracy === "number" ? newest.r.accuracy : null,
         at: newest.at,
-      })
+      }, valid.map(({ r, at }) => ({ latitude: r.latitude as number, longitude: r.longitude as number, at })))
       : Promise.resolve(true),
   ]);
 
+  if (inserted.error && bigQueryErrorIsTransient(inserted.error)) {
+    // As /location/report: the phone keeps the batch and sends it again (everything
+    // above is idempotent: same position, same SOS trail documents)
+    res.status(503).json({ error: "Locations not stored yet, retry later", retryable: true });
+    return;
+  }
   res.json({ success: true, processed: inserted.inserted, errors: invalidCount + inserted.failed });
 });
 

@@ -97,7 +97,7 @@ export async function runTtlCleanup(clock: () => number = Date.now): Promise<voi
   await step("retention after plan changes", async () => {
     // Before anything is swept: docs of people whose plan now keeps them longer
     const r = await continuePendingRetentionRecomputes(RETENTION_RECOMPUTE_BUDGET_MS);
-    console.log(`[TTL] expireAt recomputed for ${r.done} people, ${r.left} left for the next run`);
+    console.log(`[TTL] expireAt recomputed for ${r.done} people, ${r.left} left for the next run, ${r.waiting} waiting for their second pass`);
   });
 
   await step("firestore history", async () => {

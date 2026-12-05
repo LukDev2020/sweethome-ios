@@ -31,12 +31,13 @@ jest.mock("../services/geocoding", () => ({
 import express from "express";
 import request from "supertest";
 import {
-  resetFakeAdmin, seed, readDoc, ts, tokenFor, queryLog, sentMessages, FakeTimestamp,
+  resetFakeAdmin, seed, readDoc, ts, tokenFor, queryLog, sentMessages, FakeTimestamp, listDocs, fakeDb,
 } from "./helpers/fakeAdmin";
 import { __resetMemoryRateLimits } from "../middleware/rateLimit";
 import { __resetPresenceThrottle } from "../services/presence";
-import { __resetSosTrackingForTests, SOS_LOCATION_MIN_INTERVAL_MS } from "../services/sosTracking";
-import { ACTIVE_SOS_RECHECK_MS, markActiveSos, clearActiveSos, activeSosFromTelemetry } from "../services/telemetryState";
+import { __resetSosTrackingForTests, SOS_LOCATION_MIN_INTERVAL_MS, mergeTrailPoints, TRAIL_PARENT_MAX } from "../services/sosTracking";
+import { ACTIVE_SOS_RECHECK_MS, markActiveSos, clearActiveSos, activeSosFromTelemetry, addressFor, syncGuardianCount } from "../services/telemetryState";
+import { ADDRESS_RETRY_MS, ADDRESS_WAIT_MS } from "../routes/telemetry";
 import { onSOSWrite, onGuardianLinkWrite, onCheckinCreate } from "../triggers/telemetrySync";
 import { mapLimit } from "../services/concurrency";
 
@@ -94,6 +95,65 @@ describe("POST /v1/location/batch", () => {
     ] });
     mockInsertError = null;
     expect(res.body).toEqual({ success: true, processed: 1, errors: 1 });
+  });
+
+  it("BigQuery down: 503 retryable (as /location/report), the position is stored anyway", async () => {
+    mockInsertError = () => Object.assign(new Error("backendError"), { code: 503 });
+    const res = await as("mom").post("/v1/location/batch", { reports: [{ userId: "mom", latitude: 30, longitude: 104 }] });
+    mockInsertError = null;
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ retryable: true });
+    expect(readDoc("user_telemetry/mom")).toMatchObject({ latitude: 30 });
+    // A missing table is not retryable
+    mockInsertError = () => Object.assign(new Error("Not found: Table location_reports"), { code: 404 });
+    const gone = await as("mom").post("/v1/location/batch", { reports: [{ userId: "mom", latitude: 30, longitude: 104 }] });
+    mockInsertError = null;
+    expect(gone.status).toBe(200);
+  });
+
+  describe("during an SOS every point reaches the trail", () => {
+    const t0 = Date.now() - 10 * 60_000;
+    const pt = (sec: number, lat: number) => ({ userId: "mom", latitude: lat, longitude: 104.07, timestamp: new Date(t0 + sec * 1000).toISOString() });
+
+    it("points older than the SOS's latest fix land in the trail subcollection, in order, 5 s apart", async () => {
+      openSOS();
+      await markActiveSos("mom", "s1");
+      // A live report already moved the SOS to t0 + 300 s
+      seed("sos_events/s1", { ...readDoc("sos_events/s1")!, fixAt: ts(t0 + 300_000), latitude: 30.7, longitude: 104.07,
+        trail: [{ latitude: 30.7, longitude: 104.07, at: new Date(t0 + 300_000).toISOString() }] });
+      // The dead-zone path, flushed late and out of order: t0+10 … t0+60 (+ one 2 s after another)
+      const res = await as("mom").post("/v1/location/batch", { reports: [pt(60, 30.66), pt(10, 30.61), pt(30, 30.63), pt(32, 30.632), pt(20, 30.62)] });
+      expect(res.status).toBe(200);
+      const trail = listDocs("sos_events/s1/trail").map((d) => d.data).sort((a, b) => a.atMs - b.atMs);
+      expect(trail.map((p) => p.latitude)).toEqual([30.61, 30.62, 30.63, 30.66]); // 30.632 is < 5 s after 30.63
+      const doc = readDoc("sos_events/s1")!;
+      // The overview trail merges them in time order before the live point
+      expect(doc.trail.map((p: { latitude: number }) => p.latitude)).toEqual([30.61, 30.62, 30.63, 30.66, 30.7]);
+      // The pin stays on the newer live fix
+      expect(doc).toMatchObject({ latitude: 30.7 });
+      expect(doc.fixAt.toMillis()).toBe(t0 + 300_000);
+      // Sent again (the phone retried): the same documents, nothing doubled
+      await as("mom").post("/v1/location/batch", { reports: [pt(60, 30.66), pt(10, 30.61), pt(30, 30.63), pt(20, 30.62)] });
+      expect(listDocs("sos_events/s1/trail")).toHaveLength(4);
+      expect(readDoc("sos_events/s1")!.trail).toHaveLength(5);
+    });
+
+    it("a batch newer than the SOS's fix moves the pin to its newest point", async () => {
+      openSOS();
+      await markActiveSos("mom", "s1");
+      await as("mom").post("/v1/location/batch", { reports: [pt(10, 30.61), pt(20, 30.62)] });
+      expect(readDoc("sos_events/s1")).toMatchObject({ latitude: 30.62 });
+      expect(readDoc("sos_events/s1")!.fixAt.toMillis()).toBe(t0 + 20_000);
+    });
+  });
+
+  it("mergeTrailPoints keeps time order and the size cap", () => {
+    const p = (i: number) => ({ latitude: i, longitude: 0, at: new Date(1_000_000 + i * 1000).toISOString() });
+    const merged = mergeTrailPoints([p(5), p(1)], [p(3), p(5)]);
+    expect(merged.map((x) => x.latitude)).toEqual([1, 3, 5]);
+    const big = mergeTrailPoints(Array.from({ length: 50 }, (_, i) => p(i * 2)), Array.from({ length: 50 }, (_, i) => p(i * 2 + 1)));
+    expect(big.length).toBeLessThanOrEqual(TRAIL_PARENT_MAX);
+    expect(big[big.length - 1].latitude).toBe(99);
   });
 });
 
@@ -171,12 +231,74 @@ describe("address at write time", () => {
     expect(readDoc("user_telemetry/mom")!.addressLat).toBe(30.663);
   });
 
-  it("a failed lookup leaves the old address and is tried again next time", async () => {
+  it("a failed lookup is recorded where it was made and not retried on every report", async () => {
     mockGeocode.mockResolvedValueOnce(null);
     await report(30.66);
-    expect(readDoc("user_telemetry/mom")!.address).toBeUndefined();
+    const tel = readDoc("user_telemetry/mom")!;
+    expect(tel).toMatchObject({ address: null, addressLat: 30.66, addressLng: 104.07 });
+    expect(tel.addressAt).toBeDefined();
+    expect(tel.addressRetryAt.toMillis()).toBeGreaterThan(Date.now() + ADDRESS_RETRY_MS - 5000);
+    // Same place, before the retry time: no new lookup
     await report(30.6601);
+    await report(30.6602);
+    expect(mockGeocode).toHaveBeenCalledTimes(1);
+    // Retry time passed: looked up again at the same place
+    seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom")!, addressRetryAt: ts(Date.now() - 1000) });
+    await report(30.6603);
     expect(mockGeocode).toHaveBeenCalledTimes(2);
+    expect(readDoc("user_telemetry/mom")).toMatchObject({ address: "Jinjiang District", addressRetryAt: null });
+  });
+
+  it("moving > 200 m after a miss looks up the new place at once", async () => {
+    mockGeocode.mockResolvedValueOnce(null);
+    await report(30.66);
+    await report(30.663); // ~330 m
+    expect(mockGeocode).toHaveBeenCalledTimes(2);
+  });
+
+  it("a slow geocoder never holds the report up past ADDRESS_WAIT_MS", async () => {
+    let release: (v: string) => void = () => undefined;
+    mockGeocode.mockImplementationOnce(() => new Promise<string>((r) => { release = r; }));
+    const started = Date.now();
+    const res = await report(30.66);
+    expect(res.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(ADDRESS_WAIT_MS + 800);
+    release("Late Street");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/mom")!.address).toBe("Late Street"); // finished in the background
+  });
+
+  it("the dashboard does not geocode a place whose lookup just failed", async () => {
+    const fallback = jest.fn(async () => "x");
+    const tel = { address: null, addressLat: 30.66, addressLng: 104.07, addressRetryAt: ts(Date.now() + 60_000) };
+    expect(await addressFor(tel, 30.6601, 104.07, fallback)).toBeNull();
+    expect(fallback).not.toHaveBeenCalled();
+    expect(await addressFor({ ...tel, addressRetryAt: ts(Date.now() - 1) }, 30.6601, 104.07, fallback)).toBe("x");
+  });
+});
+
+describe("reverseGeocode: a cell with no answer is cached briefly", () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete process.env.GOOGLE_MAPS_API_KEY;
+  });
+
+  it("one Google call per cell per GEOCODE_NULL_TTL_MS, shared through Firestore", async () => {
+    const geo = jest.requireActual("../services/geocoding") as typeof import("../services/geocoding");
+    process.env.GOOGLE_MAPS_API_KEY = "k";
+    const fetchMock = jest.fn(async () => ({ json: async () => ({ status: "ZERO_RESULTS", results: [] }) }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(30.66, 104.07)).toBeNull();
+    expect(await geo.reverseGeocode(30.6601, 104.0701)).toBeNull(); // same cell
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Another instance (empty memory) reads the miss from Firestore
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(30.66, 104.07)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readDoc(`geocoding_cache/${geo.geocodeCellKey(30.66, 104.07)}`)).toMatchObject({ address: null });
   });
 });
 
@@ -342,6 +464,35 @@ describe("telemetry sync triggers", () => {
     seed("guardian_links/a_mom", { guardianId: "a", protectedPersonId: "mom", status: "revoked" });
     await onGuardianLinkWrite({ protectedPersonId: "mom", status: "active" }, readDoc("guardian_links/a_mom"));
     expect(readDoc("user_telemetry/mom")!.guardianCount).toBe(0);
+  });
+
+  it("guardian_links: two links added at once both count (the count is read inside the transaction)", async () => {
+    seed("user_telemetry/mom", { latitude: 1 });
+    seed("guardian_links/a_mom", { guardianId: "a", protectedPersonId: "mom", status: "active" });
+    // Link b is accepted while a's trigger is between its count and its commit;
+    // b's trigger runs (and commits) first.
+    const realRun = fakeDb.runTransaction;
+    let interleaved = false;
+    const spy = jest.spyOn(fakeDb, "runTransaction").mockImplementation((async (fn: (t: unknown) => Promise<unknown>) =>
+      realRun(async (t: unknown) => {
+        const out = await fn(t);
+        if (!interleaved) {
+          interleaved = true;
+          seed("guardian_links/b_mom", { guardianId: "b", protectedPersonId: "mom", status: "active" });
+          await realRun(async (t2: any) => {
+            await t2.get(fakeDb.doc("user_telemetry/mom"));
+            t2.update(fakeDb.doc("user_telemetry/mom"), { guardianCount: 2 });
+          });
+        }
+        return out;
+      })) as never);
+    try {
+      await syncGuardianCount("mom");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(interleaved).toBe(true);
+    expect(readDoc("user_telemetry/mom")!.guardianCount).toBe(2);
   });
 
   it("checkins: lastCheckInAt only moves forward", async () => {

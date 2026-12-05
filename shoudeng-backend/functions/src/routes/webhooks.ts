@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import * as functions from "firebase-functions";
-import { verifyTwilioSignature } from "../services/twilio";
+import { verifyTwilioSignature, voiceCallRef } from "../services/twilio";
 import { settleVoiceCall } from "../services/fairUse";
 
 const router = Router();
@@ -42,15 +42,20 @@ router.post("/twilio/call-status", async (req: Request, res: Response) => {
   console.log(`[Webhook] Twilio call status: ${CallSid} → ${CallStatus}`);
 
   try {
-    const callRef = db.collection("voice_calls").doc(String(CallSid));
-    const call = await callRef.get();
-    if (!call.exists) {
+    // By the `?vc` token the call was placed with (older calls: by CallSid)
+    const callRef = voiceCallRef(req.query.vc, CallSid);
+    const call = callRef ? await callRef.get() : null;
+    if (!callRef || !call?.exists) {
       res.status(204).send();
       return;
     }
-    await callRef.update({ status: CallStatus, duration: CallDuration ?? null, to: To ?? null, from: From ?? null });
+    await callRef.update({
+      status: CallStatus, duration: CallDuration ?? null, to: To ?? null, from: From ?? null,
+      // A call whose create request timed out learns its sid here
+      ...(!call.data()?.callSid && typeof CallSid === "string" && CallSid && { callSid: CallSid }),
+    });
     // Fair use: replace the minute reserved for this call with the billed minutes
-    await settleVoiceCall(String(CallSid), String(CallStatus), Number(CallDuration ?? 0));
+    await settleVoiceCall(callRef.id, String(CallStatus), Number(CallDuration ?? 0));
 
     // Mirror onto the SOS escalation log entry for this call
     const sosRef = db.collection("sos_events").doc(call.data()!.sosEventId);

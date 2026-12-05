@@ -12,7 +12,8 @@ import { checkinDueFields } from "./dueAt";
  *   guardianCount          active guardian links (protection layers)
  *   lastCheckInAt          newest check-in (+ checkinOverdueAt, see noteCheckIn)
  *   address (+ addressLat / addressLng / addressAt)   street / district, looked
- *                          up when the person moved ADDRESS_REFRESH_METERS
+ *                          up when the person moved ADDRESS_REFRESH_METERS; null when
+ *                          that lookup found nothing (tried again from addressRetryAt)
  *
  * Every field is a hint with a safe fallback: a missing field means "unknown" and
  * the caller runs the query it always ran. activeSosId is kept by the sos_events
@@ -110,21 +111,29 @@ export async function syncActiveSos(personId: string, now = new Date()): Promise
 }
 
 /** Active guardian links of a person (count aggregation: one read per 1000 links) */
-export async function countActiveGuardians(personId: string): Promise<number> {
-  const snap = await db().collection("guardian_links")
+function activeGuardiansCount(personId: string) {
+  return db().collection("guardian_links")
     .where("protectedPersonId", "==", personId)
     .where("status", "==", "active")
-    .count()
-    .get();
-  return snap.data().count;
+    .count();
 }
 
-/** Re-count guardianCount onto an existing telemetry doc (guardian_links trigger). */
+export async function countActiveGuardians(personId: string): Promise<number> {
+  return (await activeGuardiansCount(personId).get()).data().count;
+}
+
+/**
+ * Re-count guardianCount onto an existing telemetry doc (guardian_links trigger).
+ * The count is read inside the transaction: two link triggers racing (one counted
+ * before the other link was written, committed after it) would otherwise leave
+ * the older count. A link written between the count and the commit makes the
+ * transaction run again.
+ */
 export async function syncGuardianCount(personId: string): Promise<number | undefined> {
   const ref = telemetryRef(personId);
-  const count = await countActiveGuardians(personId);
   return db().runTransaction(async (t) => {
     if (!(await t.get(ref)).exists) return undefined;
+    const count = (await t.get(activeGuardiansCount(personId))).data().count;
     t.update(ref, { guardianCount: count });
     return count;
   });
@@ -143,9 +152,13 @@ export async function guardianCountOf(personId: string, tel: admin.firestore.Doc
  * the route already wrote the same time, is a read and no write). Called by the
  * routes that write a check-in (/checkin, arrival reports) and by the checkins
  * create trigger (onlyIfExists: an erased account's telemetry is never brought back).
- * Never throws.
+ * Never throws by default (the route: the check-in itself is already stored); the
+ * trigger passes `throwOnError` so a failed write is retried (retry: true) — a
+ * lastCheckInAt left behind would send the guardians a false "missed check-in".
  */
-export async function noteCheckIn(personId: string, at: Date, opts: { onlyIfExists?: boolean } = {}): Promise<void> {
+export async function noteCheckIn(
+  personId: string, at: Date, opts: { onlyIfExists?: boolean; throwOnError?: boolean } = {},
+): Promise<void> {
   const ref = telemetryRef(personId);
   try {
     await db().runTransaction(async (t) => {
@@ -156,6 +169,7 @@ export async function noteCheckIn(personId: string, at: Date, opts: { onlyIfExis
       t.set(ref, checkinDueFields(at), { merge: true });
     });
   } catch (error) {
+    if (opts.throwOnError) throw error;
     console.warn("[Telemetry] check-in state update failed:", (error as Error).message);
   }
 }
@@ -175,18 +189,21 @@ export async function lastCheckInIso(personId: string, tel: admin.firestore.Docu
 /**
  * The address to show for this position: telemetry's stored one when it was looked
  * up within ADDRESS_REFRESH_METERS of it (plus a little slack), else `fallback`
- * (a cell-cached lookup; only for positions no report has geocoded yet).
+ * (a cell-cached lookup; only for positions no report has geocoded yet). A lookup
+ * there that found nothing recently (address null, addressRetryAt ahead) is not
+ * repeated on the dashboard's path: no address.
  */
 export async function addressFor(
   tel: admin.firestore.DocumentData | null | undefined,
   latitude: number,
   longitude: number,
-  fallback: (lat: number, lng: number) => Promise<string | null>
+  fallback: (lat: number, lng: number) => Promise<string | null>,
+  nowMs = Date.now(),
 ): Promise<string | null> {
-  if (typeof tel?.address === "string" && typeof tel.addressLat === "number" && typeof tel.addressLng === "number" &&
-      metersBetween(tel.addressLat, tel.addressLng, latitude, longitude) <= ADDRESS_REFRESH_METERS * 1.25) {
-    return tel.address;
-  }
+  const near = typeof tel?.addressLat === "number" && typeof tel?.addressLng === "number" &&
+    metersBetween(tel.addressLat, tel.addressLng, latitude, longitude) <= ADDRESS_REFRESH_METERS * 1.25;
+  if (near && typeof tel?.address === "string") return tel.address;
+  if (near && tel?.address === null && (millis(tel.addressRetryAt) ?? 0) > nowMs) return null;
   return fallback(latitude, longitude);
 }
 

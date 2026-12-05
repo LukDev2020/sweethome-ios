@@ -141,6 +141,74 @@ export async function recordSOSLocation(
 }
 
 /**
+ * The overview trail with these points merged in, in time order (one entry per fix
+ * time), thinned like withTrailPoint when it grows past TRAIL_PARENT_MAX.
+ */
+export function mergeTrailPoints(trail: TrailPoint[], points: TrailPoint[]): TrailPoint[] {
+  const byAt = new Map<string, TrailPoint>();
+  for (const p of [...trail, ...points]) if (p && typeof p.at === "string") byAt.set(p.at, p);
+  let merged = [...byAt.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  while (merged.length > TRAIL_PARENT_MAX) {
+    const recent = merged.slice(-TRAIL_RECENT_POINTS);
+    const older = merged.slice(0, merged.length - TRAIL_RECENT_POINTS).filter((_, i) => i % 2 === 0);
+    merged = [...older, ...recent];
+  }
+  return merged;
+}
+
+/**
+ * A batch of reports (the phone's offline queue flushed after a dead zone) during an
+ * SOS: EVERY point goes into the SOS trail, in time order — also points older than
+ * the SOS's latest fix, which recordSOSLocation would refuse (they are exactly the
+ * path the guardians could not see). One point per SOS_LOCATION_MIN_INTERVAL_MS of
+ * fix time; each stored under its fix time (sos_events/{id}/trail/{fixMs}), so a
+ * batch sent twice writes the same documents. The overview `trail` on the SOS gets
+ * them merged in order; the pin moves only if the newest point is not older than
+ * the SOS's fix (SOS_FIX_ORDER_MARGIN_MS). Returns how many points were stored.
+ * Never throws into the location request.
+ */
+export async function recordSOSTrailPoints(
+  userId: string, points: { latitude: unknown; longitude: unknown; at: Date }[],
+): Promise<number> {
+  const sorted = points
+    .filter((p) => isCoordinate(p.latitude, p.longitude) && Number.isFinite(p.at.getTime()))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const kept: { point: TrailPoint; ms: number }[] = [];
+  for (const p of sorted) {
+    const ms = p.at.getTime();
+    if (kept.length > 0 && ms - kept[kept.length - 1].ms < SOS_LOCATION_MIN_INTERVAL_MS) continue;
+    kept.push({ ms, point: { latitude: p.latitude as number, longitude: p.longitude as number, at: p.at.toISOString() } });
+  }
+  if (kept.length === 0) return 0;
+  try {
+    const open = await activeSOSDoc(userId);
+    if (!open) return 0;
+    const newest = kept[kept.length - 1];
+    const moved = await db().runTransaction(async (t) => {
+      const data = (await t.get(open.ref)).data() ?? {};
+      const fixAtMs = typeof data.fixAt?.toMillis === "function" ? data.fixAt.toMillis() as number : null;
+      const trail: TrailPoint[] = Array.isArray(data.trail) ? data.trail : [];
+      for (const k of kept) t.set(open.ref.collection("trail").doc(String(k.ms)), { ...k.point, atMs: k.ms });
+      const update: Record<string, unknown> = { trail: mergeTrailPoints(trail, kept.map((k) => k.point)) };
+      const movePin = fixAtMs === null || newest.ms >= fixAtMs - SOS_FIX_ORDER_MARGIN_MS;
+      if (movePin) {
+        update.latitude = newest.point.latitude;
+        update.longitude = newest.point.longitude;
+        update.locationUpdatedAt = admin.firestore.Timestamp.fromMillis(newest.ms);
+        update.fixAt = admin.firestore.Timestamp.fromMillis(Math.max(newest.ms, fixAtMs ?? newest.ms));
+      }
+      t.update(open.ref, update);
+      return movePin;
+    });
+    if (moved) lastWrittenFix.set(userId, newest.ms);
+    return kept.length;
+  } catch (error) {
+    console.warn("[SOS] trail points from a batch not stored:", error);
+    return 0;
+  }
+}
+
+/**
  * The whole trail of an SOS, oldest first: the trail subcollection, merged with the
  * document's own `trail` (SOS from before the subcollection kept up to 300 points
  * there, and one open across the change has both).

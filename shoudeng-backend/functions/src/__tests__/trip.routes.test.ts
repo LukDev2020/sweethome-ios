@@ -59,7 +59,13 @@ jest.mock("firebase-admin", () => {
       set: mockBatchSet,
       update: mockBatchUpdate,
       commit: mockBatchCommit,
-    })) })),
+    })),
+    // Transactions: reads through the doc mock, writes recorded like a batch
+    runTransaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => {
+      const result = await fn({ get: (ref: { get: () => unknown }) => ref.get(), set: mockBatchSet, update: mockBatchUpdate });
+      await mockBatchCommit();
+      return result;
+    }) })),
     {
       Timestamp: {
         now: jest.fn(() => ({
@@ -256,6 +262,9 @@ describe("Trip routes", () => {
       expect(mockBatchSet).toHaveBeenCalledTimes(2);
       expect(mockBatchUpdate).toHaveBeenCalledTimes(1);
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+      // Write-order numbers continue pointCount (none yet → 1, 2)
+      expect(mockBatchSet.mock.calls.map((c) => c[1].seq)).toEqual([1, 2]);
+      expect(mockBatchUpdate.mock.calls[0][1]).toMatchObject({ pointCount: 2 });
     });
 
     it("caps points batch at 100 per request", async () => {

@@ -666,6 +666,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "sos_events",
+      "fieldPath": "escalationQueued",
+      "indexes": []
+    },
+    {
       "collectionGroup": "checkins",
       "fieldPath": "expireAt",
       "ttl": true,

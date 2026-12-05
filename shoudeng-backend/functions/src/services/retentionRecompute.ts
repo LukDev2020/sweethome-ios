@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import { forgetRetentionOf, retentionOfUser, EXPIRE_AT_FIELD } from "./accountData";
+import { forgetRetentionOf, retentionOfUser, markRetentionChanged, EXPIRE_AT_FIELD, RETENTION_CACHE_MS } from "./accountData";
 
 // ---------------------------------------------------------------------------
 // expireAt after a plan change
@@ -13,9 +13,17 @@ import { forgetRetentionOf, retentionOfUser, EXPIRE_AT_FIELD } from "./accountDa
 // The same goes for the people the payer looks after (a guardian's plan covers them).
 //
 // retention_recompute/{uid}: { userId, requestedAt, family, cursors: { <collection>:
-// expireAt ms to resume after | "done" } } — server-only. A purchase does what it can
-// inline (bounded); ttlCleanup continues whatever is left. Only ever extends: a shorter
-// plan is applied by the nightly sweep, never by moving expireAt earlier. Idempotent.
+// expireAt ms to resume after | "done" }, rerunAfter? } — server-only. A purchase does
+// what it can inline (bounded); ttlCleanup continues whatever is left. Only ever
+// extends: a shorter plan is applied by the nightly sweep, never by moving expireAt
+// earlier. Idempotent.
+//
+// Other instances may still hold the old plan in their retention cache (accountData,
+// up to RETENTION_CACHE_MS) and stamp new docs with the shorter expireAt meanwhile.
+// Two things close that gap: queueing stamps users/{uid}.retentionChangedAt, which
+// makes every instance drop a cached answer from before it; and a finished recompute
+// keeps its marker with `rerunAfter` = now + RETENTION_CACHE_MS, so ttlCleanup runs it
+// once more after every cache has expired, then deletes the marker.
 
 export const RETENTION_RECOMPUTE = "retention_recompute";
 /** Collections that follow check-in retention and carry expireAt */
@@ -74,7 +82,10 @@ async function queue(uid: string, family: boolean): Promise<void> {
     family,
     // Start over: docs already passed may have been written under the old plan meanwhile
     cursors: admin.firestore.FieldValue.delete(),
+    rerunAfter: admin.firestore.FieldValue.delete(),
   }, { merge: true });
+  // Every instance drops its cached retention of this person
+  await markRetentionChanged(uid);
 }
 
 /** The people `uid` looks after (a guardian's plan covers them). */
@@ -91,6 +102,9 @@ export async function continueRetentionRecompute(uid: string, deadlineMs: number
   const marker = (await ref.get()).data();
   if (!marker) return true;
   const requestedAt = millisOf(marker.requestedAt);
+  const rerunAfter = millisOf(marker.rerunAfter);
+  // Done once; the second pass waits until every instance's cache has expired
+  if (rerunAfter !== null && rerunAfter > clock()) return true;
 
   // The payer's family is covered by the same plan
   if (marker.family !== false) {
@@ -139,27 +153,43 @@ export async function continueRetentionRecompute(uid: string, deadlineMs: number
     }
   }
 
-  // Done — unless a newer request came in meanwhile (it starts over next time)
+  // Done — once more after every instance's cache expired (docs another instance may
+  // have stamped with the old plan meanwhile), then gone. A newer request starts over.
   await db().runTransaction(async (tx) => {
     const fresh = (await tx.get(ref)).data();
-    if (fresh && millisOf(fresh.requestedAt) === requestedAt) tx.delete(ref);
-    else if (fresh) tx.update(ref, { cursors: admin.firestore.FieldValue.delete() });
+    if (!fresh) return;
+    if (millisOf(fresh.requestedAt) !== requestedAt) {
+      tx.update(ref, { cursors: admin.firestore.FieldValue.delete() });
+    } else if (rerunAfter === null) {
+      tx.update(ref, {
+        cursors: admin.firestore.FieldValue.delete(),
+        rerunAfter: admin.firestore.Timestamp.fromMillis(clock() + RETENTION_CACHE_MS + 60_000),
+      });
+    } else {
+      tx.delete(ref);
+    }
   });
   return true;
 }
 
-/** ttlCleanup: continue every queued recompute, oldest first, within the budget. */
+/**
+ * ttlCleanup: continue every queued recompute, oldest first, within the budget.
+ * `waiting`: finished ones whose second pass (rerunAfter) is not due yet.
+ */
 export async function continuePendingRetentionRecomputes(budgetMs: number, clock: () => number = Date.now)
-  : Promise<{ done: number; left: number }> {
+  : Promise<{ done: number; left: number; waiting: number }> {
   const deadline = clock() + budgetMs;
   let done = 0;
   let left = 0;
+  let waiting = 0;
   let after: FirebaseFirestore.QueryDocumentSnapshot | undefined;
   for (;;) {
     let q = db().collection(RETENTION_RECOMPUTE).orderBy("requestedAt").limit(100);
     if (after) q = q.startAfter(after);
     const page = await q.get();
     for (const doc of page.docs) {
+      const rerunAfter = millisOf(doc.get("rerunAfter"));
+      if (rerunAfter !== null && rerunAfter > clock()) { waiting++; continue; }
       if (clock() >= deadline) { left++; continue; }
       try {
         if (await continueRetentionRecompute(doc.id, deadline, clock)) done++;
@@ -172,5 +202,5 @@ export async function continuePendingRetentionRecomputes(budgetMs: number, clock
     if (page.size < 100) break;
     after = page.docs[page.docs.length - 1];
   }
-  return { done, left };
+  return { done, left, waiting };
 }

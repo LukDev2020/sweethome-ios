@@ -101,6 +101,19 @@ describe("check-in state: one writer, one field name", () => {
     expect(readDoc("user_telemetry/mom")!.checkinOverdueAt.toMillis()).toBeGreaterThan(Date.now() + 2 * 3600_000);
   });
 
+  it("a failed write: the route path swallows it, the trigger throws so the event is retried", async () => {
+    seed("user_telemetry/mom", { lastHeartbeat: ts(Date.now()) });
+    const at = new Date(Date.now() - 1000);
+    const broken = jest.spyOn(fakeDb, "runTransaction").mockRejectedValue(new Error("UNAVAILABLE"));
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(noteCheckIn("mom", at)).resolves.toBeUndefined();               // POST /checkin: non-fatal
+    await expect(onCheckinCreate({ userId: "mom", timestamp: ts(at) })).rejects.toThrow("UNAVAILABLE");
+    broken.mockRestore();
+    // The retried event lands
+    await onCheckinCreate({ userId: "mom", timestamp: ts(at) });
+    expect(readDoc("user_telemetry/mom")!.lastCheckInAt.toMillis()).toBe(at.getTime());
+  });
+
   it("the trigger never creates telemetry for an erased account", async () => {
     await onCheckinCreate({ userId: "gone", timestamp: ts(new Date()) });
     expect(readDoc("user_telemetry/gone")).toBeUndefined();

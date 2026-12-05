@@ -157,16 +157,77 @@ describe("trip: Live Track polling and running distance", () => {
     expect(full.body.segments).toEqual([]);
 
     await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.002, "2026-12-05T10:00:30Z")] });
+    // ?since overlaps by 2 minutes (a late batch can be older than what the viewer
+    // has): the points already seen come again, the client dedupes by time
     const delta = await as("mom").get(`/v1/trip/${id}?since=${encodeURIComponent(full.body.latestPointAt)}`);
     expect(delta.status).toBe(200);
-    expect(delta.body.points.map((x: any) => x.latitude)).toEqual([30.002]);
+    expect(delta.body.points.map((x: any) => x.latitude)).toEqual([30.0, 30.001, 30.002]);
     expect(delta.body.latestPointAt).toBe("2026-12-05T10:00:30.000Z");
 
-    const none = await as("mom").get(`/v1/trip/${id}?since=${encodeURIComponent(delta.body.latestPointAt)}`);
+    await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.01, "2026-12-05T10:05:00Z")] });
+    const later = await as("mom").get(`/v1/trip/${id}?since=${encodeURIComponent(delta.body.latestPointAt)}`);
+    expect(later.body.points.map((x: any) => x.latitude)).toEqual([30.0, 30.001, 30.002, 30.01]);
+    expect(later.body.latestPointAt).toBe("2026-12-05T10:05:00.000Z");
+    // Points older than since − 2 min are not sent again
+    const past = await as("mom").get(`/v1/trip/${id}?since=${encodeURIComponent(later.body.latestPointAt)}`);
+    expect(past.body.points.map((x: any) => x.latitude)).toEqual([30.01]);
+    // Nothing newer: the cursor stays
+    const none = await as("mom").get(`/v1/trip/${id}?since=2026-12-05T10:08:00.000Z`);
     expect(none.body.points).toEqual([]);
-    expect(none.body.latestPointAt).toBe("2026-12-05T10:00:30.000Z");
+    expect(none.body.latestPointAt).toBe("2026-12-05T10:08:00.000Z");
 
     expect((await as("mom").get(`/v1/trip/${id}?since=yesterday`)).status).toBe(400);
+  });
+
+  it("?sinceSeq: exact write-order cursor, a late (older) batch is never skipped", async () => {
+    const id = await startTrip();
+    await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.001, "2026-12-05T10:00:15Z"), p(30.0, "2026-12-05T10:00:00Z")] });
+    const full = await as("mom").get(`/v1/trip/${id}`);
+    expect(full.body.points.map((x: any) => [x.latitude, x.seq])).toEqual([[30.0, 1], [30.001, 2]]);
+    expect(full.body.latestSeq).toBe(2);
+
+    // A live point, then a batch the phone held offline (10 minutes older)
+    await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.03, "2026-12-05T10:20:00Z")] });
+    const live = await as("mom").get(`/v1/trip/${id}?sinceSeq=2`);
+    expect(live.body.points.map((x: any) => x.latitude)).toEqual([30.03]);
+    expect(live.body.latestSeq).toBe(3);
+    expect(live.body.latestPointAt).toBe("2026-12-05T10:20:00.000Z");
+    await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.02, "2026-12-05T10:10:00Z"), p(30.01, "2026-12-05T10:05:00Z")] });
+    const late = await as("mom").get(`/v1/trip/${id}?sinceSeq=3`);
+    expect(late.body.points.map((x: any) => [x.latitude, x.seq])).toEqual([[30.01, 4], [30.02, 5]]); // time order
+    expect(late.body.latestSeq).toBe(5);
+    // (?since with the newest time would have missed them: they are 10 minutes older)
+    const byTime = await as("mom").get(`/v1/trip/${id}?since=${encodeURIComponent(live.body.latestPointAt)}`);
+    expect(byTime.body.points.map((x: any) => x.latitude)).toEqual([30.03]);
+
+    const none = await as("mom").get(`/v1/trip/${id}?sinceSeq=5`);
+    expect(none.body).toMatchObject({ points: [], latestSeq: 5 });
+    expect(readDoc(`trips/${id}`)!.pointCount).toBe(5);
+    expect((await as("mom").get(`/v1/trip/${id}?sinceSeq=-1`)).status).toBe(400);
+    expect((await as("mom").get(`/v1/trip/${id}?sinceSeq=abc`)).status).toBe(400);
+  });
+
+  it("two uploads at once: distinct seq numbers, every point counted", async () => {
+    const id = await startTrip();
+    await Promise.all([
+      as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.0, "2026-12-05T10:00:00Z"), p(30.001, "2026-12-05T10:00:10Z")] }),
+      as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.002, "2026-12-05T10:00:20Z")] }),
+      as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.003, "2026-12-05T10:00:30Z")] }),
+    ]);
+    const seqs = listDocs(`trips/${id}/points`).map((d) => d.data.seq).sort((a, b) => a - b);
+    expect(seqs).toEqual([1, 2, 3, 4]);
+    expect(readDoc(`trips/${id}`)!.pointCount).toBe(4);
+  });
+
+  it("a trip recording before seq existed: a full read answers pointCount as the cursor", async () => {
+    seed("trips/old", { userId: "mom", source: "manual", status: "recording", startTime: ts(Date.now() - 60_000), pointCount: 2 });
+    seed("trips/old/points/a", { latitude: 30, longitude: 104, timestamp: "2026-12-05T10:00:00.000Z" });
+    seed("trips/old/points/b", { latitude: 30.001, longitude: 104, timestamp: "2026-12-05T10:00:10.000Z" });
+    const full = await as("mom").get("/v1/trip/old");
+    expect(full.body.latestSeq).toBe(2);
+    await as("mom").post("/v1/trip/old/points", { points: [p(30.002, "2026-12-05T10:00:20Z")] });
+    const delta = await as("mom").get("/v1/trip/old?sinceSeq=2");
+    expect(delta.body.points.map((x: any) => [x.latitude, x.seq])).toEqual([[30.002, 3]]);
   });
 
   it("?maxPoints thins the detail and the GPX, keeping first and last", async () => {
@@ -298,10 +359,14 @@ describe("organization alerts", () => {
   it("the request only writes the alert; the trigger pushes everyone once, idempotently", async () => {
     const res = await as("boss").post("/v1/org/alert", { orgId: "o1", title: "Evacuate", body: "Leave the building", severity: "critical" });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, queued: true, sentCount: 4 });
+    // Exactly who the fan-out will push (the partner rider is left out): shipped apps show "%d members notified"
+    expect(res.body).toMatchObject({ success: true, queued: true, sentCount: 3 });
     expect(sentMessages).toHaveLength(0);
     const alertId = res.body.alertId as string;
-    expect(readDoc(`org_alerts/${alertId}`)).toMatchObject({ fanoutStatus: "pending", sentCount: 0 });
+    expect(readDoc(`org_alerts/${alertId}`)).toMatchObject({ fanoutStatus: "pending", sentCount: 0, targetCount: 3 });
+    // Before the fan-out ran, the admin's roll call already shows who it goes to
+    const early = await as("boss").get(`/v1/org/roll-call/${alertId}`);
+    expect(early.body).toMatchObject({ totalMembers: 3, confirmed: 0, noResponse: 3, targetCount: 3, entries: [] });
 
     expect(await fanOutOrgAlert(alertId)).toEqual({ targets: 3, sent: 3 });
     expect(sentMessages.map((m) => m.token).sort()).toEqual(["tok-a", "tok-b", "tok-c"]);
@@ -311,6 +376,17 @@ describe("organization alerts", () => {
     // A repeated event does nothing
     expect(await fanOutOrgAlert(alertId)).toBeNull();
     expect(sentMessages).toHaveLength(3);
+  });
+
+  it("sentCount = the fan-out's own selection: sender and other countries left out", async () => {
+    seed("organizations/o1", { name: "Acme", adminIds: ["boss", "a"] });
+    seed("users/a", { countryCode: "FR" });
+    seed("users/b", { countryCode: "FR" });
+    seed("users/c", { countryCode: "GB" });
+    const res = await as("a").post("/v1/org/alert", { orgId: "o1", title: "Strike", body: "Stay home", countryCode: "FR" });
+    expect(res.body.sentCount).toBe(1); // b only: a sent it, c is in GB, r is a partner rider
+    expect(await fanOutOrgAlert(res.body.alertId)).toEqual({ targets: 1, sent: 1 });
+    expect(sentMessages.map((m) => m.token)).toEqual(["tok-b"]);
   });
 
   it("a run that stopped mid-way resumes: no second roll-call entry, no reset answer, only unfinished pushes", async () => {

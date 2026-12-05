@@ -22,7 +22,7 @@ What is in the code (branch `feat/china-relay`):
 | App: SOS (`postSOS`) | Never waits for a slow primary. The preferred route starts at once, and the other route starts after 2.5 s, or immediately if the first fails in transit. The first 2xx wins. The server keeps one active SOS per person and de-duplicates by `clientSOSId`, so sending on both routes is safe. |
 | App: offline queue | Queued items are flushed through whichever route works. |
 | App: login screen | When the country is +86, or the app is on the relay, a note recommends Sign in with Apple / Alipay. Firebase phone codes need `identitytoolkit.googleapis.com`, which is blocked on mainland networks. |
-| Backend: `trust proxy` (`src/config/relay.ts`) | `req.ip` is the phone's address, not the relay's. Otherwise everyone in China shares one rate-limit bucket, and the 5/min sign-in limit locks them all out together. Clients cannot spoof it (see §6). |
+| Backend: `trust proxy` (`src/config/relay.ts`) | `req.ip` is the phone's address, not the relay's. Otherwise everyone in China shares one bucket per IP-keyed limit (sign-in 30/min per instance, invite checks 120 per 10 min, share links 20/h) and locks them all out together. Clients cannot spoof it (see §6). |
 | Backend: `PUBLIC_LINK_BASE_URL` | Links people open (evidence share, incident-report verification) use the relay domain so they also open on mainland networks. |
 
 ---

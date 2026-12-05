@@ -17,7 +17,7 @@ jest.mock("@google-cloud/bigquery", () => ({
 import express from "express";
 import request from "supertest";
 import { resetFakeAdmin } from "./helpers/fakeAdmin";
-import { normalizeIp, trustProxy, trustedRelayIps } from "../config/relay";
+import { normalizeIp, trustProxy, trustedRelayIps, clientIpSampler, clientIpSampleEnabled, CLIENT_IP_SAMPLE_RATE } from "../config/relay";
 import { publicApiBaseUrl, publicLinkBaseUrl, verifyTwilioSignature } from "../services/twilio";
 
 const RELAY = "47.242.10.20";
@@ -93,6 +93,58 @@ describe("trustProxy / TRUSTED_RELAY_IPS parsing", () => {
   it("accepts commas, spaces and new lines; ignores empties", () => {
     expect([...trustedRelayIps(` ${RELAY},,\n${RELAY_V6.toUpperCase()} `)]).toEqual([RELAY, RELAY_V6]);
     expect(trustedRelayIps("").size).toBe(0);
+  });
+});
+
+describe("client-address sample log", () => {
+  function sampled(random: () => number, enabled = () => true) {
+    const lines: string[] = [];
+    const app = express();
+    app.set("trust proxy", trustProxy);
+    app.use(clientIpSampler({ random, log: (l) => lines.push(l), enabled }));
+    app.get("/x", (_req, res) => res.send("ok"));
+    return { app, lines };
+  }
+
+  it("logs the first request on the instance, then about one in CLIENT_IP_SAMPLE_RATE", async () => {
+    process.env.TRUSTED_RELAY_IPS = RELAY;
+    let r = 0.5;
+    const { app, lines } = sampled(() => r);
+    await request(app).get("/x").set("X-Forwarded-For", `${PHONE_A}, ${RELAY}`);
+    await request(app).get("/x").set("X-Forwarded-For", PHONE_B);
+    expect(lines).toHaveLength(1);
+    r = 0.5 / CLIENT_IP_SAMPLE_RATE;
+    await request(app).get("/x").set("X-Forwarded-For", PHONE_B);
+    expect(lines).toHaveLength(2);
+    const [first, second] = lines.map((l) => JSON.parse(l));
+    expect(first).toMatchObject({
+      severity: "INFO", message: "[ClientIP] sample", why: "first", ip: PHONE_A,
+      xForwardedFor: `${PHONE_A}, ${RELAY}`, relayConfigured: true, method: "GET", path: "/x",
+    });
+    expect(normalizeIp(first.socketPeer)).toBe("127.0.0.1");
+    expect(second).toMatchObject({ why: "sampled", ip: PHONE_B, xForwardedFor: PHONE_B });
+  });
+
+  it("LOG_CLIENT_IP_SAMPLE: on by default, off with 0 / off / false / no", async () => {
+    expect(clientIpSampleEnabled(undefined)).toBe(true);
+    expect(clientIpSampleEnabled("")).toBe(true);
+    expect(clientIpSampleEnabled("1")).toBe(true);
+    for (const v of ["0", "off", "OFF", "false", "no"]) expect(clientIpSampleEnabled(v)).toBe(false);
+    const { app, lines } = sampled(() => 0, () => false);
+    await request(app).get("/x");
+    expect(lines).toHaveLength(0);
+  });
+
+  it("is wired into the app after trust proxy", async () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    let fresh: express.Express | undefined;
+    // A fresh copy of the app (its own "first request on this instance")
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    jest.isolateModules(() => { fresh = require("../app").app; });
+    await request(fresh!).get("/health").set("X-Forwarded-For", ATTACKER);
+    const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes("[ClientIP] sample"));
+    log.mockRestore();
+    expect(line && JSON.parse(line)).toMatchObject({ ip: ATTACKER, xForwardedFor: ATTACKER });
   });
 });
 

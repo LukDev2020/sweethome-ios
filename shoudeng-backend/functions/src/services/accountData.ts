@@ -60,14 +60,35 @@ export async function paidRetentionByUser(): Promise<Map<string, Retention>> {
 /**
  * One person's retention: their own paid plan, else the longest plan of a guardian
  * who pays for them, else the free plan (same rule as paidRetentionByUser).
- * Cached per instance for a few minutes: it is read on write paths.
+ * Cached per instance for a few minutes: it is read on write paths. Each instance has
+ * its own cache, so a plan change on one instance is announced to the others through
+ * `users/{uid}.retentionChangedAt` (stamped by retentionRecompute.ts for the payer and
+ * everyone their plan covers): a cached answer computed before that stamp is dropped.
+ * That costs one document read per cache hit — the plan's queries only on a miss.
  */
-const RETENTION_CACHE_MS = 10 * 60_000;
+export const RETENTION_CACHE_MS = 10 * 60_000;
 const retentionCache = new Map<string, { at: number; ttl: Retention }>();
+
+/** When this person's retention last changed (ms), or null. Unreadable = unchanged (the cache's own expiry still applies). */
+async function retentionChangedAtOf(uid: string): Promise<number | null> {
+  try {
+    const v = (await db.collection("users").doc(uid).get()).data()?.retentionChangedAt;
+    return typeof v?.toMillis === "function" ? v.toMillis() : null;
+  } catch (error) {
+    console.warn("[Retention] retentionChangedAt not readable:", (error as Error).message);
+    return null;
+  }
+}
 
 export async function retentionOfUser(uid: string, now = Date.now()): Promise<Retention> {
   const hit = retentionCache.get(uid);
-  if (hit && now - hit.at < RETENTION_CACHE_MS) return hit.ttl;
+  if (hit && now - hit.at < RETENTION_CACHE_MS) {
+    const changedAt = await retentionChangedAtOf(uid);
+    if (changedAt === null || changedAt < hit.at) return hit.ttl;
+    retentionCache.delete(uid); // the plan changed after this answer was worked out
+  }
+  // `at` = before the plan is read: a change stamped while we read makes this entry stale
+  const startedAt = now;
   const links = await db.collection("guardian_links")
     .where("protectedPersonId", "==", uid).where("status", "==", "active").get();
   const payers = [uid, ...links.docs.map((l) => l.data().guardianId).filter((g): g is string => typeof g === "string")];
@@ -79,8 +100,21 @@ export async function retentionOfUser(uid: string, now = Date.now()): Promise<Re
   }
   const result = ttl ?? PLANS.free.ttlDays;
   if (retentionCache.size > 5_000) retentionCache.clear();
-  retentionCache.set(uid, { at: now, ttl: result });
+  retentionCache.set(uid, { at: startedAt, ttl: result });
   return result;
+}
+
+/**
+ * Tell every instance this person's retention changed (their plan, or a payer's
+ * plan that covers them): cached answers from before now are dropped. Never throws;
+ * an account without a user document has nothing cached worth fixing.
+ */
+export async function markRetentionChanged(uid: string): Promise<void> {
+  forgetRetentionOf(uid);
+  await db.collection("users").doc(uid).update({ retentionChangedAt: admin.firestore.Timestamp.now() })
+    .catch((error) => {
+      if ((error as { code?: unknown })?.code !== 5) console.warn(`[Retention] retentionChangedAt of ${uid} not stamped:`, error);
+    });
 }
 
 /** Drop one person's cached retention (their plan just changed); no uid = everyone. */

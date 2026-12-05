@@ -53,8 +53,10 @@ export async function runCheckinOverdue(now: Date = new Date(), budget: Budget =
 }
 
 /**
- * Claim today's reminder (local day) in one transaction. The last check-in comes from
- * user_telemetry.lastCheckInAt, else the newest check-in doc, else account creation.
+ * Claim today's reminder (local day) in one transaction. The last check-in is the later
+ * of user_telemetry.lastCheckInAt and the newest check-in doc (lastCheckInAt can lag:
+ * its write after a check-in may have failed and still be waiting for the trigger's
+ * retry), else account creation.
  */
 export async function claimCheckinReminder(userId: string, now: Date, stats: Stats = {}): Promise<string> {
   const ref = telemetryRef(userId);
@@ -67,19 +69,19 @@ export async function claimCheckinReminder(userId: string, now: Date, stats: Sta
       tx.update(ref, { checkinOverdueAt: null });
       return "gone";
     }
-    let lastMs = millisOf(data.lastCheckInAt);
-    if (lastMs === null) {
-      const latest = await tx.get(db().collection("checkins")
-        .where("userId", "==", userId).orderBy("timestamp", "desc").limit(1));
-      lastMs = latest.empty ? null : millisOf(latest.docs[0].get("timestamp"));
-    }
+    const recorded = millisOf(data.lastCheckInAt);
+    const latest = await tx.get(db().collection("checkins")
+      .where("userId", "==", userId).orderBy("timestamp", "desc").limit(1));
+    const newestDoc = latest.empty ? null : millisOf(latest.docs[0].get("timestamp"));
+    let lastMs: number | null = recorded === null ? newestDoc : newestDoc === null ? recorded : Math.max(recorded, newestDoc);
     const fromCheckin = lastMs !== null;
     lastMs ??= millisOf(user.createdAt);
     if (lastMs === null) {
       tx.update(ref, { checkinOverdueAt: tsOf(nowMs + UNWATCHED_RECHECK_MS) });
       return "no_history";
     }
-    const known = fromCheckin && data.lastCheckInAt === undefined ? { lastCheckInAt: tsOf(lastMs) } : {};
+    // Catch lastCheckInAt up when the check-in docs are ahead of it
+    const known = fromCheckin && (recorded === null || recorded < lastMs) ? { lastCheckInAt: tsOf(lastMs) } : {};
     if (nowMs - lastMs <= CHECKIN_OVERDUE_MS) {
       tx.update(ref, { ...known, checkinOverdueAt: tsOf(lastMs + CHECKIN_OVERDUE_MS + 1) });
       return "not_due";

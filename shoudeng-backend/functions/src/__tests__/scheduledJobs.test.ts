@@ -55,7 +55,7 @@ import { escalateUnansweredFalls, SERVER_GRACE_MS } from "../services/safetyEven
 import { escalateExpiredSafetyTimers, SAFETY_TIMER_GRACE_MS } from "../services/safetyTimer";
 import { checkOverdueShifts, checkStillOk } from "../services/crew";
 import { MerkleAccumulator, computeDailyMerkleRoot } from "../services/bigquery";
-import { sweepExpired, retentionFields, __clearRetentionCacheForTests, RETENTION_CURSORS } from "../services/accountData";
+import { sweepExpired, retentionFields, __clearRetentionCacheForTests, RETENTION_CURSORS, RETENTION_CACHE_MS } from "../services/accountData";
 import {
   RETENTION_RECOMPUTE, requestRetentionRecompute, continueRetentionRecompute, continuePendingRetentionRecomputes,
 } from "../services/retentionRecompute";
@@ -315,6 +315,19 @@ describe("write paths keep the due-at fields", () => {
 
 describe("check-in overdue (checkinOverdueAt, local day)", () => {
   const LA = "America/Los_Angeles";
+
+  it("lastCheckInAt that lags the check-ins (its write failed) never causes a false reminder", async () => {
+    watched("mom", ["sarah"]);
+    // Telemetry still says 9 h ago; the check-in an hour ago is stored but its state write failed
+    seed("user_telemetry/mom", { lastHeartbeat: ts(NOW), lastCheckInAt: ts(new Date(NOW.getTime() - 9 * 3600_000)), checkinOverdueAt: ts(new Date(NOW.getTime() - 3600_000)) });
+    seed("checkins/c-recent", { userId: "mom", timestamp: ts(new Date(NOW.getTime() - 3600_000)) });
+    expect(await claimCheckinReminder("mom", NOW)).toBe("not_due");
+    const tel = readDoc("user_telemetry/mom")!;
+    expect(tel.lastCheckInAt.toMillis()).toBe(NOW.getTime() - 3600_000);   // caught up
+    expect(tel.checkinOverdueAt.toMillis()).toBe(NOW.getTime() - 3600_000 + 8 * 3600_000 + 1);
+    await runCheckinOverdue(NOW);
+    expect(sentTo("sarah", "check-in reminder")).toBe(0);
+  });
 
   it("one reminder per LOCAL day, whatever the UTC date says", async () => {
     // 12:00 in Los Angeles on Dec 5; last check-in 9 h before
@@ -711,7 +724,10 @@ describe("plan upgrade: expireAt written under the free plan is cleared / extend
     expect(withExpire("sarah")).toHaveLength(0);
     expect(withExpire("mom")).toHaveLength(0);
     expect(withExpire("stranger")).toHaveLength(6);
-    expect(listDocs(RETENTION_RECOMPUTE)).toHaveLength(0);
+    // Kept for one more pass once every instance's retention cache has expired
+    const markers = listDocs(RETENTION_RECOMPUTE);
+    expect(markers.map((d) => d.id).sort()).toEqual(["mom", "sarah"]);
+    for (const m of markers) expect(m.data.rerunAfter.toMillis()).toBeGreaterThan(Date.now() + RETENTION_CACHE_MS);
     // The cache was refreshed: new docs of mom are kept too
     expect(await retentionFields("mom", "checkin")).toEqual({});
   });
@@ -724,9 +740,15 @@ describe("plan upgrade: expireAt written under the free plan is cleared / extend
     expect(withExpire("mom")).toHaveLength(6);
     expect(listDocs(RETENTION_RECOMPUTE).map((d) => d.id).sort()).toEqual(["mom", "sarah"]);
     const r = await continuePendingRetentionRecomputes(60_000);
-    expect(r).toEqual({ done: 2, left: 0 });
+    expect(r).toEqual({ done: 2, left: 0, waiting: 0 });
     expect(withExpire("mom")).toHaveLength(0);
-    expect(await continuePendingRetentionRecomputes(60_000)).toEqual({ done: 0, left: 0 });
+    // The second pass waits for every instance's cache to expire…
+    expect(await continuePendingRetentionRecomputes(60_000)).toEqual({ done: 0, left: 0, waiting: 2 });
+    // …then runs once and the markers are gone
+    const later = () => Date.now() + RETENTION_CACHE_MS + 120_000;
+    expect(await continuePendingRetentionRecomputes(60_000, later)).toEqual({ done: 2, left: 0, waiting: 0 });
+    expect(listDocs(RETENTION_RECOMPUTE)).toHaveLength(0);
+    expect(await continuePendingRetentionRecomputes(60_000, later)).toEqual({ done: 0, left: 0, waiting: 0 });
   });
 
   it("paged, and resumes from its cursor when the budget runs out", async () => {

@@ -3,7 +3,10 @@ import * as admin from "firebase-admin";
 import { twilioConfig, missingTwilioParams, reportMissingConfig, TWILIO_SMS_FROM } from "../config/params";
 import { messagingServiceSid } from "../config/sosParams";
 import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
-import { TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, TransientSendError } from "./twilioErrors";
+import {
+  TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, isAmbiguousTwilioError, TransientSendError,
+} from "./twilioErrors";
+import { findRecentMessage } from "./twilioLookup";
 
 const db = admin.firestore();
 
@@ -96,6 +99,13 @@ export interface SmsSendOptions {
    * number, unsubscribed…) still answer false: retrying them is pointless.
    */
   throwOnTransient?: boolean;
+  /**
+   * An earlier attempt of this text timed out at this time (ms): first look for a
+   * text it may have sent (same number, same words, since then) and count that as
+   * sent. If Twilio can't be asked, the text is retried later (throwOnTransient) —
+   * or, on the very last attempt, sent anyway (a text twice beats none).
+   */
+  dedupeSince?: number;
 }
 
 /** Create one message. true = accepted by Twilio. */
@@ -104,6 +114,20 @@ async function createMessage(
 ): Promise<boolean> {
   const sender = senderFields();
   if (!sender) return false;
+  if (typeof opts.dedupeSince === "number") {
+    try {
+      const earlier = await findRecentMessage(client, { to, sender, sinceMs: opts.dedupeSince, body });
+      if (earlier) {
+        console.log(`[SMS] ${label}: sent by an earlier attempt (${earlier.sid ?? "-"}), not sent again`);
+        return true;
+      }
+    } catch (error) {
+      console.error(`[SMS] ${label}: could not check an earlier attempt (${describeTwilioError(error)})`);
+      // Retry only after the same check; with no retry left, send (twice beats never)
+      if (opts.throwOnTransient) throw new TransientSendError("sms", error, opts.dedupeSince);
+    }
+  }
+  const attemptStart = Date.now();
   try {
     const message = await client.messages.create({ body, to, ...sender });
     console.log(`[SMS] ${label} sent: ${message?.sid ?? "-"}`);
@@ -112,6 +136,21 @@ async function createMessage(
     const kind = classifyTwilioError(error);
     // Never log the error text itself: Twilio puts the phone number in it
     console.error(`[SMS] ${label} failed (${kind}): ${describeTwilioError(error)}`);
+    if (isAmbiguousTwilioError(error)) {
+      // Timed out: Twilio may have taken it. Look before anything is retried.
+      try {
+        const found = await findRecentMessage(client, { to, sender, sinceMs: attemptStart, body });
+        if (found) {
+          console.log(`[SMS] ${label} timed out but was sent: ${found.sid ?? "-"}`);
+          return true;
+        }
+      } catch (lookupError) {
+        console.error(`[SMS] ${label}: could not check the timed-out attempt (${describeTwilioError(lookupError)})`);
+      }
+      // Not found (yet) or not checkable: the retry checks again before sending
+      if (opts.throwOnTransient) throw new TransientSendError("sms", error, attemptStart);
+      return false;
+    }
     if (kind === "transient" && opts.throwOnTransient) throw new TransientSendError("sms", error);
     return false;
   }

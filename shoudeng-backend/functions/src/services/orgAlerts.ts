@@ -16,7 +16,8 @@ import { deliverableTo } from "./synthetic";
  *  - roll-call ids are `${alertId}_${userId}`, so a retried run finds the entries
  *    it already made: it never creates one twice, never resets an answer, and only
  *    re-pushes members whose push never completed (pushStatus "pending");
- *  - at the end the alert gets fanoutStatus "done" and targetCount.
+ *  - the alert is created with targetCount (orgAlertTargets, the same selection) and
+ *    gets fanoutStatus "done" (and targetCount again) at the end.
  */
 
 const db = () => admin.firestore();
@@ -37,20 +38,23 @@ export const rollCallId = (alertId: string, userId: string) => `${alertId}_${use
 
 interface Target { userId: string; displayName: unknown }
 
-export async function fanOutOrgAlert(alertId: string): Promise<{ targets: number; sent: number } | null> {
-  const alertRef = db().collection("org_alerts").doc(alertId);
-  const alertSnap = await alertRef.get();
-  const alert = alertSnap.data();
-  if (!alert || alert.fanoutStatus !== "pending") return null;
-  const { orgId, title, body, severity, countryCode, sentBy } = alert;
-
-  // Everyone in the organisation, then who may be contacted one by one
+/**
+ * Who an alert goes to: every member of the organisation once, except the admin who
+ * sent it, partner riders (isPartnerRider), anyone the sender may not reach (bots /
+ * real people apart) and,
+ * with a country code, members whose profile names another country. The admin's
+ * answer (POST /v1/org/alert: sentCount, targetCount on the alert) and the fan-out
+ * both use this, so the count shown is exactly who is notified.
+ */
+export async function orgAlertTargets(
+  orgId: string, sentBy: string, countryCode: string | null | undefined,
+): Promise<Target[]> {
   const membersSnap = await db().collection("org_members").where("orgId", "==", orgId).get();
   let targets: Target[] = [];
   const seen = new Set<string>();
   for (const d of membersSnap.docs) {
     const m = d.data();
-    if (typeof m.userId !== "string" || !m.userId || seen.has(m.userId) || isPartnerRider(m)) continue;
+    if (typeof m.userId !== "string" || !m.userId || m.userId === sentBy || seen.has(m.userId) || isPartnerRider(m)) continue;
     if (!deliverableTo(sentBy, m.userId, "org alert")) continue;
     seen.add(m.userId);
     targets.push({ userId: m.userId, displayName: m.displayName });
@@ -63,6 +67,18 @@ export async function fanOutOrgAlert(alertId: string): Promise<{ targets: number
       return !(user && user.countryCode !== countryCode);
     });
   }
+  return targets;
+}
+
+export async function fanOutOrgAlert(alertId: string): Promise<{ targets: number; sent: number } | null> {
+  const alertRef = db().collection("org_alerts").doc(alertId);
+  const alertSnap = await alertRef.get();
+  const alert = alertSnap.data();
+  if (!alert || alert.fanoutStatus !== "pending") return null;
+  const { orgId, title, body, severity, countryCode, sentBy } = alert;
+
+  // Everyone in the organisation who may be contacted one by one
+  const targets = await orgAlertTargets(orgId, sentBy, countryCode);
 
   let sent = 0;
   for (const page of chunk(targets, ORG_ALERT_PAGE)) {
@@ -135,8 +151,3 @@ export async function rollCallConfirmedCount(alertId: string): Promise<number> {
   return snap.data().count;
 }
 
-/** Members an alert will be sent to, for the admin's immediate answer (an upper bound) */
-export async function orgMemberCount(orgId: string): Promise<number> {
-  const snap = await db().collection("org_members").where("orgId", "==", orgId).count().get();
-  return snap.data().count;
-}

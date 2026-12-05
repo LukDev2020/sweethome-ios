@@ -27,13 +27,21 @@ jest.mock("../services/sms", () => ({
 
 let mockCallCounter = 0;
 const mockCalls: { guardianId: string; sosId: string; round: number; isLastRound: boolean }[] = [];
-jest.mock("../services/twilio", () => ({
-  ...jest.requireActual("../services/twilio"),
-  initiateVoiceCall: jest.fn(async (guardianId: string, sosId: string, _name: string, opts: { round: number; isLastRound: boolean }) => {
+jest.mock("../services/twilio", () => {
+  const initiateVoiceCall = jest.fn(async (guardianId: string, sosId: string, _name: string, opts: { round: number; isLastRound: boolean }) => {
     mockCalls.push({ guardianId, sosId, ...opts });
     return `CA${++mockCallCounter}`;
-  }),
-}));
+  });
+  return {
+    ...jest.requireActual("../services/twilio"),
+    initiateVoiceCall,
+    // The escalation calls placeVoiceCall: answered from the initiateVoiceCall mock
+    placeVoiceCall: async (...a: unknown[]) => {
+      const sid = await (initiateVoiceCall as (...x: unknown[]) => Promise<string | null>)(...a);
+      return { callSid: sid, outcome: sid ? "placed" : "not_placed", token: null };
+    },
+  };
+});
 
 import { resetFakeAdmin, seed, readDoc, sentMessages, ts, listDocs } from "./helpers/fakeAdmin";
 import {

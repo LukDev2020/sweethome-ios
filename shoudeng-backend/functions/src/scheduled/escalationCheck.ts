@@ -1,5 +1,6 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { advanceDueEscalations } from "../services/escalation";
+import { redispatchStaleDeliveries } from "../services/escalationDeliveryBackstop";
 import { SOS_SECRETS } from "../config/params";
 
 /**
@@ -7,7 +8,9 @@ import { SOS_SECRETS } from "../config/params";
  * that is due but was not run by its Cloud Task or the trigger (crash, failed
  * enqueue, cold start). Pages through every due SOS until a time budget (no fixed
  * cap): a running or failing SOS has its next time pushed forward, so it never
- * keeps the others waiting.
+ * keeps the others waiting. Then the delivery backstop: SOS texts / calls handed to
+ * their queue that never settled (task lost, every attempt failed) are handed over
+ * again (services/escalationDeliveryBackstop.ts).
  */
 export const advanceEscalations = onSchedule(
   {
@@ -19,7 +22,12 @@ export const advanceEscalations = onSchedule(
     secrets: SOS_SECRETS,
   },
   async () => {
-    const ran = await advanceDueEscalations({ budgetMs: 240_000 });
+    const started = Date.now();
+    const ran = await advanceDueEscalations({ budgetMs: 200_000 });
     if (ran > 0) console.log(`[Escalation] scheduler advanced ${ran} step(s)`);
+    // Whatever time is left (at least 20 s) for texts / calls that never settled
+    const left = Math.max(20_000, 240_000 - (Date.now() - started));
+    await redispatchStaleDeliveries({ budgetMs: left }).catch((error) =>
+      console.error("[Escalation] delivery backstop failed:", error));
   }
 );

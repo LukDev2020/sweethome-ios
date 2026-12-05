@@ -30,7 +30,7 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | `checkCheckinOverdue` | every 15 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
 | `checkSilentAlarms` | every 5 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
 | `checkHomeTimerExpiry` | every 1 min, 300 s, 512 MiB; PUSH — home timers, crew, … (falls and safety timers moved to `checkSafetyDeadlines`) | 1–4 runs missed | next run sees every overdue timer | 5 |
-| `ttlCleanup` | 03:00 Asia/Shanghai, 540 s, 512 MiB; PUSH — retention sweep + queued retention recomputes | none if not migrated across 03:00 Shanghai | — | 5 |
+| `ttlCleanup` | 03:00 Asia/Shanghai, 540 s, 512 MiB; PUSH — retention sweep + queued retention recomputes (each recompute keeps its marker with `rerunAfter` and runs a second pass on a later night, after every instance's 10-min retention cache expired) | none if not migrated across 03:00 Shanghai | — | 5 |
 | `computeIntegrityProof` | 04:00 Asia/Shanghai, 540 s, 1 GiB | none if not migrated across 04:00 Shanghai | — | 5 |
 | `advanceEscalations` | every 1 min, 300 s, 512 MiB, retry 0; SOS — backstop for every due escalation step | due steps wait | gen-1 `onSOSCreated` still runs steps inline — migrate it **while onSOSCreated is still gen 1** | 5 |
 | `onSOSCreated` | Firestore create `sos_events/{id}`, 540 s, 512 MiB, retry off; SOS — hop 1 + crew alert, then enqueues one `runEscalationStep` task per step | a new SOS is not escalated by the trigger; **rider crew alerts wait for the backstop** | `advanceEscalations` (gen 2, already migrated) runs every due step incl. the durable "crew" step within ~1 min | 6 |
@@ -184,7 +184,10 @@ The same deploy sets the `fieldOverrides`:
   `ttlCleanup` sweep still removes older documents that have no `expireAt`.
 - **Index exemptions** for hot, never-queried, monotonically increasing fields
   (`user_telemetry.lastHeartbeat / fixAt / locationTimestamp`, `users.lastActiveAt`,
-  `sos_events.escalationLog / escalationSent / escalationSms / escalationLeaseUntil`).
+  `sos_events.escalationLog / escalationSent / escalationSms / escalationLeaseUntil /
+  escalationQueued`). `escalationQueued` (the stored copy of each queued SOS text /
+  call task) is a map; `sos_events.escalationDeliveryCheckAt` keeps its automatic
+  single-field index — the delivery backstop queries it (`<= now`, ordered).
 
 ## 2. New functions (no downtime)
 
@@ -292,6 +295,17 @@ SOS created in the gap are escalated by the backstop within ~1 minute, crew aler
 included (durable "crew" step); hop 1 push is late by up to a minute. Keep the gap
 short and check `sos_events` created in the gap afterwards.
 
+`advanceEscalations` also runs the **delivery backstop**: an SOS text / call still
+"queued" ~10 minutes after it was handed to `sendSosSms` / `placeSosCall` (task lost,
+every attempt failed) is handed over again, up to 3 times (new task id `…|r<n>`),
+then recorded as failed. Log lines `delivery backstop handed … over again` mean a
+queue is losing tasks — check its IAM and the Twilio errors.
+
+Twilio callback URLs carry the call record token: the Gather URL is
+`/v1/voice-callback?vc=vc_<32 hex>` and the status callback
+`/v1/webhooks/twilio/call-status?vc=…` (signatures cover the query, nothing to
+configure). Calls placed by the old code (no `vc`) are still found by CallSid.
+
 After it: run the SOS drill on a test account. The `runEscalationStep` queue
 (`gcloud tasks queues list --location us-central1`) shows tasks; logs show no
 "could not enqueue" / "enqueue to … failed; running inline" lines (those mean the
@@ -309,12 +323,30 @@ cd shoudeng-backend/synthetics && node dist/cli.js run canary --target prod
 
 Then, within the first 15 minutes:
 
-- **Client IP (rate limits).** `app.set("trust proxy", trustProxy)` trusts one hop.
-  Confirm gen 2 still yields the phone's address: new `rate_limits` docs for
-  `auth:<ip>:<window>` (and `general:<ip>:…` from `/v1/auth/refresh`) must show varied public addresses, and a sign-in from
-  your phone must create one with your own IP. If every key shows the same Google
-  address, everybody shares the 5/min sign-in bucket → **roll back** and fix
-  `config/relay.ts` (hop count) first.
+- **Client IP (rate limits).** `app.set("trust proxy", trustProxy)` trusts one hop
+  (two through the HK relay). Confirm gen 2 still yields the phone's address:
+  1. Logs: every instance writes one `[ClientIP] sample` line for its first request
+     and about 1 in 1000 after (`LOG_CLIENT_IP_SAMPLE`, on unless set to `off`):
+     ```sh
+     gcloud logging read 'jsonPayload.message="[ClientIP] sample"' \
+       --project sweethome-b4e82 --freshness 15m --limit 50 \
+       --format='table(jsonPayload.ip, jsonPayload.xForwardedFor, jsonPayload.socketPeer)'
+     ```
+     `ip` must be a public phone / client address that varies between lines (the
+     right-most `xForwardedFor` entry, or through the relay the entry left of the
+     relay's address). `ip` equal to `socketPeer`, or a Google `35.191.*` /
+     `130.211.*` / `169.254.*` address on every line, means Google added a hop
+     the code does not trust past: the hop count is wrong.
+  2. Firestore: the IP-keyed limiters that still write documents —
+     `rate_limits/inviteIp:ip:<ip>:<window>` (invite preview / accept) and
+     `rate_limits/publicShare:ip:<ip>:<window>` (evidence share links, incident
+     report verify) — must show varied public addresses; open an invite preview
+     from your phone and find a doc with your own IP. (Sign-in and refresh limits
+     are now counted in memory per instance, `auth` 30/min, so they leave no
+     `auth:` / `general:` docs to look at.)
+  If every address is the same Google address, every caller shares one bucket per
+  limiter (30/min sign-in per instance, 120 invite checks per 10 min, 20 share-link
+  opens per hour) → **roll back** and fix `config/relay.ts` (hop count) first.
 - **Twilio signatures.** Webhooks are verified against
   `https://us-central1-<project>.cloudfunctions.net/api` + `req.originalUrl`. Run
   the synthetic SOS drill or place one test call: `/v1/voice-callback` and

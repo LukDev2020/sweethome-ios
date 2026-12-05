@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { UPLOAD_JSON_LIMIT } from "./routes/family";
-import { trustProxy } from "./config/relay";
+import { trustProxy, clientIpSampler } from "./config/relay";
 
 // The Express API, separate from index.ts so tests can mount the full app
 // (exact production middleware order) without the Cloud Functions wrappers.
@@ -32,6 +32,8 @@ app.use(express.urlencoded({ extended: false }));
 // Google saw (X-Forwarded-For entries further left are spoofable) — plus, when that
 // address is our Hong Kong relay (TRUSTED_RELAY_IPS), the one the relay saw.
 app.set("trust proxy", trustProxy);
+// A sampled log line of req.ip vs X-Forwarded-For (deploy check; LOG_CLIENT_IP_SAMPLE=off disables)
+app.use(clientIpSampler());
 
 // --- Route Imports ---
 import authRoutes from "./routes/auth";

@@ -107,9 +107,10 @@ const FINAL_STATUSES = new Set(["completed", "busy", "failed", "no-answer", "can
  * Twilio status callback for a call placed with a reservation: replace the reserved
  * minute with the billed minutes. Settles each call once.
  */
-export async function settleVoiceCall(callSid: string, status: string, durationSeconds: number): Promise<void> {
+export async function settleVoiceCall(callRecordId: string, status: string, durationSeconds: number): Promise<void> {
   if (!FINAL_STATUSES.has(status)) return;
-  const callRef = db.collection("voice_calls").doc(callSid);
+  // voice_calls doc id: the call's token (older records: its CallSid)
+  const callRef = db.collection("voice_calls").doc(callRecordId);
   await db.runTransaction(async (tx) => {
     const call = (await tx.get(callRef)).data();
     const r = call?.fairUse as VoiceReservation | undefined;

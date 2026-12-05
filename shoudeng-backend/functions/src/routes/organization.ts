@@ -3,7 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { chunk, getDocsById, IN_LIMIT } from "../services/batchRead";
 import { syntheticTag } from "../services/synthetic";
-import { isPartnerRider, orgMemberCount } from "../services/orgAlerts";
+import { isPartnerRider, orgAlertTargets } from "../services/orgAlerts";
 
 import { partnerCodeFor, previewPartner, joinPartner, riderStats, PartnerError } from "../services/partners";
 
@@ -318,28 +318,28 @@ router.post("/alert", async (req: Request, res: Response) => {
 
     // Write the alert and answer: the pushes and roll-call entries go out from the
     // org_alerts trigger (services/orgAlerts.ts), page by page, however large the
-    // organisation is. sentCount there counts delivered pushes as they happen.
-    const [memberCount, alertRef] = await Promise.all([
-      orgMemberCount(orgId).catch(() => 0),
-      db.collection("org_alerts").add({
-        orgId,
-        title,
-        body,
-        countryCode: countryCode || null,
-        severity: severity || "warning",
-        sentBy: uid,
-        sentAt: now,
-        sentCount: 0,
-        fanoutStatus: "pending",
-      }),
-    ]);
+    // organisation is. sentCount on the alert counts delivered pushes as they happen;
+    // the answer's sentCount is who the alert goes to ("%d members notified" in the
+    // apps), selected exactly as the fan-out selects them.
+    const code = typeof countryCode === "string" && countryCode ? countryCode : null;
+    const targets = await orgAlertTargets(orgId, uid, code);
+    const alertRef = await db.collection("org_alerts").add({
+      orgId,
+      title,
+      body,
+      countryCode: code,
+      severity: severity || "warning",
+      sentBy: uid,
+      sentAt: now,
+      sentCount: 0,
+      targetCount: targets.length,
+      fanoutStatus: "pending",
+    });
 
     res.json({
       success: true,
       alertId: alertRef.id,
-      // Members it is being sent to (an upper bound: partner riders and other
-      // countries are left out while sending)
-      sentCount: memberCount,
+      sentCount: targets.length,
       queued: true,
     });
   } catch (error) {
@@ -460,13 +460,18 @@ router.get(
       const pending = entries.filter(
         (e) => e.status === "pending"
       ).length;
+      // The admin sees who the alert goes to from the start (targetCount, set when the
+      // alert was written), not 0 / 0 while the roll-call entries are still being made
+      const targetCount = typeof alertDoc.data()!.targetCount === "number" ? alertDoc.data()!.targetCount as number : null;
+      const totalMembers = isAdmin && targetCount !== null ? Math.max(targetCount, entries.length) : entries.length;
 
       res.json({
         alertId,
         title: alertDoc.data()!.title,
-        totalMembers: entries.length,
+        totalMembers,
         confirmed,
-        noResponse: pending,
+        noResponse: isAdmin && targetCount !== null ? Math.max(0, totalMembers - confirmed) : pending,
+        ...(isAdmin && targetCount !== null && { targetCount }),
         entries,
       });
     } catch (error) {

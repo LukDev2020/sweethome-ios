@@ -44,9 +44,28 @@ export function classifyTwilioError(error: unknown): TwilioFailure {
   return "transient";
 }
 
-/** Thrown (only when the caller asked for it) so a task queue retries the send later. */
+/**
+ * No HTTP answer at all (timeout, socket reset, DNS): the create request may have
+ * reached Twilio and the text / call may exist although we never heard back. An
+ * answered 429 / 5xx is not ambiguous: Twilio said it did not create anything.
+ */
+export function isAmbiguousTwilioError(error: unknown): boolean {
+  const e = (error ?? {}) as { status?: unknown };
+  return classifyTwilioError(error) === "transient" && typeof e.status !== "number";
+}
+
+/**
+ * Thrown (only when the caller asked for it) so a task queue retries the send later.
+ * `uncertainSince` (ms): the failed attempt may still have reached Twilio (a
+ * timeout); the retry must first look for a text / call created since then
+ * (services/twilioLookup.ts) instead of sending a second one.
+ */
 export class TransientSendError extends Error {
-  constructor(public readonly channel: "sms" | "voice", public readonly cause?: unknown) {
+  constructor(
+    public readonly channel: "sms" | "voice",
+    public readonly cause?: unknown,
+    public readonly uncertainSince?: number,
+  ) {
     super(`${channel} send failed transiently: ${describeTwilioError(cause)}`);
     this.name = "TransientSendError";
   }

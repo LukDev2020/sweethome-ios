@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { initialEscalationFields } from "./escalation";
+import { hasOpenContactTexts } from "./escalationStore";
 import { vehicleExitForSOS } from "./autoTrips";
 import { syntheticTag } from "./synthetic";
 import { markActiveSos } from "./telemetryState";
@@ -24,9 +25,14 @@ export const SOS_JOIN_WINDOW_MS = 30 * 60 * 1000;
  * Whether an open SOS is finished in all but name: its escalation ran out (or
  * there was nobody to escalate to), or it is older than the join window.
  * A new trigger then starts a fresh SOS instead of silently joining this one.
+ * An SOS without guardians whose emergency-contact texts are still going out is
+ * not finished: a second press joins it (closing it would cost nothing — the
+ * texts are sent anyway, see escalationDelivery — but texting every contact a
+ * second time for the same emergency helps nobody).
  */
 export function isStaleSOS(data: admin.firestore.DocumentData, nowMs: number): boolean {
-  if (data.escalationState === "exhausted" || data.escalationState === "no_guardians") return true;
+  if (data.escalationState === "exhausted") return true;
+  if (data.escalationState === "no_guardians" && !hasOpenContactTexts(data)) return true;
   const at = data.triggeredAt as { toMillis?: () => number } | undefined;
   const triggeredMs = at && typeof at.toMillis === "function" ? at.toMillis() : nowMs;
   return nowMs - triggeredMs > SOS_JOIN_WINDOW_MS;
@@ -82,10 +88,13 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
       // An old SOS nobody closed (escalation finished, or a guardian said
       // "I've got it" long ago): a new press is a new emergency and must alert
       // everyone again, so close the old one and fall through to a fresh SOS.
+      // Closed by the system (resolvedBy "system"): its emergency-contact texts
+      // still waiting in the queue are sent all the same.
       tx.update(doc.ref, {
         resolvedAt: now,
         resolvedBy: "system",
         resolution: "timeout",
+        supersededBy: sosId,
         escalationNextStep: null,
         escalationNextAt: null,
         escalationLeaseUntil: null,

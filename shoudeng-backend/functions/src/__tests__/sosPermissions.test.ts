@@ -24,10 +24,18 @@ jest.mock("../services/sms", () => ({
   sendSOSSms: (...a: unknown[]) => mockSms.sendSOSSms(...a),
   hasAppInstalled: async () => true,
 }));
-jest.mock("../services/twilio", () => ({
-  ...jest.requireActual("../services/twilio"),
-  initiateVoiceCall: jest.fn(async () => null),
-}));
+jest.mock("../services/twilio", () => {
+  const initiateVoiceCall = jest.fn(async () => null);
+  return {
+    ...jest.requireActual("../services/twilio"),
+    initiateVoiceCall,
+    // The escalation calls placeVoiceCall: answered from the initiateVoiceCall mock
+    placeVoiceCall: async (...a: unknown[]) => {
+      const sid = await (initiateVoiceCall as (...x: unknown[]) => Promise<string | null>)(...a);
+      return { callSid: sid, outcome: sid ? "placed" : "not_placed", token: null };
+    },
+  };
+});
 
 import request from "supertest";
 import { resetFakeAdmin, seed, readDoc, listDocs, sentMessages, tokenFor, ts } from "./helpers/fakeAdmin";

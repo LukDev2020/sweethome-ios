@@ -64,7 +64,8 @@ describe("invite accepted", () => {
     expect((await accept("mom")).status).toBe(200);
     expect(withExpire("mom")).toHaveLength(0);
     expect(withExpire("stranger")).toHaveLength(6);
-    expect(listDocs(RETENTION_RECOMPUTE)).toHaveLength(0);
+    // Only Mom's recompute, kept for its second pass (rerunAfter)
+    expect(listDocs(RETENTION_RECOMPUTE).map((d) => [d.id, !!d.data.rerunAfter])).toEqual([["mom", true]]);
     // New docs of Mom are kept too (cache refreshed)
     expect(await retentionFields("mom", "checkin")).toEqual({});
   });

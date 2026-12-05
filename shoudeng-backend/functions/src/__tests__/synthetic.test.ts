@@ -231,10 +231,11 @@ describe("SMS and voice providers", () => {
     expect(twilioSms.map((m) => m.to)).toEqual([phoneOf.sarah, phoneOf.kevin, "+8613800000009", "+8613800000010"]);
     expect(realCall).toBe("CA1");
     expect(twilioCalls.map((c) => c.to)).toEqual([phoneOf.sarah]);
-    expect(readDoc("voice_calls/CA1")).toMatchObject({ sosEventId: "sos-real", guardianId: "sarah" });
+    // Recorded before dialling under its own token, with the CallSid once placed
+    expect(listDocs("voice_calls").find((d) => d.data.callSid === "CA1")?.data).toMatchObject({ sosEventId: "sos-real", guardianId: "sarah" });
 
     expect(botCall).toBeNull();
-    expect(listDocs("voice_calls").map((d) => d.id)).toEqual(["CA1"]);
+    expect(listDocs("voice_calls").map((d) => d.data.callSid)).toEqual(["CA1"]);
     expect(inbox("synthbot-sh-guardian-1").map((i) => [i.channel, i.label])).toEqual([["sms", "sos_sms"], ["voice", "voice_round_2"]]);
     expect(inbox("synthbot-pa-guardian-1").map((i) => [i.channel, i.label])).toEqual([["sms", "checkin_sms"]]);
     expect(inbox("synthbot-sh-person-1").map((i) => [i.channel, i.label])).toEqual([["sms", "contact_sms"]]);

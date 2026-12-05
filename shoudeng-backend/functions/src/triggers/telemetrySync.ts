@@ -35,12 +35,15 @@ export async function onGuardianLinkWrite(before: DocumentData | undefined, afte
   await Promise.all([...people].map((p) => syncGuardianCount(p)));
 }
 
-/** checkins create (/checkin, arrival reports, anything later): raise lastCheckInAt. */
+/**
+ * checkins create (/checkin, arrival reports, anything later): raise lastCheckInAt.
+ * A failed write throws, so the event is retried (the route's own write is best-effort).
+ */
 export async function onCheckinCreate(data: DocumentData | undefined): Promise<void> {
   const userId = data?.userId;
   const at = typeof data?.timestamp?.toDate === "function" ? (data.timestamp.toDate() as Date) : null;
   if (typeof userId !== "string" || !userId || !at || isNaN(at.getTime())) return;
-  await noteCheckIn(userId, at, { onlyIfExists: true });
+  await noteCheckIn(userId, at, { onlyIfExists: true, throwOnError: true });
 }
 
 export const syncTelemetryOnSOSWrite = onDocumentWritten(
