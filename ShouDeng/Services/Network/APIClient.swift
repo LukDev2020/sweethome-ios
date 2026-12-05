@@ -85,6 +85,9 @@ final class APIClient {
     /// tests, whose stub server is shared).
     var flushesWhenHoldEnds = false
     private var holdFlush: (at: Date, token: UUID)?
+    /// When the newest location report that reached /v1/location/report was made: an
+    /// older one is never sent there after it (the live place would jump back).
+    private var newestLocationSent: Date?
 
     /// Pauses non-critical requests after repeated server failures.
     let breaker: CircuitBreaker
@@ -149,7 +152,14 @@ final class APIClient {
     func resetResilienceState() {
         flushBackoff.recordSuccess()
         breaker.recordSuccess()
-        flushLock.withLock { holdFlush = nil; flushAgain = nil }
+        flushLock.withLock { holdFlush = nil; flushAgain = nil; newestLocationSent = nil }
+    }
+
+    private func noteLocationSent(_ item: OfflineQueue.Item) {
+        guard item.isLocationReport else { return }
+        flushLock.withLock {
+            if newestLocationSent.map({ item.createdAt > $0 }) ?? true { newestLocationSent = item.createdAt }
+        }
     }
 
     // MARK: - GET
@@ -281,9 +291,11 @@ final class APIClient {
             return
         }
         // Older location reports still wait (or are being sent): they go first, together,
-        // then this one — the server's latest place, SOS trail and fixAt follow the order
-        // they were made in. (A flush running now runs again for it when it ends.)
-        if item.isLocationReport, offlineQueue.peekAll().contains(where: {
+        // then this one — the server's latest place and fixAt follow the order they were
+        // made in. (A flush running now runs again for it when it ends.) Not during an SOS:
+        // the newest place goes at once, the older points follow (the server files them
+        // in the SOS trail by fix time).
+        if item.isLocationReport, !item.isCritical, offlineQueue.peekAll().contains(where: {
             $0.isLocationReport && $0.ownerId == owner && $0.id != itemId
         }) {
             offlineQueue.release([itemId])
@@ -298,9 +310,10 @@ final class APIClient {
         Task {
             let delivered = await self.sendQueuedNow(itemId: itemId, path: path, body: bodyData, timeout: nil)
             self.offlineQueue.release([itemId])
+            if delivered != nil { self.noteLocationSent(item) }
             await MainActor.run { onResult?(delivered != nil) }
-            // Answered: whatever waited in the queue can go now
-            if delivered != nil, !item.isCritical,
+            // Answered: whatever waited in the queue can go now (older SOS-time points too)
+            if delivered != nil, !item.isCritical || item.isLocationReport,
                self.offlineQueue.peekAvailable().contains(where: { $0.ownerId == self.currentOwnerId?() }) {
                 await self.flushOfflineQueue()
             }
@@ -653,11 +666,22 @@ final class APIClient {
         var sends: [FlushSend] = items.filter(\.isSOS).sorted(by: byAge).map { .single($0) }
         sends += items.filter { $0.isCritical && !$0.isSOS && !$0.isLocationReport }.sorted(by: byAge).map { .single($0) }
         sends += items.filter { !$0.isCritical && !$0.isTelemetry }.map { .single($0) }
-        // Older reports first, the newest last: the server's latest place, the SOS trail
-        // and fixAt then follow the order they were made in. Over satellite a batch
-        // can't go (essential requests only): it waits for a normal connection.
-        let locations = items.filter(\.isLocationReport).sorted(by: byAge)
-        var older = satellitePolicy.isOnSatellite ? [] : Array(locations.dropLast())
+        // Older reports first, the newest last: the server's latest place and fixAt then
+        // follow the order they were made in. During an SOS the newest goes first instead
+        // (a failing batch must not freeze the family's live view); the older points
+        // follow in order. One older than a place already sent goes in the batch, not
+        // to /report. Over satellite a batch can't go (essential requests only): it
+        // waits for a normal connection.
+        var locations = items.filter(\.isLocationReport).sorted(by: byAge)
+        let alreadySent = flushLock.withLock { newestLocationSent }
+        var newest = locations.popLast()
+        if let n = newest, let sent = alreadySent, n.createdAt <= sent {
+            locations.append(n)
+            newest = nil
+        }
+        let newestFirst = newest?.duringSOS == true
+        if newestFirst, let newest { sends.append(.single(newest)) }
+        var older = satellitePolicy.isOnSatellite ? [] : locations
         while !older.isEmpty {
             let chunk = Array(older.prefix(Self.locationBatchSize))
             older.removeFirst(chunk.count)
@@ -667,7 +691,7 @@ final class APIClient {
                 sends += chunk.map { .single($0) }
             }
         }
-        if let newest = locations.last { sends.append(.single(newest)) }
+        if !newestFirst, let newest { sends.append(.single(newest)) }
         let heartbeats = items.filter { $0.isHeartbeat && !$0.isCritical }.sorted(by: byAge)
         if let newest = heartbeats.last { sends.append(.single(newest)) }
         // An older heartbeat says nothing the newest doesn't
@@ -700,6 +724,7 @@ final class APIClient {
                 case .delivered:
                     send.items.forEach { done.insert($0.id) }
                     delivered += send.items
+                    if case .single(let item) = send { noteLocationSent(item) }
                 case .drop:
                     send.items.forEach { done.insert($0.id) }
                     dropped.append("\(DiagnosticLog.pathOnly(path)) \(http.statusCode)")

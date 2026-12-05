@@ -326,10 +326,74 @@ final class ConcurrencyHardeningTests: XCTestCase {
         StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
 
         await client.flushOfflineQueue()
-        XCTAssertEqual(paths(), ["/v1/location/batch", "/v1/location/report"])
-        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [1, 2, 3], "every SOS-time report, in order")
-        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [4])
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch"], "during an SOS the newest goes first")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [4])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3], "every older SOS-time report, in order")
         XCTAssertEqual(Set(queue.peekAll().map(\.path)), ["/v1/location/report", "/v1/heartbeat"], "ordinary ones held")
+    }
+
+    func testDuringAnSOSTheNewestPlaceGoesAtOnceEvenWhileTheBatchFails() async {
+        for n in 1...3 { queue.enqueue(location(n, ageSeconds: Double(100 - n), duringSOS: true)) }
+        StubURLProtocol.handler = { req in
+            req.url?.path == "/v1/location/batch" ? (503, Data(#"{"error":"bigquery"}"#.utf8)) : (200, Data("{}".utf8))
+        }
+        client.postQueued("/v1/location/report",
+                          body: LocationReportRequest(userId: "mom", latitude: 1, longitude: 9, accuracy: 5,
+                                                      altitude: nil, speed: nil, timestamp: Date(),
+                                                      isInSafeZone: false, safeZoneName: nil,
+                                                      activityType: nil, encryptedPayload: nil),
+                          duringSOS: true, onResult: nil)
+        await waitUntil { StubURLProtocol.recorded.count >= 2 }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch"], "the newest isn't held behind the batch")
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.first?.body), [9])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3],
+                       "older points follow in order — none of them to /report after the newer one")
+        XCTAssertEqual(queue.pendingCount, 3, "the 503 keeps them")
+
+        // The batch recovers: the older points go, in order, and nothing older reaches /report
+        StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
+        await client.flushOfflineQueue()
+        XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch", "/v1/location/batch"])
+        XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3])
+        XCTAssertEqual(queue.pendingCount, 0)
+    }
+
+    func testSOSTimePointsAreCappedOldestFirstNeverTheNewestOrOtherSafetyItems() {
+        let now = Date()
+        let points = (0..<6).map { location($0, ageSeconds: 100 - Double($0), duringSOS: true) }
+        let trigger = item("/v1/sos/trigger", ageSeconds: 200)
+        let checkin = item("/v1/checkin", ageSeconds: 300)
+        let kept = OfflineQueue.pruned(points + [trigger, checkin], now: now, maxSOSLocationItems: 3)
+        XCTAssertEqual(Set(kept.map(\.id)), Set(points.suffix(3).map(\.id) + [trigger.id, checkin.id]))
+        let none = OfflineQueue.pruned(points, now: now, maxSOSLocationItems: 0)
+        XCTAssertEqual(none.map(\.id), [points[5].id], "the newest SOS point is never dropped")
+        XCTAssertEqual(OfflineQueue.maxSOSLocationItems, 5000)
+    }
+
+    func testAnAddIsAppendedNotAFullRewrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oq-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("queue.jsonl")
+        let fileQueue = OfflineQueue(fileURL: url)
+        func fileNumber() throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int
+        }
+        fileQueue.enqueue(location(1, duringSOS: true))
+        let first = try fileNumber()
+        for n in 2...5 { fileQueue.enqueue(location(n, duringSOS: true)) }
+        XCTAssertEqual(try fileNumber(), first, "appended in place (an atomic rewrite makes a new file)")
+        XCTAssertEqual(fileQueue.peekAll().count, 5)
+        XCTAssertEqual(OfflineQueue(fileURL: url).peekAll().map { longitudes($0.body) }, [[1], [2], [3], [4], [5]])
+
+        // A torn last line (crash mid-write): the next add rewrites instead of joining it
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"id":"torn"#.utf8))
+        try handle.close()
+        fileQueue.enqueue(location(6, duringSOS: true))
+        XCTAssertEqual(OfflineQueue(fileURL: url).peekAll().map { longitudes($0.body) }, [[1], [2], [3], [4], [5], [6]])
     }
 
     func testAnSOSTimeLocationReportIsSentAtOnceThroughAnOpenBreaker() async {
