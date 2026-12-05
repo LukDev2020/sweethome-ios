@@ -6,6 +6,7 @@
  * notification, data keys at the top level, `sound.critical` as 1.
  */
 import * as admin from "firebase-admin";
+import * as crypto from "crypto";
 import { sendApns, apnsEnvironment, ApnsEnvironment, ApnsNotification, ApnsResult, APNS_MAX_PAYLOAD_BYTES } from "./apns";
 import { isSyntheticUid, recordSyntheticDelivery } from "./synthetic";
 
@@ -71,10 +72,26 @@ function fitPayload(payload: Record<string, unknown>): void {
   }
 }
 
+/**
+ * Id of a token's doc in device_tokens: one doc per physical token, whoever
+ * registered it last owns it (routes/device.ts). Docs written before this scheme
+ * have the id `${uid}_${platform}`; everything reads by `userId`, so both work.
+ */
+export function deviceTokenDocId(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
 interface Device {
   ref: admin.firestore.DocumentReference;
   token: string;
   environment: ApnsEnvironment;
+  /** updatedAt when read, in ms (0 if none): tells a re-registration apart */
+  updatedAtMs: number;
+}
+
+function millis(v: unknown): number {
+  const t = v as { toMillis?: () => number } | undefined;
+  return typeof t?.toMillis === "function" ? t.toMillis() : 0;
 }
 
 async function devicesForUser(userId: string): Promise<Device[]> {
@@ -82,15 +99,30 @@ async function devicesForUser(userId: string): Promise<Device[]> {
     .collection("device_tokens")
     .where("userId", "==", userId)
     .get();
+  const seen = new Set<string>();
   return snapshot.docs
-    .map((doc) => ({ ref: doc.ref, token: doc.data().token, environment: apnsEnvironment(doc.data().environment) }))
-    .filter((d) => typeof d.token === "string" && d.token.length > 0);
+    .map((doc) => ({
+      ref: doc.ref,
+      token: doc.data().token,
+      environment: apnsEnvironment(doc.data().environment),
+      updatedAtMs: millis(doc.data().updatedAt),
+    }))
+    .filter((d) => typeof d.token === "string" && d.token.length > 0)
+    // An old `${uid}_${platform}` doc and the new doc of the same phone: one push
+    .filter((d) => {
+      if (seen.has(d.token)) return false;
+      seen.add(d.token);
+      return true;
+    });
 }
 
-/** Delete a dead token, unless the phone registered a new one in the meantime. */
+/** Delete a dead token, unless the phone registered (again, or a new one) in the meantime. */
 async function removeDeadToken(device: Device): Promise<void> {
   const current = await device.ref.get();
-  if (current.exists && current.data()?.token === device.token) await device.ref.delete();
+  if (current.exists && current.data()?.token === device.token &&
+      millis(current.data()?.updatedAt) === device.updatedAtMs) {
+    await device.ref.delete();
+  }
 }
 
 async function afterSend(userId: string, label: string, device: Device, r: ApnsResult): Promise<void> {

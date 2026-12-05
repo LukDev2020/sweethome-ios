@@ -31,6 +31,48 @@ final class APIClientTests: XCTestCase {
         client.setAccessToken(nil)
     }
 
+    // MARK: - Sign-out DELETE (device token)
+
+    /// Sign-out clears the token right after the call: the request must already carry it.
+    func testDeleteWithBodyIsBuiltWithTheTokenOfTheCall() async throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.handler = { _ in (200, Data("{\"success\":true,\"removed\":1}".utf8)) }
+        let client = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(),
+                               sessionConfiguration: StubURLProtocol.session())
+        client.setAccessToken("signed-in")
+
+        let sent = client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123"))
+        client.setAccessToken(nil)
+        let ok = await sent.value
+
+        XCTAssertTrue(ok)
+        let r = try XCTUnwrap(StubURLProtocol.recorded.first)
+        XCTAssertEqual(r.method, "DELETE")
+        XCTAssertEqual(r.path, "/v1/device/token")
+        XCTAssertEqual(r.authorization, "Bearer signed-in")
+        let json = try JSONSerialization.jsonObject(with: try XCTUnwrap(r.body)) as? [String: Any]
+        XCTAssertEqual(json?["token"] as? String, "abc123")
+    }
+
+    /// A 401 (session already ended) fails quietly: no token refresh, no retry.
+    func testDeleteWithBodyNeverRefreshesOn401() async {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.handler = { _ in (401, Data("{}".utf8)) }
+        let client = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(),
+                               sessionConfiguration: StubURLProtocol.session())
+        client.setAccessToken("expired")
+        var refreshed = false
+        client.onUnauthorized = { refreshed = true; return true }
+
+        let ok = await client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123")).value
+
+        XCTAssertFalse(ok)
+        XCTAssertFalse(refreshed)
+        XCTAssertEqual(StubURLProtocol.recorded.count, 1)
+    }
+
     // MARK: - Error Descriptions
 
     /// Messages follow the app's language (they were always Chinese).

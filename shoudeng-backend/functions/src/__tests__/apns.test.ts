@@ -28,7 +28,7 @@ import {
   normalizeP8,
   sendApns,
 } from "../services/apns";
-import { buildApnsNotification } from "../services/push";
+import { buildApnsNotification, deviceTokenDocId } from "../services/push";
 import { sendSOSAlert, sendSilentPush, sendCheckinReminder } from "../services/fcm";
 import { __resetConfigReportsForTests } from "../config/params";
 
@@ -356,12 +356,12 @@ describe("POST /v1/device/token", () => {
     const res = await request(app).post("/v1/device/token").set(auth)
       .send({ token: TOKEN_SANDBOX, platform: "ios", environment: "development" });
     expect(res.status).toBe(200);
-    expect(readDoc("device_tokens/sarah_ios")).toMatchObject({ token: TOKEN_SANDBOX, environment: "development" });
+    expect(readDoc(`device_tokens/${deviceTokenDocId(TOKEN_SANDBOX)}`)).toMatchObject({ token: TOKEN_SANDBOX, environment: "development" });
   });
 
   it("anything but \"development\" is production", async () => {
     await request(app).post("/v1/device/token").set(auth).send({ token: TOKEN_PROD, platform: "ios" });
-    expect(readDoc("device_tokens/sarah_ios")).toMatchObject({ environment: "production" });
+    expect(readDoc(`device_tokens/${deviceTokenDocId(TOKEN_PROD)}`)).toMatchObject({ environment: "production" });
   });
 
   it("refuses a value that can't be an APNs token", async () => {

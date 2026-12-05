@@ -367,6 +367,12 @@ struct DeviceTokenRequest: Codable {
     let environment: String
 }
 
+/// DELETE /v1/device/token — sign-out: this phone stops getting the account's
+/// pushes. The server removes the token only if it is registered to the caller.
+struct DeviceTokenUnregisterRequest: Codable {
+    let token: String
+}
+
 // MARK: - Safe Zone
 
 struct SaveSafeZoneRequest: Codable {
