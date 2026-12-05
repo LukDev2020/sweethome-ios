@@ -187,6 +187,14 @@ export async function leaveCrew(uid: string): Promise<void> {
   if (mine.some((w) => mates.has(w))) {
     await db().collection("users").doc(uid).set({ riderWatchers: mine.filter((w) => !mates.has(w)) }, { merge: true });
   }
+  // …and on shifts already running: the leaver comes off every former mate's
+  // active shift, and the former mates come off the leaver's (update: only shifts that exist)
+  const shifts = db().collection("rider_shifts");
+  await Promise.all(formerMates.map((m) =>
+    shifts.doc(m).update({ watcherIds: admin.firestore.FieldValue.arrayRemove(uid) }).catch(() => undefined)));
+  if (formerMates.length > 0) {
+    await shifts.doc(uid).update({ watcherIds: admin.firestore.FieldValue.arrayRemove(...formerMates) }).catch(() => undefined);
+  }
 }
 
 interface Position { latitude: number; longitude: number; at: string | null }
@@ -312,13 +320,26 @@ export async function watchersOf(uid: string): Promise<string[]> {
 }
 
 /** Who may watch this rider's shifts right now: crew mates and active guardians */
-async function allowedWatchers(uid: string): Promise<Set<string>> {
+export async function allowedWatchers(uid: string): Promise<Set<string>> {
   const crewId = await crewIdOf(uid);
   const crewMates: string[] = crewId
     ? sameWorldRecipients(uid, (((await db().collection("crews").doc(crewId).get()).data()?.memberIds ?? []) as string[]).filter((m) => m !== uid), "shift watchers")
     : [];
   const guardians = await activeGuardianIds(uid);
   return new Set([...crewMates, ...guardians]);
+}
+
+/**
+ * Stored watcher ids (riderWatchers / rider_shifts.watcherIds) that may still watch
+ * right now. Those lists are snapshots from shift start, so every alert re-checks
+ * them when it is sent: a revoked guardian or someone who left the crew is dropped,
+ * and so is anyone outside the rider's world (bots ↔ bots).
+ */
+export async function currentWatchers(uid: string, ids: unknown): Promise<string[]> {
+  const stored = [...new Set((Array.isArray(ids) ? ids : []).filter((w): w is string => typeof w === "string" && w !== uid))];
+  if (stored.length === 0) return [];
+  const allowed = await allowedWatchers(uid);
+  return sameWorldRecipients(uid, stored.filter((w) => allowed.has(w)), "shift watchers");
 }
 
 /** Keeps only crew mates and active guardians (no strangers); 20 at most. */
@@ -486,9 +507,12 @@ export async function checkOverdueShifts(now: Date = new Date()): Promise<number
     const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
     const planned = shift.plannedEnd instanceof admin.firestore.Timestamp ? shift.plannedEnd.toDate() : now;
     const minutes = Math.max(1, Math.round((now.getTime() - planned.getTime()) / 60000));
-    // The shift's watchers; a shift without any falls back to the whole crew and all guardians
-    const watchers: string[] = Array.isArray(shift.watcherIds) ? shift.watcherIds : [];
-    const crew = shift.crewId ? (await db().collection("crews").doc(shift.crewId).get()).data() : null;
+    // The shift's watchers that still are crew mates or guardians NOW (the list is a
+    // snapshot from shift start); none left falls back to the rider's current crew
+    // (not the one at shift start) and current guardians
+    const watchers = await currentWatchers(uid, shift.watcherIds);
+    const crewId = watchers.length > 0 ? null : await crewIdOf(uid);
+    const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
     const recipients = new Set<string>(watchers.length > 0 ? watchers : [
       ...((crew?.memberIds ?? []) as string[]).filter((m) => m !== uid),
       ...(await activeGuardianIds(uid)),
@@ -529,9 +553,9 @@ export async function checkStillOk(now: Date = new Date()): Promise<number> {
     const next = ts(new Date(now.getTime() + cfg.everyMin * 60_000));
     if (cfg.sentAt) {
       if (now.getTime() - cfg.sentAt.toMillis() < STILL_OK_ANSWER_MS) continue;
-      // No answer
-      const watchers: string[] = sameWorldRecipients(uid, Array.isArray(shift.watcherIds) && shift.watcherIds.length
-        ? shift.watcherIds as string[] : await activeGuardianIds(uid), "still OK missed");
+      // No answer: the shift's watchers still allowed now (else the current guardians)
+      const kept = await currentWatchers(uid, shift.watcherIds);
+      const watchers: string[] = sameWorldRecipients(uid, kept.length ? kept : await activeGuardianIds(uid), "still OK missed");
       await Promise.all(watchers.map((w) => sendShiftStillOkMissed(w, (user.displayName as string) ?? "", uid).catch(() => undefined)));
       await doc.ref.update({ "stillOk.sentAt": null, "stillOk.nextAt": next, "stillOk.missedAt": ts(now) });
       acted++;

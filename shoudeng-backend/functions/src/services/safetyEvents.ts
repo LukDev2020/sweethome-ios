@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import { createSOSEvent, CLIENT_ID_RE } from "./sosTrigger";
 import { activeGuardianIds } from "./sosTracking";
 import { sendFallDismissed, sendCrashReported } from "./fcm";
-import { watchersOf, crewIdOf } from "./crew";
+import { watchersOf, currentWatchers, crewIdOf } from "./crew";
 import { getDocsById } from "./batchRead";
 import { sameWorldRecipients } from "./synthetic";
 
@@ -236,7 +236,8 @@ export async function reportCrash(uid: string, body: Record<string, unknown>): P
   });
   if (body.hurt) return { id: docRef.id, notified: 0 };   // the SOS does the alerting
 
-  const recipients = new Set<string>([...(await watchersOf(uid)), ...(await activeGuardianIds(uid))]);
+  // Saved watchers re-checked now: an ex-guardian or ex-crew mate is not told
+  const recipients = new Set<string>([...(await currentWatchers(uid, await watchersOf(uid))), ...(await activeGuardianIds(uid))]);
   if (body.notifyCrew === true) {
     const crewId = await crewIdOf(uid);
     const crew = crewId ? (await db().collection("crews").doc(crewId).get()).data() : null;
