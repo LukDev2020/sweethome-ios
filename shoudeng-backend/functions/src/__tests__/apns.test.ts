@@ -286,14 +286,34 @@ describe("dead tokens", () => {
 describe("retries", () => {
   it("ExpiredProviderToken → signs a new JWT and retries once", async () => {
     let calls = 0;
-    answer = () => (++calls === 1 ? { status: 403, reason: "ExpiredProviderToken" } : { status: 200 });
-    const nowSpy = jest.spyOn(Date, "now");
-    nowSpy.mockReturnValueOnce(Date.now() - 2 * 3600 * 1000); // first JWT "issued" 2 h ago
+    // The first JWT is "issued" 2 h ago; Apple's answer brings the clock back to now.
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(Date.now() - 2 * 3600 * 1000);
+    answer = () => {
+      nowSpy.mockRestore();
+      return ++calls === 1 ? { status: 403, reason: "ExpiredProviderToken" } : { status: 200 };
+    };
     const r = await sendSOSAlert("sarah", "Mom", "sos1");
-    nowSpy.mockRestore();
     expect(r.allFailed).toBe(false);
     expect(received).toHaveLength(2);
     expect(received[0].headers.authorization).not.toBe(received[1].headers.authorization);
+  });
+
+  it("a burst of ExpiredProviderToken (concurrent pushes, one stale JWT) → one new JWT, not one each", async () => {
+    // 30 min old: still reused for new pushes, but Apple calls it expired (e.g. its clock is ahead)
+    const real = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValueOnce(real - 30 * 60 * 1000);
+    let stale: string | undefined;
+    answer = (r) => {
+      stale ??= String(r.headers.authorization);
+      return r.headers.authorization === stale ? { status: 403, reason: "ExpiredProviderToken" } : { status: 200 };
+    };
+    const n = buildApnsNotification({ notification: { title: "t", body: "b" } }, Math.floor(real / 1000));
+    const results = await Promise.all(Array.from({ length: 8 }, () => sendApns(TOKEN_PROD, "production", n)));
+    nowSpy.mockRestore();
+    expect(results.every((x) => x.ok)).toBe(true);
+    const retried = new Set(received.filter((x) => x.headers.authorization !== stale).map((x) => x.headers.authorization));
+    expect(retried.size).toBe(1);
+    expect(received).toHaveLength(16);
   });
 
   it("5xx → retries once", async () => {

@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
-import * as functions from "firebase-functions";
-import { API_SECRETS } from "./config/params";
+import { onRequest, Request } from "firebase-functions/v2/https";
+import type { Response } from "express";
+import { API_SECRETS, API_MAX_INSTANCES } from "./config/params";
 
 // Initialize Firebase Admin SDK (before any module calls admin.firestore())
 admin.initializeApp();
@@ -31,11 +32,12 @@ if (process.env.FUNCTIONS_EMULATOR === "true") {
   }
 }
 
-// The Express app (37 route modules, App Store and BigQuery clients) is loaded only
+// The Express app (route modules, App Store and BigQuery clients) is loaded only
 // by the `api` function. Triggers and schedulers — onSOSCreated above all — start
 // without it, which shortens their cold start. (FUNCTION_TARGET is unset while the
-// CLI analyses the code at deploy, so the app still loads then.)
-type Handler = (req: functions.https.Request, res: functions.Response) => void;
+// CLI analyses the code at deploy, so the app still loads then.) Gen 2 sets
+// FUNCTION_TARGET to the export name too.
+type Handler = (req: Request, res: Response) => void;
 let expressApp: Handler | undefined;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const loadApp = (): Handler => (expressApp ??= require("./app").app as Handler);
@@ -43,12 +45,30 @@ const target = process.env.FUNCTION_TARGET ?? process.env.FUNCTION_NAME;
 if (!target || target === "api") loadApp();
 
 // --- Export HTTP function ---
-// Secrets: Twilio (SOS SMS/voice, webhook signatures) + Google Maps (geocoding).
-// Every function that can reach services/sms or services/twilio must bind TWILIO_SECRETS.
-// One warm instance: an SOS must not wait for a cold start (~a few dollars a month).
-export const api = functions
-  .runWith({ secrets: API_SECRETS, minInstances: 1, memory: "512MB" })
-  .https.onRequest((req, res) => loadApp()(req, res));
+// Gen 2 (Cloud Run): one instance serves up to 80 requests at once, so ~50× fewer
+// instances (and cold starts) than gen 1's one request per instance. Every module
+// the app loads must therefore be safe for concurrent requests — no per-request
+// state at module level (docs/ops/GEN2-MIGRATION.md, "Concurrency rules").
+// Name stays `api`: shipped apps call https://us-central1-<project>.cloudfunctions.net/api,
+// which also routes to a gen-2 function of the same name.
+// Secrets: Twilio (SOS SMS/voice, webhook signatures) + APNs + Google Maps + Apple /
+// Alipay sign-in. Every function that can reach services/sms or services/twilio must
+// bind TWILIO_SECRETS.
+// Two warm instances: an SOS must not wait for a cold start, and one instance being
+// replaced must not leave none.
+const API_OPTIONS = {
+  region: "us-central1",
+  concurrency: 80,
+  cpu: 1,
+  memory: "1GiB",
+  minInstances: 2,
+  maxInstances: API_MAX_INSTANCES,
+  timeoutSeconds: 60,
+  invoker: "public",
+  secrets: API_SECRETS,
+} as const;
+
+export const api = onRequest(API_OPTIONS, (req, res) => loadApp()(req, res));
 
 // --- Trigger Exports ---
 export { onSOSCreated } from "./triggers/onSOSCreated";

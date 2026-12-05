@@ -1,14 +1,20 @@
 import * as admin from "firebase-admin";
 import * as fs from "fs";
 import * as path from "path";
-import {
-  SignedDataVerifier, Environment, VerificationException, VerificationStatus,
-} from "@apple/app-store-server-library";
+import type { SignedDataVerifier, Environment } from "@apple/app-store-server-library";
 import { v5 as uuidv5 } from "uuid";
 import { insertConsentAudit } from "./bigquery";
 import { SEAT_PRODUCT_IDS } from "./seats";
 
 const db = admin.firestore();
+
+// The App Store library (and its crypto / ASN.1 dependencies) is loaded on first use:
+// most requests reach this module only for PLANS / getSubscription, and the api
+// function's cold start should not pay for it.
+type AppStoreLib = typeof import("@apple/app-store-server-library");
+let appStoreLib: AppStoreLib | undefined;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const appStore = (): AppStoreLib => (appStoreLib ??= require("@apple/app-store-server-library") as AppStoreLib);
 
 // Apple App Store Server API configuration
 // Must equal PRODUCT_BUNDLE_IDENTIFIER of the ShouDeng target in project.yml.
@@ -81,9 +87,9 @@ function getVerifiers(): AppleVerifiers | null {
   _verifiers = {
     // Production first (Apple's recommended order), Sandbox as the fallback.
     // appAppleId 0 when unset: the library only compares it on notifications.
-    production: new SignedDataVerifier(certs, true, Environment.PRODUCTION, APPLE_BUNDLE_ID, appId ?? 0),
+    production: new (appStore().SignedDataVerifier)(certs, true, appStore().Environment.PRODUCTION, APPLE_BUNDLE_ID, appId ?? 0),
     sandbox: sandboxAllowed()
-      ? new SignedDataVerifier(certs, true, Environment.SANDBOX, APPLE_BUNDLE_ID)
+      ? new (appStore().SignedDataVerifier)(certs, true, appStore().Environment.SANDBOX, APPLE_BUNDLE_ID)
       : null,
   };
   return _verifiers;
@@ -103,10 +109,10 @@ export class AppleVerificationError extends Error {
 }
 
 function isWrongEnvironment(error: unknown): boolean {
-  return error instanceof VerificationException &&
-    (error.status === VerificationStatus.INVALID_ENVIRONMENT ||
+  return error instanceof appStore().VerificationException &&
+    (error.status === appStore().VerificationStatus.INVALID_ENVIRONMENT ||
      // Sandbox notifications carry no appAppleId, so the Production check fails on the app ID
-     error.status === VerificationStatus.INVALID_APP_IDENTIFIER);
+     error.status === appStore().VerificationStatus.INVALID_APP_IDENTIFIER);
 }
 
 /**
@@ -121,8 +127,8 @@ async function verifyWithFallback<T>(
   const verifiers = getVerifiers();
   if (!verifiers) throw new AppleVerificationError("Apple root certificates unavailable");
   const attempts: [Environment, SignedDataVerifier | null][] = [
-    [Environment.PRODUCTION, verifiers.production],
-    [Environment.SANDBOX, verifiers.sandbox],
+    [appStore().Environment.PRODUCTION, verifiers.production],
+    [appStore().Environment.SANDBOX, verifiers.sandbox],
   ];
   let lastError: unknown;
   for (const [environment, verifier] of attempts) {
@@ -135,9 +141,9 @@ async function verifyWithFallback<T>(
       break;
     }
   }
-  const retryable = lastError instanceof VerificationException &&
-    lastError.status === VerificationStatus.RETRYABLE_VERIFICATION_FAILURE;
-  const status = lastError instanceof VerificationException ? ` (status ${lastError.status})` : "";
+  const retryable = lastError instanceof appStore().VerificationException &&
+    lastError.status === appStore().VerificationStatus.RETRYABLE_VERIFICATION_FAILURE;
+  const status = lastError instanceof appStore().VerificationException ? ` (status ${lastError.status})` : "";
   console.warn(`[Payment] ${label} verification failed${status}`);
   throw new AppleVerificationError(`${label} verification failed`, retryable);
 }

@@ -1,0 +1,102 @@
+# Steady traffic mix (.claude/audit-2026-12-05/concurrency.md, "Load model"):
+# 60 % protected people, 30 % guardians, 10 % riders. Each virtual user is one short
+# app session; ~2.5 requests per virtual user on average, so arrivalRate × 2.5 ≈ req/s.
+#
+# Run through run.js (it checks the target first):
+#   node run.js mix --profile smoke                 # emulator, 30 s, ~5 req/s
+#   LOADTEST_ALLOW_PROD=1 LOADTEST_JWT_SECRET=… node run.js mix --profile 1k --target https://<staging>/api
+config:
+  target: "http://127.0.0.1:5001/demo-loadtest/us-central1/api"
+  processor: "../processor.js"
+  http:
+    timeout: 30
+  defaults:
+    headers:
+      content-type: application/json
+  ensure:
+    maxErrorRate: 1
+    thresholds:
+      - http.response_time.p95: 1500
+  environments:
+    smoke:
+      phases:
+        - { name: smoke, duration: 30, arrivalRate: 2 }
+    1k:
+      # ~1,000 req/s: the 09:00 peak at 10k users (normal peak at ~25k)
+      phases:
+        - { name: warm-up, duration: 60, arrivalRate: 20, rampTo: 400 }
+        - { name: hold-1k, duration: 300, arrivalRate: 400 }
+    5k:
+      # ~5,000 req/s: normal peak at 100k users. One machine can't generate this:
+      # run on several load machines (or artillery run-fargate) with --count.
+      phases:
+        - { name: warm-up, duration: 120, arrivalRate: 100, rampTo: 2000 }
+        - { name: hold-5k, duration: 300, arrivalRate: 2000 }
+
+scenarios:
+  - name: protected person (heartbeat + location report)
+    weight: 60
+    flow:
+      - function: asProtected
+      - post:
+          url: "/v1/heartbeat"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            userId: "{{ uid }}"
+            timestamp: "{{ now }}"
+            source: "background"
+            batteryLevel: "{{ battery }}"
+            batteryState: "unplugged"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+            accuracy: "{{ accuracy }}"
+      - function: move
+      - post:
+          url: "/v1/location/report"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            userId: "{{ uid }}"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+            accuracy: "{{ accuracy }}"
+            speed: "{{ speed }}"
+            timestamp: "{{ now }}"
+            activityType: "walking"
+
+  - name: guardian (dashboard)
+    weight: 30
+    flow:
+      - function: asGuardian
+      - get:
+          url: "/v1/guardian/protected-persons"
+          headers: { authorization: "Bearer {{ token }}" }
+      - get:
+          url: "/v1/guardian/sos/active?personId={{ personId }}"
+          headers: { authorization: "Bearer {{ token }}" }
+      - get:
+          url: "/v1/badges"
+          headers: { authorization: "Bearer {{ token }}" }
+
+  - name: rider on shift (crew poll + location)
+    weight: 10
+    flow:
+      - function: asRider
+      - get:
+          url: "/v1/crew"
+          headers: { authorization: "Bearer {{ token }}" }
+      - post:
+          url: "/v1/location/report"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            userId: "{{ uid }}"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+            accuracy: "{{ accuracy }}"
+            speed: "{{ speed }}"
+            timestamp: "{{ now }}"
+            activityType: "cycling"
+      - think: 1
+      - function: move
+      - get:
+          url: "/v1/crew"
+          headers: { authorization: "Bearer {{ token }}" }

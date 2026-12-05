@@ -9,7 +9,7 @@
  * are skipped and one clear error is logged per instance. SOS uses whichever of push,
  * SMS and calls is configured (no push → SMS fallback).
  */
-import { defineSecret, defineString } from "firebase-functions/params";
+import { defineInt, defineSecret, defineString } from "firebase-functions/params";
 
 export const TWILIO_ACCOUNT_SID = defineSecret("TWILIO_ACCOUNT_SID");
 export const TWILIO_AUTH_TOKEN = defineSecret("TWILIO_AUTH_TOKEN");
@@ -53,6 +53,17 @@ export const ALIPAY_PUBLIC_KEY = defineString("ALIPAY_PUBLIC_KEY", {
 /** Where Alipay sends people back after they agree (registered as 授权回调地址); empty = this API's callback */
 export const ALIPAY_REDIRECT_URI = defineString("ALIPAY_REDIRECT_URI", {
   description: "Alipay authorization callback URL; empty = https://us-central1-sweethome-b4e82.cloudfunctions.net/api/v1/auth/alipay/callback",
+});
+
+/**
+ * Upper bound on `api` instances (gen 2, 80 concurrent requests each): 100 × 80 =
+ * 8,000 requests in flight, above the ~6–7k req/s 09:00 peak at 100k users with
+ * ~300 ms requests. It caps runaway cost and protects Firestore / Twilio / Google
+ * quotas from a retry storm. Raise it in functions/.env and redeploy.
+ */
+export const API_MAX_INSTANCES = defineInt("API_MAX_INSTANCES", {
+  default: 100,
+  description: "Maximum instances of the api function (each serves 80 concurrent requests)",
 });
 
 /** Bind to every function that sends SMS / places calls / verifies Twilio webhooks. */

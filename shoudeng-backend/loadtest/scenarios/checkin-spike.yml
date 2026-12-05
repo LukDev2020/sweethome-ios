@@ -1,0 +1,73 @@
+# The 09:00 check-in spike: the daily reminder defaults to 09:00 for everyone
+# (concurrency.md F2), so check-ins arrive together on top of the normal mix —
+# ~2.5× the normal peak for a few minutes. A check-in is ~10 serial Firestore round
+# trips plus guardian pushes (E5): the slowest common request.
+#
+#   node run.js checkin-spike --profile smoke
+config:
+  target: "http://127.0.0.1:5001/demo-loadtest/us-central1/api"
+  processor: "../processor.js"
+  http:
+    timeout: 30
+  defaults:
+    headers:
+      content-type: application/json
+  ensure:
+    maxErrorRate: 1
+    thresholds:
+      - http.response_time.p95: 2500
+  environments:
+    smoke:
+      phases:
+        - { name: "08:55", duration: 10, arrivalRate: 1 }
+        - { name: "09:00 spike", duration: 20, arrivalRate: 4 }
+        - { name: "09:05", duration: 10, arrivalRate: 1 }
+    1k:
+      # 10k users: ~400 req/s before, ~1,000 req/s at the spike
+      phases:
+        - { name: "08:55", duration: 120, arrivalRate: 160 }
+        - { name: "09:00 ramp", duration: 30, arrivalRate: 160, rampTo: 500 }
+        - { name: "09:00 spike", duration: 180, arrivalRate: 500 }
+        - { name: "09:05 decay", duration: 60, arrivalRate: 500, rampTo: 160 }
+    5k:
+      # 100k users: ~4,000 req/s before, ~6–7k at the spike (several load machines)
+      phases:
+        - { name: "08:55", duration: 120, arrivalRate: 1600 }
+        - { name: "09:00 ramp", duration: 30, arrivalRate: 1600, rampTo: 3000 }
+        - { name: "09:00 spike", duration: 180, arrivalRate: 3000 }
+        - { name: "09:05 decay", duration: 60, arrivalRate: 3000, rampTo: 1600 }
+
+scenarios:
+  # The spike: most new sessions are people answering the reminder
+  - name: daily check-in
+    weight: 70
+    flow:
+      - function: asProtected
+      - post:
+          url: "/v1/checkin"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            userId: "{{ uid }}"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+      # Their guardians open the push
+  - name: guardian opens the check-in push
+    weight: 15
+    flow:
+      - function: asGuardian
+      - get:
+          url: "/v1/guardian/protected-persons"
+          headers: { authorization: "Bearer {{ token }}" }
+  - name: background telemetry
+    weight: 15
+    flow:
+      - function: asProtected
+      - post:
+          url: "/v1/location/report"
+          headers: { authorization: "Bearer {{ token }}" }
+          json:
+            userId: "{{ uid }}"
+            latitude: "{{ lat }}"
+            longitude: "{{ lng }}"
+            accuracy: "{{ accuracy }}"
+            timestamp: "{{ now }}"
