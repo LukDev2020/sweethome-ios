@@ -2,6 +2,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { PUSH_SECRETS } from "../config/params";
 import { sendHeartbeatMissingAlert } from "../services/fcm";
+import { runAdvisoryBackstop } from "../services/advisories";
 import {
   HEARTBEAT_MISSING_THRESHOLD_MIN, HEARTBEAT_MISSING_THRESHOLD_MS, Budget, Stats, bump, deliverOutbox, displayNameOf,
   forEachDue, guardiansToTell, logStats, millisOf, openOutbox, startBudget, telemetryRef, tsOf,
@@ -18,7 +19,10 @@ const BUDGET_MS = 240_000;
 /**
  * Every 5 minutes: people whose phone has been silent for more than 30 minutes.
  * Reads only user_telemetry docs with heartbeatAlertDueAt <= now (set by every
- * heartbeat), then outboxes left by a run that died mid-send.
+ * heartbeat), then outboxes left by a run that died mid-send. Then, with the time
+ * left, the travel-advisory backstop (services/advisories.ts runAdvisoryBackstop):
+ * fan-outs whose Cloud Tasks stalled and pushes that crashed between claim and send
+ * (two cheap queries when there is nothing to do; no function of its own).
  */
 export const checkHeartbeatMissing = onSchedule({
   schedule: "every 5 minutes",
@@ -28,7 +32,10 @@ export const checkHeartbeatMissing = onSchedule({
   // A failed run is simply the next run's work (claims make overlap safe)
   retryCount: 0,
 }, async () => {
+  const started = Date.now();
   await runHeartbeatCheck();
+  const left = Math.max(20_000, BUDGET_MS + 30_000 - (Date.now() - started));
+  await runAdvisoryBackstop({ budgetMs: left }).catch((error) => console.error("[Heartbeat] advisory backstop failed:", error));
 });
 
 export async function runHeartbeatCheck(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {

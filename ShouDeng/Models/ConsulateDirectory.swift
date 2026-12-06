@@ -76,7 +76,7 @@ extension ConsulateDirectory {
         ]),
         ConsularCountry(code: "TH", area: .asia, missions: [
             // src: https://th.china-embassy.gov.cn/lxwm/ (checked 2026-12-06)
-            ConsularMission(country: "TH", kind: .embassy, cityEn: "Bangkok", cityZh: "曼谷", address: "57 Ratchadaphisek Road, Bangkok 10400 (consular hall: 2F AA Building, 55 Ratchadaphisek Soi 3)", protectionPhone: "+66-2-245-7010", protection24h: true, generalPhone: "+66-2-245-0888", website: "https://th.china-embassy.gov.cn/", verified: true),
+            ConsularMission(country: "TH", kind: .embassy, cityEn: "Bangkok", cityZh: "曼谷", address: "57 Ratchadaphisek Road, Bangkok 10400 (consular hall: 2F AA Building, 55 Ratchadaphisek Soi 3)", protectionPhone: "+66-2-245-7010", protection24h: false, generalPhone: "+66-2-245-0888", website: "https://th.china-embassy.gov.cn/", verified: true),
             // src: https://chiangmai.china-consulate.gov.cn/xwdt/zlggg/202606/t20260601_11922109.htm (checked 2026-12-06)
             ConsularMission(country: "TH", kind: .consulate, cityEn: "Chiang Mai", cityZh: "清迈", address: "111 Changlor Road, Tambon Haiya, Muang, Chiang Mai 50100", protectionPhone: "+66-53-280-618", protection24h: true, generalPhone: "+66-53-280-380", website: "https://chiangmai.china-consulate.gov.cn/", verified: true),
             // src: https://th.china-embassy.gov.cn/chn/sgxw/202609/t20260923_12029779.html (checked 2026-12-06)
@@ -148,7 +148,7 @@ extension ConsulateDirectory {
         ]),
         ConsularCountry(code: "AE", area: .middleEast, missions: [
             // src: https://ae.china-embassy.gov.cn/lsyw/lxwm_141198/202605/t20260518_11912448.htm (checked 2026-12-06)
-            ConsularMission(country: "AE", kind: .embassy, cityEn: "Abu Dhabi", cityZh: "阿布扎比", address: "Plot No. 26, Sector W-22, Al Khaleej (No. 8) St, Abu Dhabi", protectionPhone: "+971-50-4176589", protection24h: true, generalPhone: "+971-2-4434276", website: "https://ae.china-embassy.gov.cn/", verified: true),
+            ConsularMission(country: "AE", kind: .embassy, cityEn: "Abu Dhabi", cityZh: "阿布扎比", address: "Plot No. 26, Sector W-22, Al Khaleej (No. 8) St, Abu Dhabi", protectionPhone: "+971-50-4176589", protection24h: false, generalPhone: "+971-2-4434276", website: "https://ae.china-embassy.gov.cn/", verified: true),
             // src: https://dubai.china-consulate.gov.cn/zlgxx/lxlqc/202003/t20200306_5803625.htm (checked 2026-12-06)
             ConsularMission(country: "AE", kind: .consulate, cityEn: "Dubai", cityZh: "迪拜", address: "8th Street, Umm Hurair 1, Bur Dubai, Dubai", protectionPhone: "+971-4-3947588", protection24h: true, generalPhone: "+971-4-3944733", website: "https://dubai.china-consulate.gov.cn/", verified: true),
         ]),
@@ -482,7 +482,7 @@ extension ConsulateDirectory {
         // src: https://www.gov.uk/foreign-travel-advice/south-africa/getting-help (checked 2026-12-06)
         "ZA": LocalEmergencyTable(dial: "+27", lines: [.init("ambulanceFire", "10177"), .init("police", "10111"), .init("mobile112", "112")], verified: true),
         // src: https://www.gov.uk/foreign-travel-advice/nigeria/getting-help (checked 2026-12-06)
-        "NG": LocalEmergencyTable(dial: "+234", lines: [.init("all", "112"), .init("police", "911")], verified: true),
+        "NG": LocalEmergencyTable(dial: "+234", lines: [.init("all", "112")], verified: true),
         // src: https://www.gov.uk/foreign-travel-advice/kenya/getting-help (checked 2026-12-06)
         "KE": LocalEmergencyTable(dial: "+254", lines: [.init("all", "999")], verified: true),
         // src: https://www.gov.uk/foreign-travel-advice/ethiopia/getting-help (checked 2026-12-06)
@@ -490,7 +490,7 @@ extension ConsulateDirectory {
         // src: https://tz.china-embassy.gov.cn/lsbh/202412/t20241225_11518453.htm (checked 2026-12-06)
         "TZ": LocalEmergencyTable(dial: "+255", lines: [.init("all", "112"), .init("police", "111"), .init("fire", "114")], verified: true),
         // src: https://zw.china-embassy.gov.cn/xwdt/202507/t20250727_11677957.htm (checked 2026-12-06)
-        "ZW": LocalEmergencyTable(dial: "+263", lines: [.init("all", "112"), .init("police", "995")], verified: true),
+        "ZW": LocalEmergencyTable(dial: "+263", lines: [.init("all", "112")], verified: true),
         // src: https://www.gov.uk/foreign-travel-advice/zambia/getting-help (checked 2026-12-06)
         "ZM": LocalEmergencyTable(dial: "+260", lines: [.init("ambulance", "992"), .init("police", "991"), .init("fire", "993")], verified: true),
         // src: https://www.gov.uk/foreign-travel-advice/angola/getting-help (checked 2026-12-06)

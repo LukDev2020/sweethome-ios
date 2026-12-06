@@ -18,7 +18,7 @@ import { heartbeatDueFields } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
 import { mapLimit } from "../services/concurrency";
 import { reverseGeocode, countryCodeAt } from "../services/geocoding";
-import { deliverActiveAdvisoriesOnArrival } from "../services/advisories";
+import { queueArrivalDelivery } from "../services/advisories";
 import {
   activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
 } from "../services/telemetryState";
@@ -75,6 +75,8 @@ interface StoredFix {
   addressAt: StoredAddress | null;
   /** user_telemetry.currentCountry before this report (null: not known) */
   country: string | null;
+  /** While the country is unknown: when it may be looked up again at the same place (ms; null: now) */
+  countryRetryAtMs: number | null;
 }
 
 interface StoredAddress {
@@ -118,10 +120,11 @@ async function storeFixIfNewer(
       : null;
 
     const country = typeof data?.currentCountry === "string" ? data.currentCountry as string : null;
+    const countryRetryAtMs = millisOf(data?.countryRetryAt);
     const storedMs = millisOf(data?.fixAt);
     if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) {
       if (Object.keys(sosFields).length) t.set(ref, sosFields, { merge: true });
-      return { current: false, activeSosId, addressAt, country };
+      return { current: false, activeSosId, addressAt, country, countryRetryAtMs };
     }
     const at = admin.firestore.Timestamp.fromDate(fix.at);
     t.set(ref, {
@@ -133,7 +136,7 @@ async function storeFixIfNewer(
       fixAt: storedMs !== null && storedMs > fix.at.getTime() ? admin.firestore.Timestamp.fromMillis(storedMs) : at,
       ...sosFields,
     }, { merge: true });
-    return { current: true, activeSosId, addressAt, country };
+    return { current: true, activeSosId, addressAt, country, countryRetryAtMs };
   });
 }
 
@@ -150,32 +153,50 @@ export const ADDRESS_WAIT_MS = 1000;
  * is not tried again before addressRetryAt (a failed lookup used to be retried on
  * every single report). The same lookup gives the country: currentCountry is
  * written only when it changes, and then the country's active travel advisories are
- * pushed (services/advisories.ts). Never throws.
+ * pushed (services/advisories.ts).
+ *
+ * While the country is not known at all (currentCountry null: a person who has not
+ * moved 200 m since before countries were stored, or whose cell's cached answer had
+ * no country), the same place is also looked up again for the country — at most
+ * every ADDRESS_RETRY_MS (countryRetryAt), and without touching a stored address.
+ * Never throws.
  */
 async function refreshAddressIfMoved(
   userId: string,
   fix: { latitude: number; longitude: number },
   addressAt: StoredAddress | null,
   knownCountry: string | null = null,
+  countryRetryAtMs: number | null = null,
   nowMs = Date.now(),
 ): Promise<void> {
   const moved = !addressAt ||
     metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) >= ADDRESS_REFRESH_METERS;
   const retryDue = !!addressAt?.missing && (addressAt.retryAtMs === null || addressAt.retryAtMs <= nowMs);
-  if (!moved && !retryDue) return;
+  const countryDue = knownCountry === null && (countryRetryAtMs === null || countryRetryAtMs <= nowMs);
+  if (!moved && !retryDue && !countryDue) return;
+  // Only here to learn the country: a stored address stays as it is
+  const countryOnly = !moved && !retryDue;
   try {
     const address = await reverseGeocode(fix.latitude, fix.longitude);
     const country = address ? countryAt(fix) : null;
     const arrived = country !== null && country !== knownCountry;
-    await db.collection("user_telemetry").doc(userId).set({
+    // The arrival push is queued BEFORE the new country is recorded: gen-2 may freeze
+    // this (after-the-response) work at any point, and then either the country is not
+    // written yet (the next report finds the arrival again) or the push is queued.
+    if (arrived) await queueArrivalDelivery(userId, country, nowMs);
+    const update: Record<string, unknown> = countryOnly ? {} : {
       address: address ?? null,
       addressLat: fix.latitude,
       addressLng: fix.longitude,
       addressAt: admin.firestore.Timestamp.now(),
       addressRetryAt: address ? null : admin.firestore.Timestamp.fromMillis(nowMs + ADDRESS_RETRY_MS),
-      ...(arrived && { currentCountry: country, currentCountryAt: admin.firestore.Timestamp.now() }),
-    }, { merge: true });
-    if (arrived) await deliverActiveAdvisoriesOnArrival(userId, country);
+    };
+    if (arrived) {
+      Object.assign(update, { currentCountry: country, currentCountryAt: admin.firestore.Timestamp.now(), countryRetryAt: null });
+    } else if (knownCountry === null && country === null) {
+      update.countryRetryAt = admin.firestore.Timestamp.fromMillis(nowMs + ADDRESS_RETRY_MS);
+    }
+    if (Object.keys(update).length) await db.collection("user_telemetry").doc(userId).set(update, { merge: true });
   } catch (error) {
     console.warn("[Telemetry] address refresh failed:", (error as Error).message);
   }
@@ -223,7 +244,9 @@ async function applyFix(
       ? recordSOSTrailPoints(userId, sosPoints)
       : recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
   }
-  if (stored?.current) work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt, stored.country), ADDRESS_WAIT_MS));
+  if (stored?.current) {
+    work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt, stored.country, stored.countryRetryAtMs), ADDRESS_WAIT_MS));
+  }
   await Promise.all(work);
   return stored?.current ?? true;
 }

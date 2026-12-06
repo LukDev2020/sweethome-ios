@@ -133,6 +133,19 @@ final class ConsulateDirectoryTests: XCTestCase {
         let chiangMai = ConsulateDirectory.country("TH")?.missions.first { $0.cityEn == "Chiang Mai" }
         XCTAssertEqual(chiangMai?.protectionPhone, "+66-53-280-618")
         XCTAssertNil(ConsulateDirectory.country("US")?.missions.first { $0.cityEn == "Houston" })   // closed 2020
+        // Review 2026-12-06: Nigeria police is 112 (911 is not a Nigerian number); Zimbabwe
+        // 995 is landline-only (POTRAZ) → 112 from mobiles
+        for code in ["NG", "ZW"] {
+            let info = RegionalEmergencyInfo.forCountry(code)
+            XCTAssertEqual(info.policeNumber, "112", code)
+            XCTAssertFalse(info.numbers.contains { $0.number == "911" || $0.number == "995" }, code)
+        }
+        // Cited pages don't say these lines are staffed 24h
+        let bangkok = ConsulateDirectory.country("TH")?.missions.first { $0.cityEn == "Bangkok" }
+        let abuDhabi = ConsulateDirectory.country("AE")?.missions.first { $0.cityEn == "Abu Dhabi" }
+        XCTAssertEqual(bangkok?.protection24h, false)
+        XCTAssertEqual(abuDhabi?.protection24h, false)
+        XCTAssertEqual(ConsulateDirectory.country("AE")?.missions.first { $0.cityEn.hasPrefix("Dubai") }?.protection24h, true)
     }
 
     func testSearchFindsCitiesInEnglishAndChinese() {

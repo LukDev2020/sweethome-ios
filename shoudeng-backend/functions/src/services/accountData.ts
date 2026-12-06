@@ -755,6 +755,8 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     signInMethods: await where("auth_identities", "uid"),   // Apple / Alipay / added phone
     sosUsage: await where("sos_usage", "personId"),
     crashReports: await where("crash_reports", "userId"),
+    // Travel advisories pushed to the person (which advisory, country, when, outcome)
+    advisoryDeliveries: await where("advisory_deliveries", "userId"),
     bluetoothTags: await sub("ble_tags"),
     bluetoothSightings: await sub("ble_sightings"),
     locationHistory: await bigQueryHistory(uid, "location_reports"),

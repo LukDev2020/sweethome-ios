@@ -300,6 +300,45 @@ describe("reverseGeocode: a cell with no answer is cached briefly", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(readDoc(`geocoding_cache/${geo.geocodeCellKey(30.66, 104.07)}`)).toMatchObject({ address: null });
   });
+
+  it("a cached address from before countries were stored is looked up again once, for its country", async () => {
+    const geo = jest.requireActual("../services/geocoding") as typeof import("../services/geocoding");
+    process.env.GOOGLE_MAPS_API_KEY = "k";
+    const key = geo.geocodeCellKey(13.75, 100.5);
+    seed(`geocoding_cache/${key}`, { address: "Old Street", cachedAt: ts(Date.now() - 60_000) });
+    const fetchMock = jest.fn(async () => ({ json: async () => ({ status: "OK", results: [{
+      formatted_address: "Bangkok", address_components: [
+        { long_name: "Bangkok", short_name: "Bangkok", types: ["locality"] },
+        { long_name: "Thailand", short_name: "TH", types: ["country"] },
+      ],
+    }] }) }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Bangkok");
+    expect(geo.countryCodeAt(13.75, 100.5)).toBe("TH");
+    expect(readDoc(`geocoding_cache/${key}`)).toMatchObject({ countryCode: "TH" });
+    // Another instance: served from the cache, no second call
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Bangkok");
+    expect(geo.countryCodeAt(13.75, 100.5)).toBe("TH");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("if that one lookup fails, the cached address is kept and the cell is not asked again", async () => {
+    const geo = jest.requireActual("../services/geocoding") as typeof import("../services/geocoding");
+    process.env.GOOGLE_MAPS_API_KEY = "k";
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    const key = geo.geocodeCellKey(13.75, 100.5);
+    seed(`geocoding_cache/${key}`, { address: "Old Street", cachedAt: ts(Date.now() - 60_000) });
+    const fetchMock = jest.fn(async () => ({ json: async () => ({ status: "ZERO_RESULTS", results: [] }) }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Old Street");
+    expect(readDoc(`geocoding_cache/${key}`)).toMatchObject({ address: "Old Street", countryCode: null });
+    geo.__clearGeocodeMemoryCache();
+    expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Old Street");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ---------------------------------------------------------------------------

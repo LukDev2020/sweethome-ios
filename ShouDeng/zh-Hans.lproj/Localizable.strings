@@ -3748,3 +3748,8 @@
 "sfa.delete.blocked.network" = "无法删除账号。请检查网络连接后重试。";
 "sfa.requests.toggle" = "接收%@的「确认平安」请求";
 "sfa.requests.desc" = "如果这些请求被滥用，可以关闭。对方的求助通知和其他功能不受影响；对方会看到你关闭了此项。";
+/* sec-fixc */
+"advisory.open.unavailable.title" = "该提醒已不可用";
+"advisory.open.unavailable.body" = "它已被撤回或已过期。你所在地当前的提醒会显示在首页。";
+"advisory.open.offline.title" = "无法加载该提醒";
+"advisory.open.offline.body" = "你似乎处于离线状态，请联网后再试。";

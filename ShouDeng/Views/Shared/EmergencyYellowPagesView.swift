@@ -100,6 +100,8 @@ struct EmergencyYellowPagesView: View {
                         Divider().padding(.leading, 38)
                     }
                 }
+                RegionalUnverifiedNote(info: RegionalEmergencyInfo.forCountry(selectedCountry))
+                    .padding(.top, 6)
             }
             .padding(14)
             .background(offWhiteBg)

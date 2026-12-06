@@ -36,13 +36,29 @@ router.get("/", limit, async (req: Request, res: Response) => {
 
 /**
  * GET /v1/advisories/current — active advisories for the country the caller's phone
- * last reported from (user_telemetry.currentCountry). country null = not known yet.
+ * last reported from (user_telemetry.currentCountry; `countrySource: "location"`).
+ *
+ * Only when that is not known yet (no location report since countries were stored,
+ * location off), the profile's country (users.countryCode, set at signup from the
+ * phone number / client) is used instead, `countrySource: "profile"`. Trade-off: the
+ * profile country is where the account was made, not where the phone is — so it is
+ * used ONLY for this list on the person's own screen, never for pushes (fan-out and
+ * arrival use currentCountry alone). country null = neither is known.
  */
 router.get("/current", limit, async (req: Request, res: Response) => {
   try {
-    const telemetry = (await admin.firestore().collection("user_telemetry").doc(req.uid!).get()).data();
-    const country = currentCountryOf(telemetry);
-    res.json({ country, advisories: country ? await activeAdvisories(country, langOf(req)) : [] });
+    const db = admin.firestore();
+    const telemetry = (await db.collection("user_telemetry").doc(req.uid!).get()).data();
+    let country = currentCountryOf(telemetry);
+    let countrySource: "location" | "profile" | null = country ? "location" : null;
+    if (!country) {
+      const profileCountry = (await db.collection("users").doc(req.uid!).get()).get("countryCode");
+      if (typeof profileCountry === "string" && /^[A-Za-z]{2}$/.test(profileCountry)) {
+        country = profileCountry.toUpperCase();
+        countrySource = "profile";
+      }
+    }
+    res.json({ country, countrySource, advisories: country ? await activeAdvisories(country, langOf(req)) : [] });
   } catch (error) {
     console.error("[Advisory] current error:", error);
     res.status(500).json({ error: "Failed to load advisories" });

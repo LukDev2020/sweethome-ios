@@ -3748,3 +3748,8 @@
 "sfa.delete.blocked.network" = "Couldn't delete the account. Check your connection and try again.";
 "sfa.requests.toggle" = "\"Are you safe?\" requests from %@";
 "sfa.requests.desc" = "Turn off if these requests are being misused. Their SOS alerts and everything else stay as they are; they'll see that you turned this off.";
+/* sec-fixc */
+"advisory.open.unavailable.title" = "This notice is no longer available";
+"advisory.open.unavailable.body" = "It was withdrawn or has expired. Current advisories for where you are show on the home screen.";
+"advisory.open.offline.title" = "Couldn't load the notice";
+"advisory.open.offline.body" = "You seem to be offline. Try again when you have a connection.";

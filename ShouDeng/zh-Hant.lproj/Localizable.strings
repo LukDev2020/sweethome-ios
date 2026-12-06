@@ -3748,3 +3748,8 @@
 "sfa.delete.blocked.network" = "無法刪除帳號。請檢查網路連線後重試。";
 "sfa.requests.toggle" = "接收%@的「確認平安」請求";
 "sfa.requests.desc" = "如果這些請求被濫用，可以關閉。對方的求助通知和其他功能不受影響；對方會看到你關閉了此項。";
+/* sec-fixc */
+"advisory.open.unavailable.title" = "該提醒已無法查看";
+"advisory.open.unavailable.body" = "它已被撤回或已過期。你所在地目前的提醒會顯示在首頁。";
+"advisory.open.offline.title" = "無法載入該提醒";
+"advisory.open.offline.body" = "你似乎處於離線狀態，請連上網路後再試。";

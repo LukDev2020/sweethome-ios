@@ -86,13 +86,22 @@ export async function reverseGeocode(
 async function lookUp(apiKey: string, cacheKey: string, latitude: number, longitude: number): Promise<string | null> {
   // Check cache first
   const cached = await db.collection(CACHE_COLLECTION).doc(cacheKey).get();
+  /** A cached address written before countries were stored (no countryCode field) */
+  let addressWithoutCountry: string | null = null;
   if (cached.exists) {
     const data = cached.data()!;
     const age = Date.now() - data.cachedAt.toDate().getTime();
     if (age < CACHE_TTL_MS && typeof data.address === "string") {
-      memoryCache.set(cacheKey, data.address);
-      if (typeof data.countryCode === "string") countryCache.set(cacheKey, data.countryCode);
-      return data.address;
+      // No countryCode field at all = written before countries were stored: asked
+      // again ONCE so the cell learns its country (travel advisories), then the field
+      // is there (a code, or null when Google gives none). One Google call per such
+      // cell, at most once per CACHE_TTL_DAYS.
+      if (data.countryCode !== undefined) {
+        memoryCache.set(cacheKey, data.address);
+        if (typeof data.countryCode === "string") countryCache.set(cacheKey, data.countryCode);
+        return data.address;
+      }
+      addressWithoutCountry = data.address;
     }
     // A recent miss in this cell (any instance): not asked again yet
     if (data.address === null && age < GEOCODE_NULL_TTL_MS) {
@@ -101,7 +110,14 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
     }
   }
 
-  const miss = async (): Promise<null> => {
+  const miss = async (): Promise<string | null> => {
+    if (addressWithoutCountry !== null) {
+      // Only the country was missing: keep the address we have, and do not ask again
+      memoryCache.set(cacheKey, addressWithoutCountry);
+      await db.collection(CACHE_COLLECTION).doc(cacheKey).set({ countryCode: null }, { merge: true })
+        .catch((err) => console.warn("[Geocoding] country miss not cached:", (err as Error).message));
+      return addressWithoutCountry;
+    }
     missCache.set(cacheKey, true);
     await db.collection(CACHE_COLLECTION).doc(cacheKey)
       .set({ address: null, cachedAt: admin.firestore.Timestamp.now() })

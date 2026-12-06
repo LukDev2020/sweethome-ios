@@ -8,8 +8,11 @@
  *   cd shoudeng-backend/functions
  *   npm run build
  *   node scripts/add-advisory.js scripts/advisories/examples/thailand-2026-10-16.json            # dry run
- *   node scripts/add-advisory.js scripts/advisories/examples/thailand-2026-10-16.json --apply    # writes
- *   node scripts/add-advisory.js <file> --project=<id>   # default $GCLOUD_PROJECT or sweethome-b4e82
+ *   node scripts/add-advisory.js scripts/advisories/examples/thailand-2026-10-16.json --apply --project=sweethome-b4e82   # writes
+ *
+ * --project=<id>: a dry run defaults to $GCLOUD_PROJECT or sweethome-b4e82 (read only).
+ * --apply REQUIRES an explicit --project=<id>: it pushes real people, so the project
+ * is never guessed from the environment.
  *
  * The file holds one advisory, an array, or { "advisories": [...] }. Every advisory is
  * validated first; if any is invalid nothing is written. The document id comes from
@@ -28,11 +31,15 @@ const admin = require("firebase-admin");
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
 const file = args.find((a) => !a.startsWith("--"));
-const projectId = (args.find((a) => a.startsWith("--project=")) || "").slice("--project=".length)
-  || process.env.GCLOUD_PROJECT || "sweethome-b4e82";
+const explicitProject = (args.find((a) => a.startsWith("--project=")) || "").slice("--project=".length).trim();
+const projectId = explicitProject || process.env.GCLOUD_PROJECT || "sweethome-b4e82";
 
 if (!file) {
-  console.error("usage: node scripts/add-advisory.js <advisory.json> [--apply] [--project=<id>]");
+  console.error("usage: node scripts/add-advisory.js <advisory.json> [--apply --project=<id>]");
+  process.exit(2);
+}
+if (apply && !explicitProject) {
+  console.error("--apply writes (and pushes everyone in the country): name the project explicitly, e.g. --project=sweethome-b4e82");
   process.exit(2);
 }
 

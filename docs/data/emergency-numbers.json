@@ -494,11 +494,11 @@
      "generalPhone": "+66-2-245-0888",
      "cityZh": "曼谷",
      "protectionPhone": "+66-2-245-7010",
-     "note": "Page: during holidays, in emergencies call +66-2-245-7010 or 12308. generalPhone is the consular document hall (no switchboard published; answered weekdays 9:00-11:30, 14:30-16:30).",
+     "note": "Page: during holidays, in special emergencies call +66-2-245-7010 or 12308; it does not say this line is staffed 24h (re-checked 2026-12-06; the 24h line is MFA 12308). generalPhone is the consular document hall (no switchboard published; answered weekdays 9:00-11:30, 14:30-16:30).",
      "website": "https://th.china-embassy.gov.cn/",
      "source": "https://th.china-embassy.gov.cn/lxwm/",
      "cityEn": "Bangkok",
-     "protection24h": true
+     "protection24h": false
     },
     {
      "address": "111 Changlor Road, Tambon Haiya, Muang, Chiang Mai 50100",
@@ -1117,11 +1117,11 @@
      "generalPhone": "+971-2-4434276",
      "cityZh": "阿布扎比",
      "protectionPhone": "+971-50-4176589",
-     "note": "领保值班电话 (duty phone) for the Abu Dhabi consular district. Dial 050-4176589 inside the UAE.",
+     "note": "领保值班电话 (duty phone) for the Abu Dhabi consular district; dial 050-4176589 inside the UAE. The page does not say it is staffed 24h (its only 24h wording is for MFA 12308; re-checked 2026-12-06). Consular enquiries 02-4481907.",
      "website": "https://ae.china-embassy.gov.cn/",
      "source": "https://ae.china-embassy.gov.cn/lsyw/lxwm_141198/202605/t20260518_11912448.htm",
      "cityEn": "Abu Dhabi",
-     "protection24h": true
+     "protection24h": false
     },
     {
      "address": "8th Street, Umm Hurair 1, Bur Dubai, Dubai",
@@ -1644,15 +1644,11 @@
      {
       "key": "all",
       "number": "112"
-     },
-     {
-      "key": "police",
-      "number": "911"
      }
     ],
     "source": "https://www.gov.uk/foreign-travel-advice/nigeria/getting-help",
     "verified": true,
-    "note": "gov.uk: 112 (ambulance, fire, police); no national ambulance service. Chinese embassy/consulate notice (https://lagos.china-consulate.gov.cn/zlsggg/202501/t20250101_11525186.htm) gives 尼日利亚报警电话 911."
+    "note": "112 is the police line too (no separate police entry). gov.uk: 112 (ambulance, fire, police); no national ambulance service. Police: 112 (Nigeria Police Force contact directory npf.gov.ng/call-us, 'Emergency Response 112'); alternative 199, listed next to 112 for the Nigeria Police Force call centre by the Federal Ministry of Humanitarian Affairs (https://fmhapr.gov.ng/, checked 2026-12-06). Lagos also 767. The 911 in an older Lagos consulate notice (https://lagos.china-consulate.gov.cn/zlsggg/202501/t20250101_11525186.htm) is not on any official Nigerian page, so it is not used."
    },
    "missions": [
     {
@@ -1810,15 +1806,11 @@
      {
       "key": "all",
       "number": "112"
-     },
-     {
-      "key": "police",
-      "number": "995"
      }
     ],
     "source": "https://zw.china-embassy.gov.cn/xwdt/202507/t20250727_11677957.htm",
     "verified": true,
-    "note": "Chinese embassy (2025-07-27): police 995 from landlines, 112 from Econet mobiles, 114 from NetOne mobiles. gov.uk also lists 112 (ambulance/fire/police) and landline 0800 3222 911."
+    "note": "112 is the police line too (no separate police entry). Police: 112 from mobiles. 995 is police from LANDLINES only (POTRAZ National Numbering Plan Rev-3, https://www.potraz.gov.zw/wp-content/uploads/2022/01/ZIMBABWE-NATIONAL-NUMBERING-PLAN-Rev-3.pdf: 995 Police — Emergency (Fixed Network); 112 Emergency Services — Econet/Telecel; 114 Emergency (Police) — NetOne; 999 general emergency, fixed network). Chinese embassy (2025-07-27) agrees: 995 landlines, 112 Econet, 114 NetOne. gov.uk also lists 112 and landline 0800 3222 911."
    },
    "missions": [
     {

@@ -1,7 +1,7 @@
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { PUSH_SECRETS } from "../config/params";
-import { startAdvisoryFanout, runAdvisoryPage, AdvisoryPageTask } from "../services/advisories";
+import { startAdvisoryFanout, runAdvisoryTask, AdvisoryTask } from "../services/advisories";
 
 /**
  * travel_advisories/{id} created (operator script, later an automated source) →
@@ -18,12 +18,15 @@ export const fanOutAdvisoryOnCreate = onDocumentCreated(
 
 /**
  * Cloud Tasks queue: one page (ADVISORY_PAGE users in the country) of an advisory's
- * fan-out; queues the next page itself. A retried page pushes nobody twice
+ * fan-out, which queues the next page itself — or one person's arrival in a country
+ * ({ kind: "arrival" }, from the location report). A retried task pushes nobody twice
  * (advisory_deliveries claims). Deploy: the runtime service account needs
- * roles/cloudtasks.enqueuer and run.invoker on this function, like the SOS queues
- * (docs/ops/GEN2-MIGRATION.md §0.3, docs/ops/ADVISORIES.md).
+ * roles/cloudtasks.enqueuer AND run.invoker on this function (fanoutadvisorypage),
+ * like the SOS queues (docs/ops/GEN2-MIGRATION.md §0.3, docs/ops/ADVISORIES.md).
+ * Without run.invoker every task is enqueued, 403s and is dropped after 5 attempts:
+ * only the 5-minute backstop (runAdvisoryBackstop) then pushes anyone.
  */
-export const fanOutAdvisoryPage = onTaskDispatched<AdvisoryPageTask>(
+export const fanOutAdvisoryPage = onTaskDispatched<AdvisoryTask>(
   {
     retryConfig: { maxAttempts: 5, minBackoffSeconds: 10, maxBackoffSeconds: 300 },
     rateLimits: { maxConcurrentDispatches: 10, maxDispatchesPerSecond: 5 },
@@ -32,6 +35,6 @@ export const fanOutAdvisoryPage = onTaskDispatched<AdvisoryPageTask>(
     secrets: PUSH_SECRETS,
   },
   async (req) => {
-    await runAdvisoryPage(req.data);
+    await runAdvisoryTask(req.data);
   }
 );

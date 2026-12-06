@@ -3748,3 +3748,8 @@
 "sfa.delete.blocked.network" = "Impossible de supprimer le compte. Vérifiez votre connexion et réessayez.";
 "sfa.requests.toggle" = "Demandes « Êtes-vous en sécurité ? » de %@";
 "sfa.requests.desc" = "Désactivez-les si ces demandes sont détournées. Ses alertes SOS et le reste ne changent pas ; il verra que vous les avez désactivées.";
+/* sec-fixc */
+"advisory.open.unavailable.title" = "Cet avis n'est plus disponible";
+"advisory.open.unavailable.body" = "Il a été retiré ou a expiré. Les avis en cours pour l'endroit où vous êtes s'affichent sur l'écran d'accueil.";
+"advisory.open.offline.title" = "Impossible de charger l'avis";
+"advisory.open.offline.body" = "Vous semblez hors ligne. Réessayez une fois connecté.";

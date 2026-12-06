@@ -420,6 +420,14 @@ extension PushService: UNUserNotificationCenterDelegate {
         let info = notification.request.content.userInfo
         Task { @MainActor in SafetyCheckService.shared.handlePush(info, opened: false) }
 
+        // Travel advisory: refresh the home banner; passive (info) ones arrive quietly
+        if let options = TravelAdvisoryRules.foregroundPresentation(
+            userInfo: info, interruptionLevel: notification.request.content.interruptionLevel) {
+            Task { @MainActor in await TravelAdvisoryStore.shared.reload() }
+            completionHandler(options)
+            return
+        }
+
         // Always show SOS alerts even when app is in foreground
         if categoryId == Self.categorySOSAlert {
             completionHandler([.banner, .sound, .badge, .list])
