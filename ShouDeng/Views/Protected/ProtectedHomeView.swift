@@ -228,6 +228,10 @@ struct ProtectedHomeView: View {
                 ChinaTravelNotice(location: coordinator.locationService)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+                // Embassy safety advisory for the country I'm in (nothing when none)
+                TravelAdvisoryBanner()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
 
                 // How to use: always on Home so guides can be watched again
                 TutorialHelpButton(role: .protected, style: .card, tint: safe)
@@ -325,6 +329,9 @@ struct ProtectedHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                     ChinaTravelNotice(location: coordinator.locationService)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    TravelAdvisoryBanner()
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                     // The safety actions first: no scrolling past the map to reach them

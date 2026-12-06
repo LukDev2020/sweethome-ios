@@ -1,0 +1,19 @@
+{
+  "countries": ["TH"],
+  "severity": "warning",
+  "title": {
+    "zh-Hans": "驻泰国使馆：警惕高薪招聘、邀约骗局及跨境绑架",
+    "zh-Hant": "駐泰國使館：警惕高薪招聘、邀約騙局及跨境綁架",
+    "en": "Chinese Embassy in Thailand: beware of job and invitation scams and cross-border kidnapping"
+  },
+  "body": {
+    "zh-Hans": "使馆通报：近期多名中国公民入境泰国后失联或遭非法拘禁，并被转运至泰缅边境。骗局常以高薪工作、商务考察、投资或拍摄演出邀约为名。请核实招聘与邀约，不搭乘陌生人安排的车辆，不把护照、手机、银行卡交给他人，避免前往泰缅边境等高风险地区，出行前把航班、住宿和同行人信息告知家人。",
+    "zh-Hant": "使館通報：近期多名中國公民入境泰國後失聯或遭非法拘禁，並被轉運至泰緬邊境。騙局常以高薪工作、商務考察、投資或拍攝演出邀約為名。請核實招聘與邀約，不搭乘陌生人安排的車輛，不把護照、手機、銀行卡交給他人，避免前往泰緬邊境等高風險地區，出行前把航班、住宿和同行人資訊告知家人。",
+    "en": "The embassy reports that several Chinese nationals went missing or were illegally detained after arriving in Thailand and were moved to the Thai–Myanmar border. Lures include well-paid jobs, business trips, investment offers and photo-shoot or performance invitations. Verify any offer, do not get into vehicles arranged by strangers, never hand over your passport, phone or bank cards, stay away from high-risk border areas, and share your flights, hotel and companions with family before you go."
+  },
+  "sourceUrl": "https://th.china-embassy.gov.cn/sgxw/202610/t20261016_12042063.html",
+  "sourceName": "中华人民共和国驻泰王国大使馆 / Embassy of the PRC in Thailand",
+  "sourceRef": "th.china-embassy.gov.cn/t20261016_12042063",
+  "issuedAt": "2026-10-16T20:59:00+07:00",
+  "expiresAt": "2027-04-16T23:59:00+07:00"
+}

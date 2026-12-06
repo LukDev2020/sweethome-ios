@@ -87,3 +87,5 @@ export { runEscalationStep, sendSosSms, placeSosCall } from "./tasks";
 // Org alert fan-out (the route only writes the alert) and user_telemetry denormalisation
 export { fanOutOrgAlertOnCreate } from "./triggers/orgAlertFanout";
 export { syncTelemetryOnSOSWrite, syncTelemetryOnGuardianLinkWrite, syncTelemetryOnCheckinCreate } from "./triggers/telemetrySync";
+// Travel safety advisories: create trigger + paged fan-out queue
+export { fanOutAdvisoryOnCreate, fanOutAdvisoryPage } from "./triggers/advisoryFanout";

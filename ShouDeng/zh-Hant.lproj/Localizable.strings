@@ -3530,3 +3530,21 @@
 "moderation.sent.message" = "你的檢舉已寄給守燈客服，我們會在 24 小時內處理。";
 "moderation.hiddenCount" = "已隱藏 %d 項";
 "moderation.showHidden" = "重新顯示";
+
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "使館安全提醒";
+"advisory.banner.more" = "查看詳情";
+"advisory.banner.count" = "另有 %d 則";
+"advisory.severity.info" = "提示";
+"advisory.severity.warning" = "警示";
+"advisory.severity.critical" = "緊急";
+"advisory.detail.title" = "安全提醒";
+"advisory.detail.issued" = "發布於 %@";
+"advisory.detail.source" = "來源";
+"advisory.detail.openSource" = "查看官方原文";
+"advisory.detail.consulate" = "使領館聯絡方式";
+"advisory.detail.call12308" = "撥打 12308 領事保護熱線";
+"advisory.detail.disclaimer" = "以上為摘要，以官方原文為準。";
+"advisory.detail.expired" = "此提醒已過期。";
+"settings.notification.advisory" = "使館安全提醒";
+"settings.notification.advisory.footnote" = "依你所在的國家，推送中國使領館發布的安全提醒。";

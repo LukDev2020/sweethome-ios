@@ -169,6 +169,8 @@ private struct AuthenticatedRootView: View {
                             .sheet(item: $coordinator.autoTripRequest) { notice in
                                 AutoTripRequestSheet(notice: notice).environmentObject(coordinator)
                             }
+                            // A travel safety advisory push was opened
+                            .travelAdvisoryPresenter()
                             // Terms not agreed to (accounts from before the checkbox, or a
                             // Terms update), then a guardian's duties — once per version
                             .fullScreenCover(isPresented: complianceBinding, onDismiss: {

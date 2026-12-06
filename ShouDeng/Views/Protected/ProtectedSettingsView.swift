@@ -450,6 +450,8 @@ struct ProtectedSettingsView: View {
             }
             .buttonStyle(.settingsRow)
             SettingsDivider()
+            AdvisoryAlertsToggleRow()
+            SettingsDivider()
             Button { showTrackerDetection = true } label: {
                 SettingsRow(icon: "sensor.tag.radiowaves.forward.fill", tint: SettingsTint.blue,
                             title: langManager.localized("settings.safetyTools.trackerDetection"))

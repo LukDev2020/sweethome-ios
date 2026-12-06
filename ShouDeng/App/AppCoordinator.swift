@@ -3081,10 +3081,11 @@ final class AppCoordinator: ObservableObject {
             sosCriticalAlerts: defaults.object(forKey: Self.sosCriticalAlertsKey) as? Bool ?? true,
             checkinReminder: defaults.object(forKey: "notif_checkin_reminder") as? Bool ?? true,
             checkinOverdue: defaults.object(forKey: "notif_checkin_overdue") as? Bool ?? true,
-            familyFeed: defaults.object(forKey: "notif_family_feed") as? Bool ?? true
+            familyFeed: defaults.object(forKey: "notif_family_feed") as? Bool ?? true,
+            advisoryAlerts: defaults.object(forKey: TravelAdvisoryStore.alertsPrefKey) as? Bool ?? true
         )
         let account = authManager.currentUserId ?? ""
-        let fingerprint = [prefs.sosCriticalAlerts, prefs.checkinReminder, prefs.checkinOverdue, prefs.familyFeed]
+        let fingerprint = [prefs.sosCriticalAlerts, prefs.checkinReminder, prefs.checkinOverdue, prefs.familyFeed, prefs.advisoryAlerts]
             .map { $0 ? "1" : "0" }
         let fingerprints = syncFingerprints
         if !account.isEmpty,

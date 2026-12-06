@@ -12,7 +12,9 @@
  */
 import * as crypto from "crypto";
 
-export type QueueName = "runEscalationStep" | "sendSosSms" | "placeSosCall";
+export type QueueName = "runEscalationStep" | "sendSosSms" | "placeSosCall"
+  // Travel advisory fan-out, one page of users per task (services/advisories.ts)
+  | "fanOutAdvisoryPage";
 
 export interface EnqueueOptions {
   /** De-duplication key (hashed into a Cloud Tasks id) */

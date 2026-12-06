@@ -1,0 +1,19 @@
+{
+  "countries": ["JP"],
+  "severity": "warning",
+  "title": {
+    "zh-Hans": "驻日本使馆：近期避免前往日本，在日注意人身安全",
+    "zh-Hant": "駐日本使館：近期避免前往日本，在日注意人身安全",
+    "en": "Chinese Embassy in Japan: avoid travel to Japan for now; stay alert to personal safety"
+  },
+  "body": {
+    "zh-Hans": "使馆通报日本多地近期发生针对中国公民的伤害事件（含东京新宿撞人事件，以及福冈、静冈、爱知等地的暴力案件）。使馆建议近期避免前往日本；已在日者关注当地治安、提高防范，遇到针对性或歧视性事件请保留证据、及时报警，并联系就近使领馆。",
+    "zh-Hant": "使館通報日本多地近期發生針對中國公民的傷害事件（含東京新宿撞人事件，以及福岡、靜岡、愛知等地的暴力案件）。使館建議近期避免前往日本；已在日者關注當地治安、提高防範，遇到針對性或歧視性事件請保留證據、及時報警，並聯繫就近使領館。",
+    "en": "The embassy reports recent incidents in which Chinese nationals were hurt in Japan, including a vehicle ramming in Shinjuku, Tokyo, and violent cases in Fukuoka, Shizuoka and Aichi. It advises avoiding travel to Japan for now. If you are already there, follow local safety news, stay alert, keep evidence of any targeted or discriminatory incident, report it to the police and contact the nearest Chinese embassy or consulate."
+  },
+  "sourceUrl": "https://jp.china-embassy.gov.cn/zytz_0/202601/t20260103_11797172.htm",
+  "sourceName": "中华人民共和国驻日本国大使馆 / Embassy of the PRC in Japan",
+  "sourceRef": "jp.china-embassy.gov.cn/t20260103_11797172",
+  "issuedAt": "2026-01-03T22:30:00+09:00",
+  "expiresAt": "2027-01-02T23:59:00+09:00"
+}

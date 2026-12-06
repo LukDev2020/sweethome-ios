@@ -72,6 +72,7 @@ import safetyEventRoutes from "./routes/safetyEvents";
 import safetyTimerRoutes from "./routes/safetyTimer";
 import nearbyRoutes from "./routes/nearby";
 import syntheticRoutes from "./routes/synthetic";
+import advisoryRoutes from "./routes/advisories";
 import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
 
 /**
@@ -188,6 +189,8 @@ app.use("/v1/incident-reports", incidentReportRoutes);
 app.use("/v1/nearby", nearbyRoutes);
 // Remote verification bots (synthbot-* accounts only): their recorded pushes / SMS / calls
 app.use("/v1/synthetic", syntheticRoutes);
+// Travel safety advisories (embassy notices) for the country the phone is in
+app.use("/v1/advisories", advisoryRoutes);
 
 // --- Health check ---
 app.get("/health", (_req, res) => {

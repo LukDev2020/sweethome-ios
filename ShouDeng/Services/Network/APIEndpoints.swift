@@ -480,6 +480,8 @@ struct NotificationPrefsRequest: Codable {
     let checkinReminder: Bool
     let checkinOverdue: Bool
     let familyFeed: Bool
+    /// Embassy safety alerts for the country I'm in (travel advisories)
+    var advisoryAlerts: Bool = true
 }
 
 // MARK: - Home Timer

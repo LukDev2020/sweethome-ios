@@ -3530,3 +3530,21 @@
 "moderation.sent.message" = "Votre signalement part vers le support Beaconify. Nous le traitons sous 24 heures.";
 "moderation.hiddenCount" = "Éléments masqués : %d";
 "moderation.showHidden" = "Les réafficher";
+
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "Alerte sécurité de l'ambassade";
+"advisory.banner.more" = "Détails";
+"advisory.banner.count" = "%d de plus";
+"advisory.severity.info" = "Information";
+"advisory.severity.warning" = "Avertissement";
+"advisory.severity.critical" = "Urgence";
+"advisory.detail.title" = "Avis de sécurité";
+"advisory.detail.issued" = "Publié le %@";
+"advisory.detail.source" = "Émis par";
+"advisory.detail.openSource" = "Lire l'avis officiel";
+"advisory.detail.consulate" = "Contacts de l'ambassade et des consulats";
+"advisory.detail.call12308" = "Appeler le 12308 (assistance consulaire)";
+"advisory.detail.disclaimer" = "Ceci est notre bref résumé. L'avis officiel fait foi.";
+"advisory.detail.expired" = "Cet avis a expiré.";
+"settings.notification.advisory" = "Alertes sécurité des ambassades";
+"settings.notification.advisory.footnote" = "Avis de sécurité des ambassades de Chine pour le pays où vous êtes.";

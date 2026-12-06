@@ -3530,3 +3530,21 @@
 "moderation.sent.message" = "你的举报已发送给守灯客服，我们会在 24 小时内处理。";
 "moderation.hiddenCount" = "已隐藏 %d 项";
 "moderation.showHidden" = "重新显示";
+
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "使馆安全提醒";
+"advisory.banner.more" = "查看详情";
+"advisory.banner.count" = "另有 %d 条";
+"advisory.severity.info" = "提示";
+"advisory.severity.warning" = "警示";
+"advisory.severity.critical" = "紧急";
+"advisory.detail.title" = "安全提醒";
+"advisory.detail.issued" = "发布于 %@";
+"advisory.detail.source" = "来源";
+"advisory.detail.openSource" = "查看官方原文";
+"advisory.detail.consulate" = "使领馆联系方式";
+"advisory.detail.call12308" = "拨打 12308 领事保护热线";
+"advisory.detail.disclaimer" = "以上为摘要，以官方原文为准。";
+"advisory.detail.expired" = "该提醒已过期。";
+"settings.notification.advisory" = "使馆安全提醒";
+"settings.notification.advisory.footnote" = "按你所在的国家，推送中国使领馆发布的安全提醒。";

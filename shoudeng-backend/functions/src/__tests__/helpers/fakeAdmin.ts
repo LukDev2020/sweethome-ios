@@ -171,11 +171,16 @@ export function reloadIndexes() { indexDefs = null; }
 interface Filter { field: string; op: string; value: unknown }
 interface Order { field: string; dir: "asc" | "desc" }
 
+/** What FieldPath.documentId() stands for in the fake (orderBy / startAfter by id) */
+export const DOCUMENT_ID = "__name__";
+
 const EQUALITY_OPS = new Set(["==", "in", "array-contains", "array-contains-any"]);
 
 /** Throws if Firestore would require a composite index that isn't declared. */
 export function checkIndex(collection: string, filters: Filter[], orders: Order[]) {
   if (!enforceIndexes) return;
+  // Equality filters + orderBy(FieldPath.documentId()) are served by the single-field index
+  orders = orders.filter((o) => o.field !== DOCUMENT_ID);
   const eq = filters.filter((f) => EQUALITY_OPS.has(f.op));
   const range = filters.filter((f) => !EQUALITY_OPS.has(f.op));
   const fields = new Set([...filters.map((f) => f.field), ...orders.map((o) => o.field)]);
@@ -251,7 +256,7 @@ export class FakeDocSnapshot {
   get exists() { return this._data !== undefined; }
   get id() { return this.ref.id; }
   data(): Data | undefined { return this._data === undefined ? undefined : clone(this._data); }
-  get(field: string) { return this._data ? getField(this._data, field) : undefined; }
+  get(field: string) { return this._data ? (field === DOCUMENT_ID ? this.id : getField(this._data, field)) : undefined; }
   get createTime() { return FakeTimestamp.now(); }
 }
 
@@ -302,7 +307,7 @@ export class FakeQuery {
       .filter(([p]) => p.startsWith(this.collPath + "/") && p.split("/").length === depth)
       .filter(([, d]) => this.filters.every((f) => matches(d, f)))
       // orderBy excludes docs missing the field (as Firestore)
-      .filter(([, d]) => this.orders.every((o) => getField(d, o.field) !== undefined))
+      .filter(([, d]) => this.orders.every((o) => o.field === DOCUMENT_ID || getField(d, o.field) !== undefined))
       .map(([p, d]) => new FakeDocSnapshot(new FakeDocRef(p), d));
     if (this.orders.length) {
       docs.sort((a, b) => {
@@ -516,6 +521,7 @@ export const fakeDb = {
 const firestoreFn: any = () => fakeDb;
 firestoreFn.Timestamp = FakeTimestamp;
 firestoreFn.FieldValue = FakeFieldValue;
+firestoreFn.FieldPath = { documentId: () => DOCUMENT_ID };
 
 export const fakeAdminModule = {
   __esModule: false,
