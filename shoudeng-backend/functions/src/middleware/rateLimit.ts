@@ -80,6 +80,10 @@ export const RATE_LIMITS = {
   // The busiest limit by far, so it is counted in memory.
   telemetry: { name: "telemetry", windowMs: 60 * 1000, maxRequests: 120, store: "memory" },
 
+  // Emergency recording chunks (~10 s each, so 6 a minute while recording): room
+  // for a backlog sent after a stretch offline. In memory: one hot key per recorder.
+  recordingChunk: { name: "recordingChunk", windowMs: 60 * 1000, maxRequests: 120, store: "memory" },
+
   // Incident reports: heavy (BigQuery + Firestore over up to 7 days), rarely needed
   incidentReport: { name: "incidentReport", windowMs: 60 * 60 * 1000, maxRequests: 10 },
 

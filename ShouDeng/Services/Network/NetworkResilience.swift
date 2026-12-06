@@ -26,6 +26,8 @@ enum RequestPolicy {
         "/v1/crew/shift/ok", "/v1/crew/respond", "/v1/crew/caution",
         // Agreeing to be watched (back): until it lands nobody watches
         "/v1/watch-back/respond", "/v1/watch-back/offer",
+        // Emergency recordings: evidence that must leave the phone while it can
+        "/v1/recordings",
     ]
 
     static func isCritical(path: String) -> Bool {

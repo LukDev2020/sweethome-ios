@@ -41,6 +41,8 @@ struct RootView: View {
             DemoRootView(explore: explore, coordinator: demo)
         } else {
             AuthenticatedRootView()
+                // Recording asked for from the lock screen / a Shortcut before consent
+                .emergencyRecordingConsentHost()
                 .onAppear {
                     // The real coordinator lives for the whole app
                     let real = coordinator

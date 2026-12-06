@@ -62,6 +62,8 @@ struct ProtectedLockScreenCard: View {
                                 style: state.status == .sosActive ? st.with(textSize: .standard) : st)
         } else {
             switch Self.mode(for: state) {
+            // An emergency recording takes over the calm card: iOS needs its stop button on screen
+            case .everyday where state.recording != nil, .countdown where state.recording != nil: recordingBody
             case .everyday: everydayBody
             case .countdown: countdownBody
             case .sos: sosBody
@@ -251,7 +253,81 @@ struct ProtectedLockScreenCard: View {
                 CardButton(icon: action.icon, title: L("la.rider.call") + state.emergencyPhone, tone: action.tone, st: st,
                            stacked: stacked, large: large, iconOnly: iconOnly)
             }
+        case .record:
+            recordButton(stacked: stacked, large: large, iconOnly: iconOnly)
         }
+    }
+
+    /// Record (iOS 18: starts here, on the lock screen; iOS 17: opens the app) or, while
+    /// recording, Stop.
+    @ViewBuilder
+    private func recordButton(stacked: Bool, large: Bool, iconOnly: Bool) -> some View {
+        if state.recording != nil {
+            Button(intent: LockScreenStopRecordingIntent()) {
+                CardButton(icon: "stop.circle.fill", title: L("la.rec.stop"), tone: .warn, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        } else if #available(iOS 18.0, *) {
+            Button(intent: LockScreenRecordIntent()) {
+                CardButton(icon: "record.circle", title: L("la.rec.button"), tone: .warn, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Link(destination: URL(string: "shoudeng://record")!) {
+                CardButton(icon: "record.circle", title: L("la.rec.button"), tone: .warn, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+        }
+    }
+
+    // MARK: - Recording
+
+    /// Emergency recording running: elapsed time, what happens to the audio, Stop · SOS.
+    private var recordingBody: some View {
+        VStack(alignment: .leading, spacing: LockScreenCardStyle.rowSpacing) {
+            HStack(spacing: 7 * s) {
+                Circle().fill(st.ink(.sos)).frame(width: 8 * s, height: 8 * s)
+                Text(L("la.rec.active"))
+                    .font(.system(size: 15 * s, weight: .bold))
+                    .foregroundStyle(primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                if let started = state.recording?.startedAt {
+                    Text(started, style: .timer)
+                        .font(.system(size: 22 * s, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(primary)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 110 * s, alignment: .trailing)
+                }
+            }
+            .frame(height: st.headerHeight)
+
+            if let pending = state.recording?.pendingChunks, pending > 0 {
+                line(icon: "icloud.slash", text: String(format: L("la.rec.pending"), pending), tone: .warn)
+            } else {
+                line(icon: "lock.icloud", text: L("la.rec.uploading"))
+            }
+            if s <= 1 {
+                line(icon: "person.2", text: L("la.rec.who"))
+            }
+
+            HStack(spacing: 5) {
+                Button(intent: LockScreenStopRecordingIntent()) {
+                    CardButton(icon: "stop.circle.fill", title: L("la.rec.stop"), tone: .warn, st: st)
+                }
+                .buttonStyle(.plain)
+                Link(destination: URL(string: "shoudeng://sos")!) {
+                    CardButton(icon: "sos", title: L("la.sos.button"), tone: .sos, st: st)
+                }
+            }
+            .frame(height: st.regularButtonHeight)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, LockScreenCardStyle.verticalPadding)
     }
 
     /// "Call Sarah" with a family contact, else "Call family"
@@ -368,11 +444,19 @@ struct ProtectedLockScreenCard: View {
                         .frame(maxWidth: 64 * s, alignment: .leading)
                 }
                 Spacer(minLength: 4)
-                Label(L("la.live.location"), systemImage: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 12 * s, weight: .medium))
-                    .foregroundStyle(secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if state.recording != nil {
+                    Label(L("la.rec.short"), systemImage: "record.circle")
+                        .font(.system(size: 12 * s, weight: .semibold))
+                        .foregroundStyle(st.ink(.sos))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                } else {
+                    Label(L("la.live.location"), systemImage: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 12 * s, weight: .medium))
+                        .foregroundStyle(secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .frame(height: st.headerHeight)
 
@@ -403,6 +487,12 @@ struct ProtectedLockScreenCard: View {
                 // Ending an SOS asks for Face ID / the passcode in the app
                 Link(destination: URL(string: "shoudeng://open")!) {
                     CardButton(icon: "checkmark.shield", title: L("la.rider.safe"), tone: .safe, st: st)
+                }
+                if state.recording != nil {
+                    Button(intent: LockScreenStopRecordingIntent()) {
+                        CardButton(icon: "stop.circle.fill", title: L("la.rec.stop"), tone: .warn, st: st)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .frame(height: st.regularButtonHeight)

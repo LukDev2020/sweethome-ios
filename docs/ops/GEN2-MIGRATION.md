@@ -178,10 +178,27 @@ The same deploy sets the `fieldOverrides`:
   | `checkins` | `expireAt` | default (asc, desc, array) — queried by the retention recompute |
   | `timeline_entries` | `expireAt` | default |
   | `arrival_reports` | `expireAt` | default |
+  | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started) |
+  | `audio_chunks` (subcollection of `emergency_recordings`) | `expireAt` | exempt (never queried) |
 
   Check: `gcloud firestore fields ttls list --project sweethome-b4e82` → `ACTIVE` for
-  all five (`CREATING` can take a while on a large collection). The nightly
+  all seven (`CREATING` can take a while on a large collection). The nightly
   `ttlCleanup` sweep still removes older documents that have no `expireAt`.
+- **Emergency recordings audio (Cloud Storage).** Firestore TTL deletes only the
+  metadata and key; the encrypted audio under `recordings/` is removed by a bucket
+  lifecycle rule (`shoudeng-backend/storage-lifecycle.json`, age 31 days, prefix
+  `recordings/`). `--lifecycle-file` REPLACES the bucket's lifecycle configuration,
+  so first check for an existing one and merge its rules into the file:
+
+  ```sh
+  gcloud storage buckets describe gs://$BUCKET --format="default(lifecycle_config)"
+  gcloud storage buckets update gs://$BUCKET --lifecycle-file=storage-lifecycle.json
+  ```
+
+  (`BUCKET` = the default Storage bucket, console → Storage; e.g. `sweethome-b4e82.firebasestorage.app`.)
+  Without the rule, audio of an expired recording stays in the bucket as
+  ciphertext nobody can decrypt (its key is gone with the TTL-deleted document), but
+  it still counts against storage and should be removed.
 - **Index exemptions** for hot, never-queried, monotonically increasing fields
   (`user_telemetry.lastHeartbeat / fixAt / locationTimestamp`, `users.lastActiveAt`,
   `sos_events.escalationLog / escalationSent / escalationSms / escalationLeaseUntil /

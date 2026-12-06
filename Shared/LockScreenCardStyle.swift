@@ -76,6 +76,9 @@ struct LockScreenCardStyle: Codable, Hashable {
     /// Buttons the person can put on the card (Settings → Lock screen card → Buttons)
     enum Action: String, Codable, CaseIterable {
         case sos, silentSOS, fakeCall, checkIn, location, callFamily, callEmergency
+        /// Emergency audio recording (iOS 18+: starts on the lock screen; iOS 17: opens
+        /// the app). Never part of a template: the person adds it after the consent sheet.
+        case record
         /// SOS and silent SOS: one of them is always on the card
         var isSOS: Bool { self == .sos || self == .silentSOS }
         var icon: String {
@@ -87,12 +90,13 @@ struct LockScreenCardStyle: Codable, Hashable {
             case .location: return "location.fill"
             case .callFamily: return "phone.fill"
             case .callEmergency: return "cross.case.fill"
+            case .record: return "record.circle"
             }
         }
         var tone: Tone {
             switch self {
             case .sos, .callEmergency: return .sos
-            case .silentSOS: return .warn
+            case .silentSOS, .record: return .warn
             case .checkIn, .callFamily: return .safe
             case .fakeCall, .location: return .info
             }

@@ -14,6 +14,8 @@ struct LockScreenCardSettingsView: View {
     @State private var style = LockScreenCardStyle.stored
     /// "Turned off … to make room"
     @State private var roomNote: String?
+    /// "Record" was added before the recording consent
+    @State private var showRecordConsent = false
 
     private var isGuardian: Bool { coordinator.userRole == .guardian }
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
@@ -94,6 +96,12 @@ struct LockScreenCardSettingsView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(lang.localized("lsc.title"))
+        .sheet(isPresented: $showRecordConsent) {
+            EmergencyRecordingConsentView { agreed in
+                showRecordConsent = false
+                if agreed { add(.record) }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: style) { _, new in
             // A row that no longer fits at a bigger text / button size is switched off
@@ -257,6 +265,11 @@ struct LockScreenCardSettingsView: View {
     }
 
     private func add(_ action: Action) {
+        // Recording needs the person's consent first (recording laws differ by country)
+        if action == .record, !EmergencyRecordingService.shared.hasConsent {
+            showRecordConsent = true
+            return
+        }
         var buttons = style.visibleButtons
         guard buttons.count < LockScreenCardStyle.maxButtons, !buttons.contains(action) else { return }
         buttons.append(action)

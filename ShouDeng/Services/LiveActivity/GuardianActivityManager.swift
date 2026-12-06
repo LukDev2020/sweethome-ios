@@ -255,6 +255,11 @@ final class GuardianActivityManager {
         }
     }
 
+    /// Emergency recording on the card: elapsed time + Stop (nil: none running)
+    func updateRecording(_ info: ProtectedActivityAttributes.RecordingCardInfo?) {
+        updateProtected { $0.recording = info }
+    }
+
     /// Who a bystander can call for the family
     func updateFamilyContact(name: String?, phone: String?) {
         updateProtected { state in

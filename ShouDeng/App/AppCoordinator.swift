@@ -407,6 +407,9 @@ final class AppCoordinator: ObservableObject {
 
             // Wire disguise mode — pass self as SOS trigger target
             DisguiseModeService.shared.configure(coordinator: self)
+
+            // Emergency audio recording: lock-screen intents, auto-record during SOS, uploads
+            MainActor.assumeIsolated { EmergencyRecordingService.shared.configure(coordinator: self) }
     }
 
     // MARK: - Language Change Observer
@@ -942,6 +945,12 @@ final class AppCoordinator: ObservableObject {
             case "auth":
                 // shoudeng://auth/alipay?state=… — Alipay's page sends the person back
                 if url.path == "/alipay" { Task { await finishAlipaySignIn(quiet: false) } }
+                return
+            case "record":
+                // Lock-screen card "Record" on iOS 17 (iOS 18 records without opening the app)
+                if authManager.isLoggedIn {
+                    Task { @MainActor in await EmergencyRecordingService.shared.start(trigger: .lockScreen) }
+                }
                 return
             case "rider-report":
                 showBikeReport = true

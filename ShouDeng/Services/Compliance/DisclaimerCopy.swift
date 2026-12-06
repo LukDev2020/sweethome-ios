@@ -182,7 +182,9 @@ enum DisclaimerCopy {
         case autoTrips
 
         var id: String { rawValue }
-        var version: String { "v1.1" }
+        /// Emergency audio v2.0: the copy now covers recordings made from the lock
+        /// screen and Settings, not only during an SOS (shown again once)
+        var version: String { self == .emergencyAudio ? "v2.0" : "v1.1" }
 
         var storageKey: String {
             "disclosure_\(rawValue)_\(version)"
@@ -209,7 +211,8 @@ enum DisclaimerCopy {
 
         /// The SOS text names the local emergency number (911, 112, 110…).
         func body(emergencyNumber: String) -> String {
-            let text = LanguageManager.shared.localized("disclosure.\(rawValue).body")
+            let text = LanguageManager.shared.localized(self == .emergencyAudio
+                ? "disclosure.emergencyAudio.body.v2" : "disclosure.\(rawValue).body")
             return self == .sos ? String(format: text, emergencyNumber) : text
         }
 

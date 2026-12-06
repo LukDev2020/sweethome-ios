@@ -105,3 +105,47 @@ struct LockScreenAcknowledgeSOSIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+// MARK: - Emergency audio recording
+//
+// iOS 18+: "Record" on the card (and the Control) is an AudioRecordingIntent, so the
+// app may start the microphone from the lock screen without the phone being unlocked.
+// iOS requires a Live Activity on screen for as long as such a recording runs: the
+// app puts the recording (elapsed time + Stop) on the protected card. On iOS 17 the
+// card's button opens the app instead (shoudeng://record — needs Face ID / passcode).
+// Like the other card buttons these intents are compiled into the app as well as the
+// widget, so they run in the app's process.
+
+/// Set by the app at launch; nil inside the widget extension.
+enum EmergencyRecordingBridge {
+    enum Command { case start(trigger: String), stop }
+    @MainActor static var handler: (@MainActor (Command) async -> Bool)?
+
+    /// False if the app could not start (no consent yet, microphone not allowed, signed out)
+    @MainActor static func run(_ command: Command) async -> Bool {
+        await handler?(command) ?? false
+    }
+}
+
+@available(iOS 18.0, *)
+struct LockScreenRecordIntent: AudioRecordingIntent, LiveActivityIntent {
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.record.title", defaultValue: "Start emergency recording", table: "AppIntents")
+    static var isDiscoverable: Bool = false
+
+    func perform() async throws -> some IntentResult {
+        _ = await EmergencyRecordingBridge.run(.start(trigger: "lockScreen"))
+        return .result()
+    }
+}
+
+/// "Stop" on the card while recording (stopping needs no microphone: iOS 17 too).
+@available(iOS 17.0, *)
+struct LockScreenStopRecordingIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.recordStop.title", defaultValue: "Stop emergency recording", table: "AppIntents")
+    static var isDiscoverable: Bool = false
+
+    func perform() async throws -> some IntentResult {
+        _ = await EmergencyRecordingBridge.run(.stop)
+        return .result()
+    }
+}

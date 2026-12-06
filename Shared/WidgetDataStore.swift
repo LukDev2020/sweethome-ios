@@ -211,6 +211,10 @@ enum WidgetDataStore {
         "la.silent.again": "もう一度",
         "la.silent.sent": "送信済み",
         "la.fake.call": "偽着信",
+        "la.rec.button": "録音", "la.rec.stop": "停止", "la.rec.active": "緊急録音中", "la.rec.short": "録音中",
+        "la.rec.uploading": "暗号化して録音しながら送信中", "la.rec.pending": "オフライン：%d 件が送信待ち",
+        "la.rec.who": "あなたと許可した見守る人だけが再生できます",
+        "la.rec.control": "緊急録音", "la.rec.control.desc": "ロック画面から録音を開始。暗号化して録音しながら送信します。",
         "la.timer.safety": "安全タイマー",
         "la.timer.notify": "報告がなければ通知：",
         "la.timer.notify.sos": "報告がなければ SOS を送信",
@@ -328,6 +332,16 @@ enum WidgetDataStore {
         case "la.silent.again": return isZh ? "再按一次" : isFr ? "Encore" : "Tap again"
         case "la.silent.sent": return isZh ? "已发出" : isFr ? "Envoyé" : "Sent"
         case "la.fake.call": return isZh ? "假来电" : isFr ? "Faux appel" : "Fake call"
+        // Lock-screen card — emergency recording
+        case "la.rec.button": return isZh ? "录音" : isFr ? "Enregistrer" : "Record"
+        case "la.rec.stop": return isZh ? "停止录音" : isFr ? "Arrêter" : "Stop"
+        case "la.rec.active": return isZh ? "紧急录音中" : isFr ? "Enregistrement d'urgence" : "Emergency recording"
+        case "la.rec.short": return isZh ? "录音中" : isFr ? "Enreg." : "Recording"
+        case "la.rec.uploading": return isZh ? "已加密，边录边上传" : isFr ? "Chiffré, envoyé au fil de l'eau" : "Encrypted, uploading as it records"
+        case "la.rec.pending": return isZh ? "离线：%d 段待上传" : isFr ? "Hors ligne : %d partie(s) en attente" : "Offline: %d part(s) waiting to upload"
+        case "la.rec.control": return isZh ? "紧急录音" : isFr ? "Enregistrement d'urgence" : "Emergency recording"
+        case "la.rec.control.desc": return isZh ? "在锁屏上开始录音，加密后边录边上传。" : isFr ? "Démarre un enregistrement depuis l'écran verrouillé, chiffré et envoyé au fil de l'eau." : "Starts recording from the lock screen; encrypted and uploaded as it records."
+        case "la.rec.who": return isZh ? "只有你和你允许的守护者能收听" : isFr ? "Seuls vous et les gardiens autorisés peuvent écouter" : "Only you and guardians you allow can listen"
         case "la.timer.safety": return isZh ? "安全倒计时" : isFr ? "Minuteur sécurité" : "Safety timer"
         case "la.timer.notify": return isZh ? "到期未报平安会通知 " : isFr ? "Sans nouvelles, on alerte " : "No check-in? Alerts "
         case "la.timer.notify.sos": return isZh ? "到期未报平安会自动求救" : isFr ? "Sans nouvelles, un SOS part" : "No check-in? An SOS goes out"

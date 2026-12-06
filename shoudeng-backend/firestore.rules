@@ -247,6 +247,16 @@ service cloud.firestore {
       allow write: if false; // Server-side only
     }
 
+    // Emergency audio recordings: the per-recording key is stored here, so no client
+    // reads it directly — list / playback / delete go through /v1/recordings, which
+    // checks the owner or the guardian's canHearEmergencyAudio permission.
+    match /emergency_recordings/{recordingId} {
+      allow read, write: if false; // Server-side only
+      match /audio_chunks/{seq} {
+        allow read, write: if false; // Server-side only
+      }
+    }
+
     // Default deny
     match /{document=**} {
       allow read, write: if false;
