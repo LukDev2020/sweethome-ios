@@ -156,7 +156,7 @@
 "duress.remove.confirm" = "Supprimer";
 "duress.how.title" = "Comment ça marche";
 "duress.how.step1" = "Choisissez un code secret que vous seul connaissez";
-"duress.how.step2" = "Pendant un SOS, si quelqu'un vous force à l'arrêter, choisissez « Saisir un code » et saisissez-le";
+"duress.how.step2" = "Pendant un SOS, si quelqu'un vous force à l'arrêter, choisissez « Saisir le mot de sécurité » et tapez ce code à la place de votre mot";
 "duress.how.step3" = "L'écran du SOS se ferme comme si le SOS était terminé";
 "duress.how.step4" = "Votre SOS continue : vos gardiens sont toujours alertés et voient où vous êtes";
 "duress.error.mismatch" = "Les codes ne correspondent pas";
@@ -1895,10 +1895,10 @@
 "sosmode.end" = "Je suis en sécurité — terminer";
 "sosmode.end.title" = "Terminer le SOS ?";
 "sosmode.end.message" = "Votre famille sera prévenue que vous êtes en sécurité. Confirmez avec Face ID ou votre code.";
-"sosmode.end.codePlaceholder" = "Code";
+"sosmode.end.codePlaceholder" = "Mot de sécurité";
 "sosmode.end.confirm" = "Confirmer et terminer";
-"sosmode.end.useCode" = "Saisir un code";
-"sosmode.end.wrongCode" = "Ce code n'est pas correct.";
+"sosmode.end.useCode" = "Saisir le mot de sécurité";
+"sosmode.end.wrongCode" = "Ce n'est pas votre mot de sécurité.";
 "sosmode.end.reason" = "Terminer le SOS";
 "sosmode.end.failed" = "Impossible de confirmer votre identité. Le SOS continue.";
 "sosmode.nearby" = "Aide à proximité";
@@ -3046,8 +3046,8 @@
 "tut.duress.summary" = "Votre code de contrainte fait croire que le SOS est terminé, mais votre famille continue de recevoir votre position.";
 "tut.duress.keywords" = "forcé, menacé, code, contrainte, vol, enlèvement";
 "tut.duress.s1" = "Si quelqu'un vous force à terminer le SOS, touchez « Je suis en sécurité — terminer » comme d'habitude.";
-"tut.duress.s2" = "Choisissez « Saisir un code ».";
-"tut.duress.s3" = "Tapez votre code de contrainte (à créer d'abord dans Paramètres → Code de contrainte).";
+"tut.duress.s2" = "Choisissez « Saisir le mot de sécurité ».";
+"tut.duress.s3" = "Tapez votre code de contrainte, pas votre mot de sécurité (à créer d'abord dans Paramètres → Code de contrainte).";
 "tut.duress.s4" = "L'écran revient à la normale, mais le SOS continue : votre famille voit toujours où vous êtes.";
 "tut.respond.title" = "Un proche a envoyé un SOS";
 "tut.respond.summary" = "Que faire à l'alerte : appeler, dire aux autres que vous vous en occupez, clore quand tout va bien.";
@@ -3531,9 +3531,9 @@
 "moderation.hiddenCount" = "Éléments masqués : %d";
 "moderation.showHidden" = "Les réafficher";
 
-/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe word, duress code) ===== */
 "sosend.confirmWord" = "FIN";
-"sosend.message.code" = "Saisissez votre code de sécurité pour arrêter le SOS.";
+"sosend.message.code" = "Saisissez votre mot de sécurité pour arrêter le SOS.";
 "sosend.message.typed" = "Ce téléphone n'a pas de code. Tapez %@ pour confirmer que vous êtes en sécurité et arrêter le SOS.";
 "sosend.typed.placeholder" = "Tapez %@";
 "sosend.typed.wrong" = "Ce n'est pas le bon mot. Le SOS continue.";
@@ -3541,15 +3541,6 @@
 "sosend.useWord" = "Taper le mot à la place";
 "sosend.usePasscode" = "Utiliser le code";
 "sosend.locked" = "Trop d'essais. Patientez un peu, puis réessayez. Le SOS continue.";
-"safecode.title" = "Code de sécurité";
-"safecode.desc" = "Arrête un SOS quand Face ID ou le code de l'appareil ne peuvent pas être utilisés. Il doit être différent du code de contrainte : celui-ci ne fait que donner l'apparence d'un SOS arrêté.";
-"safecode.placeholder" = "Code de sécurité (4 chiffres minimum)";
-"safecode.confirm" = "Saisir à nouveau le code de sécurité";
-"safecode.save" = "Enregistrer le code de sécurité";
-"safecode.configured" = "Code de sécurité défini";
-"safecode.remove" = "Supprimer";
-"safecode.error.sameAsDuress" = "Le code de sécurité et le code de contrainte doivent être différents.";
-"safecode.lockedDuringSOS" = "Le code de sécurité ne peut pas être modifié pendant un SOS.";
 "guardian.alert.duress" = "Arrêté avec le code de contrainte : la personne est peut-être forcée. Son téléphone affiche le SOS comme terminé, mais il continue.";
 "guardian.alert.endFailed" = "%d tentatives échouées pour arrêter le SOS sur son téléphone. Le SOS continue.";
 "settings.logout.blocked.title" = "Déconnexion impossible";
@@ -3593,8 +3584,8 @@
 "safecheck.locked.body" = "Votre famille sera prévenue que vous n'avez pas pu confirmer. Appelez-la si vous le pouvez.";
 "safecheck.closed.body" = "Cette vérification est close. Appelez votre famille pour dire que vous allez bien.";
 "safecheck.settings.title" = "Mot de sécurité";
-"safecheck.settings.rowDesc" = "Prouve que c'est bien vous quand la famille demande « Êtes-vous en sécurité ? »";
-"safecheck.settings.explain" = "Des escrocs peuvent appeler votre famille en prétendant que vous avez été enlevé. Quand votre famille touche « Êtes-vous en sécurité ? », vous répondez avec ce mot. Il reste sur ce téléphone et n'est jamais envoyé. Il doit être différent de votre code de contrainte : taper ce code à la place ressemble à une réponse normale, mais prévient votre famille et lance un SOS silencieux.";
+"safecheck.settings.rowDesc" = "Prouve que c'est vous : arrête votre SOS et répond à « Êtes-vous en sécurité ? »";
+"safecheck.settings.explain" = "Votre mot de sécurité prouve que c'est bien vous. Il sert à répondre quand votre famille touche « Êtes-vous en sécurité ? » (des escrocs peuvent l'appeler en prétendant que vous avez été enlevé), et à arrêter un SOS à la place de Face ID ou du code de l'appareil. Il reste sur ce téléphone et n'est jamais envoyé. Il doit être différent de votre code de contrainte : taper ce code à la place ressemble à une réponse ou à un arrêt normal, mais prévient votre famille et poursuit votre SOS (ou en lance un en silence).";
 "safecheck.settings.isSet" = "Votre mot de sécurité est défini";
 "safecheck.settings.remove" = "Supprimer";
 "safecheck.settings.change" = "Modifier";
@@ -3603,10 +3594,17 @@
 "safecheck.settings.confirm" = "Retapez-le";
 "safecheck.settings.save" = "Enregistrer le mot";
 "safecheck.settings.tipsTitle" = "Conseils";
-"safecheck.settings.tips" = "Choisissez un mot facile à retenir pour vous et difficile à deviner. Ne le partagez avec personne, même pas la famille. Si quelqu'un vous force à répondre, tapez plutôt votre code de contrainte.";
+"safecheck.settings.tips" = "Choisissez un mot facile à retenir pour vous et difficile à deviner. Ne le partagez avec personne, même pas la famille. Si quelqu'un vous force à répondre ou à arrêter un SOS, tapez plutôt votre code de contrainte.";
 "safecheck.settings.error.short" = "Au moins 3 caractères.";
 "safecheck.settings.error.mismatch" = "Les deux saisies sont différentes.";
 "safecheck.settings.error.duress" = "Il doit être différent de votre code de contrainte.";
+"safecheck.settings.locked" = "Le mot de sécurité ne peut pas être défini, modifié ni supprimé pendant un SOS ou quand une demande « Êtes-vous en sécurité ? » attend votre réponse.";
+"safecheck.settings.lockedNow" = "Le mot de sécurité ne peut pas être modifié pour le moment. Réessayez plus tard.";
+"duress.safeWord.title" = "Votre mot de sécurité";
+"duress.safeWord.desc" = "L'inverse de ce code : votre mot de sécurité arrête vraiment un SOS (à la place de Face ID ou du code de l'appareil) et répond à « Êtes-vous en sécurité ? ». Les deux se tapent au même endroit, ils doivent donc être différents.";
+"duress.safeWord.open" = "Réglages du mot de sécurité";
+"duress.safeWord.setUp" = "Définir un mot de sécurité";
+"duress.error.sameAsSafeWord" = "C'est votre mot de sécurité. Le code de contrainte doit être différent.";
 "safecheck.proactive.button" = "Dire « Je vais bien » maintenant";
 "safecheck.guardian.title" = "Êtes-vous en sécurité ?";
 "safecheck.guide.title" = "Un appel dit qu'il a été enlevé ?";

@@ -156,7 +156,7 @@
 "duress.remove.confirm" = "刪除";
 "duress.how.title" = "使用方法";
 "duress.how.step1" = "設定一個只有你知道的秘密密碼";
-"duress.how.step2" = "求助期間，如果有人逼你結束，選擇「改用密碼」並輸入此密碼";
+"duress.how.step2" = "求助期間，如果有人逼你結束，選擇「改用平安暗號」，輸入此密碼而不是暗號";
 "duress.how.step3" = "求助畫面會像已結束一樣關閉";
 "duress.how.step4" = "你的 SOS 仍在繼續：守護者照樣收到提醒並能看到你的位置";
 "duress.error.mismatch" = "兩次輸入的密碼不一致";
@@ -1895,10 +1895,10 @@
 "sosmode.end" = "我已安全 — 結束 SOS";
 "sosmode.end.title" = "結束 SOS？";
 "sosmode.end.message" = "家人會收到你已安全的通知。請用 Face ID 或鎖定密碼確認。";
-"sosmode.end.codePlaceholder" = "密碼";
+"sosmode.end.codePlaceholder" = "平安暗號";
 "sosmode.end.confirm" = "確認並結束";
-"sosmode.end.useCode" = "改用密碼";
-"sosmode.end.wrongCode" = "密碼不正確。";
+"sosmode.end.useCode" = "改用平安暗號";
+"sosmode.end.wrongCode" = "暗號不對。";
 "sosmode.end.reason" = "結束 SOS";
 "sosmode.end.failed" = "未能確認是你本人，SOS 仍在進行。";
 "sosmode.nearby" = "附近求助";
@@ -3046,8 +3046,8 @@
 "tut.duress.summary" = "輸入脅迫密碼，求助看起來結束了，但家人仍然會收到你的位置。";
 "tut.duress.keywords" = "被迫, 威脅, 密碼, 假裝結束, 搶劫, 綁架";
 "tut.duress.s1" = "如果有人逼你結束求助，照常點「我已安全 — 結束 SOS」。";
-"tut.duress.s2" = "選「改用密碼」。";
-"tut.duress.s3" = "輸入你的脅迫密碼（先在「設定 → 脅迫密碼」裡設好）。";
+"tut.duress.s2" = "選「改用平安暗號」。";
+"tut.duress.s3" = "輸入你的脅迫密碼，而不是平安暗號（先在「設定 → 脅迫密碼」裡設好）。";
 "tut.duress.s4" = "畫面恢復正常，但求助還在繼續：家人仍然能看到你在哪裡。";
 "tut.respond.title" = "有人發出了求助";
 "tut.respond.summary" = "收到警報後：先打電話，告訴其他守護者你在處理，對方安全後結束求助。";
@@ -3531,9 +3531,9 @@
 "moderation.hiddenCount" = "已隱藏 %d 項";
 "moderation.showHidden" = "重新顯示";
 
-/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe word, duress code) ===== */
 "sosend.confirmWord" = "安全";
-"sosend.message.code" = "輸入你的安全碼以結束求助。";
+"sosend.message.code" = "輸入你的平安暗號以結束求助。";
 "sosend.message.typed" = "這部手機沒有設定鎖定密碼。輸入「%@」確認你已安全並結束求助。";
 "sosend.typed.placeholder" = "輸入「%@」";
 "sosend.typed.wrong" = "輸入不一致，求助仍在進行。";
@@ -3541,15 +3541,6 @@
 "sosend.useWord" = "改為輸入確認文字";
 "sosend.usePasscode" = "使用鎖定密碼";
 "sosend.locked" = "嘗試次數過多，請稍後再試。求助仍在進行。";
-"safecode.title" = "安全碼";
-"safecode.desc" = "無法使用 Face ID 或鎖定密碼時，用它結束求助。必須與脅迫碼不同：脅迫碼只會讓求助看起來已結束。";
-"safecode.placeholder" = "安全碼（至少 4 位數字）";
-"safecode.confirm" = "再次輸入安全碼";
-"safecode.save" = "儲存安全碼";
-"safecode.configured" = "已設定安全碼";
-"safecode.remove" = "移除";
-"safecode.error.sameAsDuress" = "安全碼和脅迫碼不能相同。";
-"safecode.lockedDuringSOS" = "求助進行中，不能修改安全碼。";
 "guardian.alert.duress" = "對方用脅迫碼結束了求助，可能正被脅迫。對方手機上顯示已結束，但求助仍在進行。";
 "guardian.alert.endFailed" = "對方手機上結束求助的驗證已失敗 %d 次。求助仍在進行。";
 "settings.logout.blocked.title" = "無法登出";
@@ -3593,8 +3584,8 @@
 "safecheck.locked.body" = "家人會收到你未能確認的通知。如果可以，請打電話給他們。";
 "safecheck.closed.body" = "這次確認已結束。請打電話告訴家人你平安。";
 "safecheck.settings.title" = "平安暗號";
-"safecheck.settings.rowDesc" = "家人問「確認平安」時，證明真的是你";
-"safecheck.settings.explain" = "騙徒可能會打電話給你的家人，謊稱你被綁架。家人點「確認平安」時，你用這個暗號回答。暗號只儲存在這部手機上，絕不會傳送出去。它必須和脅迫密碼不同：如果改輸脅迫密碼，看起來是正常回答，但會通知家人並靜默發出 SOS。";
+"safecheck.settings.rowDesc" = "證明是你本人：結束求助、回答「確認平安」";
+"safecheck.settings.explain" = "平安暗號用來證明真的是你本人：家人點「確認平安」時，你用它回答（騙徒可能會打電話給你的家人，謊稱你被綁架）；結束求助時，也可以用它代替 Face ID 或鎖定密碼。暗號只儲存在這部手機上，絕不會傳送出去。它必須和脅迫密碼不同：如果改輸脅迫密碼，看起來是正常回答或正常結束，但會通知家人，求助也會繼續（或靜默發出 SOS）。";
 "safecheck.settings.isSet" = "已設定平安暗號";
 "safecheck.settings.remove" = "刪除";
 "safecheck.settings.change" = "更改";
@@ -3603,10 +3594,17 @@
 "safecheck.settings.confirm" = "再輸入一次";
 "safecheck.settings.save" = "儲存暗號";
 "safecheck.settings.tipsTitle" = "小提示";
-"safecheck.settings.tips" = "選一個你容易記住、別人難猜的詞。不要告訴任何人，包括家人。如果有人逼你回答，請改輸脅迫密碼。";
+"safecheck.settings.tips" = "選一個你容易記住、別人難猜的詞。不要告訴任何人，包括家人。如果有人逼你回答或結束求助，請改輸脅迫密碼。";
 "safecheck.settings.error.short" = "至少需要 3 個字元。";
 "safecheck.settings.error.mismatch" = "兩次輸入不一致。";
 "safecheck.settings.error.duress" = "不能和脅迫密碼相同。";
+"safecheck.settings.locked" = "求助進行中，或「確認平安」正在等你回答時，不能設定、修改或刪除平安暗號。";
+"safecheck.settings.lockedNow" = "現在不能修改平安暗號，請稍後再試。";
+"duress.safeWord.title" = "你的平安暗號";
+"duress.safeWord.desc" = "與此密碼相反：平安暗號會真正結束求助（代替 Face ID 或鎖定密碼），也用來回答「確認平安」。兩者在同一處輸入，所以必須不同。";
+"duress.safeWord.open" = "平安暗號設定";
+"duress.safeWord.setUp" = "設定平安暗號";
+"duress.error.sameAsSafeWord" = "這和你的平安暗號相同。脅迫密碼必須與暗號不同。";
 "safecheck.proactive.button" = "現在報平安";
 "safecheck.guardian.title" = "確認平安";
 "safecheck.guide.title" = "接到電話說家人被綁架？";

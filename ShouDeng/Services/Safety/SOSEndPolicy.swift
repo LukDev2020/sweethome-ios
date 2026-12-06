@@ -8,11 +8,12 @@ import UIKit
 // has already gone out needs the phone's owner:
 //  - Face ID / Touch ID, falling back to the device passcode (LocalAuthentication
 //    .deviceOwnerAuthentication), or
-//  - "Enter code instead": the person's safe code ends it; the DURESS code makes the
-//    phone show exactly what a real end shows while the SOS goes on and the family is
-//    told it may be coercion (AppCoordinator.concealSOS → POST /v1/sos/resolve
-//    endedVia=duress), or
-//  - on a phone with no passcode and no safe code: typing a confirmation word. Never
+//  - "Enter safe word instead": the person's SAFE WORD ends it — the same secret that
+//    answers a guardian's "Are you safe?" (SafeCodewordStore, kept hashed); the DURESS
+//    code typed in the same field makes the phone show exactly what a real end shows
+//    while the SOS goes on and the family is told it may be coercion
+//    (AppCoordinator.concealSOS → POST /v1/sos/resolve endedVia=duress), or
+//  - on a phone with no passcode and no safe word: typing a confirmation word. Never
 //    a single tap.
 // After `maxFailures` failed attempts (wrong code, failed Face ID / passcode, wrong
 // word) the SOS stays on and the guardians are alerted (POST /v1/sos/end-failed);
@@ -28,6 +29,7 @@ import UIKit
 // countdown); none ends one. A guardian ends it from their own phone.
 
 /// How the person ended their SOS: `endedVia` on POST /v1/sos/resolve.
+/// `.safeCode` = the safe word (the wire name stays "safeCode").
 enum SOSEndMethod: String, Codable, CaseIterable {
     case biometric, passcode, safeCode, duress, precancel, confirmation
 }
@@ -36,9 +38,9 @@ enum SOSEndMethod: String, Codable, CaseIterable {
 enum SOSOwnerCheck: Equatable {
     /// Face ID / Touch ID / device passcode
     case deviceAuth
-    /// The safe code (no passcode on this phone)
+    /// The safe word (no passcode on this phone)
     case code
-    /// No passcode and no safe code: type a word
+    /// No passcode and no safe word: type a confirmation word
     case typedConfirmation
 }
 
@@ -128,7 +130,8 @@ final class SOSEndPolicy {
 
     let sosKey: String
     private let authenticator: SOSOwnerAuthenticating
-    private let safeCode: String?
+    private let safeCodewordIsSet: Bool
+    private let matchesSafeCodeword: (String) -> Bool
     private let duressCode: String?
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -136,13 +139,15 @@ final class SOSEndPolicy {
 
     init(sosKey: String,
          authenticator: SOSOwnerAuthenticating,
-         safeCode: String?,
+         safeCodewordIsSet: Bool,
+         matchesSafeCodeword: @escaping (String) -> Bool,
          duressCode: String?,
          defaults: UserDefaults = .standard,
          now: @escaping () -> Date = Date.init) {
         self.sosKey = sosKey
         self.authenticator = authenticator
-        self.safeCode = safeCode.flatMap { $0.isEmpty ? nil : $0 }
+        self.safeCodewordIsSet = safeCodewordIsSet
+        self.matchesSafeCodeword = matchesSafeCodeword
         self.duressCode = duressCode.flatMap { $0.isEmpty ? nil : $0 }
         self.defaults = defaults
         self.now = now
@@ -152,12 +157,12 @@ final class SOSEndPolicy {
 
     var primaryCheck: SOSOwnerCheck {
         if authenticator.canAuthenticate { return .deviceAuth }
-        if safeCode != nil { return .code }
+        if safeCodewordIsSet { return .code }
         return .typedConfirmation
     }
 
-    /// "Enter code instead" is shown (a safe or duress code is set)
-    var offersCode: Bool { safeCode != nil || duressCode != nil }
+    /// "Enter safe word instead" is shown (a safe word or a duress code is set)
+    var offersCode: Bool { safeCodewordIsSet || duressCode != nil }
 
     // MARK: Checks
 
@@ -174,14 +179,15 @@ final class SOSEndPolicy {
     func submitCode(_ entered: String) -> Outcome {
         let code = entered.trimmingCharacters(in: .whitespacesAndNewlines)
         // The duress code always "works", locked out or not: whoever forces the
-        // person sees the SOS end, and the family is told
-        if let duressCode, Self.same(code, duressCode) { return .conceal }
+        // person sees the SOS end, and the family is told. Compared the way the safety
+        // check compares it (SafeCodewordStore.isDuressCode), so both treat input alike
+        if SafeCodewordStore.isDuressCode(code, duressCode: duressCode) { return .conceal }
         if let until = lockedUntil, until > now() { return .lockedOut(until: until) }
-        if let safeCode, Self.same(code, safeCode) { return succeeded(.safeCode) }
+        if safeCodewordIsSet, !code.isEmpty, matchesSafeCodeword(code) { return succeeded(.safeCode) }
         return failed()
     }
 
-    /// No passcode and no safe code: the person types `expected` (any case / accents).
+    /// No passcode and no safe word: the person types `expected` (any case / accents).
     func submitConfirmation(_ typed: String, expected: String) -> Outcome {
         if let until = lockedUntil, until > now() { return .lockedOut(until: until) }
         let fold: (String) -> String = {
@@ -244,10 +250,16 @@ extension AppCoordinator {
     /// The end-SOS checks for the SOS on screen (nil when there is none).
     func makeSOSEndPolicy(authenticator: SOSOwnerAuthenticating = DeviceOwnerAuthenticator()) -> SOSEndPolicy? {
         guard let sos = activeSOSEvent else { return nil }
+        // Read once: a safe word set after the SOS started never ends it (Settings
+        // refuses that too)
+        let storedCodeword = SafeCodewordStore.stored
         return SOSEndPolicy(
             sosKey: sos.clientSOSId ?? sos.id,
             authenticator: authenticator,
-            safeCode: KeychainHelper.shared.read(.safeCode),
+            safeCodewordIsSet: storedCodeword != nil,
+            matchesSafeCodeword: { input in
+                storedCodeword.map { SafeCodewordStore.matches(input, stored: $0) } ?? false
+            },
             duressCode: KeychainHelper.shared.read(.duressCode)
         )
     }

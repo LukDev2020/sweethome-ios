@@ -2,7 +2,7 @@ import XCTest
 @testable import ShouDeng
 
 /// Ending a sent SOS needs the phone's owner (SOSEndPolicy): Face ID / passcode, the
-/// safe code, or — with neither — a typed word; the duress code only makes it look
+/// safe word (the same one that answers "Are you safe?"), or — with neither — a typed word; the duress code only makes it look
 /// ended; failures are counted per SOS and reported at the limit.
 final class SOSEndPolicyTests: XCTestCase {
 
@@ -35,10 +35,15 @@ final class SOSEndPolicyTests: XCTestCase {
         super.tearDown()
     }
 
+    /// `safe`: the safe word, stored the way Settings stores it (hashed)
     private func policy(_ auth: SOSOwnerAuthenticating = FakeAuth(), safe: String? = nil, duress: String? = nil,
                         sos: String = "sos-1") -> SOSEndPolicy {
-        SOSEndPolicy(sosKey: sos, authenticator: auth, safeCode: safe, duressCode: duress,
-                     defaults: defaults, now: { [unowned self] in self.clock })
+        let stored = safe.flatMap { $0.isEmpty ? nil : SafeCodewordStore.encode($0) }
+        return SOSEndPolicy(sosKey: sos, authenticator: auth,
+                            safeCodewordIsSet: stored != nil,
+                            matchesSafeCodeword: { input in stored.map { SafeCodewordStore.matches(input, stored: $0) } ?? false },
+                            duressCode: duress,
+                            defaults: defaults, now: { [unowned self] in self.clock })
     }
 
     // MARK: What is offered
@@ -98,18 +103,43 @@ final class SOSEndPolicyTests: XCTestCase {
 
     // MARK: Codes
 
-    func testSafeCodeEnds() {
+    func testSafeWordEnds() {
         XCTAssertEqual(policy(safe: "2468", duress: "1357").submitCode("2468"), .end(.safeCode))
         XCTAssertEqual(policy(safe: "2468").submitCode(" 2468\n"), .end(.safeCode), "stray whitespace is ignored")
+        // A word, compared like the safety check compares it (case, width, spacing)
+        XCTAssertEqual(policy(safe: "Blue Tulip").submitCode("  blue   TULIP "), .end(.safeCode))
+        XCTAssertEqual(policy(safe: "Blue Tulip").submitCode("blue tulips"), .rejected(reportFailures: false))
     }
 
     func testDuressCodeOnlyConceals() {
         XCTAssertEqual(policy(safe: "2468", duress: "1357").submitCode("1357"), .conceal)
+        XCTAssertEqual(policy(safe: "blue tulip", duress: "1357").submitCode(" 1357 "), .conceal)
+        // A text duress code (older setups) is matched the same loose way
+        XCTAssertEqual(policy(safe: "blue tulip", duress: "Red Rose").submitCode("red  rose"), .conceal)
     }
 
     func testDuressWinsIfBothCodesAreTheSame() {
         // Settings refuses this; if it ever happens, never really end under duress
         XCTAssertEqual(policy(safe: "1111", duress: "1111").submitCode("1111"), .conceal)
+        XCTAssertEqual(policy(safe: "Lantern", duress: "lantern").submitCode("LANTERN"), .conceal)
+    }
+
+    func testOneSecretForEndingAnSOSAndAnsweringAreYouSafe() {
+        // The same stored safe word answers "Are you safe?" and ends an SOS; the same
+        // duress code is caught by both
+        let stored = SafeCodewordStore.encode("Blue Tulip")
+        let p = SOSEndPolicy(sosKey: "sos-same", authenticator: FakeAuth(canAuthenticate: false),
+                             safeCodewordIsSet: true,
+                             matchesSafeCodeword: { SafeCodewordStore.matches($0, stored: stored) },
+                             duressCode: "1357", defaults: defaults, now: { [unowned self] in self.clock })
+        for typed in ["blue tulip", " BLUE  Tulip "] {
+            XCTAssertEqual(SafetyCheckAnswerMachine.verdict(for: typed, storedCodeword: stored, duressCode: "1357"), .codeword)
+            XCTAssertEqual(p.submitCode(typed), .end(.safeCode))
+        }
+        XCTAssertEqual(SafetyCheckAnswerMachine.verdict(for: "1357", storedCodeword: stored, duressCode: "1357"), .duress)
+        XCTAssertEqual(p.submitCode("1357"), .conceal)
+        XCTAssertEqual(SafetyCheckAnswerMachine.verdict(for: "red rose", storedCodeword: stored, duressCode: "1357"), .wrong)
+        XCTAssertEqual(p.submitCode("red rose"), .rejected(reportFailures: false))
     }
 
     func testWrongCodeIsRejectedAndCounted() {
@@ -119,7 +149,7 @@ final class SOSEndPolicyTests: XCTestCase {
         XCTAssertEqual(p.failures, 2)
     }
 
-    func testWithoutASafeCodeNoCodeEnds() {
+    func testWithoutASafeWordNoCodeEnds() {
         let p = policy(duress: "1357")
         XCTAssertEqual(p.submitCode("2468"), .rejected(reportFailures: false))
     }
@@ -165,7 +195,7 @@ final class SOSEndPolicyTests: XCTestCase {
         XCTAssertEqual(policy(safe: "2468").failures, 0)
     }
 
-    // MARK: Typed word (no passcode, no safe code)
+    // MARK: Typed word (no passcode, no safe word)
 
     func testTypedWordEndsIgnoringCaseAndAccents() {
         XCTAssertEqual(policy().submitConfirmation(" safe ", expected: "SAFE"), .end(.confirmation))
@@ -299,6 +329,34 @@ final class SOSEndCoordinatorTests: XCTestCase {
         coordinator.activeSOSEvent = sos("local-9")
         defer { coordinator.activeSOSEvent = nil }
         XCTAssertEqual(coordinator.makeSOSEndPolicy()?.sosKey, "local-9")
+    }
+
+    func testTheSafeWordFromSettingsEndsTheSOS() async {
+        let (coordinator, _) = await makeCoordinator()
+        // In-memory keychain: the real one is never touched
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        SafeCodewordStore.save("Blue Tulip")
+        KeychainHelper.shared.save("1357", for: .duressCode)
+        coordinator.activeSOSEvent = sos("local-word-\(UUID().uuidString)")
+        defer { coordinator.activeSOSEvent = nil }
+
+        let policy = coordinator.makeSOSEndPolicy(authenticator: NoPasscode())
+        XCTAssertNotNil(policy)
+        XCTAssertEqual(policy?.primaryCheck, .code)
+        XCTAssertEqual(policy?.submitCode("1357"), .conceal)
+        XCTAssertEqual(policy?.submitCode("blue tulip"), .end(.safeCode))
+
+        // Set during the SOS (Settings refuses it): a policy already on screen ignores it
+        SafeCodewordStore.save("other word")
+        XCTAssertEqual(policy?.submitCode("other word"), .rejected(reportFailures: false))
+        XCTAssertTrue(SafeCodewordStore.isLocked(activeSOS: coordinator.activeSOSEvent != nil),
+                      "Settings can't set, change or remove the safe word during an SOS")
+    }
+
+    private struct NoPasscode: SOSOwnerAuthenticating {
+        var canAuthenticate: Bool { false }
+        func authenticate(reason: String, passcodeTitle: String) async -> SOSOwnerAuthResult { .unavailable }
     }
 
     func testFailuresAreReportedToTheServer() async throws {

@@ -39,6 +39,38 @@ final class SafetyCheckTests: XCTestCase {
         XCTAssertNil(SafeCodewordStore.validate("Lantern", confirm: "lantern ", duressCode: "2580"))
     }
 
+    func testDuressCodeIsMatchedTheSameWayEverywhere() {
+        XCTAssertTrue(SafeCodewordStore.isDuressCode("2580", duressCode: "2580"))
+        XCTAssertTrue(SafeCodewordStore.isDuressCode(" 2580\n", duressCode: "2580"))
+        XCTAssertTrue(SafeCodewordStore.isDuressCode("RED  rose", duressCode: "Red Rose"))
+        XCTAssertFalse(SafeCodewordStore.isDuressCode("2581", duressCode: "2580"))
+        XCTAssertFalse(SafeCodewordStore.isDuressCode("", duressCode: "2580"))
+        XCTAssertFalse(SafeCodewordStore.isDuressCode("2580", duressCode: nil))
+        XCTAssertFalse(SafeCodewordStore.isDuressCode("", duressCode: " "))
+    }
+
+    func testSavedWordMatchesAndRemoveForgetsIt() {
+        // In-memory keychain: the real one is never touched
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        XCTAssertFalse(SafeCodewordStore.isSet)
+        XCTAssertFalse(SafeCodewordStore.matches("lantern"), "no word set: nothing matches")
+        SafeCodewordStore.save("Lantern")
+        XCTAssertTrue(SafeCodewordStore.isSet)
+        XCTAssertTrue(SafeCodewordStore.matches(" lantern "))
+        XCTAssertFalse(SafeCodewordStore.stored?.lowercased().contains("lantern") ?? true, "kept hashed")
+        SafeCodewordStore.remove()
+        XCTAssertFalse(SafeCodewordStore.isSet)
+        XCTAssertFalse(SafeCodewordStore.matches("lantern"))
+    }
+
+    @MainActor
+    func testSafeWordCantBeChangedDuringAnSOS() {
+        XCTAssertTrue(SafeCodewordStore.isLocked(activeSOS: true))
+        XCTAssertEqual(SafeCodewordStore.isLocked(activeSOS: false), !SafetyCheckService.shared.pending.isEmpty,
+                       "otherwise only while a check waits for an answer")
+    }
+
     // MARK: - Verdict
 
     func testVerdicts() {

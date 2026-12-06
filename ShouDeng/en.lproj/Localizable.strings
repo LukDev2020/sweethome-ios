@@ -156,7 +156,7 @@
 "duress.remove.confirm" = "Remove";
 "duress.how.title" = "How It Works";
 "duress.how.step1" = "Set a secret code only you know";
-"duress.how.step2" = "During an SOS, if someone forces you to end it, choose “Enter code instead” and enter this code";
+"duress.how.step2" = "During an SOS, if someone forces you to end it, choose “Enter safe word instead” and type this code instead of your safe word";
 "duress.how.step3" = "The SOS screen closes as if the SOS had ended";
 "duress.how.step4" = "Your SOS keeps going: your guardians are still alerted and see where you are";
 "duress.error.mismatch" = "Codes do not match";
@@ -1895,10 +1895,10 @@
 "sosmode.end" = "I'm safe — end SOS";
 "sosmode.end.title" = "End the SOS?";
 "sosmode.end.message" = "Your family will be told you are safe. Confirm with Face ID or your passcode.";
-"sosmode.end.codePlaceholder" = "Code";
+"sosmode.end.codePlaceholder" = "Safe word";
 "sosmode.end.confirm" = "Confirm and end";
-"sosmode.end.useCode" = "Enter code instead";
-"sosmode.end.wrongCode" = "That code isn't right.";
+"sosmode.end.useCode" = "Enter safe word instead";
+"sosmode.end.wrongCode" = "That's not your safe word.";
 "sosmode.end.reason" = "End the SOS";
 "sosmode.end.failed" = "Couldn't confirm it's you. The SOS is still on.";
 "sosmode.nearby" = "Help nearby";
@@ -3046,8 +3046,8 @@
 "tut.duress.summary" = "Your duress code makes the SOS look ended while your family keeps getting your location.";
 "tut.duress.keywords" = "forced, threatened, code, fake end, robbery, kidnap";
 "tut.duress.s1" = "If someone makes you end the SOS, tap “I'm safe — end SOS” as usual.";
-"tut.duress.s2" = "Choose “Enter code instead”.";
-"tut.duress.s3" = "Type your duress code (set it first in Settings → Duress Code).";
+"tut.duress.s2" = "Choose “Enter safe word instead”.";
+"tut.duress.s3" = "Type your duress code, not your safe word (set it first in Settings → Duress Code).";
 "tut.duress.s4" = "The screen goes back to normal, but the SOS keeps going: your family still sees where you are.";
 "tut.respond.title" = "Someone sent an SOS";
 "tut.respond.summary" = "What to do when you get an alert: call, tell the others you're on it, close it when they're safe.";
@@ -3531,9 +3531,9 @@
 "moderation.hiddenCount" = "Hidden items: %d";
 "moderation.showHidden" = "Show them again";
 
-/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe word, duress code) ===== */
 "sosend.confirmWord" = "SAFE";
-"sosend.message.code" = "Enter your safe code to end the SOS.";
+"sosend.message.code" = "Enter your safe word to end the SOS.";
 "sosend.message.typed" = "This phone has no passcode. Type %@ to confirm you are safe and end the SOS.";
 "sosend.typed.placeholder" = "Type %@";
 "sosend.typed.wrong" = "That doesn't match. The SOS is still on.";
@@ -3541,15 +3541,6 @@
 "sosend.useWord" = "Type the word instead";
 "sosend.usePasscode" = "Use passcode";
 "sosend.locked" = "Too many tries. Wait a little, then try again. The SOS is still on.";
-"safecode.title" = "Safe code";
-"safecode.desc" = "Ends an SOS when Face ID or your passcode can't be used. It must be different from your duress code: the duress code only makes an SOS look ended.";
-"safecode.placeholder" = "Safe code (at least 4 digits)";
-"safecode.confirm" = "Enter the safe code again";
-"safecode.save" = "Save safe code";
-"safecode.configured" = "Safe code is set";
-"safecode.remove" = "Remove";
-"safecode.error.sameAsDuress" = "The safe code and the duress code must be different.";
-"safecode.lockedDuringSOS" = "The safe code can't be changed while an SOS is on.";
 "guardian.alert.duress" = "Ended with the duress code: they may be forced. Their phone shows the SOS as ended, but it is still on.";
 "guardian.alert.endFailed" = "%d failed attempts to end the SOS on their phone. The SOS is still on.";
 "settings.logout.blocked.title" = "Can't sign out";
@@ -3593,8 +3584,8 @@
 "safecheck.locked.body" = "Your family will be told you couldn't confirm. Call them if you can.";
 "safecheck.closed.body" = "This check has closed. Call your family to tell them you're safe.";
 "safecheck.settings.title" = "Safe word";
-"safecheck.settings.rowDesc" = "Proves it's really you when family asks \"Are you safe?\"";
-"safecheck.settings.explain" = "Scammers may call your family claiming you've been kidnapped. When your family taps \"Are you safe?\", you answer with this word. It stays on this phone and is never sent. It must differ from your duress code: typing the duress code instead looks like a normal answer, but alerts your family and starts a silent SOS.";
+"safecheck.settings.rowDesc" = "Proves it's you: ends your SOS and answers \"Are you safe?\"";
+"safecheck.settings.explain" = "Your safe word proves it's really you. Use it to answer when your family taps \"Are you safe?\" (scammers may call them claiming you've been kidnapped), and to end an SOS instead of Face ID or your passcode. It stays on this phone and is never sent. It must differ from your duress code: typing the duress code instead looks like a normal answer or a normal end, but alerts your family and keeps your SOS going (or quietly starts one).";
 "safecheck.settings.isSet" = "Your safe word is set";
 "safecheck.settings.remove" = "Remove";
 "safecheck.settings.change" = "Change";
@@ -3603,10 +3594,17 @@
 "safecheck.settings.confirm" = "Type it again";
 "safecheck.settings.save" = "Save safe word";
 "safecheck.settings.tipsTitle" = "Tips";
-"safecheck.settings.tips" = "Pick something easy for you to remember and hard to guess. Don't share it, not even with family. If someone forces you to answer, type your duress code instead.";
+"safecheck.settings.tips" = "Pick something easy for you to remember and hard to guess. Don't share it, not even with family. If someone forces you to answer or to end an SOS, type your duress code instead.";
 "safecheck.settings.error.short" = "Use at least 3 characters.";
 "safecheck.settings.error.mismatch" = "The two entries don't match.";
 "safecheck.settings.error.duress" = "It must be different from your duress code.";
+"safecheck.settings.locked" = "Your safe word can't be set, changed or removed while an SOS is on or while an \"Are you safe?\" check is waiting for your answer.";
+"safecheck.settings.lockedNow" = "Your safe word can't be changed right now. Try again later.";
+"duress.safeWord.title" = "Your safe word";
+"duress.safeWord.desc" = "The opposite of this code: your safe word really ends an SOS (instead of Face ID or your passcode) and answers \"Are you safe?\". Both are typed in the same place, so they must be different.";
+"duress.safeWord.open" = "Safe word settings";
+"duress.safeWord.setUp" = "Set up a safe word";
+"duress.error.sameAsSafeWord" = "This is your safe word. The duress code must be different.";
 "safecheck.proactive.button" = "Send \"I'm safe\" now";
 "safecheck.guardian.title" = "Are you safe?";
 "safecheck.guide.title" = "A call says they were kidnapped?";

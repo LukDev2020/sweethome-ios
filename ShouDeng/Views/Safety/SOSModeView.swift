@@ -452,9 +452,10 @@ struct SOSActiveView: View {
 // MARK: - End SOS
 
 /// Ending a sent SOS needs the phone's owner (SOSEndPolicy): Face ID / Touch ID /
-/// passcode, or "Enter code instead" — the safe code ends it, the duress code makes it
-/// look ended and keeps it going. A phone with no passcode and no safe code asks for a
-/// typed word. Never a single tap.
+/// passcode, or "Enter safe word instead" — the safe word (the same one that answers
+/// "Are you safe?") ends it, the duress code typed there makes it look ended and keeps
+/// it going. A phone with no passcode and no safe word asks for a typed word. Never a
+/// single tap.
 struct EndSOSSheet: View {
     let onEnd: (SOSEndMethod) -> Void
     let onConceal: () -> Void
@@ -481,9 +482,10 @@ struct EndSOSSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if enteringCode {
+                // The safe word is text; the duress code (digits) goes in the same field
                 SecureField(lang.localized("sosmode.end.codePlaceholder"), text: $code)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                     .font(.scaled(size: 20))
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))

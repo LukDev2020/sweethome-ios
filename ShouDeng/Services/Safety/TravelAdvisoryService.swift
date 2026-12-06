@@ -109,7 +109,7 @@ final class TravelAdvisoryStore: ObservableObject {
     static let shared = TravelAdvisoryStore()
     static let dismissedKey = "advisory.dismissedIds"
     /// Settings → "Embassy safety alerts" (synced as notificationPrefs.advisoryAlerts)
-    static let alertsPrefKey = "notif_advisory_alerts"
+    nonisolated static let alertsPrefKey = "notif_advisory_alerts"
     static var alertsEnabled: Bool { UserDefaults.standard.object(forKey: alertsPrefKey) as? Bool ?? true }
 
     @Published private(set) var country: String?

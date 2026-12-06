@@ -8,7 +8,9 @@ import LocalAuthentication
 // Against "virtual kidnapping": scammers call parents in China saying their child
 // abroad has been kidnapped (often after talking the child into going silent). A
 // guardian taps "Are you safe?"; the person answers on their own phone with their
-// SAFE CODEWORD, set up in advance in Settings (next to the duress code).
+// SAFE CODEWORD ("safe word"), set up in advance in Settings (next to the duress code).
+// It is the person's only safe secret: the same word also ends a sent SOS
+// (SOSEndPolicy, "Enter safe word instead").
 //
 // Like the duress code, the codeword is checked on this phone and never sent: the
 // server only gets the outcome (codeword / device / duress / wrong) — backend
@@ -68,6 +70,16 @@ enum SafeCodewordStore {
         return Data(bytes)
     }
 
+    /// What was typed is the duress code: exactly, or the way codewords are compared
+    /// (case / width / spacing). Shared by the safety check and ending an SOS.
+    static func isDuressCode(_ input: String, duressCode: String?) -> Bool {
+        let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty,
+              let duress = duressCode?.trimmingCharacters(in: .whitespacesAndNewlines), !duress.isEmpty
+        else { return false }
+        return SOSEndPolicy.same(typed, duress) || SOSEndPolicy.same(normalize(typed), normalize(duress))
+    }
+
     /// Checks a new codeword; nil = fine.
     static func validate(_ word: String, confirm: String, duressCode: String?) -> SetupError? {
         let n = normalize(word)
@@ -78,11 +90,24 @@ enum SafeCodewordStore {
         return nil
     }
 
-    /// An empty value = removed (the prefs keychain API has no delete by name)
+    /// An empty value also counts as removed
     static var stored: String? { KeychainHelper.shared.read(account).flatMap { $0.isEmpty ? nil : $0 } }
     static var isSet: Bool { stored != nil }
     static func save(_ word: String) { KeychainHelper.shared.save(account, value: encode(word)) }
-    static func remove() { KeychainHelper.shared.save(account, value: "") }
+    static func remove() { KeychainHelper.shared.delete(account) }
+
+    /// Matches the codeword saved on this phone (false when none is set).
+    static func matches(_ input: String) -> Bool {
+        stored.map { matches(input, stored: $0) } ?? false
+    }
+
+    /// Setting, changing or removing the codeword is refused while an SOS is on or a
+    /// safety check waits for an answer: whoever holds the phone could otherwise set
+    /// one and then end the SOS / "confirm safe" with it.
+    @MainActor
+    static func isLocked(activeSOS: Bool, safetyCheck: SafetyCheckService? = nil) -> Bool {
+        activeSOS || !(safetyCheck ?? .shared).pending.isEmpty
+    }
 }
 
 // MARK: - Answer state machine (pure, unit-tested)
@@ -121,10 +146,7 @@ struct SafetyCheckAnswerMachine: Equatable {
     static func verdict(for input: String, storedCodeword: String?, duressCode: String?) -> SafetyCheckVerdict {
         let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return .empty }
-        if let duress = duressCode?.trimmingCharacters(in: .whitespacesAndNewlines), !duress.isEmpty,
-           typed == duress || SafeCodewordStore.normalize(typed) == SafeCodewordStore.normalize(duress) {
-            return .duress
-        }
+        if SafeCodewordStore.isDuressCode(typed, duressCode: duressCode) { return .duress }
         if let storedCodeword, SafeCodewordStore.matches(typed, stored: storedCodeword) { return .codeword }
         return .wrong
     }

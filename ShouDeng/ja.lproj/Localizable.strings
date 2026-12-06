@@ -156,7 +156,7 @@
 "duress.remove.confirm" = "削除";
 "duress.how.title" = "仕組み";
 "duress.how.step1" = "自分だけが知っている秘密のコードを設定します";
-"duress.how.step2" = "SOS中に止めるよう強要されたら、「コードを入力」を選んでこのコードを入力します";
+"duress.how.step2" = "SOS中に止めるよう強要されたら、「合言葉を入力」を選び、合言葉の代わりにこのコードを入力します";
 "duress.how.step3" = "SOS画面は、SOSが終わったように閉じます";
 "duress.how.step4" = "SOSは続いています。見守る人には引き続き通知が届き、居場所も見えます";
 "duress.error.mismatch" = "コードが一致しません";
@@ -1895,10 +1895,10 @@
 "sosmode.end" = "無事です — SOS を終了";
 "sosmode.end.title" = "SOS を終了しますか？";
 "sosmode.end.message" = "家族に無事であることが通知されます。Face ID またはパスコードで確認してください。";
-"sosmode.end.codePlaceholder" = "コード";
+"sosmode.end.codePlaceholder" = "合言葉";
 "sosmode.end.confirm" = "確認して終了";
-"sosmode.end.useCode" = "コードを入力";
-"sosmode.end.wrongCode" = "コードが正しくありません。";
+"sosmode.end.useCode" = "合言葉を入力";
+"sosmode.end.wrongCode" = "合言葉が違います。";
 "sosmode.end.reason" = "SOS を終了";
 "sosmode.end.failed" = "本人確認ができませんでした。SOS は継続中です。";
 "sosmode.nearby" = "近くの助け";
@@ -3046,8 +3046,8 @@
 "tut.duress.summary" = "強要時コードを使うと、SOSは終わったように見えますが家族には位置が届き続けます。";
 "tut.duress.keywords" = "強要, 脅し, コード, ふり, 強盗, 誘拐";
 "tut.duress.s1" = "SOSを終わらせるよう強要されたら、いつも通り「無事です — SOS を終了」をタップします。";
-"tut.duress.s2" = "「コードを入力」を選びます。";
-"tut.duress.s3" = "強要時コードを入力します（先に「設定 → 強要時コード」で登録しておきます）。";
+"tut.duress.s2" = "「合言葉を入力」を選びます。";
+"tut.duress.s3" = "合言葉ではなく強要時コードを入力します（先に「設定 → 強要時コード」で登録しておきます）。";
 "tut.duress.s4" = "画面は元に戻りますが、SOSは続いています。家族にはあなたの居場所が見えています。";
 "tut.respond.title" = "家族からSOSが届いたら";
 "tut.respond.summary" = "通知が来たら：電話する、対応中と伝える、無事なら終了する。";
@@ -3531,9 +3531,9 @@
 "moderation.hiddenCount" = "非表示：%d件";
 "moderation.showHidden" = "再表示する";
 
-/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe word, duress code) ===== */
 "sosend.confirmWord" = "安全";
-"sosend.message.code" = "SOSを終了するには安全コードを入力してください。";
+"sosend.message.code" = "SOSを終了するには合言葉を入力してください。";
 "sosend.message.typed" = "この電話にはパスコードが設定されていません。「%@」と入力して、安全であることを確認しSOSを終了してください。";
 "sosend.typed.placeholder" = "「%@」と入力";
 "sosend.typed.wrong" = "一致しません。SOSは続いています。";
@@ -3541,15 +3541,6 @@
 "sosend.useWord" = "確認の言葉を入力する";
 "sosend.usePasscode" = "パスコードを使う";
 "sosend.locked" = "試行回数が多すぎます。しばらくしてからもう一度お試しください。SOSは続いています。";
-"safecode.title" = "安全コード";
-"safecode.desc" = "Face ID やパスコードが使えないときにSOSを終了します。脅迫コードとは別にしてください。脅迫コードはSOSを終了したように見せるだけです。";
-"safecode.placeholder" = "安全コード（4桁以上）";
-"safecode.confirm" = "安全コードをもう一度入力";
-"safecode.save" = "安全コードを保存";
-"safecode.configured" = "安全コードは設定済みです";
-"safecode.remove" = "削除";
-"safecode.error.sameAsDuress" = "安全コードと脅迫コードは別にしてください。";
-"safecode.lockedDuringSOS" = "SOSの間は安全コードを変更できません。";
 "guardian.alert.duress" = "脅迫コードで終了されました。脅されている可能性があります。本人の電話では終了と表示されていますが、SOSは続いています。";
 "guardian.alert.endFailed" = "本人の電話でSOS終了の認証に%d回失敗しました。SOSは続いています。";
 "settings.logout.blocked.title" = "ログアウトできません";
@@ -3593,8 +3584,8 @@
 "safecheck.locked.body" = "確認できなかったことが家族に伝わります。できれば電話してください。";
 "safecheck.closed.body" = "この確認は終了しました。家族に電話して無事を伝えてください。";
 "safecheck.settings.title" = "合言葉";
-"safecheck.settings.rowDesc" = "家族が「無事ですか？」と聞いたとき、本人だと証明します";
-"safecheck.settings.explain" = "詐欺師が「あなたを誘拐した」と家族に電話してくることがあります。家族が「無事ですか？」をタップしたら、この合言葉で答えます。合言葉はこの iPhone の中だけに保存され、送信されることはありません。強要コードとは別にしてください。代わりに強要コードを入力すると、普通の回答に見えますが、家族に知らせてサイレント SOS を開始します。";
+"safecheck.settings.rowDesc" = "本人の証明：SOSの終了と「無事ですか？」への回答に使います";
+"safecheck.settings.explain" = "合言葉は本人であることの証明です。家族が「無事ですか？」をタップしたときの回答に使い（詐欺師が「あなたを誘拐した」と家族に電話してくることがあります）、Face ID やパスコードの代わりに SOS を終了するときにも使えます。合言葉はこの iPhone の中だけに保存され、送信されることはありません。強要時コードとは別にしてください。代わりに強要時コードを入力すると、普通の回答や終了に見えますが、家族に知らせ、SOS は続きます（またはサイレント SOS を開始します）。";
 "safecheck.settings.isSet" = "合言葉は設定済みです";
 "safecheck.settings.remove" = "削除";
 "safecheck.settings.change" = "変更";
@@ -3603,10 +3594,17 @@
 "safecheck.settings.confirm" = "もう一度入力";
 "safecheck.settings.save" = "合言葉を保存";
 "safecheck.settings.tipsTitle" = "ヒント";
-"safecheck.settings.tips" = "自分は覚えやすく、他人には推測しにくい言葉を選びましょう。家族を含め、誰にも教えないでください。無理やり答えさせられたときは、代わりに強要コードを入力してください。";
+"safecheck.settings.tips" = "自分は覚えやすく、他人には推測しにくい言葉を選びましょう。家族を含め、誰にも教えないでください。無理やり答えさせられたり、SOS を止めさせられたりしたときは、代わりに強要時コードを入力してください。";
 "safecheck.settings.error.short" = "3文字以上にしてください。";
 "safecheck.settings.error.mismatch" = "2回の入力が一致しません。";
-"safecheck.settings.error.duress" = "強要コードとは別の言葉にしてください。";
+"safecheck.settings.error.duress" = "強要時コードとは別の言葉にしてください。";
+"safecheck.settings.locked" = "SOS の間や「無事ですか？」への回答待ちの間は、合言葉を設定・変更・削除できません。";
+"safecheck.settings.lockedNow" = "今は合言葉を変更できません。しばらくしてからもう一度お試しください。";
+"duress.safeWord.title" = "合言葉";
+"duress.safeWord.desc" = "このコードとは逆に、合言葉は SOS を本当に終了し（Face ID やパスコードの代わり）、「無事ですか？」にも答えます。どちらも同じ場所に入力するので、別にしてください。";
+"duress.safeWord.open" = "合言葉の設定";
+"duress.safeWord.setUp" = "合言葉を設定";
+"duress.error.sameAsSafeWord" = "これは合言葉と同じです。強要時コードは別にしてください。";
 "safecheck.proactive.button" = "今すぐ無事を伝える";
 "safecheck.guardian.title" = "無事確認";
 "safecheck.guide.title" = "「誘拐した」という電話が来たら";

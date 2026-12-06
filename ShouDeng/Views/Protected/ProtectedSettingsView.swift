@@ -343,7 +343,7 @@ struct ProtectedSettingsView: View {
             }
             .buttonStyle(.settingsRow)
             SettingsDivider()
-            // Safe codeword for "Are you safe?" checks (确认平安)
+            // The safe word: answers "Are you safe?" (确认平安) and ends a sent SOS
             SafeCodewordSettingsRow()
             SettingsDivider()
             Button { showSilentAlarm = true } label: {

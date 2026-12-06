@@ -296,8 +296,10 @@ struct SafetyCheckAnswerSheet: View {
 
 // MARK: - Codeword settings (person)
 
-/// The Settings row next to the duress code.
+/// The Settings row next to the duress code. The safe word is the person's one safe
+/// secret: it answers "Are you safe?" and ends a sent SOS (SOSEndPolicy).
 struct SafeCodewordSettingsRow: View {
+    @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @State private var show = false
     @State private var isSet = SafeCodewordStore.isSet
@@ -313,12 +315,13 @@ struct SafeCodewordSettingsRow: View {
         .buttonStyle(.settingsRow)
         .accessibilityIdentifier("settings.safeCodeword")
         .sheet(isPresented: $show, onDismiss: { isSet = SafeCodewordStore.isSet }) {
-            SafeCodewordSettingsView()
+            SafeCodewordSettingsView().environmentObject(coordinator)
         }
     }
 }
 
 struct SafeCodewordSettingsView: View {
+    @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @ObservedObject private var service = SafetyCheckService.shared
     @Environment(\.dismiss) private var dismiss
@@ -329,6 +332,12 @@ struct SafeCodewordSettingsView: View {
     @State private var error: String?
     @State private var saved = false
 
+    /// No setting, changing or removing during an SOS or while a check waits for my
+    /// answer (whoever holds the phone could set a word, then end the SOS / "confirm safe")
+    private var locked: Bool {
+        SafeCodewordStore.isLocked(activeSOS: coordinator.activeSOSEvent != nil, safetyCheck: service)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -338,7 +347,16 @@ struct SafeCodewordSettingsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if isSet && !saved {
+                    if locked {
+                        // A duress-concealed SOS must not show through here
+                        Label(lang.localized(coordinator.sosConcealed ? "safecheck.settings.lockedNow"
+                                                                      : "safecheck.settings.locked"),
+                              systemImage: "lock.fill")
+                            .font(.scaled(size: 14))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("safecheck.settings.locked")
+                    } else if isSet && !saved {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.shield.fill").foregroundStyle(SC.safe)
                             Text(lang.localized("safecheck.settings.isSet"))
@@ -347,6 +365,7 @@ struct SafeCodewordSettingsView: View {
                         }
                         HStack(spacing: 12) {
                             Button(role: .destructive) {
+                                guard !locked else { return }
                                 SafeCodewordStore.remove()
                                 isSet = false
                             } label: {
@@ -416,6 +435,7 @@ struct SafeCodewordSettingsView: View {
             }
             .navigationTitle(lang.localized("safecheck.settings.title"))
             .navigationBarTitleDisplayMode(.inline)
+            .task { await service.refreshPending() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Label(lang.localized("common.close"), systemImage: "xmark") }
@@ -425,6 +445,7 @@ struct SafeCodewordSettingsView: View {
     }
 
     private func save() {
+        guard !locked else { return }
         switch SafeCodewordStore.validate(word, confirm: confirm, duressCode: KeychainHelper.shared.read(.duressCode)) {
         case .tooShort: error = lang.localized("safecheck.settings.error.short")
         case .mismatch: error = lang.localized("safecheck.settings.error.mismatch")
