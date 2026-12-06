@@ -64,6 +64,14 @@ function millis(v: unknown): number | null {
 const END_FAILED_FIELDS = ["endFailedAttempts", "endFailedAt", "endFailedAlertedAt"];
 
 /**
+ * On an SOS "ended" with the duress code: what the escalation had sent at that moment
+ * (routes/sos.ts writes it with duressCancelled). The escalation goes on after it, and
+ * its later sends land in escalationSent / escalationSms, which carry no time — so the
+ * person's own copy takes these two from here.
+ */
+export const DURESS_ESCALATION_AT_END = "duressEscalationAtEnd";
+
+/**
  * An SOS as its person's own export shows it. Failed attempts to end it are left out.
  * One "ended" with the duress code shows as ended right then with the safe word (the
  * field the duress code is typed into): resolved, escalation over, no later guardian
@@ -72,6 +80,8 @@ const END_FAILED_FIELDS = ["endFailedAttempts", "endFailedAt", "endFailedAlerted
 export function sosEventForSelf<T extends Doc>(sos: T): T {
   const out: Doc = { ...sos };
   for (const f of END_FAILED_FIELDS) delete out[f];
+  const atEnd = out[DURESS_ESCALATION_AT_END] as Doc | null | undefined;
+  delete out[DURESS_ESCALATION_AT_END];
   if (out.duressCancelled !== true) {
     delete out.duressCancelled;
     delete out.duressCancelledAt;
@@ -91,6 +101,16 @@ export function sosEventForSelf<T extends Doc>(sos: T): T {
     escalationNextStep: null,
     escalationNextAt: null,
   });
+  // Who had been sent what when it "ended" (later steps, texts and the share link went
+  // out after it); nothing is still being sent
+  if (atEnd && typeof atEnd === "object") {
+    out.escalationSent = atEnd.escalationSent ?? {};
+    if (out.escalationSms !== undefined || atEnd.escalationSms !== undefined) out.escalationSms = atEnd.escalationSms ?? {};
+  }
+  if (out.escalationPending !== undefined) out.escalationPending = {};
+  if (out.escalationLeaseUntil !== undefined) out.escalationLeaseUntil = null;
+  if (out.escalationLeaseToken !== undefined) out.escalationLeaseToken = null;
+  if (out.shareLinkSentAt !== undefined && !before(out.shareLinkSentAt)) delete out.shareLinkSentAt;
   if (out.acknowledgedAt !== undefined && !before(out.acknowledgedAt)) {
     out.acknowledgedBy = null;
     out.acknowledgedAt = null;

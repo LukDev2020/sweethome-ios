@@ -252,6 +252,32 @@ describe("after a duress 'end', the person's own data reads like a real end", ()
     expect(sos.trailPoints).toHaveLength(1);
     expect(sos.escalationLog).toHaveLength(1);
   });
+
+  it("steps sent after the duress time (hop2, texts, share link) are left out of her copy", () => {
+    const at = (min: number) => new Date(T0.getTime() + min * MIN).toISOString();
+    const raw = {
+      protectedPersonId: "mom", duressCancelled: true, duressCancelledAt: at(1),
+      // Sent after the "end": the escalation went on
+      escalationSent: { "hop1:sarah": "sent", "hop2:sarah": "sent", "hop2:kevin": "sent", "share:sarah": "sent", "share:link": "sent" },
+      escalationSms: { sarah: true, kevin: true },
+      escalationPending: { "voice1:sarah": T0.getTime() + 2 * MIN },
+      escalationLeaseUntil: at(3), escalationLeaseToken: "t",
+      shareLinkSentAt: at(2),
+      duressEscalationAtEnd: { escalationSent: { "hop1:sarah": "sent" }, escalationSms: {} },
+    };
+    const mine = sosEventForSelf(raw);
+    expect(mine.escalationSent).toEqual({ "hop1:sarah": "sent" });
+    expect(mine.escalationSms).toEqual({});
+    expect(mine.escalationPending).toEqual({});
+    expect(mine.escalationLeaseUntil).toBeNull();
+    expect(mine.escalationLeaseToken).toBeNull();
+    expect(mine.shareLinkSentAt).toBeUndefined();
+    expect(mine).not.toHaveProperty("duressEscalationAtEnd");
+    // A share link sent before the "end" stays, like after a real end
+    expect(sosEventForSelf({ ...raw, shareLinkSentAt: at(0.5) }).shareLinkSentAt).toBe(at(0.5));
+    // Never in anyone's copy of an ordinary SOS
+    expect(sosEventForSelf({ ...raw, duressCancelled: false })).not.toHaveProperty("duressEscalationAtEnd");
+  });
 });
 
 // ---------------------------------------------------------------------------

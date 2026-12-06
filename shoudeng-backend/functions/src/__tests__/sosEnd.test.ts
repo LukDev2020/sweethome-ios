@@ -169,6 +169,14 @@ describe("POST /v1/sos/resolve — duress code", () => {
     expect(duressEntries).toEqual(realEntries);
   });
 
+  it("records what had been sent at that moment (her own export shows only that)", async () => {
+    seedSOS({ escalationSent: { "hop1:sarah": "sent" }, escalationSms: { kevin: true } });
+    await resolveAs("mom", { endedVia: "duress" });
+    expect(readDoc("sos_events/sos1")!.duressEscalationAtEnd).toEqual({
+      escalationSent: { "hop1:sarah": "sent" }, escalationSms: { kevin: true },
+    });
+  });
+
   it("is idempotent (an offline-queue replay alerts no one twice)", async () => {
     seedSOS();
     await resolveAs("mom", { endedVia: "duress" });

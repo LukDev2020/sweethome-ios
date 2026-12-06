@@ -23,7 +23,7 @@ import { sameSyntheticWorld } from "../services/synthetic";
 import { cancelActiveCalls } from "../services/twilio";
 import { appendLog, logLength } from "../services/escalationStore";
 import { clearActiveSos } from "../services/telemetryState";
-import { GUARDIANS_ONLY } from "../services/timelinePrivacy";
+import { GUARDIANS_ONLY, DURESS_ESCALATION_AT_END } from "../services/timelinePrivacy";
 
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
@@ -254,7 +254,11 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
         const d = (await tx.get(sosRef)).data();
         if (!d || d.resolvedAt) return "resolved" as const;
         if (d.duressCancelled === true) return "already" as const;
-        tx.update(sosRef, { duressCancelled: true, duressCancelledAt: now, endedVia: "duress" });
+        tx.update(sosRef, {
+          duressCancelled: true, duressCancelledAt: now, endedVia: "duress",
+          // What had been sent so far: all the person's own copy (export) ever shows
+          [DURESS_ESCALATION_AT_END]: { escalationSent: d.escalationSent ?? {}, escalationSms: d.escalationSms ?? {} },
+        });
         tx.set(db.collection("timeline_entries").doc(), timelineEntry);
         return "marked" as const;
       });
