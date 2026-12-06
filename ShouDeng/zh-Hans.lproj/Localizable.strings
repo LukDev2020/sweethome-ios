@@ -3530,3 +3530,23 @@
 "moderation.sent.message" = "你的举报已发送给守灯客服，我们会在 24 小时内处理。";
 "moderation.hiddenCount" = "已隐藏 %d 项";
 "moderation.showHidden" = "重新显示";
+
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "亚洲";
+"consulate.area.middleEast" = "中东与北非";
+"consulate.area.africa" = "非洲";
+"consulate.area.europe" = "欧洲";
+"consulate.area.americas" = "美洲";
+"consulate.area.oceania" = "大洋洲";
+"consulate.detected" = "你当前所在的国家";
+"consulate.kind.office" = "领事办公室";
+"consulate.protectionLine" = "领事保护与协助";
+"consulate.badge24h" = "24小时";
+"consulate.afterHours" = "工作时间接听，其他时间请拨打 12308";
+"consulate.switchboard" = "总机";
+"consulate.website" = "官方网站";
+"consulate.unverified" = "未能在官方页面核实，请向当地确认";
+"consulate.checkedOn" = "号码已于 %@ 对照官方来源核实";
+"consulate.hotline24h" = "24小时，全球可拨";
+"consulate.noResults" = "没有找到与“%@”匹配的国家或城市";
+"emergency.svc.airRescue" = "航空救援（Rega）";

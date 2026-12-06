@@ -8,6 +8,7 @@ import {
   TWILIO_CLIENT_OPTIONS, classifyTwilioError, describeTwilioError, isAmbiguousTwilioError, TransientSendError,
 } from "./twilioErrors";
 import { findRecentCall, findRecentCalls } from "./twilioLookup";
+import { DIRECTORY } from "../data/consularDirectory";
 
 const db = admin.firestore();
 
@@ -89,13 +90,10 @@ export function verifyTwilioSignature(
  * Get the emergency number based on country code.
  */
 function getEmergencyNumber(countryCode: string): string {
-  // Same table as the iOS app (RegionalEmergencyInfo): ambulance first.
-  const map: Record<string, string> = {
-    US: "911", CA: "911", HK: "999", MO: "999", TW: "119", SG: "995", AU: "000", NZ: "111",
-    MY: "999", TH: "1669", PH: "911", JP: "119",
-    CN: "120", GB: "999", FR: "15", DE: "112", KR: "119", UA: "112",
-  };
-  return map[countryCode.toUpperCase()] || "112"; // 112 works from most mobile phones
+  // Same table as the iOS app (both generated from docs/data/emergency-numbers.json):
+  // the first line is the SOS number, ambulance first.
+  const code = countryCode.toUpperCase() === "UK" ? "GB" : countryCode.toUpperCase();
+  return DIRECTORY[code]?.emergency.lines[0]?.number || "112"; // 112 works from most mobile phones
 }
 
 /**

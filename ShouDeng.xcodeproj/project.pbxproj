@@ -165,6 +165,7 @@
 		6AF177BA649E9E3A34CFDABB /* ProtectedTimerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28DD19C64B3FA4AFF3D91214 /* ProtectedTimerWidget.swift */; };
 		72311B032AFAD5E4C43442AA /* ShouDengWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88B67AB48387F3263CABF4FE /* ShouDengWidgetBundle.swift */; };
 		791C1055A0D240706A687AD6 /* CountryCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FB12D36F67ADB24BA2DDD5 /* CountryCode.swift */; };
+		3515CB4441E199C88AC9A0F2 /* ConsulateDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42F6D4E5E365047AD0344598 /* ConsulateDirectory.swift */; };
 		7CEB8F947D0673F08CE4439B /* AppCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B16BBF77C02115152E9C88 /* AppCoordinator.swift */; };
 		19346CFAC17FEEE51E087788 /* AppCoordinator+RiderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990C2267C46BBE90320E5BB2 /* AppCoordinator+RiderSettings.swift */; };
 		1249FC612A824C8544DB0993 /* AppCoordinator+IdentitySignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC508DC45803980BB79A86B /* AppCoordinator+IdentitySignIn.swift */; };
@@ -559,6 +560,7 @@
 		F37B8CD19FA502A941DA6A92 /* LocalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		F64A2DB8BEDB820B83E3C2C1 /* ConsulateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsulateView.swift; sourceTree = "<group>"; };
 		F6FB12D36F67ADB24BA2DDD5 /* CountryCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryCode.swift; sourceTree = "<group>"; };
+		42F6D4E5E365047AD0344598 /* ConsulateDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsulateDirectory.swift; sourceTree = "<group>"; };
 		F7E7DF026259086BD8255347 /* HomeTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTimerView.swift; sourceTree = "<group>"; };
 		FAAF4DB91B71052AABF5312A /* GuardianTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardianTimelineProvider.swift; sourceTree = "<group>"; };
 		FD5DECB3D0590E8B19B6BC11 /* SharedItineraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedItineraryView.swift; sourceTree = "<group>"; };
@@ -864,6 +866,7 @@
 				964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */,
 				07B3F7BF74A7768DF6C5697C /* ClaimMaterialModels.swift */,
 				F6FB12D36F67ADB24BA2DDD5 /* CountryCode.swift */,
+				42F6D4E5E365047AD0344598 /* ConsulateDirectory.swift */,
 				090ED02D65906AB2947D49C5 /* Events.swift */,
 				DDFEA407AD4C1AC280E4F499 /* IncidentReport.swift */,
 				F1C3DE3DA8E9EEE6CEB01B71 /* User.swift */,
@@ -1600,6 +1603,7 @@
 				AF92E9F1A99C0FD92B75DBBE /* ConsulateView.swift in Sources */,
 				080054E8DA343B6945EEB577 /* SubscriptionGateView.swift in Sources */,
 				791C1055A0D240706A687AD6 /* CountryCode.swift in Sources */,
+				3515CB4441E199C88AC9A0F2 /* ConsulateDirectory.swift in Sources */,
 				8627C03A13BF47323E31243F /* CountryCodePicker.swift in Sources */,
 				9309066B67DE4FF7BFB1FB0F /* DiagnosticLog.swift in Sources */,
 				5EB4D8C3B5424318A166AA9B /* CrashReporter.swift in Sources */,

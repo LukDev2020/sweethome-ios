@@ -3530,3 +3530,23 @@
 "moderation.sent.message" = "Votre signalement part vers le support Beaconify. Nous le traitons sous 24 heures.";
 "moderation.hiddenCount" = "Éléments masqués : %d";
 "moderation.showHidden" = "Les réafficher";
+
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "Asie";
+"consulate.area.middleEast" = "Moyen-Orient et Afrique du Nord";
+"consulate.area.africa" = "Afrique";
+"consulate.area.europe" = "Europe";
+"consulate.area.americas" = "Amériques";
+"consulate.area.oceania" = "Océanie";
+"consulate.detected" = "Pays où vous êtes";
+"consulate.kind.office" = "Bureau consulaire";
+"consulate.protectionLine" = "Protection et assistance consulaires";
+"consulate.badge24h" = "24 h/24";
+"consulate.afterHours" = "Répond aux heures de bureau — sinon, appelez le 12308";
+"consulate.switchboard" = "Standard";
+"consulate.website" = "Site officiel";
+"consulate.unverified" = "Non confirmé sur une page officielle — vérifiez sur place";
+"consulate.checkedOn" = "Numéros vérifiés auprès de sources officielles le %@";
+"consulate.hotline24h" = "24 h/24, depuis le monde entier";
+"consulate.noResults" = "Aucun pays ni aucune ville ne correspond à « %@ »";
+"emergency.svc.airRescue" = "Sauvetage aérien (Rega)";

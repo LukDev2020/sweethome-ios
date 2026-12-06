@@ -3530,3 +3530,23 @@
 "moderation.sent.message" = "Your report is on its way to Beaconify support. We review reports within 24 hours.";
 "moderation.hiddenCount" = "Hidden items: %d";
 "moderation.showHidden" = "Show them again";
+
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "Asia";
+"consulate.area.middleEast" = "Middle East & North Africa";
+"consulate.area.africa" = "Africa";
+"consulate.area.europe" = "Europe";
+"consulate.area.americas" = "Americas";
+"consulate.area.oceania" = "Oceania";
+"consulate.detected" = "Where you are now";
+"consulate.kind.office" = "Consular office";
+"consulate.protectionLine" = "Consular protection & assistance";
+"consulate.badge24h" = "24 h";
+"consulate.afterHours" = "Answered in office hours — after hours call 12308";
+"consulate.switchboard" = "Switchboard";
+"consulate.website" = "Official website";
+"consulate.unverified" = "Not confirmed on an official page — check locally";
+"consulate.checkedOn" = "Numbers checked against official sources on %@";
+"consulate.hotline24h" = "24 h, from anywhere in the world";
+"consulate.noResults" = "No country or city matches “%@”";
+"emergency.svc.airRescue" = "Air rescue (Rega)";

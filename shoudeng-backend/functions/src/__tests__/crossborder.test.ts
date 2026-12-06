@@ -30,6 +30,13 @@ function readSource(relativePath: string): string {
 
 const authSource = readSource("routes/auth.ts");
 const twilioSource = readSource("services/twilio.ts");
+// getEmergencyNumber reads the generated table (docs/data/emergency-numbers.json)
+const directorySource = readSource("data/consularDirectory.ts");
+/** First (SOS) number in a country's emergency lines. */
+function sosNumber(code: string): string | undefined {
+  const m = directorySource.match(new RegExp(`\\n  ${code}: \\{[^]*?lines: \\[\\{ key: "[^"]+", number: "([^"]+)"`));
+  return m?.[1];
+}
 const smsSource = readSource("services/sms.ts");
 const fcmSource = readSource("services/fcm.ts");
 const geocodingSource = readSource("services/geocoding.ts");
@@ -117,13 +124,14 @@ describe("Cross-Border — Twilio Voice for China", () => {
   });
 
   it("emergency numbers include CN (120, ambulance first — same as the iOS table)", () => {
-    expect(twilioSource).toContain('CN: "120"');
+    expect(twilioSource).toContain("DIRECTORY[code]?.emergency.lines[0]?.number");
+    expect(sosNumber("CN")).toBe("120");
   });
 
   it("emergency numbers include US (911), GB (999), JP (119)", () => {
-    expect(twilioSource).toContain('US: "911"');
-    expect(twilioSource).toContain('GB: "999"');
-    expect(twilioSource).toContain('JP: "119"');
+    expect(sosNumber("US")).toBe("911");
+    expect(sosNumber("GB")).toBe("999");
+    expect(sosNumber("JP")).toBe("119");
   });
 
   it("international emergency fallback is 112", () => {

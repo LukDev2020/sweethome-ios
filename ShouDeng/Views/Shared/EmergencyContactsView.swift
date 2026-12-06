@@ -494,6 +494,8 @@ struct RegionalEmergencyInfo {
     /// The first number is the one the app tells people to call in an SOS
     /// (ambulance first where ambulance and police differ).
     let numbers: [EmergencyNumber]
+    /// False where official sources disagree (e.g. Iraq): the UI says so.
+    var verified: Bool = true
 
     /// The number shown on SOS screens and the hotline card.
     var primaryNumber: String { numbers.first?.number ?? "112" }
@@ -504,17 +506,38 @@ struct RegionalEmergencyInfo {
         numbers.first { $0.key == "police" || $0.key == "ambulancePolice" }?.number ?? primaryNumber
     }
 
-    /// Markets the app is offered in (App Store availability) plus places family
-    /// members often are. Unknown regions fall back to 112 (works from most mobiles).
-    static let supportedRegions = ["US", "CA", "HK", "MO", "TW", "SG", "AU", "NZ", "MY", "TH", "PH", "JP",
-                                   "CN", "GB", "FR", "DE", "KR", "UA"]
+    /// Markets the app is offered in (App Store availability) and places family members
+    /// often are first, then every other country in the consulate directory.
+    /// Unknown regions fall back to 112 (works from most mobiles).
+    static let supportedRegions: [String] = {
+        let first = ["US", "CA", "HK", "MO", "TW", "SG", "AU", "NZ", "MY", "TH", "PH", "JP",
+                     "CN", "GB", "FR", "DE", "KR", "UA"]
+        return first + ConsulateDirectory.localEmergency.keys.filter { !first.contains($0) }.sorted()
+    }()
 
-    private static func n(_ key: String, _ number: String, _ icon: String, _ color: Color) -> EmergencyNumber {
-        EmergencyNumber(label: LanguageManager.shared.localized("emergency.svc.\(key)"), number: number,
-                        icon: icon, color: color, note: nil, key: key)
-    }
     private static let all = "staroflife.fill", amb = "cross.case.fill", pol = "shield.fill",
                        fire = "flame.fill", line = "phone.fill"
+
+    /// Icon and colour per service; numbers themselves live in ConsulateDirectory
+    /// (generated from docs/data/emergency-numbers.json, with sources).
+    private static func n(_ key: String, _ number: String) -> EmergencyNumber {
+        let style: (String, Color)
+        switch key {
+        case "all", "ambulancePolice", "european", "international": style = (all, .red)
+        case "ambulance", "ambulanceFire": style = (amb, .red)
+        case "police", "policeNonEmergency": style = (pol, .blue)
+        case "fire": style = (fire, .orange)
+        case "touristPolice": style = (pol, .teal)
+        case "coastGuard": style = (line, .teal)
+        case "traffic": style = ("car.fill", .gray)
+        case "poison": style = ("cross.vial.fill", .purple)
+        case "healthLine": style = (line, .blue)
+        case "airRescue": style = ("airplane", .red)
+        default: style = (line, .gray)
+        }
+        return EmergencyNumber(label: LanguageManager.shared.localized("emergency.svc.\(key)"), number: number,
+                               icon: style.0, color: style.1, note: nil, key: key)
+    }
 
     /// Country name in the app's language (e.g. 香港 / Hong Kong / Hong Kong).
     static func regionName(_ code: String) -> String {
@@ -523,41 +546,12 @@ struct RegionalEmergencyInfo {
 
     static func forCountry(_ code: String) -> RegionalEmergencyInfo {
         let c = code.uppercased() == "UK" ? "GB" : code.uppercased()
-        func info(_ dial: String, _ numbers: [EmergencyNumber]) -> RegionalEmergencyInfo {
-            RegionalEmergencyInfo(regionName: regionName(c), areaCode: dial, numbers: numbers)
-        }
-        switch c {
-        // App Store markets
-        case "US": return info("+1", [n("all", "911", all, .red), n("poison", "1-800-222-1222", "cross.vial.fill", .purple)])
-        case "CA": return info("+1", [n("all", "911", all, .red), n("poison", "1-844-764-7669", "cross.vial.fill", .purple)])
-        case "HK": return info("+852", [n("all", "999", all, .red), n("mobile112", "112", line, .gray)])
-        case "MO": return info("+853", [n("all", "999", all, .red), n("mobile112", "112", line, .gray)])
-        case "TW": return info("+886", [n("ambulanceFire", "119", amb, .red), n("police", "110", pol, .blue),
-                                        n("mobile112", "112", line, .gray)])
-        case "SG": return info("+65", [n("ambulanceFire", "995", amb, .red), n("police", "999", pol, .blue)])
-        case "AU": return info("+61", [n("all", "000", all, .red), n("mobile112", "112", line, .gray),
-                                       n("policeNonEmergency", "131 444", pol, .blue)])
-        case "NZ": return info("+64", [n("all", "111", all, .red), n("policeNonEmergency", "105", pol, .blue)])
-        case "MY": return info("+60", [n("ambulancePolice", "999", all, .red), n("fire", "994", fire, .orange),
-                                       n("mobile112", "112", line, .gray)])
-        case "TH": return info("+66", [n("ambulance", "1669", amb, .red), n("police", "191", pol, .blue),
-                                       n("fire", "199", fire, .orange), n("touristPolice", "1155", pol, .teal)])
-        case "PH": return info("+63", [n("all", "911", all, .red)])
-        case "JP": return info("+81", [n("ambulanceFire", "119", amb, .red), n("police", "110", pol, .blue),
-                                       n("coastGuard", "118", line, .teal)])
-        // Where family members often are
-        case "CN": return info("+86", [n("ambulance", "120", amb, .red), n("police", "110", pol, .blue),
-                                       n("fire", "119", fire, .orange), n("traffic", "122", "car.fill", .gray)])
-        case "GB": return info("+44", [n("all", "999", all, .red), n("healthLine", "111", line, .blue)])
-        case "FR": return info("+33", [n("ambulance", "15", amb, .red), n("police", "17", pol, .blue),
-                                       n("fire", "18", fire, .orange), n("european", "112", all, .red)])
-        case "DE": return info("+49", [n("ambulanceFire", "112", amb, .red), n("police", "110", pol, .blue)])
-        case "KR": return info("+82", [n("ambulanceFire", "119", amb, .red), n("police", "112", pol, .blue)])
-        case "UA": return info("+380", [n("all", "112", all, .red), n("ambulance", "103", amb, .red),
-                                        n("police", "102", pol, .blue), n("fire", "101", fire, .orange)])
-        default:
+        guard let table = ConsulateDirectory.localEmergency[c] else {
             return RegionalEmergencyInfo(regionName: regionName(c), areaCode: "",
-                                         numbers: [n("international", "112", all, .red)])
+                                         numbers: [n("international", "112")])
         }
+        return RegionalEmergencyInfo(regionName: regionName(c), areaCode: table.dial,
+                                     numbers: table.lines.map { n($0.key, $0.number) },
+                                     verified: table.verified)
     }
 }

@@ -1,0 +1,3428 @@
+{
+ "checkedOn": "2026-12-06",
+ "globalHotline": {
+  "primary": "+86-10-12308",
+  "alternate": "+86-10-65612308",
+  "source": "https://papeete.china-consulate.gov.cn/gdxw/202212/t20221229_10997777.htm",
+  "note": "Alternate number in use since 2023-01-01 for when the 12308 short code cannot be dialled; old alternate (010)59913991 was retired the same day. Confirmed again today on ca.china-embassy.gov.cn, au.china-embassy.gov.cn, sanfrancisco/chicago/losangeles consulates, gb embassy."
+ },
+ "countries": [
+  {
+   "code": "JP",
+   "area": "asia",
+   "dial": "+81",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "119"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "coastGuard",
+      "number": "118"
+     }
+    ],
+    "source": "https://jp.china-embassy.gov.cn/lsfw_0/lstx_138409/202611/t20261117_12060710.htm",
+    "verified": true,
+    "note": "Embassy reminder 2026-11-17: 110 police, 118 maritime accidents, 119 fire/ambulance. Also confirmed on gov.uk/foreign-travel-advice/japan/getting-help."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 4-6-6 Higashi-Gotanda, Shinagawa-ku, Tokyo (embassy: 3-4-33 Moto-Azabu, Minato-ku)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+81-3-3403-3388",
+     "cityZh": "东京",
+     "protectionPhone": "+81-3-6450-2195",
+     "note": "Listed as 领事协助、侨务咨询电话 and as 领事保护与协助电话 in 2026-11-17 reminder; no 24h statement. After hours use 12308.",
+     "website": "https://jp.china-embassy.gov.cn/",
+     "source": "https://jp.china-embassy.gov.cn/lsfw_0/lxfs/",
+     "cityEn": "Tokyo",
+     "protection24h": false
+    },
+    {
+     "address": "3-9-2 Utsubohommachi, Nishi-ku, Osaka",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+81-6-6445-9481",
+     "cityZh": "大阪",
+     "protectionPhone": "+81-6-6445-9427",
+     "note": "领事保护专线; outside working hours call 12308 (+86-10-12308). Switchboard also 06-6445-9482.",
+     "website": "https://osaka.china-consulate.gov.cn/",
+     "source": "https://osaka.china-consulate.gov.cn/",
+     "cityEn": "Osaka",
+     "protection24h": false
+    },
+    {
+     "address": "1-3-3 Jigyohama, Chuo-ku, Fukuoka",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+81-92-713-1121",
+     "cityZh": "福冈",
+     "protectionPhone": "+81-92-753-6483",
+     "note": "领事保护专线; outside working hours call 12308.",
+     "website": "https://fukuoka.china-consulate.gov.cn/",
+     "source": "https://fukuoka.china-consulate.gov.cn/",
+     "cityEn": "Fukuoka",
+     "protection24h": false
+    },
+    {
+     "address": "2-8-37 Higashisakura, Higashi-ku, Nagoya",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "名古屋",
+     "protectionPhone": "+81-52-932-1036",
+     "note": "No switchboard published; business enquiries 052-932-1098 / 052-932-1066 (weekday afternoons). No 24h statement for protection line.",
+     "website": "https://nagoya.china-consulate.gov.cn/",
+     "source": "https://nagoya.china-consulate.gov.cn/",
+     "cityEn": "Nagoya",
+     "protection24h": false
+    },
+    {
+     "address": "5220-18 Nishiohata-cho, Chuo-ku, Niigata",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+81-25-228-8888",
+     "cityZh": "新潟",
+     "protectionPhone": "+81-25-228-8888",
+     "note": "Page: 中国公民寻求领事保护：025-228-8888（接听时间为24小时）; same number is the switchboard.",
+     "website": "https://niigata.china-consulate.gov.cn/",
+     "source": "https://niigata.china-consulate.gov.cn/lxwm/gywm/202606/t20260612_11943249.htm",
+     "cityEn": "Niigata",
+     "protection24h": true
+    },
+    {
+     "address": "5-1 Minami 13-jo Nishi 23-chome, Chuo-ku, Sapporo",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+81-11-563-5563",
+     "cityZh": "札幌",
+     "protectionPhone": "+81-11-513-5335",
+     "note": "领保/应急电话; outside working hours call 12308.",
+     "website": "https://sapporo.china-consulate.gov.cn/",
+     "source": "https://sapporo.china-consulate.gov.cn/lsfw/lxdh/",
+     "cityEn": "Sapporo",
+     "protection24h": false
+    },
+    {
+     "address": "10-35 Hashiguchi-machi, Nagasaki",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "长崎",
+     "protectionPhone": "+81-95-865-9461",
+     "note": "NEW number since 2026-10-12 (old 095-849-3311 is now documents enquiries only, office hours). No switchboard published.",
+     "website": "https://nagasaki.china-consulate.gov.cn/",
+     "source": "https://nagasaki.china-consulate.gov.cn/tzgg/202610/t20261010_12038023.htm",
+     "cityEn": "Nagasaki",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "KR",
+   "area": "asia",
+   "dial": "+82",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "119"
+     },
+     {
+      "key": "police",
+      "number": "112"
+     }
+    ],
+    "source": "https://busan.china-consulate.gov.cn/lsfw/123/202605/t20260529_11921182.htm",
+    "verified": true,
+    "note": "Busan consulate: 报警 112 (Chinese interpretation available), 事故及医疗急救 119. Also gov.uk/foreign-travel-advice/south-korea/getting-help (119 ambulance/fire, 112 police; KTO travel hotline 1330 for interpretation)."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 103 Toegye-ro 18-gil (50-7 Namsan-dong 2-ga), Jung-gu, Seoul",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+82-2-771-9020",
+     "cityZh": "首尔",
+     "protectionPhone": "+82-2-755-0572",
+     "note": "Protection line answered weekdays 09:00-12:00, 13:30-17:00 only; otherwise +86-10-12308. General number from 使馆各部门 page (lxwm/201401/t20140105_1133891.htm).",
+     "website": "https://kr.china-embassy.gov.cn/",
+     "source": "https://kr.china-embassy.gov.cn/lsfw/lxwm/202507/t20250717_11672244.htm",
+     "cityEn": "Seoul",
+     "protection24h": false
+    },
+    {
+     "address": "25 Haeundae-ro 394beon-gil, Haeundae-gu, Busan",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "釜山",
+     "protectionPhone": "+82-51-743-7989",
+     "note": "Office hours staffed; outside office hours the line auto-forwards to MFA 12308 24h hotline (per the page), so it is reachable 24h. No switchboard published (bilateral office 051-743-7950).",
+     "website": "https://busan.china-consulate.gov.cn/",
+     "source": "https://busan.china-consulate.gov.cn/lsfw/123/202601/t20260123_11844049.htm",
+     "cityEn": "Busan",
+     "protection24h": true
+    },
+    {
+     "address": "413 Daenam-daero, Nam-gu, Gwangju",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+82-62-385-8874",
+     "cityZh": "光州",
+     "protectionPhone": "+82-62-361-8880",
+     "note": "Page: 24小时受理; after hours auto-forwards to 12308. Footer labels it 值班电话.",
+     "website": "https://gwangju.china-consulate.gov.cn/",
+     "source": "https://gwangju.china-consulate.gov.cn/lsfwx/lxwm/202311/t20231128_11188224.htm",
+     "cityEn": "Gwangju",
+     "protection24h": true
+    },
+    {
+     "address": "10 Cheongsa-ro 1-gil, Jeju-si (568-1 Donam-dong)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "济州",
+     "protectionPhone": "+82-64-722-8802",
+     "note": "领事保护热线 (older contact page calls it 紧急求助电话) but no 24h statement; if busy call 12308. No switchboard published.",
+     "website": "https://jeju.china-consulate.gov.cn/",
+     "source": "https://jeju.china-consulate.gov.cn/lsfw/lxwm/202608/t20260813_12003818.htm",
+     "cityEn": "Jeju",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "SG",
+   "area": "asia",
+   "dial": "+65",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "995"
+     },
+     {
+      "key": "police",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/singapore/getting-help",
+    "verified": true,
+    "note": "gov.uk: ambulance and fire 995, police 999."
+   },
+   "missions": [
+    {
+     "address": "150 Tanglin Road, Singapore 247969",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "新加坡",
+     "protectionPhone": "+65-6475-0165",
+     "note": "Page: 领事保护与协助紧急求助电话 64750165（24小时）. No switchboard published (office 6418-0463).",
+     "website": "https://sg.china-embassy.gov.cn/",
+     "source": "https://sg.china-embassy.gov.cn/lxwm/201001/t20100106_1786596.htm",
+     "cityEn": "Singapore",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "PH",
+   "area": "asia",
+   "dial": "+63",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     }
+    ],
+    "source": "https://ph.china-embassy.gov.cn/lsfw/lsbh/202606/t20260614_11944365.htm",
+    "verified": true,
+    "note": "Embassy: 菲律宾报警急救电话 911; Philippine Red Cross emergency 143 also listed. gov.uk confirms 911 for ambulance, fire, police."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 2nd & 3rd Floor, The World Center, 330 Sen. Gil J. Puyat Ave, Makati City (embassy: 1235 Acacia St, Dasmarinas Village, Makati)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "马尼拉",
+     "protectionPhone": "+63-2-8231-1033",
+     "note": "24小时领保热线. No embassy switchboard published.",
+     "website": "https://ph.china-embassy.gov.cn/",
+     "source": "https://ph.china-embassy.gov.cn/lsfw/lxwm/202506/t20250606_11642322.htm",
+     "cityEn": "Manila",
+     "protection24h": true
+    },
+    {
+     "address": "25th Floor, Mandarin Plaza Hotel, Archbishop Reyes Ave cor. Escario St, Cebu City",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "宿务",
+     "protectionPhone": "+63-32-343-0008",
+     "note": "Office hours staffed; outside office hours the line auto-forwards to MFA 12308 24h hotline (per the page), so it is reachable 24h. No switchboard (trade 032-261-0500).",
+     "website": "https://cebu.china-consulate.gov.cn/",
+     "source": "https://cebu.china-consulate.gov.cn/tzgg/202610/t20261025_12046439.htm",
+     "cityEn": "Cebu",
+     "protection24h": true
+    },
+    {
+     "address": "Acacia Street, Juna Subdivision, Matina, Davao City",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+63-82-298-7471",
+     "cityZh": "达沃",
+     "protectionPhone": "+63-927-130-4354",
+     "note": "24小时领事保护与协助电话 (mobile).",
+     "website": "https://davao.china-consulate.gov.cn/",
+     "source": "https://davao.china-consulate.gov.cn/lsfw/lxwm/202312/t20231208_11197031.htm",
+     "cityEn": "Davao",
+     "protection24h": true
+    },
+    {
+     "address": "No.216 National Highway, Brgy 1, San Francisco, San Nicolas, Ilocos Norte",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+63-77-670-6355",
+     "cityZh": "拉瓦格",
+     "protectionPhone": "+63-917-805-1226",
+     "note": "领保协助电话 (mobile); no 24h statement. Same number on embassy 2026-06-14 reminder.",
+     "website": "https://laoag.china-consulate.gov.cn/",
+     "source": "https://laoag.china-consulate.gov.cn/lxwm1/202505/t20250514_11622819.htm",
+     "cityEn": "Laoag",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "MY",
+   "area": "asia",
+   "dial": "+60",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulancePolice",
+      "number": "999"
+     },
+     {
+      "key": "fire",
+      "number": "994"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     }
+    ],
+    "source": "https://my.china-embassy.gov.cn/fwzc/lsyw/lsbh/lstx/202609/t20260923_12029431.htm",
+    "verified": true,
+    "note": "Embassy: 马来西亚报警/急救 999 (also anti-scam 997). Fire 994 and 112 from mobile from gov.uk/foreign-travel-advice/malaysia/getting-help."
+   },
+   "missions": [
+    {
+     "address": "Consular hall: 1st Floor, Plaza OSK, 25 Jalan Ampang, 50450 KL (embassy: 229 Jalan Ampang)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "吉隆坡",
+     "protectionPhone": "+60-3-2164-5301",
+     "note": "中国公民领事保护专线; 24h only stated for 12308. No switchboard published.",
+     "website": "https://my.china-embassy.gov.cn/",
+     "source": "https://my.china-embassy.gov.cn/fwzc/lsyw/lxfs/202406/t20240607_11407588.htm",
+     "cityEn": "Kuala Lumpur",
+     "protection24h": false
+    },
+    {
+     "address": "Lot 276, Block 10, Jalan Ong Tiang Swee, 93200 Kuching, Sarawak",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+60-82-254-818",
+     "cityZh": "古晋",
+     "protectionPhone": "+60-12-886-1953",
+     "note": "领保咨询 082-414818 or 012-8861953 (mobile, also the number in embassy 2026-09 reminder). General = 办公室.",
+     "website": "https://kuching.china-consulate.gov.cn/",
+     "source": "https://kuching.china-consulate.gov.cn/lsfw/bgxu/201111/t20111109_5802338.htm",
+     "cityEn": "Kuching",
+     "protection24h": false
+    },
+    {
+     "address": "Palm Court, Lot 7, No 3, VIP Lot, Lorong Pokok Palma Rajah, Jalan Lintas, 88000 Kota Kinabalu, Sabah",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "哥打基纳巴卢",
+     "protectionPhone": "+60-14-985-7312",
+     "note": "Office hours staffed; outside office hours the line auto-forwards to MFA 12308 24h hotline (per the page), so it is reachable 24h. No switchboard (documents 088-385481).",
+     "website": "https://kotakinabalu.china-consulate.gov.cn/",
+     "source": "https://kotakinabalu.china-consulate.gov.cn/lsfw/lxwm/202311/t20231128_11188353.htm",
+     "cityEn": "Kota Kinabalu",
+     "protection24h": true
+    },
+    {
+     "address": "28 B&C, Jalan Tunku Abdul Rahman, Taman Selamat, 10350 George Town, Penang",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+60-4-218-9795",
+     "cityZh": "槟城",
+     "protectionPhone": "+60-11-1059-2308",
+     "note": "Office hours staffed; outside office hours the line auto-forwards to MFA 12308 24h hotline (per the page), so it is reachable 24h. General = 办公室.",
+     "website": "https://penang.china-consulate.gov.cn/",
+     "source": "https://penang.china-consulate.gov.cn/lxwm/202010/t20201014_4758794.htm",
+     "cityEn": "Penang",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "ID",
+   "area": "asia",
+   "dial": "+62",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "119"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "fire",
+      "number": "113"
+     }
+    ],
+    "source": "https://id.china-embassy.gov.cn/lsfw/zytz/202609/t20260924_12030815.htm",
+    "verified": true,
+    "note": "Embassy 2026-09-24: 报警 110, 急救 119 (also Denpasar 2026-11-26 notice). Fire 113 and ambulance 118 from embassy reminder https://id.china-embassy.gov.cn/sgyw/202211/t20221102_10796357.htm. 112 general emergency appears in Kemlu handbook (search snippet only, not read) — not added."
+   },
+   "missions": [
+    {
+     "address": "Jl. Mega Kuningan No.2, Jakarta Selatan 12950",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "雅加达",
+     "protectionPhone": "+62-21-576-4135",
+     "note": "应急联络电话; if busy or out of order call 12308. No 24h statement on current page (a 2022 page listed a different 24h mobile +62-817-983-8410 — superseded). No switchboard published.",
+     "website": "https://id.china-embassy.gov.cn/",
+     "source": "https://id.china-embassy.gov.cn/lsfw/fynxz/202605/t20260509_11907517.htm",
+     "cityEn": "Jakarta",
+     "protection24h": false
+    },
+    {
+     "address": "Jalan Mayjend. Sungkono Kav. B1/105, Surabaya",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "泗水",
+     "protectionPhone": "+62-31-567-8284",
+     "note": "应急联络电话 per embassy consular contacts page (also on consulate 应急电话 page). No 24h statement. Citizen services 031-5682814.",
+     "website": "https://surabaya.china-consulate.gov.cn/",
+     "source": "https://id.china-embassy.gov.cn/lsfw/fynxz/202605/t20260509_11907517.htm",
+     "cityEn": "Surabaya",
+     "protection24h": false
+    },
+    {
+     "address": "Jalan Walikota No.9, Medan 20152, North Sumatra",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+62-61-453-5666",
+     "cityZh": "棉兰",
+     "protectionPhone": "+62-811-6137-652",
+     "note": "24小时应急电话 (mobile). Note consulate's own 2023 应急电话 table lists an older 0821-6563-1070; current pages use 0811-6137-652.",
+     "website": "https://medan.china-consulate.gov.cn/",
+     "source": "https://medan.china-consulate.gov.cn/lsfw/zggmdj/202304/t20230424_11064325.htm",
+     "cityEn": "Medan",
+     "protection24h": true
+    },
+    {
+     "address": "Jl. Tukad Badung 8X, Renon, Denpasar Selatan, Bali 80226",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "登巴萨",
+     "protectionPhone": "+62-361-239902",
+     "note": "领事保护热线; restored after line fault (notice 2026-11-26, temporary number withdrawn). No 24h statement. Documents 0361-239901.",
+     "website": "https://denpasar.china-consulate.gov.cn/",
+     "source": "https://denpasar.china-consulate.gov.cn/lsfw/lxwm/202501/t20250126_11545589.htm",
+     "cityEn": "Denpasar (Bali)",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "TH",
+   "area": "asia",
+   "dial": "+66",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "1669"
+     },
+     {
+      "key": "police",
+      "number": "191"
+     },
+     {
+      "key": "fire",
+      "number": "199"
+     },
+     {
+      "key": "touristPolice",
+      "number": "1155"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/thailand",
+    "verified": true,
+    "note": "1669/191/1155 also listed on the Chiang Mai consulate footer (https://chiangmai.china-consulate.gov.cn/); 1155 has Chinese-language service per Khon Kaen consulate page."
+   },
+   "missions": [
+    {
+     "address": "57 Ratchadaphisek Road, Bangkok 10400 (consular hall: 2F AA Building, 55 Ratchadaphisek Soi 3)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+66-2-245-0888",
+     "cityZh": "曼谷",
+     "protectionPhone": "+66-2-245-7010",
+     "note": "Page: during holidays, in emergencies call +66-2-245-7010 or 12308. generalPhone is the consular document hall (no switchboard published; answered weekdays 9:00-11:30, 14:30-16:30).",
+     "website": "https://th.china-embassy.gov.cn/",
+     "source": "https://th.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Bangkok",
+     "protection24h": true
+    },
+    {
+     "address": "111 Changlor Road, Tambon Haiya, Muang, Chiang Mai 50100",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+66-53-280-380",
+     "cityZh": "清迈",
+     "protectionPhone": "+66-53-280-618",
+     "note": "New line since 2026-06-01 (replaces 081-882-3283). Staffed in office hours; outside hours (weekdays 12:30-13:30, 17:30-08:30, weekends, holidays) auto-forwards to MFA 12308 24h hotline. generalPhone = consular documents enquiry.",
+     "website": "https://chiangmai.china-consulate.gov.cn/",
+     "source": "https://chiangmai.china-consulate.gov.cn/xwdt/zlggg/202606/t20260601_11922109.htm",
+     "cityEn": "Chiang Mai",
+     "protection24h": true
+    },
+    {
+     "address": "9 Sadao Alley, Tambon Bo Yang, Mueang Songkhla, Songkhla 90000",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+66-74-300-798",
+     "cityZh": "宋卡",
+     "protectionPhone": "+66-81-766-5560",
+     "note": "CONFLICT: 081-766-5560 is given in the embassy notice of 2026-09-23 and Songkhla's own notices of 2025-11 and 2026-06-10 (https://songkhla.china-consulate.gov.cn/tzgg_0/202606/t20260610_11941714.htm), but the Songkhla site footer/contact page (dated 2025-01-24) shows 0066-92-710-4380. Chose the newer notice number. Also covers Phuket/Phang Nga/Krabi: the Phuket consular office (former line 094-595-6158) has been temporarily CLOSED since 2026-09-30, its work moved to Songkhla.",
+     "website": "https://songkhla.china-consulate.gov.cn/",
+     "source": "https://th.china-embassy.gov.cn/chn/sgxw/202609/t20260923_12029779.html",
+     "cityEn": "Songkhla",
+     "protection24h": false
+    },
+    {
+     "address": "142/44 Moo 2, Rob-Bueng Rd, Nai-Muang, Muang, Khon Kaen 40000",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+66-43-001-761",
+     "cityZh": "孔敬",
+     "protectionPhone": "+66-80-936-6070",
+     "note": "Contact page (updated 2022-10-19) says call this line in security emergencies; same number repeated in a 2025-08-29 notice on the site.",
+     "website": "https://khonkaen.china-consulate.gov.cn/",
+     "source": "https://khonkaen.china-consulate.gov.cn/lxwm/201405/t20140507_5518330.htm",
+     "cityEn": "Khon Kaen",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "KH",
+   "area": "asia",
+   "dial": "+855",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "119"
+     },
+     {
+      "key": "police",
+      "number": "117"
+     },
+     {
+      "key": "fire",
+      "number": "118"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/cambodia",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "No.156 Mao Tse Toung Blvd., Phnom Penh",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+855-23-902-360",
+     "cityZh": "金边",
+     "protectionPhone": "+855-23-210-206",
+     "note": "Page (2026-08-05): 领事保护与协助紧急求助电话 (24小时). generalPhone is the political section landline (no switchboard published); consular documents enquiry +855-12-901-937.",
+     "website": "https://kh.china-embassy.gov.cn/",
+     "source": "https://kh.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Phnom Penh",
+     "protection24h": true
+    },
+    {
+     "address": "No.899, Street 99, Group 6, Salakansieng Village, Svay Dankom, Siem Reap",
+     "verified": true,
+     "kind": "office",
+     "generalPhone": "+855-78-946-178",
+     "cityZh": "暹粒",
+     "protectionPhone": "+855-23-210-206",
+     "note": "Consular OFFICE of the embassy (not a consulate-general); covers Siem Reap, Kampong Thom, Preah Vihear, Oddar Meanchey, Banteay Meanchey, Battambang. It publishes only an enquiry line (generalPhone); protectionPhone is the embassy's 24h line.",
+     "website": "https://kh.china-embassy.gov.cn/",
+     "source": "https://kh.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Siem Reap",
+     "protection24h": true
+    },
+    {
+     "address": "No.28, Street 28 Mithona, Sangkat 3, Sihanoukville",
+     "verified": true,
+     "kind": "office",
+     "generalPhone": "+855-61-983-749",
+     "cityZh": "西哈努克",
+     "protectionPhone": "+855-23-210-206",
+     "note": "Consular office of the embassy; covers Preah Sihanouk, Koh Kong, Kampot, Kep. Only an enquiry line published (generalPhone); protectionPhone is the embassy's 24h line.",
+     "website": "https://kh.china-embassy.gov.cn/",
+     "source": "https://kh.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Sihanoukville",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "MM",
+   "area": "asia",
+   "dial": "+95",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "192"
+     },
+     {
+      "key": "police",
+      "number": "199"
+     },
+     {
+      "key": "fire",
+      "number": "191"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/myanmar",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "No.1 Pyidaungsu Yeiktha Road, Dagon Township, Yangon",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+95-1-822-1280",
+     "cityZh": "仰光",
+     "protectionPhone": "+95-9-4320-9657",
+     "note": "领事保护专用24小时值班电话 (page dated 2026-08-18). Switchboard also 8221281, answered weekdays 8:00-12:00, 14:00-18:00.",
+     "website": "https://mm.china-embassy.gov.cn/",
+     "source": "https://mm.china-embassy.gov.cn/sgjj/sgdz/",
+     "cityEn": "Yangon",
+     "protection24h": true
+    },
+    {
+     "address": "Corner of 73rd Street and Thazin Street, Chan Mya Thazi Township, Mandalay",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+95-2-200-0251",
+     "cityZh": "曼德勒",
+     "protectionPhone": "+95-9-259-172-726",
+     "note": "领事保护24小时值班电话 (page dated 2023-04-27, still the site's current contact page). generalPhone = consular documents enquiry (weekday afternoons).",
+     "website": "https://mandalay.china-consulate.gov.cn/",
+     "source": "https://mandalay.china-consulate.gov.cn/zlgxx/202304/t20230426_11066350.htm",
+     "cityEn": "Mandalay",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "LA",
+   "area": "asia",
+   "dial": "+856",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "1195"
+     },
+     {
+      "key": "police",
+      "number": "1191"
+     },
+     {
+      "key": "fire",
+      "number": "1190"
+     },
+     {
+      "key": "touristPolice",
+      "number": "1192"
+     }
+    ],
+    "source": "https://la.china-embassy.gov.cn/lsfw/xwytz/202507/t20250730_11679760.htm",
+    "verified": true,
+    "note": "Chinese embassy safety notice (2025-07-30). gov.uk (laos/getting-help) confirms 1195/1191/1190 and lists Vientiane tourist police as 021-251-128 instead of 1192. Vientiane Chinese-aid centre ambulance 1628."
+   },
+   "missions": [
+    {
+     "address": "Wat Nak Road, Sisattanak, Vientiane",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+856-21-315-100",
+     "cityZh": "万象",
+     "protectionPhone": "+856-21-315-105",
+     "note": "Staffed weekdays 8:30-11:30, 14:00-17:00; calls outside working hours and on holidays forward to MFA 12308 (24h).",
+     "website": "https://la.china-embassy.gov.cn/",
+     "source": "https://la.china-embassy.gov.cn/lxwm/202503/t20250326_11582190.htm",
+     "cityEn": "Vientiane",
+     "protection24h": true
+    },
+    {
+     "address": "Phongkham Village, Luang Prabang City, Luang Prabang Province",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+856-71-252-439",
+     "cityZh": "琅勃拉邦",
+     "protectionPhone": "+856-71-212-989",
+     "note": "Contact page dated 2026-09-09; hours not stated for the protection line. generalPhone = consular documents enquiry (protocol line +856-71-252-437).",
+     "website": "https://luangprabang.china-consulate.gov.cn/",
+     "source": "https://luangprabang.china-consulate.gov.cn/lxwm/",
+     "cityEn": "Luang Prabang",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "VN",
+   "area": "asia",
+   "dial": "+84",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "115"
+     },
+     {
+      "key": "police",
+      "number": "113"
+     },
+     {
+      "key": "fire",
+      "number": "114"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/vietnam",
+    "verified": true,
+    "note": "112 = national search and rescue."
+   },
+   "missions": [
+    {
+     "address": "46 Hoang Dieu, Ba Dinh, Hanoi",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+84-24-3845-3736",
+     "cityZh": "河内",
+     "protectionPhone": "+84-24-3933-1000",
+     "note": "24小时领保值班电话. Notice 2025-04-18 (https://vn.china-embassy.gov.cn/lsyw/202504/t20250418_11598041.htm): this original line was restored; the temporary 0903-474-865 is no longer used.",
+     "website": "https://vn.china-embassy.gov.cn/",
+     "source": "https://vn.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Hanoi",
+     "protection24h": true
+    },
+    {
+     "address": "175 Hai Ba Trung, Xuan Hoa Ward, Ho Chi Minh City",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+84-28-3827-5845",
+     "cityZh": "胡志明市",
+     "protectionPhone": "+84-908-002-226",
+     "note": "Site domain is hochiminhcity.china-consulate.gov.cn. 24h not stated. generalPhone = administrative affairs line. Also on the embassy notice of 2025-04-18.",
+     "website": "https://hochiminhcity.china-consulate.gov.cn/",
+     "source": "https://hochiminhcity.china-consulate.gov.cn/lsfw/202609/t20260916_12023701.html",
+     "cityEn": "Ho Chi Minh City",
+     "protection24h": false
+    },
+    {
+     "address": "4-8 Tran Trong Khiem, Ngu Hanh Son, Da Nang",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+84-236-398-7558",
+     "cityZh": "岘港",
+     "protectionPhone": "+84-905-580-010",
+     "note": "24小时领保热线. Contact page body gives main phone 0236-3987558; site footer gives 0236-3987556.",
+     "website": "https://danang.china-consulate.gov.cn/",
+     "source": "https://danang.china-consulate.gov.cn/zlggl/lxfs/",
+     "cityEn": "Da Nang",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "IN",
+   "area": "asia",
+   "dial": "+91",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "100"
+     },
+     {
+      "key": "ambulance",
+      "number": "102"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/india",
+    "verified": true,
+    "note": "112 is the national number (ambulance, fire, police). 100 police / 102 ambulance also listed by the Mumbai consulate (https://mumbai.china-consulate.gov.cn/lsqiaowumz/lsbh/202607/t20260702_11973984.htm)."
+   },
+   "missions": [
+    {
+     "address": "Consular: Gate No. 4, Chinese Embassy, Nyaya Marg, Chanakyapuri, New Delhi 110021",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+91-11-2467-5259",
+     "cityZh": "新德里",
+     "protectionPhone": "+91-11-2611-2343",
+     "note": "领事保护24小时不间断电话 (not for document enquiries); also on homepage. generalPhone = consular documents enquiry (no switchboard published).",
+     "website": "https://in.china-embassy.gov.cn/",
+     "source": "https://in.china-embassy.gov.cn/lsfw/5consularservice/",
+     "cityEn": "New Delhi",
+     "protection24h": true
+    },
+    {
+     "address": "11th Floor, Nariman Bhavan, Nariman Point, Mumbai 400021",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+91-22-6632-4304",
+     "cityZh": "孟买",
+     "protectionPhone": "+91-97695-81336",
+     "note": "Number confirmed in a 2026-07-02 consulate notice and the embassy notice of 2025-12-03. Address/generalPhone from the contact page dated 2016-02-15 (https://mumbai.china-consulate.gov.cn/zlgxx/lxwm/); generalPhone = document enquiries, ext. 36.",
+     "website": "https://mumbai.china-consulate.gov.cn/",
+     "source": "https://mumbai.china-consulate.gov.cn/lsqiaowumz/lsbh/202607/t20260702_11973984.htm",
+     "cityEn": "Mumbai",
+     "protection24h": false
+    },
+    {
+     "address": "EC-72, Sector I, Salt Lake City, Kolkata 700064",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+91-33-4004-5201",
+     "cityZh": "加尔各答",
+     "protectionPhone": "+91-91633-90711",
+     "note": "Contact page dated 2023-05-10; same number in the embassy notice of 2025-12-03. generalPhone = document enquiries.",
+     "website": "https://kolkata.china-consulate.gov.cn/",
+     "source": "https://kolkata.china-consulate.gov.cn/lxwm/",
+     "cityEn": "Kolkata",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "PK",
+   "area": "asia",
+   "dial": "+92",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "1122"
+     },
+     {
+      "key": "ambulance",
+      "number": "115"
+     },
+     {
+      "key": "police",
+      "number": "15"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/pakistan",
+    "verified": true,
+    "note": "Chinese embassy page (https://pk.china-embassy.gov.cn/lsfw/lsbh/, 2026-04-23) lists police 15, ambulance 115, and the Interior Ministry 24h security line for foreigners 111-222-567 (landline 0111-222-567, mobile 051-111-222-567)."
+   },
+   "missions": [
+    {
+     "address": "No.1 Zhou Enlai Avenue, Diplomatic Enclave, Islamabad",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+92-51-849-6167",
+     "cityZh": "伊斯兰堡",
+     "protectionPhone": "+92-315-606-0000",
+     "note": "24h not stated for this line (page points to 12308 as the 7x24 line). Also on https://pk.china-embassy.gov.cn/lsfw/lsbh/ (2026-04-23). generalPhone = passport/travel document enquiries.",
+     "website": "https://pk.china-embassy.gov.cn/",
+     "source": "https://pk.china-embassy.gov.cn/lsfw/lxfs/",
+     "cityEn": "Islamabad",
+     "protection24h": false
+    },
+    {
+     "address": "Plot No. St.20, Block-4, Clifton, Karachi",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+92-21-3587-4266",
+     "cityZh": "卡拉奇",
+     "protectionPhone": "+92-311-231-1297",
+     "note": "Outside working hours (weekdays 12:00-14:30, 18:00-08:30, weekends) calls forward to MFA 12308 24h (https://karachi.china-consulate.gov.cn/lsfw/lsbhyxz/202312/t20231212_11200569.htm). Number re-confirmed on embassy page 2026-04-23.",
+     "website": "https://karachi.china-consulate.gov.cn/",
+     "source": "https://karachi.china-consulate.gov.cn/lsfw/lxwm/202312/t20231212_11200585.htm",
+     "cityEn": "Karachi",
+     "protection24h": true
+    },
+    {
+     "address": "F-1 Canal Cottages, New Muslim Town, Lahore",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+92-42-3594-7935",
+     "cityZh": "拉合尔",
+     "protectionPhone": "+92-315-413-0168",
+     "note": "Re-confirmed on embassy page 2026-04-23. generalPhone = protocol line; documents +92-42-3585-1411.",
+     "website": "https://lahore.china-consulate.gov.cn/",
+     "source": "https://lahore.china-consulate.gov.cn/lxwm/201611/t20161101_5518146.htm",
+     "cityEn": "Lahore",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "BD",
+   "area": "asia",
+   "dial": "+880",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/bangladesh",
+    "verified": true,
+    "note": "Chinese embassy also lists 999 as police (https://bd.china-embassy.gov.cn/lsyw/lsxzybh/)."
+   },
+   "missions": [
+    {
+     "address": "Plot 2 & 4, Embassy Road, Baridhara, Dhaka",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+880-2-4108-0447",
+     "cityZh": "达卡",
+     "protectionPhone": "+880-1713-090563",
+     "note": "领事保护值班电话 (Chinese, emergencies only); same number as 领事保护热线 in a 2026-07-14 notice.",
+     "website": "https://bd.china-embassy.gov.cn/",
+     "source": "https://bd.china-embassy.gov.cn/sgxx/sgbm/",
+     "cityEn": "Dhaka",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "LK",
+   "area": "asia",
+   "dial": "+94",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "1990"
+     },
+     {
+      "key": "police",
+      "number": "119"
+     },
+     {
+      "key": "fire",
+      "number": "111"
+     },
+     {
+      "key": "touristPolice",
+      "number": "+94-11-242-1052"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/sri-lanka",
+    "verified": true,
+    "note": "gov.uk: police 118/119; Colombo General Hospital accident service +94-11-269-1111; Police Mobile Squad +94-11-571-7171."
+   },
+   "missions": [
+    {
+     "address": "381A Bauddhaloka Mawatha, Colombo 7 (consular: 120/3B Vidya Mawatha, rear gate)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+94-11-267-6658",
+     "cityZh": "科伦坡",
+     "protectionPhone": "+94-11-267-6458",
+     "note": "TEMPORARY line, office hours only (Mon-Fri 8:00-12:00, 13:00-17:00): notice of 2026-10-16 says the regular protection line +94-11-267-6033 is down due to a carrier fault (normally it forwards to 12308 after hours); no restoration notice as of 2026-12-06. Use 12308 after hours. generalPhone = consular documents enquiry (contact page https://lk.china-embassy.gov.cn/lxwm_/202110/t20211027_10141605.htm).",
+     "website": "https://lk.china-embassy.gov.cn/",
+     "source": "https://lk.china-embassy.gov.cn/zytz/202610/t20261016_12041551.htm",
+     "cityEn": "Colombo",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "NP",
+   "area": "asia",
+   "dial": "+977",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "102"
+     },
+     {
+      "key": "police",
+      "number": "100"
+     },
+     {
+      "key": "fire",
+      "number": "101"
+     },
+     {
+      "key": "touristPolice",
+      "number": "1144"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/nepal",
+    "verified": true,
+    "note": "Chinese embassy (https://np.china-embassy.gov.cn/lsfw/lstx/) confirms police 100, ambulance 102, tourist police 1144 or 01-4247041, helicopter rescue +977-9801050000."
+   },
+   "missions": [
+    {
+     "address": "Baluwatar, Kathmandu (consular hall: Hattisar Sadak 615)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+977-1-451-9389",
+     "cityZh": "加德满都",
+     "protectionPhone": "+977-1-453-1511",
+     "note": "24h not stated. Contact page dated 2025-04-28; same line on 2025-05-29 protection page.",
+     "website": "https://np.china-embassy.gov.cn/",
+     "source": "https://np.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Kathmandu",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "SA",
+   "area": "middleEast",
+   "dial": "+966",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     },
+     {
+      "key": "ambulance",
+      "number": "997"
+     },
+     {
+      "key": "police",
+      "number": "999"
+     },
+     {
+      "key": "fire",
+      "number": "998"
+     },
+     {
+      "key": "traffic",
+      "number": "993"
+     }
+    ],
+    "source": "https://sa.china-embassy.gov.cn/lsfw/lsfwjlsbh/dkdkja/",
+    "verified": true,
+    "note": "Chinese embassy page (2026-06-11): police 999/911, traffic accidents 993, ambulance 997, fire 998. gov.uk (https://www.gov.uk/foreign-travel-advice/saudi-arabia/getting-help) lists 911 as unified ambulance/fire/police and says to call 112 if you have no Saudi SIM."
+   },
+   "missions": [
+    {
+     "address": "Building No. 6654 Umro Adhamry Street, Al-Safarat (Diplomatic Quarter), Riyadh",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+966-11-4832126",
+     "cityZh": "利雅得",
+     "protectionPhone": "+966-11-4831590",
+     "note": "The page doesn't say whether this line is staffed 24h. The same number also appears at https://sa.china-embassy.gov.cn/lxwm/200408/t20040825_1693075.htm. Consular office hours are Sun–Thu 9:00–13:30.",
+     "website": "https://sa.china-embassy.gov.cn/",
+     "source": "https://sa.china-embassy.gov.cn/lsfw/lsfwjlsbh/dkdkja/",
+     "cityEn": "Riyadh",
+     "protection24h": false
+    },
+    {
+     "address": "Amro Bin Ya'la Street, Villa 4, Al-Zahra 4 District, Jeddah",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+966-12-6163413",
+     "cityZh": "吉达",
+     "protectionPhone": "+966-50-8399809",
+     "note": "领事保护求助电话; the page doesn't say whether it is staffed 24h. The embassy page https://sa.china-embassy.gov.cn/lsfw/lsfwjlsbh/dkdkja/ (2026-06-11) gives the same number.",
+     "website": "https://jeddah.china-consulate.gov.cn/",
+     "source": "https://jeddah.china-consulate.gov.cn/lxwm_0/202303/t20230328_11050366.htm",
+     "cityEn": "Jeddah",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "AE",
+   "area": "middleEast",
+   "dial": "+971",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "998"
+     },
+     {
+      "key": "police",
+      "number": "999"
+     },
+     {
+      "key": "fire",
+      "number": "997"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/united-arab-emirates/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "Plot No. 26, Sector W-22, Al Khaleej (No. 8) St, Abu Dhabi",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+971-2-4434276",
+     "cityZh": "阿布扎比",
+     "protectionPhone": "+971-50-4176589",
+     "note": "领保值班电话 (duty phone) for the Abu Dhabi consular district. Dial 050-4176589 inside the UAE.",
+     "website": "https://ae.china-embassy.gov.cn/",
+     "source": "https://ae.china-embassy.gov.cn/lsyw/lxwm_141198/202605/t20260518_11912448.htm",
+     "cityEn": "Abu Dhabi",
+     "protection24h": true
+    },
+    {
+     "address": "8th Street, Umm Hurair 1, Bur Dubai, Dubai",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+971-4-3944733",
+     "cityZh": "迪拜",
+     "protectionPhone": "+971-4-3947588",
+     "note": "24小时领事保护专线; dial 04-3947588 inside the UAE. Covers Dubai and the northern emirates. The general phone is from https://dubai.china-consulate.gov.cn/zlgxx/lxzlg/202003/t20200306_5803615.htm.",
+     "website": "https://dubai.china-consulate.gov.cn/",
+     "source": "https://dubai.china-consulate.gov.cn/zlgxx/lxlqc/202003/t20200306_5803625.htm",
+     "cityEn": "Dubai",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "QA",
+   "area": "middleEast",
+   "dial": "+974",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/qatar/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "Building 250, Street 801, Zone 66, Doha (consular hall: Building 4, Street 807, Zone 66)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+974-44934203",
+     "cityZh": "多哈",
+     "protectionPhone": "+974-30177679",
+     "note": "The page doesn't say whether the line is staffed 24h. The consular inquiry line is +974-44933794 (Sun–Thu 8:30–12:30).",
+     "website": "https://qa.china-embassy.gov.cn/",
+     "source": "https://qa.china-embassy.gov.cn/lsfw/lsbhyxz/202611/t20261101_12050914.htm",
+     "cityEn": "Doha",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "KW",
+   "area": "middleEast",
+   "dial": "+965",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/kuwait/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "Plot 36, Block 1, Diplomatic Area, Mishref, Kuwait (consular section: Plot 37)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+965-22253335",
+     "cityZh": "科威特城",
+     "protectionPhone": "+965-60794359",
+     "note": "领事保护24小时应急电话. The page is titled 联系我们（2026年版）. The general phone is from https://kw.china-embassy.gov.cn/sgxx/lxfs/200908/t20090826_1646861.htm.",
+     "website": "https://kw.china-embassy.gov.cn/",
+     "source": "https://kw.china-embassy.gov.cn/lsfw/lsfw/201908/t20190801_1647889.htm",
+     "cityEn": "Kuwait City",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "OM",
+   "area": "middleEast",
+   "dial": "+968",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "9999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/oman/getting-help",
+    "verified": true,
+    "note": "Royal Oman Police / unified emergency number"
+   },
+   "missions": [
+    {
+     "address": "Jamiat Al Dowal Alarabiya St, Diplomatic Area, Al Khuwair, Muscat",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+968-24958001",
+     "cityZh": "马斯喀特",
+     "protectionPhone": "+968-99216747",
+     "note": "The page doesn't say whether the line is staffed 24h. The consular documents line is +968-24958008.",
+     "website": "https://om.china-embassy.gov.cn/",
+     "source": "https://om.china-embassy.gov.cn/sgxx1/lxwm1/",
+     "cityEn": "Muscat",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "BH",
+   "area": "middleEast",
+   "dial": "+973",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/bahrain/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "Building 1109, Road 2819, Block 428, Al Seef, Manama",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+973-17723093",
+     "cityZh": "麦纳麦",
+     "protectionPhone": "+973-32071133",
+     "note": "Listed as 中国公民紧急求助电话; the page doesn't say whether it is staffed 24h. The general number is the consular inquiry line (working days 8:00–13:00). The page was updated 2026-07-14.",
+     "website": "https://bh.china-embassy.gov.cn/",
+     "source": "https://bh.china-embassy.gov.cn/LXWG/",
+     "cityEn": "Manama",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "JO",
+   "area": "middleEast",
+   "dial": "+962",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/jordan/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "No. 9 Jakarta Street, Rabyah, Amman",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+962-6-5518896",
+     "cityZh": "安曼",
+     "protectionPhone": "+962-77-8400870",
+     "note": "The 24h label comes from https://jo.china-embassy.gov.cn/sgxxs/bgsjjdz/201509/t20150901_2510794.htm (领事保护专线（24小时）). The 2025-06-30 page gives the same number.",
+     "website": "https://jo.china-embassy.gov.cn/",
+     "source": "https://jo.china-embassy.gov.cn/gmfw/lsbhyxz/lxfs/",
+     "cityEn": "Amman",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "EG",
+   "area": "middleEast",
+   "dial": "+20",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "123"
+     },
+     {
+      "key": "police",
+      "number": "122"
+     },
+     {
+      "key": "fire",
+      "number": "180"
+     },
+     {
+      "key": "touristPolice",
+      "number": "126"
+     }
+    ],
+    "source": "https://eg.china-embassy.gov.cn/lsfw/20220826/202208/t20220814_10743031.htm",
+    "verified": true,
+    "note": "Matches gov.uk (https://www.gov.uk/foreign-travel-advice/egypt/getting-help). The embassy page also lists Cairo traffic police 136."
+   },
+   "missions": [
+    {
+     "address": "14 Bahgat Aly Street, Zamalek, Cairo",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+20-2-27361219",
+     "cityZh": "开罗",
+     "protectionPhone": "+20-2-27363556",
+     "note": "The site footer labels it 24小时领保电话 02-27363556; other pages label it 领保电话.",
+     "website": "https://eg.china-embassy.gov.cn/",
+     "source": "https://eg.china-embassy.gov.cn/lsfw/20220826/202208/t20220814_10743031.htm",
+     "cityEn": "Cairo",
+     "protection24h": true
+    },
+    {
+     "address": "6 Badawi Street, Rassafa, Moharam Bey, Alexandria",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+20-3-3955192",
+     "cityZh": "亚历山大",
+     "protectionPhone": "+20-127-4571836",
+     "note": "Mobile 01274571836, labeled 24小时领事保护电话. Office hours are Sun–Thu 9:00–14:00.",
+     "website": "https://alexandria.china-consulate.gov.cn/",
+     "source": "https://alexandria.china-consulate.gov.cn/lxwm/",
+     "cityEn": "Alexandria",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "IL",
+   "area": "middleEast",
+   "dial": "+972",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "101"
+     },
+     {
+      "key": "police",
+      "number": "100"
+     },
+     {
+      "key": "fire",
+      "number": "102"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/israel/getting-help",
+    "verified": true,
+    "note": "A Chinese embassy notice (https://il.china-embassy.gov.cn/lsqw/202604/t20260408_11888414.htm) confirms police 100 and medical 101. gov.uk's health section contradicts itself ('100 in Israel' for an ambulance); its getting-help section and the embassy both give 101 for ambulance (MDA). Home Front Command info line: 104."
+   },
+   "missions": [
+    {
+     "address": "29 HaBarzel Street, Tel Aviv",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+972-3-7329989",
+     "cityZh": "特拉维夫",
+     "protectionPhone": "+972-3-5459520",
+     "note": "24小时领事保护专线. The general number is the consular inquiry line, Sun–Thu 9:00–12:00. The same numbers appear on https://il.china-embassy.gov.cn/lxwm/202110/t20211027_10154713.htm (2025-01-07).",
+     "website": "https://il.china-embassy.gov.cn/",
+     "source": "https://il.china-embassy.gov.cn/qzhz/LSQWCXX/202208/t20220809_10738006.htm",
+     "cityEn": "Tel Aviv",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "TR",
+   "area": "middleEast",
+   "dial": "+90",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "155"
+     },
+     {
+      "key": "touristPolice",
+      "number": "+90-212-5274503"
+     }
+    ],
+    "source": "https://tr.china-embassy.gov.cn/lsfw/lb/202511/t20251111_11751104.htm",
+    "verified": true,
+    "note": "The embassy guide says 112 covers ambulance, police and fire (no Chinese-language service), 155 is urban police and 156 is rural (gendarmerie). The tourist police number is a landline (Istanbul). Matches gov.uk's 112."
+   },
+   "missions": [
+    {
+     "address": "Ferit Recai Ertuğrul Cad. No: 18, Oran, Ankara",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+90-312-4900660",
+     "cityZh": "安卡拉",
+     "protectionPhone": "+90-538-8215530",
+     "note": "Staffed on working days 8:30–12:30 and 14:30–18:30. At other times calls are forwarded to the 12308 hotline, so the number is reachable at all hours. The general phone is from https://tr.china-embassy.gov.cn/lxwm/201808/t20180829_9636266.htm.",
+     "website": "https://tr.china-embassy.gov.cn/",
+     "source": "https://tr.china-embassy.gov.cn/lsfw/lxfs/202506/t20250604_11640924.htm",
+     "cityEn": "Ankara",
+     "protection24h": false
+    },
+    {
+     "address": "Ahi Çelebi Cad., Çoban Çeşme Sok. No:4, Tarabya, Sarıyer, Istanbul",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+90-212-2992634",
+     "cityZh": "伊斯坦布尔",
+     "protectionPhone": "+90-531-3389459",
+     "note": "For Chinese citizens' emergencies only; no translation service. Staffed on working days 09:00–18:00. At other times calls are forwarded to the 12308 hotline (https://istanbul.china-consulate.gov.cn/lsfw/lsbh/202503/t20250310_11572210.htm). Covers 10 provinces: Istanbul, Balıkesir, Bursa, Çanakkale, Edirne, Kırklareli, Kocaeli, Tekirdağ, Yalova and Manisa.",
+     "website": "https://istanbul.china-consulate.gov.cn/",
+     "source": "https://istanbul.china-consulate.gov.cn/lxfs/",
+     "cityEn": "Istanbul",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "IR",
+   "area": "middleEast",
+   "dial": "+98",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "115"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "fire",
+      "number": "125"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/iran/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "No. 73, Movahed Danesh Ave, Aghdasiyeh, Tehran",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+98-21-22802772",
+     "cityZh": "德黑兰",
+     "protectionPhone": "+98-912-2176035",
+     "note": "Staffed 24h as of the 2026-07-06 notice. That notice also says Iranian local numbers currently cannot receive international calls: from abroad, use 12308 or consulate_irn@mfa.gov.cn. The general number is the consular inquiry line (English/Persian); Chinese-language inquiries go to +98-910-2238103. The address is from the MFA page (https://www.mfa.gov.cn/web/zwjg_674741/zwsg_674743/yz_674745/200712/t20071210_7679690.shtml). The MFA and the Tehran embassy advise Chinese citizens not to travel to Iran (2026-02-27).",
+     "website": "https://ir.china-embassy.gov.cn/",
+     "source": "https://ir.china-embassy.gov.cn/lsfw_1/202607/t20260706_11976112.htm",
+     "cityEn": "Tehran",
+     "protection24h": true
+    },
+    {
+     "address": "No. 2 West Bostan Alley, Koy-e Gomrok, Jomhoori-e Eslami Blvd, Bandar Abbas, Hormozgan",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+98-76-33381273",
+     "cityZh": "阿巴斯",
+     "protectionPhone": "+98-991-4240393",
+     "note": "The 24h status is from the embassy's 2026-07-06 notice; the same caveat about international calls applies. The address is from https://ir.china-embassy.gov.cn/lsfw_1/ZABS/. Covers Khuzestan, Chaharmahal-Bakhtiari, Kohgiluyeh-Boyer-Ahmad, Fars, Bushehr, Kerman, Hormozgan and Sistan-Baluchestan.",
+     "website": "https://abbas.china-consulate.gov.cn/",
+     "source": "https://abbas.china-consulate.gov.cn/lxwm/202405/t20240520_11307366.htm",
+     "cityEn": "Bandar Abbas",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "IQ",
+   "area": "middleEast",
+   "dial": "+964",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "122"
+     },
+     {
+      "key": "police",
+      "number": "911"
+     },
+     {
+      "key": "fire",
+      "number": "115"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/iraq/getting-help",
+    "verified": false,
+    "note": "Official sources conflict. gov.uk: ambulance 122, fire 115, police 911. The Chinese embassy in Baghdad (https://iq.china-embassy.gov.cn/zytz/202602/t20260204_11851015.htm, 2026-02-04): police 130, ambulance 105. Erbil consulate Kurdistan guide (https://erbil.china-consulate.gov.cn/lsfw/kqlxxz_136828/202312/t20231220_11208313.htm): police 144/124/104, fire 125/115, ambulance 122 (Kurdistan Region)."
+   },
+   "missions": [
+    {
+     "address": "Mahala 929, Zukak 25, Building No. 33, Arasat Area, Baghdad",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "巴格达",
+     "protectionPhone": "+964-790-1912315",
+     "note": "Labeled 领保值班电话 (duty phone). No switchboard is published; the visa inquiry line is +964-770-0811360. The address is from https://iq.china-embassy.gov.cn/sgxx/bgsj3/202405/t20240508_11301266.htm.",
+     "website": "https://iq.china-embassy.gov.cn/",
+     "source": "https://iq.china-embassy.gov.cn/sgxx/lxwm2/",
+     "cityEn": "Baghdad",
+     "protection24h": true
+    },
+    {
+     "address": "Gulan Street (south of Naz City), Erbil, Kurdistan Region",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+964-66-2103902",
+     "cityZh": "埃尔比勒",
+     "protectionPhone": "+964-776-0968907",
+     "note": "New number per a 2026-11-10 notice, which voids the old +964-751-5477820 (still printed on older pages, including the embassy's 2026-02-04 notice and the consulate's Kurdistan guide). Korek users may need to call via WhatsApp. Labeled 领保值班电话 on the embassy page. Covers Erbil, Sulaymaniyah, Duhok and Halabja.",
+     "website": "https://erbil.china-consulate.gov.cn/",
+     "source": "https://erbil.china-consulate.gov.cn/zytz/202611/t20261110_12057031.htm",
+     "cityEn": "Erbil",
+     "protection24h": true
+    },
+    {
+     "address": "6/1 Al-Siraji District, District No. 14, Basra",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+964-785-8618939",
+     "cityZh": "巴士拉",
+     "protectionPhone": "+964-785-8618940",
+     "note": "No consulate website found (basra.china-consulate.gov.cn does not resolve). Numbers were read on the MFA mission page (24小时领保电话; general = 办公咨询电话) and match https://iq.china-embassy.gov.cn/lsfw/lglj_2024/202310/t20231020_11164347.htm. Does not issue documents. Covers Basra, Muthanna, Dhi Qar, Diwaniyah (Qadisiyah), Maysan and Najaf.",
+     "website": null,
+     "source": "https://www.mfa.gov.cn/web/zwjg_674741/zwzlg_674757/yz_674759/202405/t20240508_11301168.shtml",
+     "cityEn": "Basra",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "ZA",
+   "area": "africa",
+   "dial": "+27",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "10177"
+     },
+     {
+      "key": "police",
+      "number": "10111"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/south-africa/getting-help",
+    "verified": true,
+    "note": "gov.uk: all emergencies from mobiles 112; ambulance and fire 10177; police 10111."
+   },
+   "missions": [
+    {
+     "address": "225 Athlone Street, Arcadia, Pretoria",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+27-12-4316537",
+     "cityZh": "比勒陀利亚",
+     "protectionPhone": "+27-10-4925583",
+     "note": "Footer: 24小时领事保护热线; outside office hours the call is transferred to MFA 12308 — embassy advises dialling +86-10-12308 / +86-10-65612308 directly if the transfer fails. generalPhone is the documents inquiry line (weekdays 8:00-12:00); no switchboard published.",
+     "website": "https://za.china-embassy.gov.cn/",
+     "source": "https://za.china-embassy.gov.cn/",
+     "cityEn": "Pretoria",
+     "protection24h": true
+    },
+    {
+     "address": "25 Cleveland Road, Sandhurst, Sandton, Johannesburg 2196",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+27-76-1961019",
+     "cityZh": "约翰内斯堡",
+     "protectionPhone": "+27-10-4986234",
+     "note": "Page footer: 领事保护与协助24小时应急电话. generalPhone = documents inquiry (weekdays 8:30-12:30). Page also lists South Africa Chinese police-community cooperation centre 011 622 8286 / 011 622 9515.",
+     "website": "https://johannesburg.china-consulate.gov.cn/",
+     "source": "https://johannesburg.china-consulate.gov.cn/lsfw/lxwm/201808/t20180806_7128200.htm",
+     "cityEn": "Johannesburg",
+     "protection24h": true
+    },
+    {
+     "address": "25 Rhodes Ave, Newlands, Cape Town 7700",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+27-72-5280283",
+     "cityZh": "开普敦",
+     "protectionPhone": "+27-21-6747668",
+     "note": "Number effective 2024-08-24 (old number void). Staffed in office hours; weekday 12:00-14:00, 17:00-08:00, weekends and holidays the call auto-forwards to MFA 12308 (24h). generalPhone = documents inquiry / WhatsApp (weekdays 10-12, 14-16).",
+     "website": "https://capetown.china-consulate.gov.cn/",
+     "source": "https://capetown.china-consulate.gov.cn/tzgg/202408/t20240824_11478998.htm",
+     "cityEn": "Cape Town",
+     "protection24h": true
+    },
+    {
+     "address": "45 Stirling Crescent, Durban North, Durban 4051",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "德班",
+     "protectionPhone": "+27-76-1742938",
+     "note": "领事保护与协助24小时应急电话. If unreachable, backup +27-68-0284813, or +86-10-12308. No switchboard published; email durban@csm.mfa.gov.cn. Address (consular documents office) from https://durban.china-consulate.gov.cn/lgxx/lgjj/lxfs/200712/t20071204_6643001.htm",
+     "website": "https://durban.china-consulate.gov.cn/",
+     "source": "https://durban.china-consulate.gov.cn/lgxx/lgjj/lxfs/",
+     "cityEn": "Durban",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "NG",
+   "area": "africa",
+   "dial": "+234",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "911"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/nigeria/getting-help",
+    "verified": true,
+    "note": "gov.uk: 112 (ambulance, fire, police); no national ambulance service. Chinese embassy/consulate notice (https://lagos.china-consulate.gov.cn/zlsggg/202501/t20250101_11525186.htm) gives 尼日利亚报警电话 911."
+   },
+   "missions": [
+    {
+     "address": "Plot 302-303 Diplomatic Drive, Central Area, FCT, Abuja (consular hall)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+234-806-3378795",
+     "cityZh": "阿布贾",
+     "protectionPhone": "+234-704-0702408",
+     "note": "领保求助电话 (24小时, emergencies only). generalPhone = consular documents inquiry (weekdays 8:00-12:00, 13:30-17:30); no switchboard published.",
+     "website": "https://ng.china-embassy.gov.cn/",
+     "source": "https://ng.china-embassy.gov.cn/sgxx/lxwm/",
+     "cityEn": "Abuja",
+     "protection24h": true
+    },
+    {
+     "address": "Plot 161A Idejo Street, Victoria Island, Lagos",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+234-707-1706025",
+     "cityZh": "拉各斯",
+     "protectionPhone": "+234-916-2791792",
+     "note": "24h consular-protection line, emergencies only (reconfirmed in notice 2026-10-30: https://lagos.china-consulate.gov.cn/zlsxw/202610/t20261030_12049639.htm). generalPhone = documents inquiry (weekdays 9-12, 14:30-17). Address from /zlgxx/zlgdz/.",
+     "website": "https://lagos.china-consulate.gov.cn/",
+     "source": "https://lagos.china-consulate.gov.cn/lxwm/",
+     "cityEn": "Lagos",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "KE",
+   "area": "africa",
+   "dial": "+254",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/kenya/getting-help",
+    "verified": true,
+    "note": "gov.uk: 999 (ambulance, fire, police). Chinese embassy also lists 999 as 肯尼亚报警及急救电话."
+   },
+   "missions": [
+    {
+     "address": "Woodlands Road, Nairobi",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+254-20-2730128",
+     "cityZh": "内罗毕",
+     "protectionPhone": "+254-20-2711222",
+     "note": "24小时领事保护专线. NOTE: the embassy's separate 领保联系方式 page (/lsfw/lsbhyxz/lblxfs/202312/t20231228_11214272.htm) prints +254-20271122 (one digit short — typo); the contact page's +254-202711222 is used. generalPhone = documents inquiry (Chinese); English +254-795016109.",
+     "website": "https://ke.china-embassy.gov.cn/",
+     "source": "https://ke.china-embassy.gov.cn/lsfw/lxwm/202312/t20231228_11214417.htm",
+     "cityEn": "Nairobi",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "ET",
+   "area": "africa",
+   "dial": "+251",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "907"
+     },
+     {
+      "key": "police",
+      "number": "911"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/ethiopia/getting-help",
+    "verified": true,
+    "note": "gov.uk: police and emergency 911; ambulance (Addis Ababa) 907."
+   },
+   "missions": [
+    {
+     "address": "HSE 792, Kolfe Keranio Sub-City Woreda 09, Addis Ababa",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+251-11-3203829",
+     "cityZh": "亚的斯亚贝巴",
+     "protectionPhone": "+251-924-910200",
+     "note": "protectionPhone = 24小时值班手机 (emergencies only). The consular section's 领保电话/领保协助电话 is +251-911-686415 (hours not stated; also on /lsxx_1/lxwm_1/201704/t20170420_10403002.htm). generalPhone = embassy office; consular section +251-11-3728784; documents +251-11-3203724.",
+     "website": "https://et.china-embassy.gov.cn/",
+     "source": "https://et.china-embassy.gov.cn/sgxx/201006/t20100601_7199005.htm",
+     "cityEn": "Addis Ababa",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "TZ",
+   "area": "africa",
+   "dial": "+255",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "111"
+     },
+     {
+      "key": "fire",
+      "number": "114"
+     }
+    ],
+    "source": "https://tz.china-embassy.gov.cn/lsbh/202412/t20241225_11518453.htm",
+    "verified": true,
+    "note": "Chinese embassy reminders: 坦桑尼亚报警电话 111/112, 消防 114. gov.uk lists 112 (ambulance, fire, police)."
+   },
+   "missions": [
+    {
+     "address": "No.2 Kajificheni Close, Toure Drive, Dar es Salaam",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+255-22-2666817",
+     "cityZh": "达累斯萨拉姆",
+     "protectionPhone": "+255-754-075128",
+     "note": "领事保护协助电话 (24h not stated). General phone/address from https://tz.china-embassy.gov.cn/sgxx/lxwm/ . Dar es Salaam Chinese help centre (华助中心) +255-626-120120.",
+     "website": "https://tz.china-embassy.gov.cn/",
+     "source": "https://tz.china-embassy.gov.cn/lsbh/202412/t20241225_11518453.htm",
+     "cityEn": "Dar es Salaam",
+     "protection24h": false
+    },
+    {
+     "address": null,
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "桑给巴尔",
+     "protectionPhone": "+255-772-148768",
+     "note": "Single mobile for consular protection and document inquiries; page lists weekday hours 08:30-12:00, 14:30-17:00 (not 24h). Also listed by embassy as 驻桑给巴尔总领馆领事保护协助电话. Street address not published on site.",
+     "website": "https://zanzibar.china-consulate.gov.cn/",
+     "source": "https://zanzibar.china-consulate.gov.cn/bmlx/",
+     "cityEn": "Zanzibar",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "ZW",
+   "area": "africa",
+   "dial": "+263",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "995"
+     }
+    ],
+    "source": "https://zw.china-embassy.gov.cn/xwdt/202507/t20250727_11677957.htm",
+    "verified": true,
+    "note": "Chinese embassy (2025-07-27): police 995 from landlines, 112 from Econet mobiles, 114 from NetOne mobiles. gov.uk also lists 112 (ambulance/fire/police) and landline 0800 3222 911."
+   },
+   "missions": [
+    {
+     "address": "58 Golden Stairs Road, Mount Pleasant, Harare",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+263-24-2332760",
+     "cityZh": "哈拉雷",
+     "protectionPhone": "+263-77-2128308",
+     "note": "Two consular-protection lines published: +263-77-2128308 and +263-71-9128308; page does not say 24h. Switchboard/address from https://zw.china-embassy.gov.cn/lsyw/lxwm/ ; consular documents line +263-24-2334720 (Mon-Fri 8:00-12:00).",
+     "website": "https://zw.china-embassy.gov.cn/",
+     "source": "https://zw.china-embassy.gov.cn/lsyw/lsbhyxz/202401/t20240112_11222387.htm",
+     "cityEn": "Harare",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "ZM",
+   "area": "africa",
+   "dial": "+260",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "992"
+     },
+     {
+      "key": "police",
+      "number": "991"
+     },
+     {
+      "key": "fire",
+      "number": "993"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/zambia/getting-help",
+    "verified": true,
+    "note": "gov.uk: police 991, ambulance 992, fire 993."
+   },
+   "missions": [
+    {
+     "address": "No. 7430 United Nations Avenue, Longacres, Lusaka",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+260-211-256028",
+     "cityZh": "卢萨卡",
+     "protectionPhone": "+260-97-7790322",
+     "note": "领事保护电话 (中文, 24小时接听), page updated 2026-11-16. generalPhone = consular documents inquiry (weekdays 9:30-11:30, 14:30-16:30); no switchboard published.",
+     "website": "https://zm.china-embassy.gov.cn/",
+     "source": "https://zm.china-embassy.gov.cn/fw/lxwm/202506/t20250606_11642601.htm",
+     "cityEn": "Lusaka",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "AO",
+   "area": "africa",
+   "dial": "+244",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "fire",
+      "number": "118"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/angola/getting-help",
+    "verified": true,
+    "note": "gov.uk: ambulance 112, fire 118, police 110."
+   },
+   "missions": [
+    {
+     "address": "Rua 12 de Janeiro No. 850A, Boavista, Ingombota, Luanda",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+244-923-168680",
+     "cityZh": "罗安达",
+     "protectionPhone": "+244-927-769854",
+     "note": "领事保护应急热线, emergencies only; the embassy's 领保须知 page calls it the 应急值班电话 (duty phone) — treated as 24h but no explicit '24小时'. generalPhone = embassy switchboard (political section ext. 1501/1502, from /sgxx/); documents +244-923-168686 ext 1111; police liaison ext 1308.",
+     "website": "https://ao.china-embassy.gov.cn/",
+     "source": "https://ao.china-embassy.gov.cn/lsfw_0/zlfg_138105/lxwm_138106/202401/t20240111_11222104.htm",
+     "cityEn": "Luanda",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "MZ",
+   "area": "africa",
+   "dial": "+258",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "fire",
+      "number": "198"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/mozambique/getting-help",
+    "verified": true,
+    "note": "gov.uk: call 112 (ambulance, fire, police); fallbacks ambulance 848888 or 823388, fire 198. Chinese embassy notice also gives 莫桑比克报警电话 112."
+   },
+   "missions": [
+    {
+     "address": "Av. Julius Nyerere No. 3142, Maputo",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+258-21-491560",
+     "cityZh": "马普托",
+     "protectionPhone": "+258-85-9012308",
+     "note": "NEW number per notice 2026-11-27; old +258-82-6223383 is discontinued from 2026-12-15. 24h not stated (protection-only line, no inquiries). generalPhone = documents inquiry (weekdays 8:30-12:00, 14:30-17:00).",
+     "website": "https://mz.china-embassy.gov.cn/",
+     "source": "https://mz.china-embassy.gov.cn/zytz/202611/t20261127_12068737.htm",
+     "cityEn": "Maputo",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "GH",
+   "area": "africa",
+   "dial": "+233",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "191"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/ghana/getting-help",
+    "verified": true,
+    "note": "gov.uk: 999 or 112 (ambulance, fire, police, coast guard), 192 (police). Chinese embassy notice 2026-11-09 (https://gh.china-embassy.gov.cn/zytz/202611/t20261109_12056092.htm) gives 加纳当地报警电话 191 or 18555. Police short code conflicts between sources (191 vs 192) — 112 is the safe first call."
+   },
+   "missions": [
+    {
+     "address": "6 Agostinho Neto Road, Airport Residential Area, Accra",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+233-30-2780690",
+     "cityZh": "阿克拉",
+     "protectionPhone": "+233-54-5596508",
+     "note": "领事保护 line; 24h not stated. Visa/passport inquiries +233-30-2964856 / +233-30-2949896.",
+     "website": "https://gh.china-embassy.gov.cn/",
+     "source": "https://gh.china-embassy.gov.cn/lsyw/gmdj/",
+     "cityEn": "Accra",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "CD",
+   "area": "africa",
+   "dial": "+243",
+   "emergency": {
+    "lines": [
+     {
+      "key": "police",
+      "number": "112"
+     },
+     {
+      "key": "fire",
+      "number": "118"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/democratic-republic-of-the-congo/getting-help",
+    "verified": true,
+    "note": "gov.uk: no general emergency medical number in DRC — for an ambulance contact a hospital; in Kinshasa police 112, fire 118."
+   },
+   "missions": [
+    {
+     "address": "57 Avenue d'Uvira, Gombe, Kinshasa",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+243-85-1474662",
+     "cityZh": "金沙萨",
+     "protectionPhone": "+243-85-1474669",
+     "note": "领事保护与协助电话 (page 2026-02-27); 24h not stated — MFA 12308 is the listed 24h line. generalPhone = documents inquiry (weekdays 9-12, 15-17). Address from /lsfw/lx/202307/t20230706_11109296.htm.",
+     "website": "https://cd.china-embassy.gov.cn/",
+     "source": "https://cd.china-embassy.gov.cn/lsfw/lsfw/lxfs/202602/t20260227_11865797.htm",
+     "cityEn": "Kinshasa",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "UG",
+   "area": "africa",
+   "dial": "+256",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/uganda/getting-help",
+    "verified": true,
+    "note": "gov.uk: 999 (ambulance, fire, police). Chinese embassy notice 2026-11-27 also gives 乌干达报警电话 999."
+   },
+   "missions": [
+    {
+     "address": "Plot 37, Malcolm X Avenue, Kololo, Kampala",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+256-393-000172",
+     "cityZh": "坎帕拉",
+     "protectionPhone": "+256-703-886882",
+     "note": "领事保护与协助 (emergencies only); 24h not stated. Reconfirmed in notice 2026-11-27. generalPhone = consular documents inquiry (weekdays 13:30-17:30).",
+     "website": "https://ug.china-embassy.gov.cn/",
+     "source": "https://ug.china-embassy.gov.cn/lqfw/lxwm_144331/202506/t20250623_11654784.htm",
+     "cityEn": "Kampala",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "GB",
+   "area": "europe",
+   "dial": "+44",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     },
+     {
+      "key": "healthLine",
+      "number": "111"
+     },
+     {
+      "key": "policeNonEmergency",
+      "number": "101"
+     }
+    ],
+    "source": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers ; https://www.nhs.uk/nhs-services/urgent-and-emergency-care-services/when-to-use-111/ ; 101: https://edinburgh.china-consulate.gov.cn/lbqw/lblxfs/202308/t20230824_11132165.htm",
+    "verified": true,
+    "note": "112 works on any phone in the UK (gov.uk), not only mobiles."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 31 Portland Place, London W1B 1QD (embassy: 49 Portland Place, W1B 1JL)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+44-7536-186879",
+     "cityZh": "伦敦",
+     "protectionPhone": "+44-20-7299-8439",
+     "note": "Embassy general line is a mobile, weekdays 9-12, 14-17 only. Page also tells callers to use +86-10-12308 / +86-10-65612308.",
+     "website": "https://gb.china-embassy.gov.cn/",
+     "source": "https://gb.china-embassy.gov.cn/lsfw_137163/lsbhyxz/lxfs/202606/t20260629_11954253.htm",
+     "cityEn": "London",
+     "protection24h": false
+    },
+    {
+     "address": "38A Schuster Road, Manchester M14 5PE (consular documents office)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+44-161-224-8672",
+     "cityZh": "曼彻斯特",
+     "protectionPhone": "+44-161-224-8986",
+     "note": "Office hours only (footer: 09:00-12:30, 13:30-18:00); outside hours the site says call +86-10-12308. generalPhone is the document-inquiry line.",
+     "website": "https://manchester.china-consulate.gov.cn/",
+     "source": "https://manchester.china-consulate.gov.cn/lxwm/202107/t20210723_8968537.htm",
+     "cityEn": "Manchester",
+     "protection24h": false
+    },
+    {
+     "address": "55 Corstorphine Road, Edinburgh EH12 5QG",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+44-131-337-2620",
+     "cityZh": "爱丁堡",
+     "protectionPhone": "+44-131-337-4449",
+     "note": "generalPhone is the 交往合作 line.",
+     "website": "https://edinburgh.china-consulate.gov.cn/",
+     "source": "https://edinburgh.china-consulate.gov.cn/lbqw/lblxfs/202308/t20230824_11132165.htm",
+     "cityEn": "Edinburgh",
+     "protection24h": false
+    },
+    {
+     "address": "77 Malone Road, Belfast BT9 6SH",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+44-28-9621-5291",
+     "cityZh": "贝尔法斯特",
+     "protectionPhone": "+44-7895-306461",
+     "note": "领事保护热线 is a UK mobile number.",
+     "website": "https://belfast.china-consulate.gov.cn/",
+     "source": "https://belfast.china-consulate.gov.cn/",
+     "cityEn": "Belfast",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "FR",
+   "area": "europe",
+   "dial": "+33",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "15"
+     },
+     {
+      "key": "police",
+      "number": "17"
+     },
+     {
+      "key": "fire",
+      "number": "18"
+     },
+     {
+      "key": "european",
+      "number": "112"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/france/getting-help ; https://fr.china-embassy.gov.cn/zgzfg/zgsg/lsqwc/lsbhyxz/202507/t20250716_11671925.htm",
+    "verified": true,
+    "note": "112 covers ambulance/fire/police from any phone. 114 = SMS/text emergency for deaf/hard of hearing."
+   },
+   "missions": [
+    {
+     "address": "11 Avenue George V, 75008 Paris (consular section)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "巴黎",
+     "protectionPhone": "+33-1-5375-8840",
+     "note": "Listed under 领事保护电话（24小时）. Backup mobile +33-6-4095-3607 (same page and consular 联系我们 page 202507/t20250716_11671927.htm).",
+     "website": "https://fr.china-embassy.gov.cn/",
+     "source": "https://fr.china-embassy.gov.cn/zgzfg/zgsg/lsqwc/lsbhyxz/202507/t20250716_11671925.htm",
+     "cityEn": "Paris",
+     "protection24h": true
+    },
+    {
+     "address": "16 Boulevard Carmagnole, 13008 Marseille",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+33-4-9132-0267",
+     "cityZh": "马赛",
+     "protectionPhone": "+33-4-9132-0019",
+     "note": "24h per embassy list; also on marseille consulate homepage. generalPhone = passport/notary inquiry line.",
+     "website": "https://marseille.china-consulate.gov.cn/",
+     "source": "https://fr.china-embassy.gov.cn/zgzfg/zgsg/lsqwc/lsbhyxz/202507/t20250716_11671925.htm",
+     "cityEn": "Marseille",
+     "protection24h": true
+    },
+    {
+     "address": "69 Rue Duquesne, 69006 Lyon",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+33-4-3724-8305",
+     "cityZh": "里昂",
+     "protectionPhone": "+33-7-8562-0931",
+     "note": "24h per embassy list. generalPhone = document inquiry line.",
+     "website": "https://lyon.china-consulate.gov.cn/",
+     "source": "https://lyon.china-consulate.gov.cn/lsfw/lxwm_136532/202311/t20231120_11183864.htm",
+     "cityEn": "Lyon",
+     "protection24h": true
+    },
+    {
+     "address": "4 Rue Eugène Carrière, 67000 Strasbourg (consular section)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+33-7-8262-8290",
+     "cityZh": "斯特拉斯堡",
+     "protectionPhone": "+33-6-0999-4464",
+     "note": "24h per embassy list; same number on consulate homepage. generalPhone = consular inquiry line.",
+     "website": "https://strasbourg.china-consulate.gov.cn/",
+     "source": "https://strasbourg.china-consulate.gov.cn/",
+     "cityEn": "Strasbourg",
+     "protection24h": true
+    },
+    {
+     "address": "50 Rue du Général de Gaulle, 97400 Saint-Denis, La Réunion",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+262-262-98-92-98",
+     "cityZh": "圣但尼（留尼汪）",
+     "protectionPhone": "+262-693-92-58-07",
+     "note": "Located in Réunion (ISO RE; +262). Address/general phone from saintdenis.china-consulate.gov.cn homepage.",
+     "website": "https://saintdenis.china-consulate.gov.cn/",
+     "source": "https://fr.china-embassy.gov.cn/zgzfg/zgsg/lsqwc/lsbhyxz/202507/t20250716_11671925.htm",
+     "cityEn": "Saint-Denis (Réunion)",
+     "protection24h": true
+    },
+    {
+     "address": "B01, Résidence Taina Bellevue, Punaauia, French Polynesia (temporary office)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+689-40-45-61-79",
+     "cityZh": "帕皮提",
+     "protectionPhone": "+689-87-29-56-20",
+     "note": "Consulate (领事馆). Located in French Polynesia (ISO PF; +689). 24h per embassy list.",
+     "website": "https://papeete.china-consulate.gov.cn/",
+     "source": "https://papeete.china-consulate.gov.cn/lsfw/201305/t20130529_3992231.htm",
+     "cityEn": "Papeete (French Polynesia)",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "DE",
+   "area": "europe",
+   "dial": "+49",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/germany/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": [
+    {
+     "address": "Consular section: Brückenstraße 10, 10179 Berlin (embassy: Märkisches Ufer 54)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+49-30-27588-0",
+     "cityZh": "柏林",
+     "protectionPhone": "+49-30-27588-551",
+     "note": "",
+     "website": "https://de.china-embassy.gov.cn/",
+     "source": "https://de.china-embassy.gov.cn/",
+     "cityEn": "Berlin",
+     "protection24h": false
+    },
+    {
+     "address": "Stresemannallee 19-23, 60596 Frankfurt am Main",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "法兰克福",
+     "protectionPhone": "+49-69-6953-8633",
+     "note": "Contact page updated 2026-01-12.",
+     "website": "https://frankfurt.china-consulate.gov.cn/",
+     "source": "https://frankfurt.china-consulate.gov.cn/lxwm/200707/t20070723_3550544.htm",
+     "cityEn": "Frankfurt",
+     "protection24h": false
+    },
+    {
+     "address": "Hofmannstraße 57, 81379 München (consular: Hofmannstraße 55)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "慕尼黑",
+     "protectionPhone": "+49-89-7244-98146",
+     "note": "领事保护紧急求助电话.",
+     "website": "https://munich.china-consulate.gov.cn/",
+     "source": "https://munich.china-consulate.gov.cn/lxwm/202507/t20250708_11667302.htm",
+     "cityEn": "Munich",
+     "protection24h": false
+    },
+    {
+     "address": "Elbchaussee 268, 22605 Hamburg",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "汉堡",
+     "protectionPhone": "+49-40-8197-6030",
+     "note": "Consular inquiry +49-40-8227-6018 (Tue/Thu 14-17).",
+     "website": "https://hamburg.china-consulate.gov.cn/",
+     "source": "https://hamburg.china-consulate.gov.cn/lsyws/lxwm/202609/t20260909_12019134.htm",
+     "cityEn": "Hamburg",
+     "protection24h": false
+    },
+    {
+     "address": "Schanzenstraße 131, 40549 Düsseldorf",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "杜塞尔多夫",
+     "protectionPhone": "+49-211-5508-0446",
+     "note": "Emergencies only. Consular inquiry +49-211-9099-6394.",
+     "website": "https://dusseldorf.china-consulate.gov.cn/",
+     "source": "https://dusseldorf.china-consulate.gov.cn/lxwm/201902/t20190216_3877330.htm",
+     "cityEn": "Düsseldorf",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "IT",
+   "area": "europe",
+   "dial": "+39",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "ambulance",
+      "number": "118"
+     },
+     {
+      "key": "police",
+      "number": "113"
+     },
+     {
+      "key": "fire",
+      "number": "115"
+     }
+    ],
+    "source": "https://it.china-embassy.gov.cn/lstz/202610/t20261020_12043890.htm",
+    "verified": true,
+    "note": "Embassy notice lists 112 (EU general emergency), 113 police, 115 fire, 118 ambulance; embassy 2026-05 page lists 112 as 报警. 112 is the single number nationwide."
+   },
+   "missions": [
+    {
+     "address": "Via Bruxelles 56, 00198 Rome",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+39-06-96524200",
+     "cityZh": "罗马",
+     "protectionPhone": "+39-393-9110852",
+     "note": "Protection phone from 领事保护联系方式 (2026-05-13); 24h not stated on page — 12308 is the 24h fallback. Switchboard/address from https://it.china-embassy.gov.cn/sgxx/ . Italian numbers keep the leading 0 of the area code (06).",
+     "website": "https://it.china-embassy.gov.cn/",
+     "source": "https://it.china-embassy.gov.cn/lstz/202605/t20260513_11909986.htm",
+     "cityEn": "Rome",
+     "protection24h": false
+    },
+    {
+     "address": "Via Benaco 4, 20139 Milano (consular section: Via Macerata 2)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+39-02-5694106",
+     "cityZh": "米兰",
+     "protectionPhone": "+39-324-2616666",
+     "note": "New protection number since 2025-06-17 (old one discontinued), confirmed on https://milano.china-consulate.gov.cn/tztg/202506/t20250618_11651993.htm and 2026-10 notice; 'emergency help only', 24h not stated.",
+     "website": "https://milano.china-consulate.gov.cn/",
+     "source": "https://milano.china-consulate.gov.cn/lgxx/lxwm/200405/t20040509_3992970.htm",
+     "cityEn": "Milan",
+     "protection24h": false
+    },
+    {
+     "address": "Via dei Della Robbia 89, 50132 Firenze",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+39-055-573889",
+     "cityZh": "佛罗伦萨",
+     "protectionPhone": "+39-335-7748753",
+     "note": "领保应急手机 24小时, emergencies only. General number is the document-enquiry line (Mon–Fri 9:00–13:00).",
+     "website": "https://firenze.china-consulate.gov.cn/",
+     "source": "https://firenze.china-consulate.gov.cn/lgxx/lxwm/201012/t20101225_4078507.htm",
+     "cityEn": "Florence",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "ES",
+   "area": "europe",
+   "dial": "+34",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "police",
+      "number": "091"
+     }
+    ],
+    "source": "https://es.china-embassy.gov.cn/lqsw/lsbhhxz/202509/t20250903_11700925.htm",
+    "verified": true,
+    "note": "Embassy lists 报警 091/092 (092 = local police) and 急救 112; Barcelona consulate 2026-11 notice lists 112 as 报警及紧急求助."
+   },
+   "missions": [
+    {
+     "address": "Consular section: C/ Josefa Valcárcel 40, 1ª planta, 28027 Madrid (embassy: C/ Arturo Soria 111-113, 28043 Madrid)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+34-91-5194242",
+     "cityZh": "马德里",
+     "protectionPhone": "+34-91-5438877",
+     "note": "Protection line answered by embassy in office hours; outside hours (Mon–Fri 14:00–15:30, 18:30–09:00, weekends) it auto-forwards to 12308 (24h) per https://es.china-embassy.gov.cn/lqsw/lsbhhxz/202409/t20240904_11485270.htm . generalPhone is the political/news section line (no separate switchboard published); consular section +34-91-7414728.",
+     "website": "https://es.china-embassy.gov.cn/",
+     "source": "https://es.china-embassy.gov.cn/sgzc/lxwm/",
+     "cityEn": "Madrid",
+     "protection24h": true
+    },
+    {
+     "address": "Consular section: Carrer de Lleó XIII 34, 08022 Barcelona (consulate: Av. Tibidabo 34)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+34-93-2547070",
+     "cityZh": "巴塞罗那",
+     "protectionPhone": "+34-93-2125622",
+     "note": "领事保护和协助电话 24小时; general = document enquiry line. Number re-confirmed in 2026-11-13 notice.",
+     "website": "https://barcelona.china-consulate.gov.cn/",
+     "source": "https://barcelona.china-consulate.gov.cn/lxwm/lxfs/202302/t20230201_11018013.htm",
+     "cityEn": "Barcelona",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "NL",
+   "area": "europe",
+   "dial": "+31",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "policeNonEmergency",
+      "number": "0900-8844"
+     }
+    ],
+    "source": "https://nl.china-embassy.gov.cn/ls/202607/t20260703_11974088.htm",
+    "verified": true,
+    "note": "Embassy 2026-07 notice: 急救 112; 报警 0900-8844 (non-urgent police; +31-343-578844 from abroad). 112 is the urgent number for police/fire/ambulance."
+   },
+   "missions": [
+    {
+     "address": "Willem Lodewijklaan 10, 2517 JT Den Haag",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "海牙",
+     "protectionPhone": "+31-6-82278165",
+     "note": "Emergencies only; 24h not stated. No switchboard published (political section +31-70-3065070; consular document enquiries +31-6-82065084).",
+     "website": "https://nl.china-embassy.gov.cn/",
+     "source": "https://nl.china-embassy.gov.cn/sgxx/200612/t20061212_10057012.htm",
+     "cityEn": "The Hague",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "BE",
+   "area": "europe",
+   "dial": "+32",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "ambulanceFire",
+      "number": "100"
+     },
+     {
+      "key": "police",
+      "number": "101"
+     }
+    ],
+    "source": "https://be.china-embassy.gov.cn/lsfw/aqtx/202611/t20261125_12066421.htm",
+    "verified": true,
+    "note": "Embassy 2026-11 notice: 112 EU emergency, 101 police, 100 fire & ambulance; also '112 BE' app."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 439 Ave. de Tervuren, 1150 Woluwe-Saint-Pierre (embassy: 443-445 Ave. de Tervuren)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+32-2-6633001",
+     "cityZh": "布鲁塞尔",
+     "protectionPhone": "+32-2-7632006",
+     "note": "Out of hours the protection line forwards to the MFA 24h centre (12308) per https://be.china-embassy.gov.cn/lsfw/lsbh_1/jjqz/201509/t20150917_2484572.htm . generalPhone is the consular window (weekdays 12:30–16:30); no switchboard published.",
+     "website": "https://be.china-embassy.gov.cn/",
+     "source": "https://be.china-embassy.gov.cn/lsfw/aqtx/202611/t20261125_12066421.htm",
+     "cityEn": "Brussels",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "CH",
+   "area": "europe",
+   "dial": "+41",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "ambulance",
+      "number": "144"
+     },
+     {
+      "key": "police",
+      "number": "117"
+     },
+     {
+      "key": "fire",
+      "number": "118"
+     },
+     {
+      "key": "airRescue",
+      "number": "1414"
+     }
+    ],
+    "source": "https://ch.china-embassy.gov.cn/zytz/202612/t20261201_12070167.htm",
+    "verified": true,
+    "note": "Embassy 2026-11-30 page: 112 works and transfers to the right centre; 117 police, 118 fire, 144 ambulance, 1414 Rega air rescue (label: 'Rega air rescue'; in Valais call 144 for helicopter)."
+   },
+   "missions": [
+    {
+     "address": "Kalcheggweg 10, 3006 Bern (consular: Lombachweg 23, 3006 Bern)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "伯尔尼",
+     "protectionPhone": "+41-31-3501258",
+     "note": "Emergencies only; 24h not stated. Consular enquiries +41-79-1309739 (weekdays 10–12, 15–17); no switchboard published (https://ch.china-embassy.gov.cn/lxwm/).",
+     "website": "https://ch.china-embassy.gov.cn/",
+     "source": "https://ch.china-embassy.gov.cn/zytz/202612/t20261201_12070167.htm",
+     "cityEn": "Bern",
+     "protection24h": false
+    },
+    {
+     "address": "Bellariastrasse 20, 8002 Zürich (consular: Mythenquai 100/Seestrasse 161)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+41-44-2011005",
+     "cityZh": "苏黎世",
+     "protectionPhone": "+41-44-2091503",
+     "note": "Also shown on homepage and embassy 2026-11-30 page; 24h not stated.",
+     "website": "https://zurich.china-consulate.gov.cn/",
+     "source": "https://zurich.china-consulate.gov.cn/lxwm/200709/t20070905_3791900.htm",
+     "cityEn": "Zurich",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "RU",
+   "area": "europe",
+   "dial": "+7",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "ambulance",
+      "number": "103"
+     },
+     {
+      "key": "police",
+      "number": "102"
+     },
+     {
+      "key": "fire",
+      "number": "101"
+     }
+    ],
+    "source": "https://khabarovsk.china-consulate.gov.cn/lsfw/ZYTZ/202611/t20261119_12062709.htm",
+    "verified": true,
+    "note": "Khabarovsk consulate 2026-11: 112 unified, 101 fire, 103 ambulance; Vladivostok/Irkutsk consulates: 102 police, 103 ambulance, 112 rescue."
+   },
+   "missions": [
+    {
+     "address": "Ulitsa Druzhby 6, Moscow 115127",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+7-499-9518443",
+     "cityZh": "莫斯科",
+     "protectionPhone": "+7-499-9518661",
+     "note": "Footer: 24小时领事保护与协助值班电话; staffed Mon–Fri 8:30–12:30, 14:30–18:30, otherwise auto-forwards to 12308.",
+     "website": "https://ru.china-embassy.gov.cn/",
+     "source": "https://ru.china-embassy.gov.cn/",
+     "cityEn": "Moscow",
+     "protection24h": true
+    },
+    {
+     "address": "Nab. Kanala Griboedova 134, St Petersburg 190121",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "圣彼得堡",
+     "protectionPhone": "+7-812-7137605",
+     "note": "24h, out of hours forwards to 12308. NOTE 2026-11-20 notice: line under technical adjustment and may not connect; temporary backup +7-966-9229873 in working hours (Mon–Fri 9:00–12:30, 13:30–18:00), else call 12308 directly (https://saintpetersburg.china-consulate.gov.cn/zytz/202611/t20261120_12064077.htm). No switchboard published (consular enquiries +7-966-9229873).",
+     "website": "https://saintpetersburg.china-consulate.gov.cn/",
+     "source": "https://saintpetersburg.china-consulate.gov.cn/lsyw/lxff/",
+     "cityEn": "St Petersburg",
+     "protection24h": true
+    },
+    {
+     "address": "Lenin Stadium, Khabarovsk 680028",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+7-4212-306163",
+     "cityZh": "哈巴罗夫斯克",
+     "protectionPhone": "+7-4212-340572",
+     "note": "Staffed Mon–Fri 8:30–12:30, 14:30–18:30; auto-forwards to 12308 otherwise ('24小时在线'). generalPhone = 传达室 from https://khabarovsk.china-consulate.gov.cn/lgxx/201212/t20121210_3679090.htm .",
+     "website": "https://khabarovsk.china-consulate.gov.cn/",
+     "source": "https://khabarovsk.china-consulate.gov.cn/zytz/202610/t20261030_12050138.htm",
+     "cityEn": "Khabarovsk",
+     "protection24h": true
+    },
+    {
+     "address": "Tchaikovsky St 45, Yekaterinburg 620142",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+7-343-2535834",
+     "cityZh": "叶卡捷琳堡",
+     "protectionPhone": "+7-922-1509999",
+     "note": "Homepage: 24小时领保电话. generalPhone = 办公室电话.",
+     "website": "https://ekaterinburg.china-consulate.gov.cn/",
+     "source": "https://ekaterinburg.china-consulate.gov.cn/lxwm/",
+     "cityEn": "Yekaterinburg",
+     "protection24h": true
+    },
+    {
+     "address": "Gorky St 34, Irkutsk 664025",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+7-3952-781431",
+     "cityZh": "伊尔库茨克",
+     "protectionPhone": "+7-964-7301058",
+     "note": "Mobile is 24h; landline +7-3952-781442 is protection line on workdays 14:00–18:00 only.",
+     "website": "https://irkutsk.china-consulate.gov.cn/",
+     "source": "https://irkutsk.china-consulate.gov.cn/lxfs/202303/t20230328_11050369.htm",
+     "cityEn": "Irkutsk",
+     "protection24h": true
+    },
+    {
+     "address": "Podluzhnaya St 21, Kazan 420015",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+7-843-5902422",
+     "cityZh": "喀山",
+     "protectionPhone": "+7-917-2734789",
+     "note": "Out of hours and holidays auto-forwards to 12308.",
+     "website": "https://kazan.china-consulate.gov.cn/",
+     "source": "https://kazan.china-consulate.gov.cn/zlgxx/202311/t20231110_11177938.htm",
+     "cityEn": "Kazan",
+     "protection24h": true
+    },
+    {
+     "address": "Vsevoloda Sibirtseva St 59, Vladivostok 690014",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+7-423-2648669",
+     "cityZh": "符拉迪沃斯托克",
+     "protectionPhone": "+7-902-0780873",
+     "note": "Not in the task list but exists (linked from embassy site). 24h not stated. Also confirmed on 2026-03 notice.",
+     "website": "https://vladivostok.china-consulate.gov.cn/",
+     "source": "https://vladivostok.china-consulate.gov.cn/lxfs/202311/t20231107_11175341.htm",
+     "cityEn": "Vladivostok",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "UA",
+   "area": "europe",
+   "dial": "+380",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "112"
+     },
+     {
+      "key": "ambulance",
+      "number": "103"
+     },
+     {
+      "key": "police",
+      "number": "102"
+     },
+     {
+      "key": "fire",
+      "number": "101"
+     }
+    ],
+    "source": "https://ua.china-embassy.gov.cn/zytz/202601/t20260110_11810387.htm ; https://www.gov.uk/foreign-travel-advice/ukraine/getting-help ; 112: https://mvs.gov.ua/en/news/jedinii-nomer-ekstrenoyi-dopomogi-112-zapraciuje-po-vsii-ukrayini-do-kincia-2024-roku",
+    "verified": true,
+    "note": "Embassy notice (2026-01-10) lists 101/102/103; MVS says 112 now covers all regions and 101-104 keep working. 104 = gas emergency."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 46-B Dobrovolchykh Batalioniv St, Kyiv",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+380-44-280-0550",
+     "cityZh": "基辅",
+     "protectionPhone": "+380-50-355-0734",
+     "note": "领事保护值班电话 / 紧急值班 (duty phone, mobile). generalPhone = consular document line. Address from 2020 reception notice; main embassy address not published on the pages read. Embassy advises Chinese citizens not to travel to Ukraine.",
+     "website": "https://ua.china-embassy.gov.cn/",
+     "source": "https://ua.china-embassy.gov.cn/lxwm/202504/t20250423_11602291.htm",
+     "cityEn": "Kyiv",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "US",
+   "area": "americas",
+   "dial": "+1",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     },
+     {
+      "key": "poison",
+      "number": "1-800-222-1222"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/usa/getting-help ; poison: https://poisonhelp.hrsa.gov/ (HRSA)",
+    "verified": true,
+    "note": "911 read on gov.uk today. Poison Help 1-800-222-1222 confirmed via HRSA poisonhelp.hrsa.gov search results (page itself returned 403 to the fetcher)."
+   },
+   "missions": [
+    {
+     "address": "3505 International Place NW, Washington, DC 20008 (consular hall: 2201 Wisconsin Ave NW, Suite 110)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+1-202-495-2000",
+     "cityZh": "华盛顿",
+     "protectionPhone": "+1-202-495-2216",
+     "note": "Hours not stated on footer; covers DC, MD, VA, WV, NC, SC, KY, TN, DE and the former Houston district (AL, AR, FL, GA, LA, MS, OK, TX, PR). Site needs cookies (curl -c/-b).",
+     "website": "https://us.china-embassy.gov.cn/",
+     "source": "https://us.china-embassy.gov.cn/",
+     "cityEn": "Washington, D.C.",
+     "protection24h": false
+    },
+    {
+     "address": "520 12th Ave, New York, NY 10036",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "纽约",
+     "protectionPhone": "+1-212-695-3125",
+     "note": "Footer: 领事保护与协助 +1-212-6953125. No switchboard published; document line 212-868-2078.",
+     "website": "https://newyork.china-consulate.gov.cn/",
+     "source": "https://newyork.china-consulate.gov.cn/",
+     "cityEn": "New York",
+     "protection24h": false
+    },
+    {
+     "address": "1450 Laguna Street, San Francisco, CA 94115",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "旧金山",
+     "protectionPhone": "+1-415-929-6998",
+     "note": "Staffed weekdays 9:00-12:00, 13:30-17:00; at other times the call is forwarded free to the 12308 center (24h). No switchboard; document line 415-919-6008.",
+     "website": "https://sanfrancisco.china-consulate.gov.cn/",
+     "source": "https://sanfrancisco.china-consulate.gov.cn/lgjs/JGSZ/",
+     "cityEn": "San Francisco",
+     "protection24h": false
+    },
+    {
+     "address": "443 Shatto Place, Los Angeles, CA 90020",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+1-213-807-8088",
+     "cityZh": "洛杉矶",
+     "protectionPhone": "+1-213-807-8052",
+     "note": "Staffed weekdays 9-12, 14-17; other times forwarded free to 12308 (24h).",
+     "website": "https://losangeles.china-consulate.gov.cn/",
+     "source": "https://losangeles.china-consulate.gov.cn/lbqw/lsbhyxz/lstx/202505/t20250530_11637003.htm",
+     "cityEn": "Los Angeles",
+     "protection24h": false
+    },
+    {
+     "address": "100 West Erie Street, Chicago, IL 60654 (documents: 1 East Erie St, Suite 500)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "芝加哥",
+     "protectionPhone": "+1-312-397-3015",
+     "note": "Answered weekdays 9:00-12:30, 13:30-18:00 CT; after hours call 12308. Document line 312-453-0210.",
+     "website": "https://chicago.china-consulate.gov.cn/",
+     "source": "https://chicago.china-consulate.gov.cn/lsfw/lsxz/lxfs_120349/202610/t20261029_12048752.htm",
+     "cityEn": "Chicago",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "CA",
+   "area": "americas",
+   "dial": "+1",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     },
+     {
+      "key": "poison",
+      "number": "1-844-764-7669"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/canada/getting-help",
+    "verified": true,
+    "note": "Also listed as 加拿大报警求助电话 911 on vancouver.china-consulate.gov.cn notice. Poison: 1-844-POISON-X, national toll-free (all provinces/territories except Québec 1-800-463-5060 and Nunavut), https://www.canada.ca/en/health-canada/news/2023/03/canada-launches-new-toll-free-1-844-poison-x-number-for-poison-centres.html"
+   },
+   "missions": [
+    {
+     "address": "515 St. Patrick Street, Ottawa, ON K1N 5H3",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+1-613-789-3434",
+     "cityZh": "渥太华",
+     "protectionPhone": "+1-613-562-1616",
+     "note": "Labelled 求助电话（紧急事宜）. Consular inquiries +1-613-455-0117.",
+     "website": "https://ca.china-embassy.gov.cn/",
+     "source": "https://ca.china-embassy.gov.cn/",
+     "cityEn": "Ottawa",
+     "protection24h": false
+    },
+    {
+     "address": "240 St George St, Toronto, ON M5R 2N5",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+1-416-964-7260",
+     "cityZh": "多伦多",
+     "protectionPhone": "+1-416-594-2308",
+     "note": "",
+     "website": "https://toronto.china-consulate.gov.cn/",
+     "source": "https://toronto.china-consulate.gov.cn/",
+     "cityEn": "Toronto",
+     "protection24h": false
+    },
+    {
+     "address": "3380 Granville Street, Vancouver, BC V6H 3K3",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "温哥华",
+     "protectionPhone": "+1-604-336-9926",
+     "note": "Emergency-only line (life danger, accidents, arrest). No switchboard published.",
+     "website": "https://vancouver.china-consulate.gov.cn/",
+     "source": "https://vancouver.china-consulate.gov.cn/lsfw/lsbh/202309/t20230905_11137895.htm",
+     "cityEn": "Vancouver",
+     "protection24h": false
+    },
+    {
+     "address": "1011 6th Ave SW, Calgary, AB T2P 0W1",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "卡尔加里",
+     "protectionPhone": "+1-403-537-6907",
+     "note": "After hours auto-forwarded to 12308 (per 联系我们 page). Document line 403-537-6908.",
+     "website": "https://calgary.china-consulate.gov.cn/",
+     "source": "https://calgary.china-consulate.gov.cn/lsfw/LBDH/",
+     "cityEn": "Calgary",
+     "protection24h": false
+    },
+    {
+     "address": "2100 Ste-Catherine West, 8th floor, Montreal, QC H3H 2T3",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+1-514-419-6748",
+     "cityZh": "蒙特利尔",
+     "protectionPhone": "+1-514-933-8891",
+     "note": "Page labels it 24小时领事保护; after hours/weekends forwards to 12308. Contact page dated 2015 but same number on 2024 Canada missions notice (vancouver consulate site).",
+     "website": "https://montreal.china-consulate.gov.cn/",
+     "source": "https://montreal.china-consulate.gov.cn/zlgjj/lxfs/",
+     "cityEn": "Montreal",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "MX",
+   "area": "americas",
+   "dial": "+52",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "911"
+     }
+    ],
+    "source": "https://mx.china-embassy.gov.cn/lsfw/lsbhyxz_145147/202606/t20260611_11941895.htm",
+    "verified": true,
+    "note": "Embassy 2026-06 notice: 墨西哥报警电话 911 (national unified emergency number)."
+   },
+   "missions": [
+    {
+     "address": "Consular section: Av. Río Magdalena 172, Col. Tizapán San Ángel, Álvaro Obregón, 01090 CDMX",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+52-55-56160609",
+     "cityZh": "墨西哥城",
+     "protectionPhone": "+52-55-56162129",
+     "note": "'24小时领事保护与协助电话' on embassy contact page; same number on 2025 consular info page and 2026-06 notice.",
+     "website": "https://mx.china-embassy.gov.cn/",
+     "source": "https://mx.china-embassy.gov.cn/sgxx_0/lxfs/202108/t20210813_5372033.htm",
+     "cityEn": "Mexico City",
+     "protection24h": true
+    },
+    {
+     "address": "Av. Lomas del Monte 1614, Fracc. Lomas de Aguacaliente, Tijuana, B.C. 22025",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+52-664-6816771",
+     "cityZh": "蒂华纳",
+     "protectionPhone": "+52-664-4920455",
+     "note": "Covers Baja California, Baja California Sur, Chihuahua, Sonora. 24h not stated. generalPhone = document enquiry line.",
+     "website": "https://tijuana.china-consulate.gov.cn/",
+     "source": "https://tijuana.china-consulate.gov.cn/zlgxx/bgsjjdd/200807/t20080720_10441092.htm",
+     "cityEn": "Tijuana",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "BR",
+   "area": "americas",
+   "dial": "+55",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "192"
+     },
+     {
+      "key": "police",
+      "number": "190"
+     },
+     {
+      "key": "fire",
+      "number": "193"
+     }
+    ],
+    "source": "https://br.china-embassy.gov.cn/lsfw/lqfw10/202605/t20260510_11907939.htm",
+    "verified": true,
+    "note": "Embassy 2026-05: 匪警 190, 医疗急救 192, 火警 193."
+   },
+   "missions": [
+    {
+     "address": "SES Av. das Nações, Quadra 813, Lote 52, Brasília-DF 70443-900",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "巴西利亚",
+     "protectionPhone": "+55-61-999816188",
+     "note": "Number from 2026-05 notice (also 2023 notice). CONFLICT: the embassy 联系我们 page (https://br.china-embassy.gov.cn/lxwm/200510/t20051031_4405312.htm, dated 2020) shows +55-61-993699153 — likely stale. 24h not stated. No switchboard published (old 2013 consular page lists +55-61-21958280).",
+     "website": "https://br.china-embassy.gov.cn/",
+     "source": "https://br.china-embassy.gov.cn/lsfw/lqfw10/202605/t20260510_11907939.htm",
+     "cityEn": "Brasília",
+     "protection24h": false
+    },
+    {
+     "address": "Rua Estados Unidos 1071, Jardim América, São Paulo-SP 01427-001",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+55-11-30699877",
+     "cityZh": "圣保罗",
+     "protectionPhone": "+55-11-30610800",
+     "note": "领保24小时热线 (landline). Same number in embassy 2026-05 notice.",
+     "website": "https://saopaulo.china-consulate.gov.cn/",
+     "source": "https://saopaulo.china-consulate.gov.cn/lxwm/202211/t20221108_10801749.htm",
+     "cityEn": "São Paulo",
+     "protection24h": true
+    },
+    {
+     "address": "Rua Muniz Barreto 715, Botafogo, Rio de Janeiro",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+55-21-34394474",
+     "cityZh": "里约热内卢",
+     "protectionPhone": "+55-21-987625124",
+     "note": "领事保护热线（24小时）; matches embassy 2026-05 notice (older 2023 notice had +55-21-32376612). generalPhone = document enquiry line.",
+     "website": "https://riodejaneiro.china-consulate.gov.cn/",
+     "source": "https://riodejaneiro.china-consulate.gov.cn/lxwm1/202302/t20230203_11019521.htm",
+     "cityEn": "Rio de Janeiro",
+     "protection24h": true
+    },
+    {
+     "address": "Estrada do Arraial 3139, Casa Amarela, Recife-PE 52051-380 (consular: Rua Ferreira Lopes 142)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+55-81-30499536",
+     "cityZh": "累西腓",
+     "protectionPhone": "+55-81-973458118",
+     "note": "24小时领事保护热线. generalPhone = document enquiry (Chinese).",
+     "website": "https://recife.china-consulate.gov.cn/",
+     "source": "https://recife.china-consulate.gov.cn/zlgxx/zlglxfs/201607/t20160720_5790869.htm",
+     "cityEn": "Recife",
+     "protection24h": true
+    }
+   ]
+  },
+  {
+   "code": "AR",
+   "area": "americas",
+   "dial": "+54",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "107"
+     },
+     {
+      "key": "police",
+      "number": "911"
+     },
+     {
+      "key": "fire",
+      "number": "100"
+     },
+     {
+      "key": "touristPolice",
+      "number": "+54-9-11-50509260"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/argentina/getting-help",
+    "verified": true,
+    "note": "UK FCDO: Ambulance 107, Fire 100, Police 911 or 101; Buenos Aires Tourist Police +54 911 5050 9260 (24h). Chinese embassy (https://ar.china-embassy.gov.cn/lszl/lsbh/202609/t20260910_12019540.htm) lists 911 as 报警(紧急情况). 911 is the general emergency line in Buenos Aires and many provinces."
+   },
+   "missions": [
+    {
+     "address": "Consular section: Crisólogo Larralde y Triunvirato, Buenos Aires",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+54-11-45478100",
+     "cityZh": "布宜诺斯艾利斯",
+     "protectionPhone": "+54-9-11-43992849",
+     "note": "领事保护与协助应急电话 (mobile, written 0054-911-43992849); 24h not stated. Also 警务联络电话 +54-9-11-55753162. Switchboard from homepage footer.",
+     "website": "https://ar.china-embassy.gov.cn/",
+     "source": "https://ar.china-embassy.gov.cn/lszl/lxwm1/",
+     "cityEn": "Buenos Aires",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "PE",
+   "area": "americas",
+   "dial": "+51",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "106"
+     },
+     {
+      "key": "police",
+      "number": "105"
+     },
+     {
+      "key": "fire",
+      "number": "116"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/peru/getting-help",
+    "verified": true,
+    "note": "UK FCDO: Ambulance 106 (MINSA SAMU), Fire 116, Police 105. Chinese embassy (https://pe.china-embassy.gov.cn/lsfws/lbqw/202512/t20251231_11793609.htm) lists 匪警 105, 火警 116, 急救 117 (117 = EsSalud ambulance, Lima)."
+   },
+   "missions": [
+    {
+     "address": "Jr. José Granda 150, San Isidro, Lima 27",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+51-1-4228251",
+     "cityZh": "利马",
+     "protectionPhone": "+51-995203968",
+     "note": "24h not stated. Same number on 2025-03 联系方式 page. Embassy notes local landlines are unreliable. The 2026-12-05 notice gives the MFA hotline as +86-10-12308 or +86-10-59913991.",
+     "website": "https://pe.china-embassy.gov.cn/",
+     "source": "https://pe.china-embassy.gov.cn/lsfws/lbqw/202612/t20261205_12073895.htm",
+     "cityEn": "Lima",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "CL",
+   "area": "americas",
+   "dial": "+56",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "131"
+     },
+     {
+      "key": "police",
+      "number": "133"
+     },
+     {
+      "key": "fire",
+      "number": "132"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/chile/getting-help",
+    "verified": true,
+    "note": "UK FCDO: Ambulance 131, Fire 132, Police 133. Chinese embassy 2026-12-04 notice (https://cl.china-embassy.gov.cn/lszlx/xgrjxk/202612/t20261204_12073069.htm) lists Carabineros 133 and PDI 134 (label: 'Investigations police (PDI)')."
+   },
+   "missions": [
+    {
+     "address": "Av. Pedro de Valdivia 550, Providencia, Santiago",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": "+56-2-25139888",
+     "cityZh": "圣地亚哥",
+     "protectionPhone": "+56-9-61130242",
+     "note": "领事保护应急手机; 24h not stated. generalPhone = consular document enquiry (Chinese). Iquique consulate-general temporarily closed since 2024-12-31; embassy covers its district.",
+     "website": "https://cl.china-embassy.gov.cn/",
+     "source": "https://cl.china-embassy.gov.cn/lxwm/",
+     "cityEn": "Santiago",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "AU",
+   "area": "oceania",
+   "dial": "+61",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "000"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     },
+     {
+      "key": "policeNonEmergency",
+      "number": "131 444"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/australia/getting-help ; 112: https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers ; 131444: https://melbourne.china-consulate.gov.cn/tz/202510/t20251007_11723484.htm",
+    "verified": true,
+    "note": "112 is mobile-only and reaches the same Triple Zero service. 131 444 = police assistance line (non-emergency)."
+   },
+   "missions": [
+    {
+     "address": "15 Coronation Drive, Yarralumla, ACT 2600",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "堪培拉",
+     "protectionPhone": "+61-2-6228-3948",
+     "note": "WARNING: embassy notice of 2025-12-09 says embassy landlines and fax are suspended for a technical upgrade (contact by email / mobile), yet the footer still lists this landline as 领事保护电话 today. Weekends/holidays: call 12308. Consular inquiry mobiles +61-434-716-788 and +61-431-782-400 (weekdays only).",
+     "website": "https://au.china-embassy.gov.cn/",
+     "source": "https://au.china-embassy.gov.cn/",
+     "cityEn": "Canberra",
+     "protection24h": false
+    },
+    {
+     "address": "39 Dunblane Street, Camperdown NSW 2050",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "悉尼",
+     "protectionPhone": "+61-2-9550-5519",
+     "note": "热线电话; hours not stated. Document line +61-2-8595-8002.",
+     "website": "https://sydney.china-consulate.gov.cn/",
+     "source": "https://sydney.china-consulate.gov.cn/lsbhyqw/lblxfs/202506/t20250602_11638689.htm",
+     "cityEn": "Sydney",
+     "protection24h": false
+    },
+    {
+     "address": "75-77 Irving Road, Toorak VIC 3142 (documents: 534 Toorak Road)",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "墨尔本",
+     "protectionPhone": "+61-3-9824-8810",
+     "note": "Address and same number also on https://melbourne.china-consulate.gov.cn/chn/lxwm_0/202410/t20241023_11513221.htm. Receive-only line (never calls out). Document line +61-3-9822-0604.",
+     "website": "https://melbourne.china-consulate.gov.cn/",
+     "source": "https://melbourne.china-consulate.gov.cn/tz/202510/t20251007_11723484.htm",
+     "cityEn": "Melbourne",
+     "protection24h": false
+    },
+    {
+     "address": "45 Brown Street, East Perth, WA 6004",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+61-8-6557-1312",
+     "cityZh": "珀斯",
+     "protectionPhone": "+61-8-9221-3729",
+     "note": "Page updated 2025-10-24; after hours forwarded to 12308.",
+     "website": "https://perth.china-consulate.gov.cn/",
+     "source": "https://perth.china-consulate.gov.cn/lxwm_0/200711/t20071130_180942.htm",
+     "cityEn": "Perth",
+     "protection24h": false
+    },
+    {
+     "address": "Level 9, 79 Adelaide Street, Brisbane QLD 4000",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+61-7-3210-6509",
+     "cityZh": "布里斯班",
+     "protectionPhone": "+61-7-3012-8090",
+     "note": "generalPhone = 办公室 line from the 2018 机构设置 page.",
+     "website": "https://brisbane.china-consulate.gov.cn/",
+     "source": "https://brisbane.china-consulate.gov.cn/lsfw11/lsfw5/202506/t20250609_11643492.htm",
+     "cityEn": "Brisbane",
+     "protection24h": false
+    },
+    {
+     "address": "90 Fourth Ave, Joslin SA 5070",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "阿德莱德",
+     "protectionPhone": "+61-423-680-789",
+     "note": "Protection line is an Australian mobile. Document line 0421 419 598.",
+     "website": "https://adelaide.china-consulate.gov.cn/",
+     "source": "https://adelaide.china-consulate.gov.cn/",
+     "cityEn": "Adelaide",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "NZ",
+   "area": "oceania",
+   "dial": "+64",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "111"
+     },
+     {
+      "key": "policeNonEmergency",
+      "number": "105"
+     }
+    ],
+    "source": "https://www.police.govt.nz/use-105 ; https://www.gov.uk/foreign-travel-advice/new-zealand/getting-help",
+    "verified": true,
+    "note": "Auckland consulate page: say 'Chinese' or 'Mandarin' to the 111 operator for interpreting."
+   },
+   "missions": [
+    {
+     "address": "Consular section: 14 Hill Street, Thorndon, Wellington 6011 (embassy: 2-6 Glenmore Street)",
+     "verified": true,
+     "kind": "embassy",
+     "generalPhone": null,
+     "cityZh": "惠灵顿",
+     "protectionPhone": "+64-4-499-5022",
+     "note": "Outside office hours forwarded free to 12308 (2019 notice). Document line +64-4-473-3514.",
+     "website": "https://nz.china-embassy.gov.cn/",
+     "source": "https://nz.china-embassy.gov.cn/sgxxs/lxfs/202401/t20240112_11222512.htm",
+     "cityEn": "Wellington",
+     "protection24h": false
+    },
+    {
+     "address": "588 Great South Road, Ellerslie, Auckland",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": "+64-9-525-1588",
+     "cityZh": "奥克兰",
+     "protectionPhone": "+64-9-525-1200",
+     "note": "",
+     "website": "https://auckland.china-consulate.gov.cn/",
+     "source": "https://auckland.china-consulate.gov.cn/lsfw/lsbh/202506/t20250618_11652105.htm",
+     "cityEn": "Auckland",
+     "protection24h": false
+    },
+    {
+     "address": "108 Hansons Lane, Upper Riccarton, Christchurch 8041",
+     "verified": true,
+     "kind": "consulate",
+     "generalPhone": null,
+     "cityZh": "克赖斯特彻奇",
+     "protectionPhone": "+64-3-341-1016",
+     "note": "Consulate page dated 2012; same number on NZ embassy notice of 2023-12 (nz.china-embassy.gov.cn/lsfw/lsbhyfw/202312/t20231211_11199251.htm). Document line +64-3-343-3650.",
+     "website": "https://christchurch.china-consulate.gov.cn/",
+     "source": "https://christchurch.china-consulate.gov.cn/lsfws/lxwm/201202/t20120209_224487.htm",
+     "cityEn": "Christchurch",
+     "protection24h": false
+    }
+   ]
+  },
+  {
+   "code": "CN",
+   "area": "greaterChina",
+   "dial": "+86",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulance",
+      "number": "120"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "fire",
+      "number": "119"
+     },
+     {
+      "key": "traffic",
+      "number": "122"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/china/getting-help",
+    "verified": true,
+    "note": ""
+   },
+   "missions": []
+  },
+  {
+   "code": "HK",
+   "area": "greaterChina",
+   "dial": "+852",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/hong-kong/getting-help ; 112: https://www.ofca.gov.hk/en/consumer_focus/guide/safety/country_parks/stay_in_touch/index.html",
+    "verified": true,
+    "note": "112 from a mobile reaches the 999 centre on any local network. Roaming phones cannot reach 999 via 00852-999/112."
+   },
+   "missions": []
+  },
+  {
+   "code": "MO",
+   "area": "greaterChina",
+   "dial": "+853",
+   "emergency": {
+    "lines": [
+     {
+      "key": "all",
+      "number": "999"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/macao/getting-help ; https://www.gov.mo/zh-hant/services/ps-1486/",
+    "verified": true,
+    "note": "Macao PSP: 110 and 112 dialled inside Macao auto-connect to 999."
+   },
+   "missions": []
+  },
+  {
+   "code": "TW",
+   "area": "greaterChina",
+   "dial": "+886",
+   "emergency": {
+    "lines": [
+     {
+      "key": "ambulanceFire",
+      "number": "119"
+     },
+     {
+      "key": "police",
+      "number": "110"
+     },
+     {
+      "key": "mobile112",
+      "number": "112"
+     },
+     {
+      "key": "coastGuard",
+      "number": "118"
+     }
+    ],
+    "source": "https://www.gov.uk/foreign-travel-advice/taiwan/getting-help ; 112: https://www.ncc.gov.tw/chncc/app/artwebsite?module=artwebsite&id=438&serno=null",
+    "verified": true,
+    "note": "112 on a mobile works on any carrier's signal; voice menu: press 0 for 110, 9 for 119."
+   },
+   "missions": []
+  }
+ ]
+}
