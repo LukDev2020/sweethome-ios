@@ -1,4 +1,5 @@
 import AppIntents
+import CryptoKit
 import Foundation
 
 // MARK: - Emergency video from the lock screen (iOS 18+)
@@ -21,6 +22,16 @@ struct EmergencyVideoContext: Codable, Sendable, Equatable {
     var cameraAllowed: Bool
     /// The app's language ("en", "zh-Hans", "zh-Hant", "fr", "ja")
     var language: String
+    /// Which account the lock-screen camera records for (`ownerTag(for:)` of its uid —
+    /// not the uid itself). Written into every clip: the app imports a clip only into
+    /// that account. nil: an app from before this existed.
+    var ownerTag: String? = nil
+
+    /// A short, one-way tag of an account id.
+    static func ownerTag(for uid: String) -> String {
+        SHA256.hash(data: Data("beaconify.rec.owner:\(uid)".utf8)).prefix(12)
+            .map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 /// Set by the app at launch; nil in the extensions.

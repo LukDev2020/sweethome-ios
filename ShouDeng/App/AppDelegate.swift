@@ -59,6 +59,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Register background tasks (must happen before didFinishLaunching returns)
         DeadManSwitchService.registerBGTask()
         AppCoordinator.registerAutoTripBackgroundTask(appCoordinator)
+        EmergencyRecordingService.registerBackgroundUpload()
         // A running dead-man countdown survives app kill: reconnect it (and fire
         // the SOS if it expired while the app was dead)
         DeadManSwitchService.shared.restoreIfNeeded()

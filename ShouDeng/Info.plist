@@ -8,6 +8,8 @@
 	<array>
 		<string>com.shoudeng.deadman.check</string>
 		<string>com.shoudeng.autotrip.catchup</string>
+		<string>com.shoudeng.recording.upload</string>
+		<string>com.shoudeng.recording.upload.refresh</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -86,6 +88,7 @@
 		<string>bluetooth-central</string>
 		<string>fetch</string>
 		<string>location</string>
+		<string>processing</string>
 		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>

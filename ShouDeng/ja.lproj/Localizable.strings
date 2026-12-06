@@ -3753,3 +3753,21 @@
 "advisory.open.unavailable.body" = "取り下げられたか、期限が切れています。現在地の最新のお知らせはホーム画面に表示されます。";
 "advisory.open.offline.title" = "お知らせを読み込めませんでした";
 "advisory.open.offline.body" = "オフラインのようです。接続してからもう一度お試しください。";
+/* sec-fixb */
+"rec.error.diskFull" = "本体の空き容量がほとんどないため、録音・録画を停止しました。空き容量を増やしてください。";
+"rec.error.save" = "録音・録画の一部をまだ保存できていません。この端末に残して再試行します。";
+"rec.status.paused" = "通話または Siri のため一時停止中です。終わると録音を再開します。";
+"rec.paused" = "一時停止中";
+"rec.auto.desc2" = "Beaconify を開いた状態で SOS を送信すると録音も始まり、SOS が終わると止まります。iOS ではバックグラウンドからマイクを起動できないため、その場合はロック画面カードの「録音」を使ってください。初期設定はオフです。";
+"rec.auto.missed" = "前回の SOS は Beaconify がバックグラウンドの時に送信されたため、自動録音を開始できませんでした。";
+"rec.played.someone" = "見守る人";
+"rec.played.once" = "%@ が %d 回再生";
+"rec.played.times" = "%@ が %d 回再生";
+"rec.delete.confirm.message2" = "すぐにあなたと見守る人から見えなくなり、24時間後にサーバーから完全に削除されます。再生できた見守る人には通知されます。SOS 中は削除できません。";
+"rec.delete.type.title" = "削除の確認";
+"rec.delete.type.word" = "削除";
+"rec.delete.type.message" = "この端末にはパスコードがないため本人確認ができません。削除するには「%@」と入力してください。";
+"rec.delete.type.wrong" = "削除していません：入力が一致しませんでした。";
+"rec.delete.auth.reason" = "この緊急記録を削除するには本人確認が必要です。";
+"rec.delete.duringSOS" = "SOS 中は記録を削除できません。";
+"rec.play.missing" = "%d 件の部分を取得できませんでした。";

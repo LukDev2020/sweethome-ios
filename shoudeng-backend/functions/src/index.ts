@@ -82,6 +82,8 @@ export { checkHomeTimerExpiry } from "./scheduled/homeTimerCheck";
 export { checkSilentAlarms } from "./scheduled/silentAlarmCheck";
 export { advanceEscalations } from "./scheduled/escalationCheck";
 export { checkSafetyDeadlines } from "./scheduled/safetyChecks";
+// Owner-deleted emergency recordings: erased 24 h after the delete
+export { purgeRecordings } from "./scheduled/recordingsPurge";
 // SOS escalation steps, SOS texts and calls: Cloud Tasks queues (rate-limited to Twilio CPS)
 export { runEscalationStep, sendSosSms, placeSosCall } from "./tasks";
 // Org alert fan-out (the route only writes the alert) and user_telemetry denormalisation

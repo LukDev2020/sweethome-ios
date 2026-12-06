@@ -38,6 +38,8 @@ final class EmergencyCaptureModel: ObservableObject {
     @Published var startedAt: Date?
     @Published var language: String?
     @Published var savedCount = 0
+    /// The account the app says it records for (written into each clip)
+    private var ownerTag: String?
 
     let recorder = VideoSegmentRecorder()
     let session: LockedCameraCaptureSession
@@ -55,6 +57,7 @@ final class EmergencyCaptureModel: ObservableObject {
         // allowed, its language
         let context = (try? await EmergencyVideoCaptureIntent.appContext) ?? nil
         language = context?.language
+        ownerTag = context?.ownerTag
         guard let context, context.ready else { phase = .needsApp("capture.setup"); return }
         guard context.cameraAllowed, VideoSegmentRecorder.cameraAllowed else { phase = .needsApp("capture.camera"); return }
         do {
@@ -70,7 +73,7 @@ final class EmergencyCaptureModel: ObservableObject {
         guard phase == .ready || phase == .saved else { return }
         let id = UUID().uuidString
         let folder = session.sessionContentURL.appendingPathComponent(id, isDirectory: true)
-        let manifest = LockedCaptureManifest(id: id, startedAt: Date(), endedAt: nil)
+        let manifest = LockedCaptureManifest(id: id, startedAt: Date(), endedAt: nil, ownerTag: ownerTag)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try manifest.write(to: folder)

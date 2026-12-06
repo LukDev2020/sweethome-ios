@@ -2108,6 +2108,8 @@ final class AppCoordinator: ObservableObject {
     /// phone (keychain secrets survive a plain sign-out on purpose; not this).
     func accountWasDeleted(diagnostics: DiagnosticLog = .shared) {
         guard !isDemo else { authManager.logout(); return }
+        // Emergency recordings waiting to upload, lock-screen clips not yet imported
+        MainActor.assumeIsolated { EmergencyRecordingService.shared.accountWasDeleted() }
         authManager.logout()
         KeychainHelper.shared.wipeForDeletedAccount()
         // The deleted account's app events (masked, but still its history) go too

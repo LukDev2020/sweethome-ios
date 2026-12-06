@@ -3753,3 +3753,21 @@
 "advisory.open.unavailable.body" = "它已被撤回或已过期。你所在地当前的提醒会显示在首页。";
 "advisory.open.offline.title" = "无法加载该提醒";
 "advisory.open.offline.body" = "你似乎处于离线状态，请联网后再试。";
+/* sec-fixb */
+"rec.error.diskFull" = "手机存储空间快满了，录制已停止。请清理空间后再录。";
+"rec.error.save" = "有一段录制暂时无法保存，已留在手机上，稍后会再试。";
+"rec.status.paused" = "因通话或 Siri 暂停，结束后会继续录音。";
+"rec.paused" = "已暂停";
+"rec.auto.desc2" = "在守灯打开时发出 SOS，会同时开始录音，SOS 结束时停止。iOS 不允许应用在后台启动麦克风：此时请用锁屏卡片上的“录音”。默认关闭。";
+"rec.auto.missed" = "上次 SOS 发出时守灯在后台，自动录音未能开始。";
+"rec.played.someone" = "一位守护者";
+"rec.played.once" = "%@ 播放过 %d 次";
+"rec.played.times" = "%@ 播放过 %d 次";
+"rec.delete.confirm.message2" = "录制会立即对你和守护者隐藏，24 小时后从服务器彻底删除，能收听的守护者会收到通知。SOS 进行中无法删除录制。";
+"rec.delete.type.title" = "确认删除";
+"rec.delete.type.word" = "删除";
+"rec.delete.type.message" = "这部手机未设置密码，无法确认是你本人。请输入“%@”以删除。";
+"rec.delete.type.wrong" = "未删除：输入的文字不一致。";
+"rec.delete.auth.reason" = "确认是你本人，才能删除这段紧急录制。";
+"rec.delete.duringSOS" = "SOS 进行中，无法删除录制。";
+"rec.play.missing" = "缺少 %d 段：无法下载。";

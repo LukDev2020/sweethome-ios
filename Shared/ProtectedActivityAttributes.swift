@@ -57,6 +57,11 @@ struct ProtectedActivityAttributes: ActivityAttributes {
         /// Emergency audio recording in progress (elapsed time + stop button). iOS needs a
         /// Live Activity on screen while an AudioRecordingIntent recording runs.
         var recording: RecordingCardInfo? = nil
+        /// The lock screen asked to record and the app couldn't (no consent or microphone
+        /// permission yet): "Finish setup in Beaconify" until the app is opened
+        var recordingSetupNeededAt: Date? = nil
+        /// The SOS card offers Record (iOS 18): auto-record couldn't start in the background
+        var recordOffered: Bool? = nil
     }
 
     /// An emergency recording on the card

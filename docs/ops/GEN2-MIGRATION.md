@@ -49,6 +49,7 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | `fanOutAdvisoryOnCreate` | Firestore create `travel_advisories/{id}`, retry on, 540 s, 512 MiB; PUSH — queues page 0 per country | travel advisories (operator script) | 2 |
 | `fanOutAdvisoryPage` | Cloud Tasks queue; 5 attempts, 10–300 s backoff, ≤ 5/s, ≤ 10 concurrent; 300 s, 512 MiB; PUSH — advisory pages and arrival pushes; **needs `run.invoker` (step 0.3)** | the new `api` (queues arrival pushes from the location report) | 2 |
 | `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`), unanswered safety checks (`safety_checks.dueAt`, `/v1/safety-check`) and their guardian notices | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
+| `purgeRecordings` | every 60 min, 300 s, 512 MiB, retry 0 — erases emergency recordings the owner deleted, 24 h after the delete (`purgeAfter`: chunks under `recordings/<owner>/<id>/`, chunk docs, access log, key) | nothing depends on it: a deleted recording is hidden at once by the api; its `expireAt` (≤ 48 h after the delete) is the TTL backstop | 2 |
 
 Migrate one existing function at a time; never two of the SOS pair (`onSOSCreated`,
 `advanceEscalations`) at once.
@@ -192,8 +193,9 @@ The same deploy sets the `fieldOverrides`:
   | `arrival_reports` | `expireAt` | default |
   | `advisory_deliveries` | `expireAt` (advisory expiry + 30 days) | exempt (never queried; the backstop queries `status` + `claimedAt` — composite index — and export / deletion `userId`) |
   | `safety_checks` | `expireAt` (created + 30 days) | exempt (never queried) |
-  | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started) |
+  | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started, at least 7 days after a late upload, ≤ 48 h after the owner deleted it) |
   | `audio_chunks` (subcollection of `emergency_recordings`) | `expireAt` | exempt (never queried) |
+  | `access_log` (subcollection of `emergency_recordings`: who played it) | `expireAt` (the recording's) | exempt (never queried) |
 
   Check: `gcloud firestore fields ttls list --project sweethome-b4e82` → `ACTIVE` for
   all of them (`CREATING` can take a while on a large collection). The nightly
@@ -231,6 +233,7 @@ firebase deploy --only functions:checkSafetyDeadlines
 firebase deploy --only functions:fanOutAdvisoryOnCreate,functions:fanOutAdvisoryPage
 # then run.invoker on fanoutadvisorypage (step 0.3 loop) — without it advisory pages
 # are enqueued and dropped, and only the 5-min backstop delivers, ≥ 15 min late
+firebase deploy --only functions:purgeRecordings
 ```
 
 This also completes first-time gen-2 setup before any gap. Safe next to the old

@@ -64,6 +64,8 @@ struct ProtectedLockScreenCard: View {
             switch Self.mode(for: state) {
             // An emergency recording takes over the calm card: iOS needs its stop button on screen
             case .everyday where state.recording != nil, .countdown where state.recording != nil: recordingBody
+            // The lock screen asked to record and the app couldn't: say what to do
+            case .everyday where state.recordingSetupNeededAt != nil: recordingSetupBody
             case .everyday: everydayBody
             case .countdown: countdownBody
             case .sos: sosBody
@@ -304,6 +306,30 @@ struct ProtectedLockScreenCard: View {
 
     // MARK: - Recording
 
+    /// Record was tapped but the app can't record yet (consent, microphone): one line
+    /// saying so, the person's buttons below.
+    private var recordingSetupBody: some View {
+        VStack(alignment: .leading, spacing: LockScreenCardStyle.rowSpacing) {
+            header
+            line(icon: "exclamationmark.triangle", text: L("la.rec.setup"), tone: .warn)
+            actionsRow
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, LockScreenCardStyle.verticalPadding)
+    }
+
+    /// SOS card: Record, when auto-record couldn't start in the background (iOS 18
+    /// records from here without unlocking).
+    @ViewBuilder
+    private var sosRecordButton: some View {
+        if #available(iOS 18.0, *) {
+            Button(intent: LockScreenRecordIntent()) {
+                CardButton(icon: "record.circle", title: L("la.rec.button"), tone: .warn, st: st)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     /// Emergency recording running: elapsed time, what happens to the audio, Stop · SOS.
     private var recordingBody: some View {
         VStack(alignment: .leading, spacing: LockScreenCardStyle.rowSpacing) {
@@ -513,6 +539,8 @@ struct ProtectedLockScreenCard: View {
                         CardButton(icon: "stop.circle.fill", title: L("la.rec.stop"), tone: .warn, st: st)
                     }
                     .buttonStyle(.plain)
+                } else if state.recordOffered == true {
+                    sosRecordButton
                 }
             }
             .frame(height: st.regularButtonHeight)

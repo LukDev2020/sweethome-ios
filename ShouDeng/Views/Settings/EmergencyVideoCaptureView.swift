@@ -130,13 +130,16 @@ struct EmergencyVideoCaptureView: View {
 // MARK: - Video playback
 
 /// Plays an emergency video: downloads and decrypts its segments to a temporary
-/// folder (removed when closed) and plays them in order.
+/// folder (removed when closed) and plays them in order, starting as soon as the first
+/// segment is ready. Segments that couldn't be fetched are reported, not skipped silently.
 struct EmergencyVideoPlayerView: View {
     let recordingId: String
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVQueuePlayer?
     @State private var failed = false
+    @State private var missing = 0
+    @State private var loading: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -149,6 +152,18 @@ struct EmergencyVideoPlayerView: View {
                 } else {
                     ProgressView().tint(.white)
                 }
+                if missing > 0 {
+                    VStack {
+                        Text(String(format: L("rec.play.missing"), missing))
+                            .font(.scaled(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(.black.opacity(0.6)))
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -158,27 +173,41 @@ struct EmergencyVideoPlayerView: View {
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
         }
-        .task { await load() }
+        .onAppear {
+            guard loading == nil else { return }
+            loading = Task { await load() }
+        }
         .onDisappear {
+            loading?.cancel()
+            loading = nil
             player?.pause()
+            player?.removeAllItems()
             player = nil
             EmergencyRecordingService.discardPlayback()
+            EmergencyRecordingService.shared.endPlaybackSession()
         }
     }
 
+    @MainActor
     private func load() async {
+        EmergencyRecordingService.shared.beginPlaybackSession(mode: .moviePlayback)
+        let queue = AVQueuePlayer()
         do {
-            let files = try await EmergencyRecordingService.shared.preparePlayback(recordingId)
-            guard !files.isEmpty else { failed = true; return }
-            if !EmergencyRecordingService.shared.isRecording {
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-                try? AVAudioSession.sharedInstance().setActive(true)
+            let result = try await EmergencyRecordingService.shared.preparePlayback(recordingId) { url in
+                // The queue ran dry waiting for this segment (slow link): go on with it
+                let ranDry = queue.currentItem == nil
+                queue.insert(AVPlayerItem(url: url), after: nil)
+                if player == nil {
+                    player = queue
+                    queue.play()
+                } else if ranDry {
+                    queue.play()
+                }
             }
-            let queue = AVQueuePlayer(items: files.map { AVPlayerItem(url: $0) })
-            player = queue
-            queue.play()
+            missing = result.missing
+            if result.files.isEmpty { failed = true }
         } catch {
-            failed = true
+            if player == nil { failed = true }
         }
     }
 }

@@ -3753,3 +3753,21 @@
 "advisory.open.unavailable.body" = "Il a été retiré ou a expiré. Les avis en cours pour l'endroit où vous êtes s'affichent sur l'écran d'accueil.";
 "advisory.open.offline.title" = "Impossible de charger l'avis";
 "advisory.open.offline.body" = "Vous semblez hors ligne. Réessayez une fois connecté.";
+/* sec-fixb */
+"rec.error.diskFull" = "Votre téléphone est presque plein : l'enregistrement s'est arrêté. Libérez de l'espace pour enregistrer.";
+"rec.error.save" = "Une partie de l'enregistrement n'a pas encore pu être enregistrée. Elle reste sur ce téléphone et sera réessayée.";
+"rec.status.paused" = "En pause pendant un appel ou Siri — l'enregistrement reprend ensuite.";
+"rec.paused" = "En pause";
+"rec.auto.desc2" = "Quand vous envoyez un SOS avec Beaconify ouvert, l'enregistrement démarre aussi et s'arrête à la fin du SOS. iOS ne permet pas de démarrer le micro en arrière-plan : utilisez alors Enregistrer sur la carte de l'écran verrouillé. Désactivé par défaut.";
+"rec.auto.missed" = "Votre dernier SOS a démarré alors que Beaconify était en arrière-plan : l'enregistrement automatique n'a pas pu démarrer.";
+"rec.played.someone" = "Un gardien";
+"rec.played.once" = "Écouté par %@, %d fois";
+"rec.played.times" = "Écouté par %@, %d fois";
+"rec.delete.confirm.message2" = "Il disparaît tout de suite pour vous et vos gardiens et est effacé de notre serveur après 24 heures. Les gardiens qui pouvaient l'écouter sont prévenus. Impossible de supprimer pendant un SOS.";
+"rec.delete.type.title" = "Confirmer la suppression";
+"rec.delete.type.word" = "SUPPRIMER";
+"rec.delete.type.message" = "Ce téléphone n'a pas de code : impossible de vérifier que c'est vous. Tapez %@ pour supprimer.";
+"rec.delete.type.wrong" = "Non supprimé : le mot ne correspond pas.";
+"rec.delete.auth.reason" = "Confirmez que c'est vous pour supprimer cet enregistrement d'urgence.";
+"rec.delete.duringSOS" = "Impossible de supprimer un enregistrement pendant un SOS.";
+"rec.play.missing" = "%d partie(s) manquante(s) : impossible de les télécharger.";
