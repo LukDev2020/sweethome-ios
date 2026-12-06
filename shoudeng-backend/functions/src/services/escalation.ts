@@ -91,6 +91,18 @@ export const RESOLUTIONS = [
 ] as const;
 export type Resolution = typeof RESOLUTIONS[number];
 
+/**
+ * How the person ended their own SOS on the phone (POST /v1/sos/resolve `endedVia`):
+ * Face ID / Touch ID, the device passcode, their safe code, a typed confirmation (a
+ * phone with no passcode and no code), or the pre-send countdown. `duress` is the
+ * duress code: the SOS is NOT resolved — see routes/sos.ts.
+ */
+export const END_METHODS = ["biometric", "passcode", "safeCode", "duress", "precancel", "confirmation"] as const;
+export type EndMethod = typeof END_METHODS[number];
+
+/** Failed attempts to end an SOS on the phone after which the guardians are told */
+export const MAX_END_FAILURES = 5;
+
 function planIndex(step: string | null | undefined): number {
   return ESCALATION_PLAN.findIndex((p) => p.step === step);
 }
@@ -644,7 +656,7 @@ export async function acknowledgeSOS(
 ): Promise<AckResult> {
   const ref = db.collection("sos_events").doc(sosId);
 
-  const result = await db.runTransaction(async (tx): Promise<AckResult & { personId?: string }> => {
+  const result = await db.runTransaction(async (tx): Promise<AckResult & { personId?: string; duressCancelled?: boolean }> => {
     const snap = await tx.get(ref);
     if (!snap.exists) return { status: "not_found" };
     const d = snap.data()!;
@@ -673,7 +685,10 @@ export async function acknowledgeSOS(
         response: `acknowledged_${via}`,
       }),
     });
-    return { status: "acknowledged", acknowledgedBy: guardianId, alreadyAcknowledged: false, personId: d.protectedPersonId };
+    return {
+      status: "acknowledged", acknowledgedBy: guardianId, alreadyAcknowledged: false,
+      personId: d.protectedPersonId, duressCancelled: d.duressCancelled === true,
+    };
   });
 
   if (result.status === "acknowledged" && !result.alreadyAcknowledged && result.personId) {
@@ -697,7 +712,9 @@ export async function acknowledgeSOS(
       const others = (await activeGuardianIds(personId)).filter((g) => g !== guardianId);
       await Promise.all([
         ...others.map((g) => sendSOSAcknowledgedToGuardian(g, guardianName, personName, sosId, personId)),
-        sendSOSAcknowledgedToProtected(personId, guardianName, sosId),
+        // Not after a duress cancel: the phone shows the SOS as ended, and "Sarah is
+        // responding" on it would tell whoever holds it that it never was
+        ...(result.duressCancelled ? [] : [sendSOSAcknowledgedToProtected(personId, guardianName, sosId)]),
       ]);
     } catch (err) {
       console.error(`[Escalation] ack notifications for ${sosId} failed:`, err);
@@ -751,6 +768,10 @@ export interface SOSStatus {
    * Absent when there is none or this guardian may not see the person's location.
    */
   lastVehicleExit?: NonNullable<ReturnType<typeof sosVehicleExitOut>>;
+  /** The person "ended" it with the duress code: their phone shows it over, it is not */
+  duressCancelled: boolean;
+  /** Failed attempts to end it on the phone (Face ID / passcode / code), as reported */
+  endFailedAttempts: number;
 }
 
 export async function sosStatus(
@@ -795,6 +816,8 @@ export async function sosStatus(
     route: d.route ?? null,
     crewNotified: Array.isArray(d.crewNotified) ? d.crewNotified.length : 0,
     crewResponses: d.crewResponses ? await crewResponsesFor(d) : [],
+    duressCancelled: d.duressCancelled === true,
+    endFailedAttempts: typeof d.endFailedAttempts === "number" ? d.endFailedAttempts : 0,
     ...withVehicleExit(d.lastVehicleExit),
   };
 }

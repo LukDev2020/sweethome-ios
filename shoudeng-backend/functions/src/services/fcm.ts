@@ -63,6 +63,11 @@ const fcmStrings: Record<string, {
   /** A guardian asks the person to turn on automatic trips (only they can) */
   autoTripRequestTitle: string;
   autoTripRequestBody: (name: string) => string;
+  /** The SOS was "ended" with the duress code, or someone keeps failing to end it (to guardians) */
+  coercionTitle: (name: string) => string;
+  coercionDuressBody: string;
+  endFailedTitle: (name: string) => string;
+  endFailedBody: (attempts: number) => string;
 }> = {
   zh: {
     sosTitle: "紧急求助",
@@ -111,6 +116,10 @@ const fcmStrings: Record<string, {
     fallDismissedBody: "TA 已确认自己没事。",
     autoTripRequestTitle: "自动行程",
     autoTripRequestBody: (name) => `${name}请你开启自动行程。只有你自己能开启。`,
+    coercionTitle: (name) => `${name}可能被胁迫`,
+    coercionDuressBody: "求助是用胁迫码结束的。对方手机上显示已结束，但求助仍在进行，位置仍在共享。给对方打电话可能会惊动身边的人。",
+    endFailedTitle: (name) => `有人试图结束${name}的求助`,
+    endFailedBody: (n) => `对方手机上结束求助的验证已失败 ${n} 次。求助仍在进行。`,
   },
   "zh-Hant": {
     sosTitle: "緊急求助",
@@ -159,6 +168,10 @@ const fcmStrings: Record<string, {
     fallDismissedBody: "對方已確認自己沒事。",
     autoTripRequestTitle: "自動行程",
     autoTripRequestBody: (name) => `${name}請你開啟自動行程。只有你自己能開啟。`,
+    coercionTitle: (name) => `${name}可能被脅迫`,
+    coercionDuressBody: "求助是用脅迫碼結束的。對方手機上顯示已結束，但求助仍在進行，位置仍在共享。給對方打電話可能會驚動身邊的人。",
+    endFailedTitle: (name) => `有人試圖結束${name}的求助`,
+    endFailedBody: (n) => `對方手機上結束求助的驗證已失敗 ${n} 次。求助仍在進行。`,
   },
   en: {
     sosTitle: "Emergency SOS",
@@ -207,6 +220,10 @@ const fcmStrings: Record<string, {
     fallDismissedBody: "They confirmed they're OK.",
     autoTripRequestTitle: "Automatic trips",
     autoTripRequestBody: (name) => `${name} asked you to turn on automatic trips. Only you can turn it on.`,
+    coercionTitle: (name) => `Possible coercion: ${name}`,
+    coercionDuressBody: "The SOS was ended with the duress code. Their phone shows it as ended, but the SOS is still on and their location is still shared. Calling their phone may alert whoever is with them.",
+    endFailedTitle: (name) => `Someone is trying to end ${name}'s SOS`,
+    endFailedBody: (n) => `${n} failed attempts to end the SOS on their phone. The SOS is still on.`,
   },
   fr: {
     sosTitle: "SOS Urgence",
@@ -255,6 +272,10 @@ const fcmStrings: Record<string, {
     fallDismissedBody: "Cette personne a confirmé qu'elle va bien.",
     autoTripRequestTitle: "Trajets automatiques",
     autoTripRequestBody: (name) => `${name} vous demande d'activer les trajets automatiques. Vous êtes la seule personne à pouvoir les activer.`,
+    coercionTitle: (name) => `Contrainte possible : ${name}`,
+    coercionDuressBody: "Le SOS a été arrêté avec le code de contrainte. Son téléphone l'affiche comme terminé, mais le SOS continue et sa position est toujours partagée. L'appeler pourrait alerter la personne qui est avec elle.",
+    endFailedTitle: (name) => `Quelqu'un tente d'arrêter le SOS de ${name}`,
+    endFailedBody: (n) => `${n} tentatives échouées pour arrêter le SOS sur son téléphone. Le SOS continue.`,
   },
   ja: {
     sosTitle: "緊急SOS",
@@ -303,6 +324,10 @@ const fcmStrings: Record<string, {
     fallDismissedBody: "ご本人が大丈夫だと確認しました。",
     autoTripRequestTitle: "自動の移動記録",
     autoTripRequestBody: (name) => `${name}さんが自動の移動記録をオンにするよう頼んでいます。オンにできるのはあなただけです。`,
+    coercionTitle: (name) => `${name}さんが脅されている可能性があります`,
+    coercionDuressBody: "SOSは脅迫コードで終了されました。本人の画面では終了と表示されていますが、SOSは続いており、位置情報も共有中です。本人に電話すると、そばにいる人に気づかれるおそれがあります。",
+    endFailedTitle: (name) => `${name}さんのSOSを誰かが終了しようとしています`,
+    endFailedBody: (n) => `本人の電話でSOS終了の認証に${n}回失敗しました。SOSは続いています。`,
   },
 };
 
@@ -513,8 +538,21 @@ export async function sendSilentPush(userId: string): Promise<void> {
 export async function sendSOSResolvedNotification(
   protectedPersonId: string,
   resolvedByName: string,
-  sosId = ""
+  sosId = "",
+  /**
+   * The person "ended" this SOS with the duress code, so their phone already shows it
+   * as over: wake the app to drop its copy without a banner that would tell whoever
+   * holds the phone the SOS had still been running.
+   */
+  silent = false
 ): Promise<void> {
+  if (silent) {
+    await sendPushToUser(protectedPersonId, {
+      data: { action: "sos_resolved", sos_id: sosId },
+      aps: { "content-available": 1 },
+    }, "SOS resolved (silent)");
+    return;
+  }
   const locale = await getUserLocale(protectedPersonId);
   const s = getStrings(locale);
 
@@ -603,6 +641,39 @@ export async function sendSOSEndedByPersonNotification(
   await sendSimple(guardianId, s.sosSafeTitle(personName), s.sosSafeBody, {
     action: "sos_resolved_by_person", sos_id: sosEventId, person_id: protectedPersonId,
   }, { sound: "default", "interruption-level": "time-sensitive", "content-available": 1 });
+}
+
+/**
+ * "Possible coercion" to a guardian: the person "ended" the SOS with the duress code
+ * (`duress`: the SOS goes on, their phone shows it ended) or the phone saw too many
+ * failed attempts to end it (`endFailed`). Sent like an SOS alert (Critical when the
+ * guardian opted in) because it is one.
+ */
+export async function sendSOSCoercionAlert(
+  guardianId: string,
+  personName: string,
+  sosEventId: string,
+  protectedPersonId: string,
+  kind: "duress" | "endFailed",
+  attempts = 0
+): Promise<PushResult> {
+  const user = (await db.collection("users").doc(guardianId).get()).data();
+  const s = getStrings(user?.locale || "zh");
+  const title = kind === "duress" ? s.coercionTitle(personName) : s.endFailedTitle(personName);
+  const body = kind === "duress" ? s.coercionDuressBody : s.endFailedBody(attempts);
+  return sendPushToUser(guardianId, {
+    notification: { title, body },
+    pushType: "alert",
+    priority: 10,
+    aps: sosApsPayload(title, body, prefEnabled(user, "sosCriticalAlerts")),
+    data: {
+      // Opens the SOS screen for this person (category SOS_ALERT, like an SOS alert)
+      action: "sos_alert",
+      kind: kind === "duress" ? "sos_coercion" : "sos_end_failed",
+      sos_id: sosEventId,
+      person_id: protectedPersonId,
+    },
+  }, kind === "duress" ? "SOS coercion" : "SOS end failed");
 }
 
 /** "Mom is heading to the hospital (on foot)" to each guardian during an SOS. */

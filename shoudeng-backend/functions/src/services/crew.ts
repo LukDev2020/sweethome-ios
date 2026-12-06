@@ -455,6 +455,8 @@ export async function respondToCrewSOS(uid: string, sosEventId: unknown, respons
     ? Math.round(distanceMeters(me, { latitude: s.latitude, longitude: s.longitude })) : null;
   await ref.set({ crewResponses: { [uid]: { response, at: ts(new Date()), distanceM } } }, { merge: true });
   const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
+  // After a duress cancel the rider's phone shows the SOS as over: no banner on it
+  if (s.duressCancelled === true) return;
   await sendCrewResponseNotification(personId, name, response as CrewResponse, distanceM, sosEventId);
 }
 

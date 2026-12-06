@@ -2,7 +2,9 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
-import { sendSOSResolvedNotification, sendSOSEndedByPersonNotification, sendSOSRouteNotification } from "../services/fcm";
+import {
+  sendSOSResolvedNotification, sendSOSEndedByPersonNotification, sendSOSRouteNotification, sendSOSCoercionAlert,
+} from "../services/fcm";
 import { parseRoute, activeGuardianIds } from "../services/sosTracking";
 import {
   acknowledgeSOS,
@@ -11,6 +13,9 @@ import {
   linkSeesLocation,
   RESOLUTIONS,
   Resolution,
+  END_METHODS,
+  EndMethod,
+  MAX_END_FAILURES,
   sosStatus,
 } from "../services/escalation";
 import { createSOSEvent } from "../services/sosTrigger";
@@ -131,18 +136,53 @@ router.post("/acknowledge", authMiddleware, async (req: Request, res: Response) 
 });
 
 /**
+ * The SOS a resolve / end-failed call names. `sosEventId` may be the device-local id
+ * of an SOS created while offline: it only maps to a server SOS of this caller that
+ * recorded that same client id — never to "whatever SOS is active now", so a stale
+ * call replayed from the offline queue cannot touch a newer, real emergency.
+ */
+async function findSOS(uid: string, sosEventId: string):
+    Promise<{ ref: admin.firestore.DocumentReference; doc: admin.firestore.DocumentSnapshot } | null> {
+  const ref = db.collection("sos_events").doc(sosEventId);
+  const doc = await ref.get();
+  if (doc.exists) return { ref, doc };
+  const byClientId = await db
+    .collection("sos_events")
+    .where("protectedPersonId", "==", uid)
+    .where("clientSOSIds", "array-contains", sosEventId)
+    .limit(1)
+    .get();
+  if (byClientId.empty) return null;
+  return { ref: byClientId.docs[0].ref, doc: byClientId.docs[0] };
+}
+
+/** Every active guardian of the person gets the "possible coercion" alert (never throws). */
+async function alertCoercion(personId: string, sosId: string, kind: "duress" | "endFailed", attempts = 0): Promise<void> {
+  try {
+    const name = (await db.collection("users").doc(personId).get()).data()?.displayName ?? "";
+    const guardians = await activeGuardianIds(personId);
+    await Promise.all(guardians.map((g) =>
+      sendSOSCoercionAlert(g, name, sosId, personId, kind, attempts)
+        .catch((e) => console.warn(`[SOS] ${kind} alert failed:`, e))));
+  } catch (e) {
+    console.error(`[SOS] ${kind} alert for ${sosId} failed:`, e);
+  }
+}
+
+/**
  * POST /v1/sos/resolve
  * Close an active SOS ("Mom is safe" by a guardian, or the person cancelling).
- * Body: { sosEventId, resolution, clientTriggeredAt? }
+ * Body: { sosEventId, resolution, endedVia? }
  *
- * `sosEventId` may be the device-local id of an SOS created while offline. It
- * only maps to a server SOS that recorded that same client id — never to
- * "whatever SOS is active now", so a stale resolve replayed from the offline
- * queue cannot close a newer, real emergency.
+ * `endedVia` (the person only): how they proved it was them on the phone — see
+ * END_METHODS. `duress` (the duress code) does NOT close the SOS: it is marked
+ * `duressCancelled`, the escalation keeps going, and every guardian gets a
+ * "possible coercion" alert. The answer and the person's timeline look exactly like a
+ * real end, because whoever made them enter the code may be watching the phone.
  */
 router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { sosEventId, resolution } = req.body;
+  const { sosEventId, resolution, endedVia } = req.body;
 
   if (typeof sosEventId !== "string" || !sosEventId || typeof resolution !== "string") {
     res.status(400).json({ error: "sosEventId and resolution are required" });
@@ -152,27 +192,19 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     res.status(400).json({ error: `resolution must be one of ${RESOLUTIONS.join(", ")}` });
     return;
   }
+  if (endedVia !== undefined && endedVia !== null && !END_METHODS.includes(endedVia as EndMethod)) {
+    res.status(400).json({ error: `endedVia must be one of ${END_METHODS.join(", ")}` });
+    return;
+  }
 
   try {
-    let sosRef = db.collection("sos_events").doc(sosEventId);
-    let sosDoc = await sosRef.get();
-
-    if (!sosDoc.exists) {
-      const byClientId = await db
-        .collection("sos_events")
-        .where("protectedPersonId", "==", uid)
-        .where("clientSOSIds", "array-contains", sosEventId)
-        .limit(1)
-        .get();
-      if (byClientId.empty) {
-        res.status(404).json({ error: "SOS event not found" });
-        return;
-      }
-      sosRef = byClientId.docs[0].ref;
-      sosDoc = byClientId.docs[0];
+    const found = await findSOS(uid, sosEventId);
+    if (!found) {
+      res.status(404).json({ error: "SOS event not found" });
+      return;
     }
-
-    const sosData = sosDoc.data()!;
+    const sosRef = found.ref;
+    const sosData = found.doc.data()!;
     if (sosData.resolvedAt) {
       res.status(409).json({ error: "SOS already resolved" });
       return;
@@ -194,8 +226,32 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       res.status(400).json({ error: "Only the protected person can cancel their SOS" });
       return;
     }
+    if (endedVia && !isProtected) {
+      res.status(400).json({ error: "Only the protected person reports how their SOS ended" });
+      return;
+    }
 
     const now = admin.firestore.Timestamp.now();
+    // The same entry as a real end: the person's own timeline must give nothing away
+    const timelineEntry = {
+      userId: sosData.protectedPersonId,
+      timestamp: now,
+      type: "sosResolved",
+      description: `SOS resolved (${resolution})`,
+      detail: null,
+    };
+
+    if (endedVia === "duress") {
+      // Looks ended on the phone; stays open here. Repeats (offline-queue replays) are no-ops.
+      if (sosData.duressCancelled !== true) {
+        await sosRef.update({ duressCancelled: true, duressCancelledAt: now, endedVia: "duress" });
+        await db.collection("timeline_entries").add(timelineEntry);
+        await alertCoercion(sosData.protectedPersonId, sosRef.id, "duress");
+      }
+      res.json({ success: true, sosEventId: sosRef.id });
+      return;
+    }
+
     await sosRef.update({
       escalationState: "resolved",
       escalationNextStep: null,
@@ -203,6 +259,7 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       resolvedAt: now,
       resolvedBy: uid,
       resolution,
+      endedVia: isProtected ? (endedVia ?? null) : null,
     });
     // Location reports stop moving this SOS without waiting for the trigger.
     // Non-fatal: clearActiveSos catches and logs, never throws.
@@ -210,13 +267,7 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     // Phones still ringing for this SOS stop now (never throws)
     const cancelling = cancelActiveCalls(sosRef.id);
 
-    await db.collection("timeline_entries").add({
-      userId: sosData.protectedPersonId,
-      timestamp: now,
-      type: "sosResolved",
-      description: `SOS resolved (${resolution})`,
-      detail: null,
-    });
+    await db.collection("timeline_entries").add(timelineEntry);
 
     // The person ended it themselves: tell the family she is safe
     if (isProtected) {
@@ -226,13 +277,15 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
         sendSOSEndedByPersonNotification(g, name, sosRef.id, uid).catch((e) => console.warn("[SOS] safe notice failed:", e))));
     }
 
-    // Tell the protected person a guardian closed it
+    // Tell the protected person a guardian closed it (silently after a duress cancel:
+    // their phone already shows it as over)
     if (!isProtected) {
       const resolverDoc = await db.collection("users").doc(uid).get();
       await sendSOSResolvedNotification(
         sosData.protectedPersonId,
         resolverDoc.exists ? resolverDoc.data()!.displayName : "Guardian",
-        sosRef.id
+        sosRef.id,
+        sosData.duressCancelled === true
       );
     }
 
@@ -241,6 +294,58 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
   } catch (error) {
     console.error("[SOS] resolve error:", error);
     res.status(500).json({ error: "Failed to resolve SOS" });
+  }
+});
+
+/**
+ * POST /v1/sos/end-failed  { sosEventId, attempts }
+ * The person's phone saw `attempts` failed tries to end this SOS (Face ID / passcode
+ * / code / confirmation). The SOS stays on; the count is recorded, and the first time
+ * it reaches MAX_END_FAILURES every guardian gets an alert (once per SOS).
+ */
+router.post("/end-failed", authMiddleware, async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { sosEventId, attempts } = req.body;
+  if (typeof sosEventId !== "string" || !sosEventId ||
+      typeof attempts !== "number" || !Number.isInteger(attempts) || attempts < 1 || attempts > 1000) {
+    res.status(400).json({ error: "sosEventId and attempts (a positive integer) are required" });
+    return;
+  }
+  try {
+    const found = await findSOS(uid, sosEventId);
+    if (!found) {
+      res.status(404).json({ error: "SOS event not found" });
+      return;
+    }
+    if (found.doc.data()!.protectedPersonId !== uid) {
+      res.status(403).json({ error: "Only the protected person reports attempts to end their SOS" });
+      return;
+    }
+    const ref = found.ref;
+    // One transaction: a retried report never alerts twice
+    const outcome = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.data()!;
+      if (d.resolvedAt) return "resolved" as const;
+      const count = Math.max(typeof d.endFailedAttempts === "number" ? d.endFailedAttempts : 0, attempts);
+      const alert = count >= MAX_END_FAILURES && !d.endFailedAlertedAt;
+      const now = admin.firestore.Timestamp.now();
+      tx.update(ref, {
+        endFailedAttempts: count,
+        endFailedAt: now,
+        ...(alert ? { endFailedAlertedAt: now } : {}),
+      });
+      return alert ? { alert: count } : ("recorded" as const);
+    });
+    if (outcome === "resolved") {
+      res.status(409).json({ error: "SOS already resolved" });
+      return;
+    }
+    if (typeof outcome === "object") await alertCoercion(uid, ref.id, "endFailed", outcome.alert);
+    res.json({ success: true, sosEventId: ref.id, guardiansAlerted: typeof outcome === "object" });
+  } catch (error) {
+    console.error("[SOS] end-failed error:", error);
+    res.status(500).json({ error: "Failed to record attempts" });
   }
 });
 

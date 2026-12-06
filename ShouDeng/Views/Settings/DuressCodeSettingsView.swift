@@ -3,10 +3,12 @@ import SwiftUI
 // MARK: - Duress Code Settings
 //
 // A secret code for when someone forces you. It works in two places:
-//  - "End the SOS?" → "Enter code instead": the SOS looks ended but keeps going
-//    (EndSOSSheet → AppCoordinator.concealSOS).
+//  - "End the SOS?" → "Enter code instead": the SOS looks ended but keeps going and
+//    the family gets a "possible coercion" alert (EndSOSSheet → AppCoordinator.concealSOS).
 //  - Disguise Mode calculator: code + "=" opens the app and always sends a silent
 //    SOS (.duressPassword), whatever the "silent SOS on reveal" setting says.
+// Also here: the SAFE code, which really ends an SOS when Face ID / the passcode can't
+// be used (SOSEndPolicy). The two must differ.
 
 struct DuressCodeSettingsView: View {
     @EnvironmentObject var coordinator: AppCoordinator
@@ -26,6 +28,10 @@ struct DuressCodeSettingsView: View {
     @State private var showSuccess = false
 
     @State private var hasDuressCode = KeychainHelper.shared.read(.duressCode) != nil
+    @State private var hasSafeCode = KeychainHelper.shared.read(.safeCode) != nil
+    @State private var newSafeCode = ""
+    @State private var confirmSafeCode = ""
+    @State private var safeCodeError: String?
 
     var body: some View {
         NavigationStack {
@@ -60,6 +66,8 @@ struct DuressCodeSettingsView: View {
                     } else {
                         newCodeView
                     }
+
+                    safeCodeSection
 
                     // How it works
                     VStack(alignment: .leading, spacing: 10) {
@@ -230,6 +238,88 @@ struct DuressCodeSettingsView: View {
         )
     }
 
+    // MARK: - Safe Code
+
+    private var safeCodeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(langManager.localized("safecode.title"))
+                .font(.scaled(size: 16, weight: .semibold))
+                .foregroundStyle(ink)
+            Text(langManager.localized("safecode.desc"))
+                .font(.scaled(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if coordinator.activeSOSEvent != nil {
+                // Otherwise whoever holds the phone could set a code, then end the SOS with it
+                Label(langManager.localized("safecode.lockedDuringSOS"), systemImage: "lock.fill")
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(.secondary)
+            } else if hasSafeCode {
+                HStack {
+                    Label(langManager.localized("safecode.configured"), systemImage: "checkmark.shield.fill")
+                        .font(.scaled(size: 14, weight: .semibold))
+                        .foregroundStyle(safe)
+                    Spacer()
+                    Button(langManager.localized("safecode.remove")) {
+                        KeychainHelper.shared.delete(.safeCode)
+                        hasSafeCode = false
+                    }
+                    .font(.scaled(size: 13, weight: .medium))
+                    .foregroundStyle(alert)
+                }
+            } else {
+                SecureField(langManager.localized("safecode.placeholder"), text: $newSafeCode)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .font(.scaled(size: 18))
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.4), lineWidth: 1))
+                SecureField(langManager.localized("safecode.confirm"), text: $confirmSafeCode)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .font(.scaled(size: 18))
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.4), lineWidth: 1))
+                if let safeCodeError {
+                    Text(safeCodeError).font(.scaled(size: 12)).foregroundStyle(alert)
+                }
+                Button { saveSafeCode() } label: {
+                    Text(langManager.localized("safecode.save"))
+                        .font(.scaled(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(RoundedRectangle(cornerRadius: 12)
+                            .fill(newSafeCode.count >= 4 && newSafeCode == confirmSafeCode ? safe : safe.opacity(0.4)))
+                }
+                .disabled(newSafeCode.count < 4 || newSafeCode != confirmSafeCode)
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator).opacity(0.3), lineWidth: 1))
+    }
+
+    private func saveSafeCode() {
+        guard coordinator.activeSOSEvent == nil else { return }
+        guard newSafeCode.count >= 4, newSafeCode.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            safeCodeError = langManager.localized("duress.error.short")
+            return
+        }
+        guard newSafeCode == confirmSafeCode else {
+            safeCodeError = langManager.localized("duress.error.mismatch")
+            return
+        }
+        guard newSafeCode != KeychainHelper.shared.read(.duressCode) else {
+            safeCodeError = langManager.localized("safecode.error.sameAsDuress")
+            return
+        }
+        KeychainHelper.shared.save(newSafeCode, for: .safeCode)
+        newSafeCode = ""
+        confirmSafeCode = ""
+        safeCodeError = nil
+        hasSafeCode = true
+    }
+
     // MARK: - Helpers
 
     private func howItWorksRow(_ number: String, text: String) -> some View {
@@ -254,6 +344,11 @@ struct DuressCodeSettingsView: View {
         }
         guard newCode == confirmCode else {
             errorMessage = langManager.localized("duress.error.mismatch")
+            return
+        }
+        // The duress code must never also be the code that really ends an SOS
+        guard newCode != KeychainHelper.shared.read(.safeCode) else {
+            errorMessage = langManager.localized("safecode.error.sameAsDuress")
             return
         }
         KeychainHelper.shared.save(newCode, for: .duressCode)

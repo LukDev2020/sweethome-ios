@@ -58,6 +58,8 @@
 		AA11BB2200001001 /* DuressCodeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002001 /* DuressCodeSettingsView.swift */; };
 		AA11BB2200001002 /* SilentAlarmSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002002 /* SilentAlarmSettingsView.swift */; };
 		AA11BB2200001003 /* SilentAlarmService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002003 /* SilentAlarmService.swift */; };
+		1ECBA6739B37B9507BCB905F /* SOSEndPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD501C1149B35423E14742A3 /* SOSEndPolicy.swift */; };
+		509DCC8C262E782B53115C18 /* SOSEndPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32EB74234423741C63491C4 /* SOSEndPolicyTests.swift */; };
 		DD44EE0100000016 /* RiderIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000015 /* RiderIntents.swift */; };
 		AA11BB2200001004 /* BLETrackerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002004 /* BLETrackerService.swift */; };
 		AA11BB2200001005 /* BLETrackerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002005 /* BLETrackerSettingsView.swift */; };
@@ -583,6 +585,8 @@
 		AA11BB2200002001 /* DuressCodeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuressCodeSettingsView.swift; sourceTree = "<group>"; };
 		AA11BB2200002002 /* SilentAlarmSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilentAlarmSettingsView.swift; sourceTree = "<group>"; };
 		AA11BB2200002003 /* SilentAlarmService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilentAlarmService.swift; sourceTree = "<group>"; };
+		DD501C1149B35423E14742A3 /* SOSEndPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SOSEndPolicy.swift; sourceTree = "<group>"; };
+		D32EB74234423741C63491C4 /* SOSEndPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SOSEndPolicyTests.swift; sourceTree = "<group>"; };
 		DD44EE0100000015 /* RiderIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderIntents.swift; sourceTree = "<group>"; };
 		AA11BB2200002004 /* BLETrackerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLETrackerService.swift; sourceTree = "<group>"; };
 		AA11BB2200002005 /* BLETrackerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLETrackerSettingsView.swift; sourceTree = "<group>"; };
@@ -1149,6 +1153,7 @@
 				1E9F9CD348A825FFD768CF7B /* FallChainTests.swift */,
 				239096EA3490092D44B0D181 /* RiderOnboardingTests.swift */,
 				970E6CBBE3C47FE416789667 /* RiderSettingsTests.swift */,
+				D32EB74234423741C63491C4 /* SOSEndPolicyTests.swift */,
 				94CDE927FC42B2680AA19A99 /* FallScenarioTests.swift */,
 				620C1D30F15D6704D1D48506 /* LocalStoreTests.swift */,
 				232C5CB09F4889DBED05B084 /* ModelTests.swift */,
@@ -1358,6 +1363,7 @@
 			isa = PBXGroup;
 			children = (
 				AA11BB2200002003 /* SilentAlarmService.swift */,
+				DD501C1149B35423E14742A3 /* SOSEndPolicy.swift */,
 				7A11C0DE0000000000000A11 /* NearbyAlertsService.swift */,
 				DD44EE0100000015 /* RiderIntents.swift */,
 				CC33DD0100001001 /* FakeCallService.swift */,
@@ -1659,6 +1665,7 @@
 				AA11BB2200001001 /* DuressCodeSettingsView.swift in Sources */,
 				AA11BB2200001002 /* SilentAlarmSettingsView.swift in Sources */,
 				AA11BB2200001003 /* SilentAlarmService.swift in Sources */,
+				1ECBA6739B37B9507BCB905F /* SOSEndPolicy.swift in Sources */,
 				DD44EE0100000016 /* RiderIntents.swift in Sources */,
 				AA11BB2200001004 /* BLETrackerService.swift in Sources */,
 				AA11BB2200001005 /* BLETrackerSettingsView.swift in Sources */,
@@ -1783,6 +1790,7 @@
 				FC0482F81DF357DE0AB3DB85 /* FallChainTests.swift in Sources */,
 				70662C551AE43C5F36F41C8B /* RiderOnboardingTests.swift in Sources */,
 				C454763124ECC0E802B8ED57 /* RiderSettingsTests.swift in Sources */,
+				509DCC8C262E782B53115C18 /* SOSEndPolicyTests.swift in Sources */,
 				4DE95AAFCF85983765B8077F /* FallScenarioTests.swift in Sources */,
 				55ED22F5D2C5A01AD86F979B /* LocalStoreTests.swift in Sources */,
 				55B3FA5666AEEBB98BD2FC7A /* ModelTests.swift in Sources */,

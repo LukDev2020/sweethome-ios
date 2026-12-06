@@ -1828,6 +1828,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// User cancelled within the window: nothing is sent to guardians.
+    /// One tap on purpose, no Face ID / code (unlike ending a sent SOS, SOSEndPolicy):
+    /// nothing has reached anyone yet, the window is for pocket presses and slips,
+    /// and it is only a few seconds long.
     func cancelPendingSOS() {
         guard let pending = pendingSOS else { return }
         clearPendingSOS()
@@ -2307,20 +2310,31 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// Duress code at "end SOS": looks ended to whoever is watching (screen and lock
-    /// screen back to normal), but the family keeps getting the live location.
+    /// Duress code at "end SOS": looks ended to whoever is watching (the SOS screen
+    /// shows "SOS ended" like a real end and closes the same way, the lock screen goes
+    /// back to normal), but the SOS goes on: the family keeps getting the live location
+    /// and the server is told (endedVia=duress) — it keeps escalating and sends the
+    /// guardians a "possible coercion" alert.
     func concealSOS() {
-        guard activeSOSEvent != nil else { return }
+        guard let sos = activeSOSEvent else { return }
+        Diag.log(.sos, "cancelled", ["sos": Self.shortId(sos.id),
+                                     "after": "\(Int(Date().timeIntervalSince(sos.triggeredAt)))s"])
         sosConcealed = true
-        isSOSScreenPresented = false
         bystanderTask?.cancel()
         if !isDemo { liveActivityManager.cancelSOS() }
         syncWidgetState()
         // Same entry as a real end, so the timeline gives nothing away
         addTimelineEntry(type: .sosResolved, description: LanguageManager.shared.localized("timeline.sosCancelled"))
+        if !isDemo {
+            let userId = authManager.currentUserId ?? currentUser?.id ?? "unknown"
+            apiClient.postQueued("/v1/sos/resolve", body: SOSResolveRequest(
+                sosEventId: sos.id, resolvedBy: userId, resolution: .protectedCancelled, endedVia: SOSEndMethod.duress.rawValue))
+        }
     }
 
-    func cancelSOS() {
+    /// Ends a sent SOS for real. Only after the owner check (EndSOSSheet → SOSEndPolicy);
+    /// `endedVia` is how they proved it was them.
+    func cancelSOS(endedVia: SOSEndMethod? = nil) {
         guard let sos = activeSOSEvent else { return }
         Diag.log(.sos, "cancelled", ["sos": Self.shortId(sos.id),
                                      "after": "\(Int(Date().timeIntervalSince(sos.triggeredAt)))s"])
@@ -2357,7 +2371,8 @@ final class AppCoordinator: ObservableObject {
         apiClient.postQueued("/v1/sos/resolve", body: SOSResolveRequest(
             sosEventId: sos.id,
             resolvedBy: userId,
-            resolution: .protectedCancelled
+            resolution: .protectedCancelled,
+            endedVia: endedVia?.rawValue
         ))
     }
 

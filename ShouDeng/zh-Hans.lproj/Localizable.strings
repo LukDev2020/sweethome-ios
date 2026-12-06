@@ -3530,3 +3530,25 @@
 "moderation.sent.message" = "你的举报已发送给守灯客服，我们会在 24 小时内处理。";
 "moderation.hiddenCount" = "已隐藏 %d 项";
 "moderation.showHidden" = "重新显示";
+
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+"sosend.confirmWord" = "安全";
+"sosend.message.code" = "输入你的安全码以结束求助。";
+"sosend.message.typed" = "这部手机没有设置锁屏密码。输入「%@」确认你已安全并结束求助。";
+"sosend.typed.placeholder" = "输入「%@」";
+"sosend.typed.wrong" = "输入不一致，求助仍在进行。";
+"sosend.useDeviceAuth" = "改用面容 ID 或锁屏密码";
+"sosend.useWord" = "改为输入确认文字";
+"sosend.usePasscode" = "使用锁屏密码";
+"sosend.locked" = "尝试次数过多，请稍后再试。求助仍在进行。";
+"safecode.title" = "安全码";
+"safecode.desc" = "无法使用面容 ID 或锁屏密码时，用它结束求助。必须与胁迫码不同：胁迫码只会让求助看起来已结束。";
+"safecode.placeholder" = "安全码（至少 4 位数字）";
+"safecode.confirm" = "再次输入安全码";
+"safecode.save" = "保存安全码";
+"safecode.configured" = "已设置安全码";
+"safecode.remove" = "移除";
+"safecode.error.sameAsDuress" = "安全码和胁迫码不能相同。";
+"safecode.lockedDuringSOS" = "求助进行中，不能修改安全码。";
+"guardian.alert.duress" = "对方用胁迫码结束了求助，可能正被胁迫。对方手机上显示已结束，但求助仍在进行。";
+"guardian.alert.endFailed" = "对方手机上结束求助的验证已失败 %d 次。求助仍在进行。";

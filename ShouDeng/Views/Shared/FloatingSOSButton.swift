@@ -101,7 +101,7 @@ struct FloatingSOSButton: View {
             }
         }
         .coachMark(CoachAnchor.sosButton)
-        .appTip(coordinator.pendingSOS == nil && coordinator.activeSOSEvent == nil
+        .appTip(coordinator.pendingSOS == nil && !coordinator.isSOSVisiblyActive
                     ? AppTips.available(SOSHoldTip()) : nil, arrowEdge: .bottom)
         .accessibilityLabel(LanguageManager.shared.localized("sos.button.a11yLabel"))
         .accessibilityHint(LanguageManager.shared.localized("sos.button.a11yHint"))

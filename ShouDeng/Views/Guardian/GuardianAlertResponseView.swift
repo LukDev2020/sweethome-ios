@@ -64,6 +64,19 @@ struct GuardianAlertResponseView: View {
                 }
                 .padding(.top, 8)
 
+                // Ended with the duress code, or someone keeps failing to end it on her phone
+                if let sos, sos.duressCancelled == true || (sos.endFailedAttempts ?? 0) >= SOSEndPolicy.maxFailures {
+                    Label(sos.duressCancelled == true
+                          ? langManager.localized("guardian.alert.duress")
+                          : String(format: langManager.localized("guardian.alert.endFailed"), sos.endFailedAttempts ?? 0),
+                          systemImage: "exclamationmark.shield.fill")
+                        .font(.scaled(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(alert))
+                }
+
                 if sos == nil {
                     Text(langManager.localized("guardian.alert.noActiveSOS"))
                         .font(.scaled(size: 13))

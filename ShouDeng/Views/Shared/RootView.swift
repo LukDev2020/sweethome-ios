@@ -413,7 +413,7 @@ struct HomeSideSwitch: View {
             let rider = coordinator.familyHomeStyle == HomeStyle.rider.rawValue
             button(.me, icon: rider ? "bicycle" : "shield.fill",
                    title: lang.localized(rider ? "roles.switch.rider" : "roles.switch.me"),
-                   alert: coordinator.activeSOSEvent != nil, onShift: false)
+                   alert: coordinator.isSOSVisiblyActive, onShift: false)
         case .family:
             button(.family, icon: "person.2.fill",
                    title: lang.localized("roles.switch.family") + (coordinator.protectedPersons.isEmpty ? "" : " · \(coordinator.protectedPersons.count)"),

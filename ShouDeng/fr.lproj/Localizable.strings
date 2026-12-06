@@ -3530,3 +3530,25 @@
 "moderation.sent.message" = "Votre signalement part vers le support Beaconify. Nous le traitons sous 24 heures.";
 "moderation.hiddenCount" = "Éléments masqués : %d";
 "moderation.showHidden" = "Les réafficher";
+
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+"sosend.confirmWord" = "FIN";
+"sosend.message.code" = "Saisissez votre code de sécurité pour arrêter le SOS.";
+"sosend.message.typed" = "Ce téléphone n'a pas de code. Tapez %@ pour confirmer que vous êtes en sécurité et arrêter le SOS.";
+"sosend.typed.placeholder" = "Tapez %@";
+"sosend.typed.wrong" = "Ce n'est pas le bon mot. Le SOS continue.";
+"sosend.useDeviceAuth" = "Utiliser Face ID ou le code";
+"sosend.useWord" = "Taper le mot à la place";
+"sosend.usePasscode" = "Utiliser le code";
+"sosend.locked" = "Trop d'essais. Patientez un peu, puis réessayez. Le SOS continue.";
+"safecode.title" = "Code de sécurité";
+"safecode.desc" = "Arrête un SOS quand Face ID ou le code de l'appareil ne peuvent pas être utilisés. Il doit être différent du code de contrainte : celui-ci ne fait que donner l'apparence d'un SOS arrêté.";
+"safecode.placeholder" = "Code de sécurité (4 chiffres minimum)";
+"safecode.confirm" = "Saisir à nouveau le code de sécurité";
+"safecode.save" = "Enregistrer le code de sécurité";
+"safecode.configured" = "Code de sécurité défini";
+"safecode.remove" = "Supprimer";
+"safecode.error.sameAsDuress" = "Le code de sécurité et le code de contrainte doivent être différents.";
+"safecode.lockedDuringSOS" = "Le code de sécurité ne peut pas être modifié pendant un SOS.";
+"guardian.alert.duress" = "Arrêté avec le code de contrainte : la personne est peut-être forcée. Son téléphone affiche le SOS comme terminé, mais il continue.";
+"guardian.alert.endFailed" = "%d tentatives échouées pour arrêter le SOS sur son téléphone. Le SOS continue.";

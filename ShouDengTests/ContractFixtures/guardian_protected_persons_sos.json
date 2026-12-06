@@ -46,7 +46,9 @@
       "trail": [],
       "route": null,
       "crewNotified": 0,
-      "crewResponses": []
+      "crewResponses": [],
+      "duressCancelled": false,
+      "endFailedAttempts": 0
     }
   },
   {

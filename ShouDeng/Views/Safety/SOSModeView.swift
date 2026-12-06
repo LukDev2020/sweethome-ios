@@ -17,9 +17,9 @@ import CoreLocation
 //  - map: my live position and path, map styles, nearby help (hospitals, police,
 //    pharmacies, fire stations, consulates, staffed places, transit) and routes,
 //    which can be opened in Maps and sent to the family
-//  - "I'm safe, end SOS": confirmed with Face ID / Touch ID / passcode; if a duress
-//    code is set, entering it makes the SOS *look* ended while the family keeps
-//    getting the live location
+//  - "I'm safe, end SOS": confirmed with Face ID / Touch ID / passcode, or the safe
+//    code (SOSEndPolicy); the duress code makes the SOS *look* ended — same screen,
+//    haptic and lock screen as a real end — while it goes on and the family is told
 // The location sharing itself runs in AppCoordinator (SOS location mode) and keeps
 // going with the screen closed or the phone locked.
 
@@ -38,7 +38,8 @@ struct SOSActiveView: View {
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let ink = Color.appInk
 
-    private var status: SOSStatus? { coordinator.ownSOSStatus }
+    /// Nothing about the SOS once it is ended — or looks ended (duress code)
+    private var status: SOSStatus? { ended ? nil : coordinator.ownSOSStatus }
     /// Wide enough for two columns (the sheet on an open iPhone Duo is ~650 pt but
     /// reports a compact size class, so its own width decides)
     @State private var twoColumns = false
@@ -90,15 +91,17 @@ struct SOSActiveView: View {
         // The follow-up chosen in Settings (call carer / emergency / text location), once per SOS
         .task(id: coordinator.activeSOSEvent?.id) { await runFollowUp() }
         .sheet(isPresented: $showEnd) {
+            // A real end and a duress "end" must look and feel the same from here on
             EndSOSSheet(
-                onEnd: {
+                onEnd: { method in
                     showEnd = false
-                    coordinator.cancelSOS()
-                    showClaimPrompt = true
+                    coordinator.cancelSOS(endedVia: method)
+                    showEnded()
                 },
                 onConceal: {
                     showEnd = false
                     coordinator.concealSOS()
+                    showEnded()
                 }
             )
             .presentationDetents([.height(340), .medium, .large]) // drag up for large text
@@ -153,7 +156,7 @@ struct SOSActiveView: View {
                       systemImage: ended ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
                     .font(.scaled(size: 20, weight: .bold))
                 Spacer()
-                if let started = coordinator.activeSOSEvent?.triggeredAt {
+                if !ended, let started = coordinator.activeSOSEvent?.triggeredAt {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(Self.elapsed(from: started, to: context.date))
                             .font(.scaled(size: 18, weight: .semibold).monospacedDigit())
@@ -188,8 +191,14 @@ struct SOSActiveView: View {
         .zIndex(1)
     }
 
-    /// Ended here (the claim-materials question is still on screen)
-    private var ended: Bool { coordinator.activeSOSEvent == nil }
+    /// Ended here (the claim-materials question is still on screen). A duress-concealed
+    /// SOS shows exactly the same.
+    private var ended: Bool { coordinator.activeSOSEvent == nil || coordinator.sosConcealed }
+
+    private func showEnded() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showClaimPrompt = true
+    }
 
     private var headerDetail: String {
         if ended { return lang.localized("sosmode.ended.detail") }
@@ -442,26 +451,31 @@ struct SOSActiveView: View {
 
 // MARK: - End SOS
 
-/// Ending needs the phone owner (Face ID / Touch ID / passcode), so someone else
-/// holding the phone can't simply end it. With a duress code set, "enter code" is
-/// offered too: the duress code makes it look ended and keeps the SOS going.
+/// Ending a sent SOS needs the phone's owner (SOSEndPolicy): Face ID / Touch ID /
+/// passcode, or "Enter code instead" — the safe code ends it, the duress code makes it
+/// look ended and keeps it going. A phone with no passcode and no safe code asks for a
+/// typed word. Never a single tap.
 struct EndSOSSheet: View {
-    let onEnd: () -> Void
+    let onEnd: (SOSEndMethod) -> Void
     let onConceal: () -> Void
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
+    @State private var policy: SOSEndPolicy?
+    @State private var check: SOSOwnerCheck = .deviceAuth
     @State private var enteringCode = false
     @State private var code = ""
+    @State private var typed = ""
     @State private var error: String?
+    @State private var busy = false
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
-    private var duressCode: String? { KeychainHelper.shared.read(.duressCode) }
+    private var confirmWord: String { lang.localized("sosend.confirmWord") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(lang.localized("sosmode.end.title"))
                 .font(.scaled(size: 20, weight: .bold))
-            Text(lang.localized("sosmode.end.message"))
+            Text(message)
                 .font(.scaled(size: 15))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -469,29 +483,69 @@ struct EndSOSSheet: View {
             if enteringCode {
                 SecureField(lang.localized("sosmode.end.codePlaceholder"), text: $code)
                     .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
                     .font(.scaled(size: 20))
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
-                if let error {
-                    Text(error).font(.scaled(size: 13)).foregroundStyle(.red)
-                }
-                Button { checkCode() } label: { primaryLabel(lang.localized("settings.action.confirm")) }
+                errorText
+                Button { handle(policy?.submitCode(code)) } label: { primaryLabel(lang.localized("settings.action.confirm")) }
                     .buttonStyle(.plain)
+                    .disabled(code.isEmpty)
+                if check != .code { backLink }
+            } else if check == .typedConfirmation {
+                TextField(String(format: lang.localized("sosend.typed.placeholder"), confirmWord), text: $typed)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.scaled(size: 20))
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                errorText
+                Button { handle(policy?.submitConfirmation(typed, expected: confirmWord)) } label: {
+                    primaryLabel(lang.localized("settings.action.confirm"))
+                }
+                .buttonStyle(.plain)
+                .disabled(typed.isEmpty)
+                codeLink
             } else {
                 Button { authenticate() } label: { primaryLabel(lang.localized("sosmode.end.confirm")) }
                     .buttonStyle(.plain)
-                if duressCode != nil {
-                    Button(lang.localized("sosmode.end.useCode")) { enteringCode = true }
-                        .font(.scaled(size: 15))
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            if let error, !enteringCode {
-                Text(error).font(.scaled(size: 13)).foregroundStyle(.red)
+                    .disabled(busy)
+                codeLink
+                errorText
             }
             Spacer(minLength: 0)
         }
         .padding(20)
+        .onAppear(perform: setUp)
+    }
+
+    private var message: String {
+        if enteringCode { return lang.localized("sosend.message.code") }
+        if check == .typedConfirmation { return String(format: lang.localized("sosend.message.typed"), confirmWord) }
+        return lang.localized("sosmode.end.message")
+    }
+
+    @ViewBuilder private var errorText: some View {
+        if let error {
+            Text(error).font(.scaled(size: 13)).foregroundStyle(.red)
+        }
+    }
+
+    @ViewBuilder private var codeLink: some View {
+        if policy?.offersCode == true {
+            Button(lang.localized("sosmode.end.useCode")) { error = nil; enteringCode = true }
+                .font(.scaled(size: 15))
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Back from the code field to Face ID / passcode (or the typed word)
+    private var backLink: some View {
+        Button(lang.localized(check == .deviceAuth ? "sosend.useDeviceAuth" : "sosend.useWord")) {
+            error = nil; code = ""; enteringCode = false
+        }
+        .font(.scaled(size: 15))
+        .frame(maxWidth: .infinity)
     }
 
     private func primaryLabel(_ title: String) -> some View {
@@ -502,28 +556,50 @@ struct EndSOSSheet: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(safe))
     }
 
-    private func checkCode() {
-        if let duress = duressCode, code == duress {
-            onConceal()
-        } else {
-            error = lang.localized("sosmode.end.wrongCode")
-            code = ""
-        }
+    private func setUp() {
+        guard policy == nil else { return }
+        policy = coordinator.makeSOSEndPolicy()
+        check = policy?.primaryCheck ?? .deviceAuth
+        enteringCode = check == .code
     }
 
     private func authenticate() {
         // The sample family has no owner to check
-        if coordinator.isDemo { onEnd(); return }
-        let context = LAContext()
-        var policyError: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
-            onEnd()   // no passcode on this phone: nothing to check against
-            return
+        if coordinator.isDemo { onEnd(.biometric); return }
+        guard let policy else { return }
+        busy = true
+        Task { @MainActor in
+            let outcome = await policy.authenticate(reason: lang.localized("sosmode.end.reason"),
+                                                    passcodeTitle: lang.localized("sosend.usePasscode"))
+            busy = false
+            handle(outcome)
         }
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: lang.localized("sosmode.end.reason")) { ok, _ in
-            DispatchQueue.main.async {
-                if ok { onEnd() } else { error = lang.localized("sosmode.end.failed") }
-            }
+    }
+
+    private func handle(_ outcome: SOSEndPolicy.Outcome?) {
+        guard let outcome else { return }
+        switch outcome {
+        case .end(let method):
+            onEnd(method)
+        case .conceal:
+            onConceal()
+        case .rejected(let report):
+            error = lang.localized(enteringCode ? "sosmode.end.wrongCode"
+                                   : check == .typedConfirmation ? "sosend.typed.wrong" : "sosmode.end.failed")
+            code = ""
+            typed = ""
+            if report, let policy { coordinator.reportSOSEndFailures(policy.failures) }
+        case .cancelled:
+            break
+        case .lockedOut:
+            error = lang.localized("sosend.locked")
+            code = ""
+            typed = ""
+        case .unavailable:
+            // The passcode was turned off since the sheet opened: code or typed word
+            let next = policy?.primaryCheck ?? .typedConfirmation
+            check = next == .deviceAuth ? .typedConfirmation : next
+            enteringCode = check == .code
         }
     }
 }

@@ -87,6 +87,10 @@ struct SOSStatus: Codable, Equatable {
     /// Rider crews: crew mates alerted, and who answered ("I'm going")
     var crewNotified: Int? = nil
     var crewResponses: [CrewResponseEntry]? = nil
+    /// The person "ended" it with the duress code: their phone shows it ended, it isn't
+    var duressCancelled: Bool? = nil
+    /// Failed attempts to end it on their phone
+    var endFailedAttempts: Int? = nil
 }
 
 struct SOSTrailPoint: Codable, Equatable {
@@ -152,6 +156,9 @@ struct SOSResolveRequest: Codable {
     let sosEventId: String
     let resolvedBy: String
     let resolution: SOSResolution
+    /// The person ending their own SOS: how they proved it was them (SOSEndMethod).
+    /// "duress" does not close it on the server (it keeps going, guardians are alerted).
+    var endedVia: String? = nil
 }
 
 // MARK: - Voice Call

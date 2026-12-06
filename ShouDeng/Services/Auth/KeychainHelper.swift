@@ -46,6 +46,8 @@ final class KeychainHelper {
         case userId
         case deviceSecret
         case duressCode
+        /// Ends a sent SOS without Face ID / passcode (Settings → Duress code → Safe code)
+        case safeCode
     }
 
     // MARK: - CRUD
@@ -137,7 +139,7 @@ final class KeychainHelper {
         SecItemDelete(query as CFDictionary)
     }
 
-    /// Removes the session. The duress code is a device safety setting chosen by
+    /// Removes the session. The duress and safe codes are device safety settings chosen by
     /// the user and survives logout (otherwise it silently stops working).
     func deleteAll() {
         for key in [Key.accessToken, .refreshToken, .userId, .deviceSecret] {

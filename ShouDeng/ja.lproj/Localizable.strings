@@ -3530,3 +3530,25 @@
 "moderation.sent.message" = "通報を Beaconify サポートに送りました。24時間以内に確認します。";
 "moderation.hiddenCount" = "非表示：%d件";
 "moderation.showHidden" = "再表示する";
+
+/* ===== sec-sosend: ending a sent SOS (Face ID / passcode, safe code, duress code) ===== */
+"sosend.confirmWord" = "安全";
+"sosend.message.code" = "SOSを終了するには安全コードを入力してください。";
+"sosend.message.typed" = "この電話にはパスコードが設定されていません。「%@」と入力して、安全であることを確認しSOSを終了してください。";
+"sosend.typed.placeholder" = "「%@」と入力";
+"sosend.typed.wrong" = "一致しません。SOSは続いています。";
+"sosend.useDeviceAuth" = "Face ID またはパスコードを使う";
+"sosend.useWord" = "確認の言葉を入力する";
+"sosend.usePasscode" = "パスコードを使う";
+"sosend.locked" = "試行回数が多すぎます。しばらくしてからもう一度お試しください。SOSは続いています。";
+"safecode.title" = "安全コード";
+"safecode.desc" = "Face ID やパスコードが使えないときにSOSを終了します。脅迫コードとは別にしてください。脅迫コードはSOSを終了したように見せるだけです。";
+"safecode.placeholder" = "安全コード（4桁以上）";
+"safecode.confirm" = "安全コードをもう一度入力";
+"safecode.save" = "安全コードを保存";
+"safecode.configured" = "安全コードは設定済みです";
+"safecode.remove" = "削除";
+"safecode.error.sameAsDuress" = "安全コードと脅迫コードは別にしてください。";
+"safecode.lockedDuringSOS" = "SOSの間は安全コードを変更できません。";
+"guardian.alert.duress" = "脅迫コードで終了されました。脅されている可能性があります。本人の電話では終了と表示されていますが、SOSは続いています。";
+"guardian.alert.endFailed" = "本人の電話でSOS終了の認証に%d回失敗しました。SOSは続いています。";
