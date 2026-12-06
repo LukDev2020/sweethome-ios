@@ -46,7 +46,7 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | `syncTelemetryOnSOSWrite` | Firestore write `sos_events/{id}`, retry on, 60 s | the new `api` reads `user_telemetry.activeSosId` (falls back to the query when missing or > 2 min old) | 2 |
 | `syncTelemetryOnGuardianLinkWrite` | Firestore write `guardian_links/{id}`, retry on, 60 s | `guardianCount` for the dashboard (fallback: count query) | 2 |
 | `syncTelemetryOnCheckinCreate` | Firestore create `checkins/{id}`, retry on, 60 s | `lastCheckInAt` + `checkinOverdueAt` for check-ins from any path (same writer as the routes: `telemetryState.noteCheckIn`) | 2 |
-| `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`) | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
+| `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`), unanswered safety checks (`safety_checks.dueAt`, `/v1/safety-check`) and their guardian notices | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
 
 Migrate one existing function at a time; never two of the SOS pair (`onSOSCreated`,
 `advanceEscalations`) at once.
@@ -178,9 +178,10 @@ The same deploy sets the `fieldOverrides`:
   | `checkins` | `expireAt` | default (asc, desc, array) — queried by the retention recompute |
   | `timeline_entries` | `expireAt` | default |
   | `arrival_reports` | `expireAt` | default |
+  | `safety_checks` | `expireAt` (created + 30 days) | exempt (never queried) |
 
   Check: `gcloud firestore fields ttls list --project sweethome-b4e82` → `ACTIVE` for
-  all five (`CREATING` can take a while on a large collection). The nightly
+  all six (`CREATING` can take a while on a large collection). The nightly
   `ttlCleanup` sweep still removes older documents that have no `expireAt`.
 - **Index exemptions** for hot, never-queried, monotonically increasing fields
   (`user_telemetry.lastHeartbeat / fixAt / locationTimestamp`, `users.lastActiveAt`,

@@ -377,6 +377,9 @@ struct GuardianSettingsView: View {
             }
             .buttonStyle(.settingsRow)
             SettingsDivider()
+            // Safe codeword for "Are you safe?" checks (确认平安)
+            SafeCodewordSettingsRow()
+            SettingsDivider()
             Button { showBLETracker = true } label: {
                 let count = BLETrackerService.shared.pairedTags.count
                 SettingsRow(icon: "antenna.radiowaves.left.and.right", tint: SettingsTint.blue,

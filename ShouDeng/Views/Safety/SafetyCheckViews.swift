@@ -1,0 +1,681 @@
+import SwiftUI
+import CoreLocation
+
+// MARK: - Safety Check views (确认平安)
+//
+// Person:   SafetyCheckHost (banner + answer sheet, on the signed-in root),
+//           SafetyCheckAnswerSheet, SafeCodewordSettingsRow / SafeCodewordSettingsView.
+// Guardian: SafetyCheckGuardianSection (on the member detail screen).
+// Logic and API: Services/Safety/SafetyCheckService.swift.
+
+private enum SC {
+    static let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
+    static let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
+    static let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
+    static let ink = Color.appInk
+    /// China's consular protection hotline (from abroad)
+    static let hotline12308 = URL(string: "tel:+861012308")!
+
+    static func time(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: LanguageManager.shared.current.rawValue)
+        f.dateStyle = Calendar.current.isDateInToday(date) ? .none : .short
+        f.timeStyle = .short
+        return f.string(from: date)
+    }
+}
+
+// MARK: - Host (person side): banner + sheet
+
+extension View {
+    /// The incoming "Are you safe?" banner and answer sheet, on the signed-in screens.
+    func safetyCheckHost(_ coordinator: AppCoordinator) -> some View {
+        modifier(SafetyCheckHost(coordinator: coordinator))
+    }
+}
+
+private struct SafetyCheckHost: ViewModifier {
+    let coordinator: AppCoordinator
+    @ObservedObject private var service = SafetyCheckService.shared
+    @ObservedObject private var lang = LanguageManager.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let check = service.pending.first, service.sheet == nil {
+                    Button { service.open(checkId: check.id) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.scaled(size: 18, weight: .semibold))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(lang.localized("safecheck.banner.title"))
+                                    .font(.scaled(size: 14, weight: .semibold))
+                                Text(String(format: lang.localized("safecheck.banner.body"), check.guardianName ?? ""))
+                                    .font(.scaled(size: 12))
+                                    .opacity(0.9)
+                            }
+                            Spacer()
+                            Text(lang.localized("safecheck.banner.answer"))
+                                .font(.scaled(size: 13, weight: .bold))
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(.white.opacity(0.22), in: Capsule())
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(SC.lamp)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("safecheck.banner")
+                }
+            }
+            .sheet(item: $service.sheet) { request in
+                SafetyCheckAnswerSheet(request: request)
+                    .environmentObject(coordinator)
+            }
+            .onAppear {
+                service.attach(coordinator)
+                Task { await service.refreshPending(force: true) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await service.refreshPending() } }
+            }
+    }
+}
+
+// MARK: - Answer sheet (person)
+
+struct SafetyCheckAnswerSheet: View {
+    let request: SafetyCheckSheetRequest
+    @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var service = SafetyCheckService.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var machine: SafetyCheckAnswerMachine
+    @State private var input = ""
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    private let storedCodeword = SafeCodewordStore.stored
+    private let duressCode = KeychainHelper.shared.read(.duressCode)
+
+    init(request: SafetyCheckSheetRequest) {
+        self.request = request
+        let tries: Int
+        if case .check(let c) = request { tries = c.triesLeft } else { tries = SafetyCheckAnswerMachine.maxTries }
+        _machine = State(initialValue: SafetyCheckAnswerMachine(hasCodeword: SafeCodewordStore.isSet, triesLeft: tries))
+    }
+
+    private var check: SafetyCheckIncoming? {
+        if case .check(let c) = request { return c }
+        return nil
+    }
+
+    /// A text field is offered when something can be typed: the codeword, or the duress code
+    private var showsField: Bool { storedCodeword != nil || duressCode != nil }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    switch machine.phase {
+                    case .answering: answering
+                    case .sent: sent
+                    case .locked: locked
+                    case .closed: closed
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle(lang.localized(check == nil ? "safecheck.proactive.title" : "safecheck.answer.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Label(lang.localized("common.close"), systemImage: "xmark") }
+                }
+            }
+        }
+        .onAppear { focused = showsField }
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(SC.safe)
+            if let check {
+                Text(String(format: lang.localized("safecheck.answer.asked"), check.guardianName ?? "", SC.time(check.createdAt)))
+                    .font(.scaled(size: 15, weight: .semibold))
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(lang.localized("safecheck.proactive.body"))
+                    .font(.scaled(size: 15, weight: .semibold))
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var answering: some View {
+        header
+        if showsField {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(lang.localized("safecheck.answer.prompt"))
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(.secondary)
+                SecureField(lang.localized("safecheck.answer.placeholder"), text: $input)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .submitLabel(.send)
+                    .onSubmit { submitTyped() }
+                    .font(.scaled(size: 18))
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.5), lineWidth: 1))
+                    .accessibilityIdentifier("safecheck.answer.field")
+                if machine.lastWasWrong {
+                    Text(String(format: lang.localized("safecheck.answer.wrong"), machine.triesLeft))
+                        .font(.scaled(size: 13, weight: .medium))
+                        .foregroundStyle(SC.alert)
+                }
+                Button { submitTyped() } label: {
+                    Text(lang.localized("safecheck.answer.send"))
+                        .font(.scaled(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(input.isEmpty ? SC.safe.opacity(0.4) : SC.safe))
+                }
+                .disabled(input.isEmpty || busy)
+                .accessibilityIdentifier("safecheck.answer.send")
+            }
+        }
+        if !machine.hasCodeword {
+            VStack(spacing: 8) {
+                Button { Task { await confirmWithDevice() } } label: {
+                    Label(lang.localized("safecheck.answer.device"), systemImage: "faceid")
+                        .font(.scaled(size: 16, weight: .semibold))
+                        .foregroundStyle(SC.safe)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(SC.safe.opacity(0.1)))
+                }
+                .disabled(busy)
+                .accessibilityIdentifier("safecheck.answer.device")
+                Text(lang.localized("safecheck.answer.noCodeword"))
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+
+    /// Identical for a real answer and the duress code.
+    @ViewBuilder
+    private var sent: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 56))
+            .foregroundStyle(SC.safe)
+        Text(lang.localized("safecheck.sent.title"))
+            .font(.scaled(size: 20, weight: .bold))
+        Text(lang.localized("safecheck.sent.body"))
+            .font(.scaled(size: 14))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        doneButton
+    }
+
+    @ViewBuilder
+    private var locked: some View {
+        Image(systemName: "lock.fill")
+            .font(.system(size: 48))
+            .foregroundStyle(SC.lamp)
+        Text(lang.localized("safecheck.locked.title"))
+            .font(.scaled(size: 18, weight: .bold))
+        Text(lang.localized("safecheck.locked.body"))
+            .font(.scaled(size: 14))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        if showsField {
+            // The duress code still works here
+            SecureField(lang.localized("safecheck.answer.placeholder"), text: $input)
+                .onSubmit { submitTyped() }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.4), lineWidth: 1))
+        }
+        doneButton
+    }
+
+    @ViewBuilder
+    private var closed: some View {
+        Image(systemName: "clock.badge.xmark")
+            .font(.system(size: 48))
+            .foregroundStyle(.secondary)
+        Text(lang.localized("safecheck.closed.body"))
+            .font(.scaled(size: 15))
+            .multilineTextAlignment(.center)
+        doneButton
+    }
+
+    private var doneButton: some View {
+        Button { dismiss() } label: {
+            Text(lang.localized("common.done"))
+                .font(.scaled(size: 16, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.bordered)
+        .padding(.top, 8)
+    }
+
+    // MARK: Actions
+
+    private func submitTyped() {
+        let verdict = SafetyCheckAnswerMachine.verdict(for: input, storedCodeword: storedCodeword, duressCode: duressCode)
+        guard let outcome = machine.submit(verdict) else { return }
+        input = ""
+        send(outcome)
+    }
+
+    private func confirmWithDevice() async {
+        busy = true
+        defer { busy = false }
+        guard await SafetyCheckService.confirmWithDevice(reason: lang.localized("safecheck.answer.deviceReason")),
+              let outcome = machine.confirmedWithDevice() else { return }
+        send(outcome)
+    }
+
+    private func send(_ outcome: SafetyCheckOutcome) {
+        let checkId = check?.id
+        Task {
+            let r = await service.send(outcome, checkId: checkId)
+            if outcome == .wrong, let r, let left = r.triesLeft {
+                machine.serverCounted(triesLeft: left, locked: r.locked == true)
+            }
+        }
+    }
+}
+
+// MARK: - Codeword settings (person)
+
+/// The Settings row next to the duress code.
+struct SafeCodewordSettingsRow: View {
+    @ObservedObject private var lang = LanguageManager.shared
+    @State private var show = false
+    @State private var isSet = SafeCodewordStore.isSet
+
+    var body: some View {
+        Button { show = true } label: {
+            SettingsRow(icon: "checkmark.shield.fill", tint: SC.safe,
+                        title: lang.localized("safecheck.settings.title"),
+                        subtitle: lang.localized("safecheck.settings.rowDesc"),
+                        value: lang.localized(isSet ? "settings.status.configured" : "settings.status.notConfigured"),
+                        valueColor: isSet ? SC.safe : .secondary)
+        }
+        .buttonStyle(.settingsRow)
+        .accessibilityIdentifier("settings.safeCodeword")
+        .sheet(isPresented: $show, onDismiss: { isSet = SafeCodewordStore.isSet }) {
+            SafeCodewordSettingsView()
+        }
+    }
+}
+
+struct SafeCodewordSettingsView: View {
+    @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var service = SafetyCheckService.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isSet = SafeCodewordStore.isSet
+    @State private var word = ""
+    @State private var confirm = ""
+    @State private var error: String?
+    @State private var saved = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(lang.localized("safecheck.settings.explain"))
+                        .font(.scaled(size: 14))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if isSet && !saved {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.shield.fill").foregroundStyle(SC.safe)
+                            Text(lang.localized("safecheck.settings.isSet"))
+                                .font(.scaled(size: 15, weight: .semibold))
+                                .foregroundStyle(SC.safe)
+                        }
+                        HStack(spacing: 12) {
+                            Button(role: .destructive) {
+                                SafeCodewordStore.remove()
+                                isSet = false
+                            } label: {
+                                Text(lang.localized("safecheck.settings.remove")).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            Button {
+                                isSet = false
+                            } label: {
+                                Text(lang.localized("safecheck.settings.change")).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    } else if saved {
+                        Label(lang.localized("safecheck.settings.saved"), systemImage: "checkmark.circle.fill")
+                            .font(.scaled(size: 15, weight: .semibold))
+                            .foregroundStyle(SC.safe)
+                    } else {
+                        SecureField(lang.localized("safecheck.settings.new"), text: $word)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.4), lineWidth: 1))
+                        SecureField(lang.localized("safecheck.settings.confirm"), text: $confirm)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.4), lineWidth: 1))
+                        if let error {
+                            Text(error).font(.scaled(size: 12)).foregroundStyle(SC.alert)
+                        }
+                        Button { save() } label: {
+                            Text(lang.localized("safecheck.settings.save"))
+                                .font(.scaled(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(word.isEmpty ? SC.safe.opacity(0.4) : SC.safe))
+                        }
+                        .disabled(word.isEmpty)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(lang.localized("safecheck.settings.tipsTitle"))
+                            .font(.scaled(size: 13, weight: .semibold))
+                        Text(lang.localized("safecheck.settings.tips"))
+                            .font(.scaled(size: 12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator).opacity(0.3), lineWidth: 1))
+
+                    // "I'm safe" without being asked
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { service.openProactive() }
+                    } label: {
+                        Label(lang.localized("safecheck.proactive.button"), systemImage: "hand.wave.fill")
+                            .font(.scaled(size: 15, weight: .semibold))
+                            .foregroundStyle(SC.safe)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(SC.safe.opacity(0.1)))
+                    }
+                    .accessibilityIdentifier("safecheck.proactive")
+                }
+                .padding(16)
+            }
+            .navigationTitle(lang.localized("safecheck.settings.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Label(lang.localized("common.close"), systemImage: "xmark") }
+                }
+            }
+        }
+    }
+
+    private func save() {
+        switch SafeCodewordStore.validate(word, confirm: confirm, duressCode: KeychainHelper.shared.read(.duressCode)) {
+        case .tooShort: error = lang.localized("safecheck.settings.error.short")
+        case .mismatch: error = lang.localized("safecheck.settings.error.mismatch")
+        case .sameAsDuressCode: error = lang.localized("safecheck.settings.error.duress")
+        case nil:
+            SafeCodewordStore.save(word)
+            word = ""
+            confirm = ""
+            error = nil
+            saved = true
+            isSet = true
+        }
+    }
+}
+
+// MARK: - Guardian section
+
+/// On the member detail screen: ask "Are you safe?", see the answer, what to do next.
+struct SafetyCheckGuardianSection: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var service = SafetyCheckService.shared
+    let personId: String
+    let personName: String
+    let phone: String?
+
+    @State private var windowMinutes = 10
+    @State private var check: SafetyCheckStatus?
+    @State private var asking = false
+    @State private var message: String?
+    @State private var escalateNote: String?
+    @State private var escalating = false
+    @State private var showGuide = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(SC.safe, in: RoundedRectangle(cornerRadius: 7))
+                Text(lang.localized("safecheck.guardian.title"))
+                    .font(.scaled(size: 17, weight: .bold))
+                    .foregroundStyle(SC.ink)
+                Spacer()
+                Button { withAnimation { showGuide.toggle() } } label: {
+                    Image(systemName: showGuide ? "info.circle.fill" : "info.circle")
+                        .font(.scaled(size: 17))
+                        .foregroundStyle(SC.lamp)
+                }
+                .accessibilityLabel(lang.localized("safecheck.guide.title"))
+            }
+
+            if showGuide || check?.isOverdue == true { guideCard }
+
+            if let check { statusCard(check) }
+
+            if check?.isPending != true {
+                Picker(lang.localized("safecheck.guardian.window"), selection: $windowMinutes) {
+                    ForEach([5, 10, 30], id: \.self) { m in
+                        Text(String(format: lang.localized("safecheck.guardian.minutes"), m)).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Button { Task { await ask() } } label: {
+                    HStack {
+                        if asking { ProgressView().tint(.white) }
+                        Text(String(format: lang.localized("safecheck.guardian.ask"), personName))
+                    }
+                    .font(.scaled(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(SC.safe, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(asking)
+                .accessibilityIdentifier("safecheck.guardian.ask")
+            }
+            if let message {
+                Text(message).font(.scaled(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .task(id: personId) {
+            // The latest check; every ~15 s while one is waiting for an answer
+            while !Task.isCancelled {
+                if UIApplication.shared.applicationState == .active, let latest = await service.latest(personId: personId) {
+                    check = latest
+                }
+                let waiting = check?.isPending == true
+                try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(waiting ? 15 : 60)))
+            }
+        }
+    }
+
+    private var guideCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(lang.localized("safecheck.guide.title"))
+                .font(.scaled(size: 13, weight: .bold))
+                .foregroundStyle(SC.ink)
+            ForEach(["safecheck.guide.1", "safecheck.guide.2", "safecheck.guide.3", "safecheck.guide.4"], id: \.self) { key in
+                HStack(alignment: .top, spacing: 6) {
+                    Text("•").font(.scaled(size: 12, weight: .bold))
+                    Text(String(format: lang.localized(key), personName))
+                        .font(.scaled(size: 12))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(SC.ink.opacity(0.85))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SC.lamp.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("safecheck.guide")
+    }
+
+    @ViewBuilder
+    private func statusCard(_ c: SafetyCheckStatus) -> some View {
+        let (icon, tint, title) = headline(c)
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(title).font(.scaled(size: 15, weight: .semibold))
+            } icon: {
+                Image(systemName: icon)
+            }
+            .foregroundStyle(tint)
+            if let detail = detail(c) {
+                Text(detail).font(.scaled(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let place = c.location {
+                HStack(spacing: 6) {
+                    Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
+                    Text(String(format: lang.localized(place.source == "answer" ? "safecheck.place.answer" : "safecheck.place.lastKnown"),
+                                SC.time(place.at)))
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                OpenInAppleMapsButton(coordinate: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude),
+                                      name: personName)
+            }
+            if c.isOverdue { overdueActions(c) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("safecheck.status.\(c.status)")
+    }
+
+    private func headline(_ c: SafetyCheckStatus) -> (String, Color, String) {
+        switch c.status {
+        case "confirmed":
+            return ("checkmark.seal.fill", SC.safe, String(format: lang.localized("safecheck.status.confirmed"), SC.time(c.respondedAt)))
+        case "confirmed_no_codeword":
+            return ("checkmark.circle", SC.safe, String(format: lang.localized("safecheck.status.noCodeword"), SC.time(c.respondedAt)))
+        case "duress":
+            return ("exclamationmark.triangle.fill", SC.alert, String(format: lang.localized("safecheck.status.duress"), SC.time(c.respondedAt)))
+        case "no_response":
+            return ("questionmark.circle.fill", SC.lamp, lang.localized("safecheck.status.noResponse"))
+        case "failed":
+            return ("xmark.shield.fill", SC.alert, lang.localized("safecheck.status.failed"))
+        default:
+            return ("hourglass", SC.lamp, String(format: lang.localized("safecheck.status.pending"), personName, SC.time(c.dueAt)))
+        }
+    }
+
+    private func detail(_ c: SafetyCheckStatus) -> String? {
+        switch c.status {
+        case "confirmed": return lang.localized(c.proactive ? "safecheck.detail.proactive" : "safecheck.detail.confirmed")
+        case "confirmed_no_codeword": return lang.localized("safecheck.detail.noCodeword")
+        case "duress": return lang.localized("safecheck.detail.duress")
+        case "no_response", "failed": return lang.localized("safecheck.detail.overdue")
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func overdueActions(_ c: SafetyCheckStatus) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if let phone, let url = URL(string: "tel://\(phone.filter { $0.isNumber || $0 == "+" })") {
+                    actionButton(String(format: lang.localized("safecheck.action.call"), personName), icon: "phone.fill", tint: SC.safe) {
+                        ExternalURL.open(url)
+                    }
+                }
+                actionButton(lang.localized("safecheck.action.call12308"), icon: "building.columns.fill", tint: SC.ink) {
+                    ExternalURL.open(SC.hotline12308)
+                }
+            }
+            if c.escalatedAt == nil {
+                actionButton(lang.localized("safecheck.action.escalate"), icon: "bell.and.waves.left.and.right.fill", tint: SC.alert) {
+                    Task { await escalate(c) }
+                }
+                .disabled(escalating)
+                .accessibilityIdentifier("safecheck.escalate")
+            }
+            if let escalateNote {
+                Text(escalateNote).font(.scaled(size: 12)).foregroundStyle(.secondary)
+            } else if c.escalatedAt != nil {
+                Text(lang.localized("safecheck.escalate.done")).font(.scaled(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func actionButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.scaled(size: 13, weight: .semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Actions
+
+    private func ask() async {
+        asking = true
+        defer { asking = false }
+        message = nil
+        switch await service.ask(personId: personId, windowMinutes: windowMinutes) {
+        case .success(let c):
+            check = c
+            message = String(format: lang.localized("safecheck.guardian.sent"), personName)
+        case .failure(.rateLimited):
+            message = lang.localized("safecheck.guardian.rateLimited")
+        case .failure(.notLinked):
+            message = lang.localized("safecheck.guardian.notLinked")
+        case .failure(.demo):
+            break
+        case .failure(.failed):
+            message = lang.localized("safecheck.guardian.failed")
+        }
+    }
+
+    private func escalate(_ c: SafetyCheckStatus) async {
+        escalating = true
+        defer { escalating = false }
+        guard let r = await service.escalate(checkId: c.id) else {
+            escalateNote = lang.localized("safecheck.guardian.failed")
+            return
+        }
+        escalateNote = r.otherGuardians > 0
+            ? String(format: lang.localized("safecheck.escalate.sent"), r.otherGuardians)
+            : lang.localized("safecheck.escalate.nobody")
+        if let latest = await service.latest(personId: personId) { check = latest }
+    }
+}

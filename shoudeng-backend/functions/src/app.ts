@@ -73,6 +73,7 @@ import safetyTimerRoutes from "./routes/safetyTimer";
 import nearbyRoutes from "./routes/nearby";
 import syntheticRoutes from "./routes/synthetic";
 import advisoryRoutes from "./routes/advisories";
+import safetyCheckRoutes from "./routes/safetyCheck";
 import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
 
 /**
@@ -187,6 +188,8 @@ app.use("/v1/safety-events", safetyEventRoutes);
 app.use("/v1/incident-reports", incidentReportRoutes);
 // Disasters, traffic and crime around a point (public sources)
 app.use("/v1/nearby", nearbyRoutes);
+// Safety check (确认平安): "Are you safe?" answered with the safe codeword
+app.use("/v1/safety-check", safetyCheckRoutes);
 // Remote verification bots (synthbot-* accounts only): their recorded pushes / SMS / calls
 app.use("/v1/synthetic", syntheticRoutes);
 // Travel safety advisories (embassy notices) for the country the phone is in

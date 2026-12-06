@@ -126,6 +126,9 @@ struct GuardianMemberDetailView: View {
                 // Live track + trip history: big, always visible
                 tripButtons(person)
 
+                // "Are you safe?" (确认平安): answered with their safe codeword
+                SafetyCheckGuardianSection(personId: personId, personName: person.user.displayName, phone: person.user.phone)
+
                 // Automatic trips: where they last got out, if they share it
                 if SafetyFeatures.autoTrips {
                     MemberAutoTripSection(personId: personId, personName: person.user.displayName)

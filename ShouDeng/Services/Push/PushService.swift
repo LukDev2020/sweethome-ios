@@ -19,6 +19,9 @@ final class PushService: NSObject {
     static let categoryCheckInReminder = "CHECKIN_REMINDER"
     static let categoryHandoff = "DUTY_HANDOFF"
     static let categorySOSPending = "SOS_PENDING"
+    /// "Are you safe?" from a guardian (确认平安): opening it shows the answer sheet
+    static let categorySafetyCheck = "SAFETY_CHECK"
+    static let actionSafetyCheckAnswer = "ACTION_SAFETY_CHECK_ANSWER"
     static let pendingSOSNoticeId = "sos_pending_notice"
     static let autoSOSNoticeId = "auto_sos_check_notice"
 
@@ -221,7 +224,17 @@ final class PushService: NSObject {
             options: []
         )
 
-        var all: Set<UNNotificationCategory> = [sosCategory, warningCategory, checkInCategory, handoffCategory, sosPendingCategory]
+        // Safety check: the answer needs the codeword, typed in the app
+        let safetyCheckCategory = UNNotificationCategory(
+            identifier: Self.categorySafetyCheck,
+            actions: [UNNotificationAction(identifier: Self.actionSafetyCheckAnswer,
+                                           title: lm.localized("safecheck.push.answer"), options: [.foreground])],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        var all: Set<UNNotificationCategory> = [sosCategory, warningCategory, checkInCategory, handoffCategory, sosPendingCategory,
+                                               safetyCheckCategory]
         all.formUnion(DeadManSwitchService.notificationCategories())
         all.formUnion(SilentAlarmService.notificationCategories())
         all.formUnion(FakeCallService.notificationCategories())
@@ -403,6 +416,9 @@ extension PushService: UNUserNotificationCenterDelegate {
         if (notification.request.content.userInfo["action"] as? String) == "sos_resolved" {
             DispatchQueue.main.async { [weak self] in self?.onOwnSOSResolved?() }
         }
+        // "Are you safe?" while the app is open: the in-app banner appears too
+        let info = notification.request.content.userInfo
+        Task { @MainActor in SafetyCheckService.shared.handlePush(info, opened: false) }
 
         // Always show SOS alerts even when app is in foreground
         if categoryId == Self.categorySOSAlert {
@@ -438,7 +454,8 @@ extension PushService: UNUserNotificationCenterDelegate {
                 shiftStillOk: { [weak self] in DispatchQueue.main.async { self?.onShiftStillOk?() } },
                 shiftTemplate: { [weak self] id in DispatchQueue.main.async { self?.onShiftTemplate?(id) } },
                 autoTripRequest: { [weak self] name in DispatchQueue.main.async { self?.onAutoTripRequest?(name) } },
-                openAdvisory: { id in DispatchQueue.main.async { TravelAdvisoryStore.shared.pendingOpenId = id } }
+                openAdvisory: { id in DispatchQueue.main.async { TravelAdvisoryStore.shared.pendingOpenId = id } },
+                safetyCheck: { _ in Task { @MainActor in SafetyCheckService.shared.handlePush(userInfo, opened: true) } }
             )
         )
 
@@ -467,6 +484,8 @@ extension PushService {
         var autoTripRequest: (String) -> Void = { _ in }
         /// A travel safety advisory push opened → its detail sheet
         var openAdvisory: (String) -> Void = { _ in }
+        /// "Are you safe?" opened (tap or "Answer") → the answer sheet (check id)
+        var safetyCheck: (String) -> Void = { _ in }
     }
 
     /// Routes a notification response to the right service. Previously only the
@@ -504,6 +523,9 @@ extension PushService {
             handlers.shiftStillOk()
         case UNNotificationDefaultActionIdentifier where action == "shift_template":
             if let id = userInfo["template_id"] as? String { handlers.shiftTemplate(id) }
+        case actionSafetyCheckAnswer,
+             UNNotificationDefaultActionIdentifier where action == "safety_check_request":
+            if let id = userInfo["check_id"] as? String, !id.isEmpty { handlers.safetyCheck(id) }
         case UNNotificationDefaultActionIdentifier where action == "auto_trip_request":
             handlers.autoTripRequest(userInfo["guardian_name"] as? String ?? "")
         case UNNotificationDefaultActionIdentifier where action == "travel_advisory":

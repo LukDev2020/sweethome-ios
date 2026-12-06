@@ -181,6 +181,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         if (userInfo["action"] as? String) == "silent_alarm_checkin" {
             SilentAlarmService.shared.handleCheckInPush()
         }
+        // A guardian asks "Are you safe?": fetch it so the banner is there when I open the app
+        if (userInfo["action"] as? String) == "safety_check_request" {
+            let info = userInfo
+            Task { @MainActor in SafetyCheckService.shared.handlePush(info, opened: false) }
+        }
         // A guardian closed my SOS: drop the local copy so the next press is sent
         if (userInfo["action"] as? String) == "sos_resolved" {
             appCoordinator.pushService.onOwnSOSResolved?()

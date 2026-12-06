@@ -339,6 +339,9 @@ struct ProtectedSettingsView: View {
             }
             .buttonStyle(.settingsRow)
             SettingsDivider()
+            // Safe codeword for "Are you safe?" checks (确认平安)
+            SafeCodewordSettingsRow()
+            SettingsDivider()
             Button { showSilentAlarm = true } label: {
                 let on = SilentAlarmService.shared.isEnabled
                 SettingsRow(icon: "bell.slash.fill", tint: SettingsTint.sos,
