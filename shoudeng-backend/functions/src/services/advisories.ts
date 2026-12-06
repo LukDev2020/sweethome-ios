@@ -86,10 +86,18 @@ export function __clearAdvisoryCache(): void {
   byCountryCache.clear();
 }
 
-/** Active advisories for one country (raw docs), most severe / newest first. */
-export async function activeAdvisoryDocs(country: string, nowMs: number = Date.now()): Promise<{ id: string; data: Record<string, unknown> }[]> {
+/**
+ * Active advisories for one country (raw docs), most severe / newest first.
+ * `fresh`: read Firestore even if this instance cached the country (and refresh the
+ * cache) — for the arrival push, which happens once per country change: a list cached
+ * in the minute before a new advisory was created would otherwise make the arrival
+ * push nothing, and the person, now recorded as in the country, would never get it.
+ */
+export async function activeAdvisoryDocs(
+  country: string, nowMs: number = Date.now(), opts: { fresh?: boolean } = {},
+): Promise<{ id: string; data: Record<string, unknown> }[]> {
   const code = country.toUpperCase();
-  let docs = byCountryCache.get(code);
+  let docs = opts.fresh ? undefined : byCountryCache.get(code);
   if (!docs) {
     const snap = await db().collection("travel_advisories")
       .where("countries", "array-contains", code)
@@ -393,7 +401,7 @@ async function finishCountry(advisoryId: string, country: string): Promise<void>
  */
 export async function queueArrivalDelivery(userId: string, country: string, nowMs: number = Date.now()): Promise<void> {
   try {
-    if ((await activeAdvisoryDocs(country, nowMs)).length === 0) return;
+    if ((await activeAdvisoryDocs(country, nowMs, { fresh: true })).length === 0) return;
     const task: AdvisoryArrivalTask = { kind: "arrival", userId, country };
     await dispatch("fanOutAdvisoryPage", { ...task },
       { id: `advisory-arrival:${userId}:${country}:${Math.floor(nowMs / ARRIVAL_TASK_WINDOW_MS)}` },
@@ -406,7 +414,7 @@ export async function queueArrivalDelivery(userId: string, country: string, nowM
 /** Push someone who just arrived the country's active advisories they have not had. Throws (task retry). */
 async function deliverArrival(userId: string, country: string, nowMs: number): Promise<number> {
   if (typeof userId !== "string" || !userId || !/^[A-Z]{2}$/.test(country ?? "")) return 0;
-  const docs = await activeAdvisoryDocs(country, nowMs);
+  const docs = await activeAdvisoryDocs(country, nowMs, { fresh: true });
   let sent = 0;
   let failure: unknown = null;
   for (const d of docs) {

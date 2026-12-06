@@ -490,6 +490,21 @@ describe("arrival: queued, not left to the report's background", () => {
     expect(info.aps.sound).toBeUndefined();
   });
 
+  it("an arrival right after a new advisory isn't lost to the per-instance list cache", async () => {
+    // This instance listed TH (home screen) a moment before the advisory was created
+    expect((await as("someone").get("/v1/advisories?country=TH")).body.advisories).toEqual([]);
+    seedAdvisory("a1", { fanout: { status: "done" } });
+    seedPerson("trav", { country: "JP" });
+    // The location report path: queued (inline here: no Cloud Tasks), then delivered
+    await queueArrivalDelivery("trav", "TH", now);
+    expect(pushedTo()).toEqual(["trav"]);
+    expect(readDoc(`advisory_deliveries/${deliveryId("a1", "trav")}`)!.status).toBe("sent");
+    // The queue handler on an instance with the same stale list
+    seedAdvisory("a2", { fanout: { status: "done" } });
+    expect(await runAdvisoryTask({ kind: "arrival", userId: "trav", country: "TH" }, now)).toBe(1);
+    expect(pushedTo()).toEqual(["trav", "trav"]);
+  });
+
   it("the location report queues the arrival before it records the new country", async () => {
     seed("users/trav", { displayName: "T", locale: "en" });
     seed("user_telemetry/trav", { currentCountry: "CN", currentCountryAt: ts(now - 10 * DAY) });
