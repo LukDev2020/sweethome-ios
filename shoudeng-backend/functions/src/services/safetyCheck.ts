@@ -20,6 +20,10 @@ import { Lang, userLang } from "./locale";
 //
 //   codeword → guardian: "confirmed safe at <time>" (+ place if they may see it)
 //   device   → no codeword set: Face ID / passcode, "confirmed (no codeword)"
+//   unverified → no codeword and no passcode on the phone: one tap could be anyone,
+//              "replied, but not verified" (confirmed_unverified)
+//   codeword with a safe word changed in the last 24 h (users.safeWordChangedAt,
+//              POST /v1/safety-check/safe-word) → "confirmed_recent_word": weaker
 //   duress   → the duress code: the person's screen shows the same "sent" as a
 //              real answer; every guardian is told and the SOS is raised (the one
 //              SOS path, createSOSEvent, joined with the phone's own silent SOS by
@@ -42,8 +46,18 @@ export const SAFETY_CHECKS = "safety_checks";
 /** The guardian picks how long the person has to answer */
 export const SAFETY_CHECK_WINDOWS_MIN = [5, 10, 30] as const;
 export const DEFAULT_WINDOW_MIN = 10;
-/** Per guardian and person: a safety check can't be muted, so it is rate limited */
+/** Per guardian and person: a safety check is time sensitive, so it is rate limited */
 export const MAX_CHECKS_PER_HOUR = 3;
+/** Per guardian and person, rolling 24 h */
+export const MAX_CHECKS_PER_DAY = 6;
+/** Per person across all their guardians, rolling 24 h */
+export const MAX_CHECKS_PER_PERSON_PER_DAY = 12;
+/** "Tell the other guardians" per guardian and person, rolling 24 h */
+export const MAX_ESCALATIONS_PER_DAY = 2;
+/** A safe word changed this recently answers a check only as "confirmed_recent_word" */
+export const RECENT_SAFE_WORD_MS = 24 * 60 * 60 * 1000;
+/** A name in someone else's push: at most this many characters, no links or line breaks */
+export const PUSH_NAME_MAX = 30;
 export const MAX_WRONG_ATTEMPTS = 3;
 /** After "no response" the person can still answer for this long (the guardian is told) */
 export const LATE_ANSWER_MS = 24 * 60 * 60 * 1000;
@@ -53,13 +67,15 @@ export const LATEST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const SAFETY_CHECK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const db = () => admin.firestore();
 const col = () => db().collection(SAFETY_CHECKS);
 
-export type CheckStatus = "pending" | "confirmed" | "confirmed_no_codeword" | "duress" | "no_response" | "failed";
-export type Outcome = "codeword" | "device" | "duress" | "wrong";
-const OUTCOMES = new Set<Outcome>(["codeword", "device", "duress", "wrong"]);
-const ANSWERED = new Set<CheckStatus>(["confirmed", "confirmed_no_codeword", "duress"]);
+export type CheckStatus = "pending" | "confirmed" | "confirmed_no_codeword" | "confirmed_unverified" |
+  "confirmed_recent_word" | "duress" | "no_response" | "failed";
+export type Outcome = "codeword" | "device" | "unverified" | "duress" | "wrong";
+const OUTCOMES = new Set<Outcome>(["codeword", "device", "unverified", "duress", "wrong"]);
+const ANSWERED = new Set<CheckStatus>(["confirmed", "confirmed_no_codeword", "confirmed_unverified", "confirmed_recent_word", "duress"]);
 
 export class SafetyCheckError extends Error {
   constructor(public status: number, message: string, public code: string, public extra: Record<string, unknown> = {}) {
@@ -85,8 +101,40 @@ const iso = (v: unknown): string | null => {
   return ms === null ? null : new Date(ms).toISOString();
 };
 
-function statusFor(outcome: Exclude<Outcome, "wrong">): CheckStatus {
-  return outcome === "codeword" ? "confirmed" : outcome === "device" ? "confirmed_no_codeword" : "duress";
+/** `recentWord`: the person's safe word was changed in the last 24 h */
+function statusFor(outcome: Exclude<Outcome, "wrong">, recentWord = false): CheckStatus {
+  switch (outcome) {
+    case "codeword": return recentWord ? "confirmed_recent_word" : "confirmed";
+    case "device": return "confirmed_no_codeword";
+    case "unverified": return "confirmed_unverified";
+    default: return "duress";
+  }
+}
+
+/** The person changed (set, removed) their safe word in the last 24 h */
+async function safeWordRecentlyChanged(personId: string, now: number): Promise<boolean> {
+  const user = (await db().collection("users").doc(personId).get()).data();
+  const at = millisOf(user?.safeWordChangedAt);
+  return at !== null && now - at < RECENT_SAFE_WORD_MS;
+}
+
+/**
+ * A display name as it goes into someone else's push: names are free text (100
+ * characters) that a guardian picks, so no line breaks or control characters (a
+ * fake second line), no links or domains, at most PUSH_NAME_MAX characters.
+ */
+export function pushSafeName(raw: unknown, max = PUSH_NAME_MAX): string {
+  if (typeof raw !== "string") return "";
+  let s = raw.normalize("NFKC")
+    // Control, zero-width and bidi characters
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, " ")
+    .replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S*/gi, " ")
+    .replace(/\S+\.(?:com|net|org|cn|io|me|co|info|xyz|top|cc|ly|link|app|site|online|shop|vip|club|tk|ru|hk|tw|jp|fr)\b\S*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(s);
+  if (chars.length > max) s = chars.slice(0, max - 1).join("").trimEnd() + "…";
+  return s;
 }
 
 /** Still answerable by the person: waiting, or "no response" not too long ago. */
@@ -100,6 +148,8 @@ export function answerable(data: Data, now: number): boolean {
 // Push copy (recipient's language)
 // ---------------------------------------------------------------------------
 
+export type SafeWordChange = "set" | "changed" | "removed";
+
 interface CheckCopy {
   someone: string;
   requestTitle: string;
@@ -109,6 +159,12 @@ interface CheckCopy {
   proactiveBody: string;
   noCodewordTitle: (name: string) => string;
   noCodewordBody: string;
+  unverifiedTitle: (name: string) => string;
+  unverifiedBody: string;
+  recentWordTitle: (name: string) => string;
+  recentWordBody: string;
+  safeWordTitle: (name: string, change: SafeWordChange) => string;
+  safeWordBody: string;
   duressTitle: (name: string) => string;
   duressBody: string;
   noResponseTitle: (name: string) => string;
@@ -129,6 +185,12 @@ const COPY: Record<Lang, CheckCopy> = {
     proactiveBody: "主动报平安，已用平安暗号确认。",
     noCodewordTitle: (n) => `${n}已确认平安（未设暗号）`,
     noCodewordBody: "用面容 ID 或锁屏密码确认，未使用平安暗号，可信度较低。",
+    unverifiedTitle: (n) => `${n}回复了，但未经验证`,
+    unverifiedBody: "对方手机未设锁屏密码也未设平安暗号：任何拿着手机的人都能点这一下。请打电话确认。",
+    recentWordTitle: (n) => `${n}已确认（暗号刚更改过）`,
+    recentWordBody: "用 24 小时内刚更改的平安暗号确认，可信度较低。请打电话确认。",
+    safeWordTitle: (n, c) => c === "removed" ? `${n}删除了平安暗号` : c === "set" ? `${n}设置了平安暗号` : `${n}更改了平安暗号`,
+    safeWordBody: "如果不是本人操作，请联系对方。",
     duressTitle: (n) => `⚠️ ${n}可能正受到胁迫`,
     duressBody: "对方输入了胁迫密码，已静默发出 SOS。不要用可能暴露对方的方式联系，请立即报警。",
     noResponseTitle: (n) => `${n}没有回应平安确认`,
@@ -147,6 +209,12 @@ const COPY: Record<Lang, CheckCopy> = {
     proactiveBody: "主動報平安，已用平安暗號確認。",
     noCodewordTitle: (n) => `${n}已確認平安（未設暗號）`,
     noCodewordBody: "用 Face ID 或鎖定畫面密碼確認，未使用平安暗號，可信度較低。",
+    unverifiedTitle: (n) => `${n}回覆了，但未經驗證`,
+    unverifiedBody: "對方手機未設鎖定畫面密碼也未設平安暗號：任何拿著手機的人都能點這一下。請打電話確認。",
+    recentWordTitle: (n) => `${n}已確認（暗號剛更改過）`,
+    recentWordBody: "用 24 小時內剛更改的平安暗號確認，可信度較低。請打電話確認。",
+    safeWordTitle: (n, c) => c === "removed" ? `${n}刪除了平安暗號` : c === "set" ? `${n}設定了平安暗號` : `${n}更改了平安暗號`,
+    safeWordBody: "如果不是本人操作，請聯絡對方。",
     duressTitle: (n) => `⚠️ ${n}可能正受到脅迫`,
     duressBody: "對方輸入了脅迫密碼，已靜默發出 SOS。不要用可能暴露對方的方式聯絡，請立即報警。",
     noResponseTitle: (n) => `${n}沒有回應平安確認`,
@@ -165,6 +233,12 @@ const COPY: Record<Lang, CheckCopy> = {
     proactiveBody: "Sent on their own, confirmed with their safe word.",
     noCodewordTitle: (n) => `${n} confirmed (no safe word)`,
     noCodewordBody: "Confirmed with Face ID or passcode, not a safe word: a weaker check.",
+    unverifiedTitle: (n) => `${n} replied, but not verified`,
+    unverifiedBody: "Their phone has no passcode and no safe word: anyone holding it could have tapped this. Call them.",
+    recentWordTitle: (n) => `${n} confirmed (safe word just changed)`,
+    recentWordBody: "Confirmed with a safe word changed in the last 24 hours: a weaker check. Call them.",
+    safeWordTitle: (n, c) => c === "removed" ? `${n} removed their safe word` : c === "set" ? `${n} set a safe word` : `${n} changed their safe word`,
+    safeWordBody: "If it wasn't them, get in touch.",
     duressTitle: (n) => `⚠️ ${n} may be under duress`,
     duressBody: "They answered with their duress code. A silent SOS has started. Don't contact them in a way that could expose them; call the police now.",
     noResponseTitle: (n) => `${n} didn't answer the safety check`,
@@ -183,6 +257,12 @@ const COPY: Record<Lang, CheckCopy> = {
     proactiveBody: "Envoyé de sa propre initiative, confirmé avec son mot de sécurité.",
     noCodewordTitle: (n) => `${n} a confirmé (sans mot de sécurité)`,
     noCodewordBody: "Confirmé avec Face ID ou le code, pas avec un mot de sécurité : vérification plus faible.",
+    unverifiedTitle: (n) => `${n} a répondu, sans vérification`,
+    unverifiedBody: "Son téléphone n'a ni code ni mot de sécurité : n'importe qui le tenant a pu toucher ce bouton. Appelez-le.",
+    recentWordTitle: (n) => `${n} a confirmé (mot de sécurité tout juste changé)`,
+    recentWordBody: "Confirmé avec un mot de sécurité changé dans les dernières 24 h : vérification plus faible. Appelez-le.",
+    safeWordTitle: (n, c) => c === "removed" ? `${n} a supprimé son mot de sécurité` : c === "set" ? `${n} a défini un mot de sécurité` : `${n} a changé son mot de sécurité`,
+    safeWordBody: "Si ce n'était pas lui, prenez contact.",
     duressTitle: (n) => `⚠️ ${n} est peut-être sous la contrainte`,
     duressBody: "Réponse avec le code de contrainte. Un SOS silencieux a démarré. Ne le contactez pas d'une façon qui pourrait l'exposer ; appelez la police.",
     noResponseTitle: (n) => `${n} n'a pas répondu à la vérification`,
@@ -201,6 +281,12 @@ const COPY: Record<Lang, CheckCopy> = {
     proactiveBody: "ご本人から送信され、合言葉で確認されました。",
     noCodewordTitle: (n) => `${n}さんが確認しました（合言葉なし）`,
     noCodewordBody: "合言葉ではなく Face ID またはパスコードでの確認です。確実性は低めです。",
+    unverifiedTitle: (n) => `${n}さんが応答しました（未確認）`,
+    unverifiedBody: "本人の電話にはパスコードも合言葉もありません。電話を持っている誰でも押せます。本人に電話してください。",
+    recentWordTitle: (n) => `${n}さんが確認しました（合言葉を変更したばかり）`,
+    recentWordBody: "24時間以内に変更された合言葉での確認です。確実性は低めです。本人に電話してください。",
+    safeWordTitle: (n, c) => c === "removed" ? `${n}さんが合言葉を削除しました` : c === "set" ? `${n}さんが合言葉を設定しました` : `${n}さんが合言葉を変更しました`,
+    safeWordBody: "本人の操作でなければ、連絡を取ってください。",
     duressTitle: (n) => `⚠️ ${n}さんが脅されている可能性があります`,
     duressBody: "強要コードで回答されました。サイレント SOS を開始しました。本人が危険にさらされる方法で連絡せず、すぐに警察に通報してください。",
     noResponseTitle: (n) => `${n}さんから無事確認の応答がありません`,
@@ -228,7 +314,7 @@ function throwIfFailed(r: { allFailed: boolean; deviceCount?: number }, what: st
 async function sendRequestPush(personId: string, guardianName: string, checkId: string, windowMinutes: number, dueAtMs: number) {
   const c = await copyFor(personId);
   const title = c.requestTitle;
-  const body = c.requestBody(guardianName || c.someone, windowMinutes);
+  const body = c.requestBody(pushSafeName(guardianName) || c.someone, windowMinutes);
   return sendPushToUser(personId, {
     notification: { title, body },
     pushType: "alert",
@@ -240,12 +326,14 @@ async function sendRequestPush(personId: string, guardianName: string, checkId: 
 
 async function sendResultPush(to: string, check: Data, checkId: string, status: CheckStatus, personName: string) {
   const c = await copyFor(to);
-  const name = personName || c.someone;
+  const name = pushSafeName(personName) || c.someone;
   let title: string;
   let body: string;
   switch (status) {
     case "confirmed": title = c.confirmedTitle(name); body = check.proactive ? c.proactiveBody : c.confirmedBody; break;
     case "confirmed_no_codeword": title = c.noCodewordTitle(name); body = c.noCodewordBody; break;
+    case "confirmed_unverified": title = c.unverifiedTitle(name); body = c.unverifiedBody; break;
+    case "confirmed_recent_word": title = c.recentWordTitle(name); body = c.recentWordBody; break;
     case "duress": title = c.duressTitle(name); body = c.duressBody; break;
     case "failed": title = c.failedTitle(name); body = c.failedBody; break;
     default: title = c.noResponseTitle(name); body = c.noResponseBody; break;
@@ -300,8 +388,8 @@ export async function deliverEscalation(ref: DocRef, now: number): Promise<Deliv
         recipients,
         send: async (to) => {
           const c = await copyFor(to);
-          const name = personName || c.someone;
-          const title = c.escalatedTitle(byName || c.someone, name);
+          const name = pushSafeName(personName) || c.someone;
+          const title = c.escalatedTitle(pushSafeName(byName) || c.someone, name);
           const body = c.escalatedBody(name);
           const res = await sendPushToUser(to, {
             notification: { title, body },
@@ -334,7 +422,7 @@ export function personView(id: string, data: Data, now: number) {
   return {
     id,
     state,
-    guardianName: typeof data.guardianName === "string" ? data.guardianName : null,
+    guardianName: typeof data.guardianName === "string" ? pushSafeName(data.guardianName) : null,
     createdAt: iso(data.createdAt),
     dueAt: iso(data.dueAt),
     triesLeft: Math.max(0, MAX_WRONG_ATTEMPTS - wrong),
@@ -376,9 +464,11 @@ export async function guardianView(id: string, data: Data, guardianId: string, c
 // ---------------------------------------------------------------------------
 
 /**
- * POST /v1/safety-check { personId, windowMinutes? }. Needs an active guardian link.
+ * POST /v1/safety-check { personId, windowMinutes? }. Needs an active guardian link
+ * whose person hasn't turned this guardian's requests off (403 TURNED_OFF).
  * One open check per guardian and person (asking again returns it); at most
- * MAX_CHECKS_PER_HOUR per hour.
+ * MAX_CHECKS_PER_HOUR an hour and MAX_CHECKS_PER_DAY a day per guardian, and
+ * MAX_CHECKS_PER_PERSON_PER_DAY a day per person from all guardians (429).
  */
 export async function createSafetyCheck(guardianId: string, body: Record<string, unknown>, now = Date.now()) {
   const personId = body.personId;
@@ -392,21 +482,40 @@ export async function createSafetyCheck(guardianId: string, body: Record<string,
   }
   const access = await guardianAccess(guardianId, personId);
   if (!access.active) throw new SafetyCheckError(403, "No active guardian link for this person", "NOT_LINKED");
+  if (access.link?.safetyChecksOff === true) {
+    throw new SafetyCheckError(403, "This person turned off safety checks from you", "TURNED_OFF");
+  }
 
-  const guardianName = await displayNameOf(guardianId);
+  const guardianName = pushSafeName(await displayNameOf(guardianId));
   const ref = col().doc();
   const dueAt = now + windowMinutes * 60_000;
+  const limited = (message: string, code: string, times: number[], window: number) => {
+    const oldest = Math.min(...times);
+    return new SafetyCheckError(429, message, code,
+      { retryAfterSeconds: Math.max(1, Math.ceil((oldest + window - now) / 1000)) });
+  };
   const result = await db().runTransaction(async (tx) => {
-    const recent = await tx.get(col()
+    const mine = await tx.get(col()
       .where("personId", "==", personId)
       .where("guardianId", "==", guardianId)
-      .where("createdAt", ">=", tsOf(now - HOUR)));
-    const open = recent.docs.find((d) => d.data().status === "pending" && (millisOf(d.data().dueAt) ?? 0) > now);
+      .where("createdAt", ">=", tsOf(now - DAY)));
+    const open = mine.docs.find((d) => d.data().status === "pending" && (millisOf(d.data().dueAt) ?? 0) > now);
     if (open) return { created: false as const, id: open.id, data: open.data() };
-    if (recent.size >= MAX_CHECKS_PER_HOUR) {
-      const oldest = Math.min(...recent.docs.map((d) => millisOf(d.data().createdAt) ?? now));
-      throw new SafetyCheckError(429, "Too many safety checks for this person; try again later", "RATE_LIMITED",
-        { retryAfterSeconds: Math.max(1, Math.ceil((oldest + HOUR - now) / 1000)) });
+    const myTimes = mine.docs.map((d) => millisOf(d.data().createdAt) ?? now);
+    const lastHour = myTimes.filter((t) => t >= now - HOUR);
+    if (lastHour.length >= MAX_CHECKS_PER_HOUR) {
+      throw limited("Too many safety checks for this person; try again later", "RATE_LIMITED", lastHour, HOUR);
+    }
+    if (myTimes.length >= MAX_CHECKS_PER_DAY) {
+      throw limited("Too many safety checks for this person today", "DAILY_LIMIT", myTimes, DAY);
+    }
+    // Everyone's requests together: a family can't flood one person either
+    const all = await tx.get(col()
+      .where("personId", "==", personId)
+      .where("createdAt", ">=", tsOf(now - DAY)));
+    const asked = all.docs.filter((d) => d.data().proactive !== true).map((d) => millisOf(d.data().createdAt) ?? now);
+    if (asked.length >= MAX_CHECKS_PER_PERSON_PER_DAY) {
+      throw limited("This person has had too many safety checks today", "DAILY_LIMIT", asked, DAY);
     }
     const data: Data = {
       personId,
@@ -452,7 +561,7 @@ export async function createSafetyCheck(guardianId: string, body: Record<string,
 
 function parseOutcome(v: unknown): Outcome {
   if (typeof v !== "string" || !OUTCOMES.has(v as Outcome)) {
-    throw new SafetyCheckError(400, "outcome must be codeword, device, duress or wrong", "INVALID");
+    throw new SafetyCheckError(400, "outcome must be codeword, device, unverified, duress or wrong", "INVALID");
   }
   return v as Outcome;
 }
@@ -489,6 +598,7 @@ export async function respondToSafetyCheck(personId: string, checkId: string, bo
   if (!validId(checkId)) throw new SafetyCheckError(404, "Safety check not found", "NOT_FOUND");
   const ref = col().doc(checkId);
   const at = coordinate(body.latitude, body.longitude);
+  const recentWord = outcome === "codeword" && await safeWordRecentlyChanged(personId, now);
 
   const step = await db().runTransaction(async (tx) => {
     const data = (await tx.get(ref)).data();
@@ -519,7 +629,7 @@ export async function respondToSafetyCheck(personId: string, checkId: string, bo
       tx.update(ref, { wrongAttempts: n });
       return { kind: "wrong" as const, triesLeft: MAX_WRONG_ATTEMPTS - n };
     }
-    const next = statusFor(outcome);
+    const next = statusFor(outcome, recentWord);
     tx.update(ref, {
       status: next, respondedAt: tsOf(now),
       ...(at && { answerLocation: { ...at, at: tsOf(now) } }),
@@ -556,9 +666,9 @@ export async function respondToSafetyCheck(personId: string, checkId: string, bo
  */
 export async function sendProactiveSafe(personId: string, body: Record<string, unknown>, now = Date.now()) {
   const outcome = parseOutcome(body.outcome);
-  if (outcome === "wrong") throw new SafetyCheckError(400, "outcome must be codeword, device or duress", "INVALID");
+  if (outcome === "wrong") throw new SafetyCheckError(400, "outcome must be codeword, device, unverified or duress", "INVALID");
   const audience = await guardiansToTell(personId, "safety check");
-  const status = statusFor(outcome);
+  const status = statusFor(outcome, outcome === "codeword" && await safeWordRecentlyChanged(personId, now));
   const at = coordinate(body.latitude, body.longitude);
   const ref = col().doc();
   await ref.set({
@@ -629,8 +739,10 @@ export async function latestForGuardian(guardianId: string, personId: unknown, n
     .limit(1)
     .get();
   const doc = snap.docs[0];
-  if (!doc || now - (millisOf(doc.data().createdAt) ?? 0) > LATEST_MAX_AGE_MS) return { check: null };
-  return { check: await guardianView(doc.id, doc.data(), guardianId, access.can("location")) };
+  // The person turned this guardian's "Are you safe?" requests off
+  const requestsOff = access.link?.safetyChecksOff === true;
+  if (!doc || now - (millisOf(doc.data().createdAt) ?? 0) > LATEST_MAX_AGE_MS) return { check: null, requestsOff };
+  return { check: await guardianView(doc.id, doc.data(), guardianId, access.can("location")), requestsOff };
 }
 
 // ---------------------------------------------------------------------------
@@ -658,6 +770,16 @@ export async function escalateSafetyCheck(guardianId: string, checkId: string, n
     const overdue = data.status === "no_response" || data.status === "failed" ||
       (data.status === "pending" && (millisOf(data.dueAt) ?? Infinity) <= now);
     if (!overdue) throw new SafetyCheckError(409, "Only an unanswered or failed check can be escalated", "NOT_OVERDUE");
+    // Each escalation wakes the whole family: at most MAX_ESCALATIONS_PER_DAY a day
+    const mine = await tx.get(col()
+      .where("personId", "==", pre.personId)
+      .where("escalatedBy", "==", guardianId)
+      .where("escalatedAt", ">=", tsOf(now - DAY)));
+    if (mine.size >= MAX_ESCALATIONS_PER_DAY) {
+      const oldest = Math.min(...mine.docs.map((d) => millisOf(d.data().escalatedAt) ?? now));
+      throw new SafetyCheckError(429, "Too many escalations for this person today", "ESCALATION_LIMIT",
+        { retryAfterSeconds: Math.max(1, Math.ceil((oldest + DAY - now) / 1000)) });
+    }
     tx.update(ref, { escalatedAt: tsOf(now), escalatedBy: guardianId, ...openOutbox("escalation", "escalated", now) });
     return true;
   });
@@ -705,4 +827,71 @@ export async function expireSafetyChecks(now = Date.now(), budget: Budget = star
     async (doc) => `escalation_${await deliverEscalation(doc.ref, now)}`, { budget, stats, pageSize: 50 });
   logStats("SafetyCheck", stats);
   return timedOut;
+}
+
+// ---------------------------------------------------------------------------
+// Person: which guardians may ask, and safe-word changes
+// ---------------------------------------------------------------------------
+
+async function personLink(personId: string, guardianId: unknown) {
+  if (!validId(guardianId) || guardianId === personId) throw new SafetyCheckError(400, "guardianId is required", "INVALID");
+  const ref = db().collection("guardian_links").doc(`${guardianId}_${personId}`);
+  const link = (await ref.get()).data();
+  if (!link || link.protectedPersonId !== personId) throw new SafetyCheckError(404, "No such guardian", "NOT_FOUND");
+  return ref;
+}
+
+/** GET /v1/safety-check/requests — the guardians whose "Are you safe?" I turned off. */
+export async function requestSettings(personId: string) {
+  const links = await db().collection("guardian_links").where("protectedPersonId", "==", personId).get();
+  return {
+    off: links.docs.filter((d) => d.data().safetyChecksOff === true).map((d) => String(d.data().guardianId)),
+  };
+}
+
+/**
+ * PUT /v1/safety-check/requests { guardianId, allowed } — the person turns one
+ * guardian's "Are you safe?" requests off (or back on). That guardian then gets 403
+ * TURNED_OFF when asking, and sees it on their card. Their SOS alerts are untouched.
+ */
+export async function setRequestsAllowed(personId: string, body: Record<string, unknown>, now = Date.now()) {
+  if (typeof body.allowed !== "boolean") throw new SafetyCheckError(400, "allowed must be true or false", "INVALID");
+  const ref = await personLink(personId, body.guardianId);
+  await ref.update({ safetyChecksOff: !body.allowed, safetyChecksOffAt: body.allowed ? null : tsOf(now) });
+  return { guardianId: String(body.guardianId), allowed: body.allowed };
+}
+
+const SAFE_WORD_CHANGES = new Set<SafeWordChange>(["set", "changed", "removed"]);
+
+/**
+ * POST /v1/safety-check/safe-word { change: set|changed|removed } — the person's
+ * phone reports that their safe word changed (the word itself never leaves it). Every
+ * active guardian is told ("X changed their safe word"), and for 24 h a safe-word
+ * answer counts only as "confirmed_recent_word". Whoever got hold of the phone (and
+ * its passcode) can't quietly make the family trust a word they chose.
+ */
+export async function reportSafeWordChange(personId: string, body: Record<string, unknown>, now = Date.now()) {
+  const change = body.change as SafeWordChange;
+  if (!SAFE_WORD_CHANGES.has(change)) throw new SafetyCheckError(400, "change must be set, changed or removed", "INVALID");
+  await db().collection("users").doc(personId).set({ safeWordChangedAt: tsOf(now), safeWordChange: change }, { merge: true });
+  const [guardians, personName] = await Promise.all([guardiansToTell(personId, "safe word change"), displayNameOf(personId)]);
+  let told = 0;
+  await Promise.all(guardians.map(async (g) => {
+    try {
+      const c = await copyFor(g);
+      const title = c.safeWordTitle(pushSafeName(personName) || c.someone, change);
+      const r = await sendPushToUser(g, {
+        notification: { title, body: c.safeWordBody },
+        pushType: "alert",
+        priority: 10,
+        aps: { sound: "default", alert: { title, body: c.safeWordBody } },
+        data: { action: "safe_word_changed", person_id: personId, change },
+      }, "safe word change");
+      if (!r.allFailed) told++;
+    } catch (e) {
+      console.warn(`[SafetyCheck] safe word notice to ${g} failed:`, e);
+    }
+  }));
+  console.log(`[SafetyCheck] ${personId} ${change} their safe word; ${told}/${guardians.length} guardian(s) told`);
+  return { received: true, guardiansTold: told };
 }

@@ -69,13 +69,8 @@ struct GuardianSettingsView: View {
             .sheet(isPresented: $showAbout) {
                 AboutView().environmentObject(coordinator)
             }
-            .alert(langManager.localized("settings.alert.deleteAccount.title"), isPresented: $showDeleteConfirm) {
-                Button(langManager.localized("settings.action.cancel"), role: .cancel) {}
-                Button(langManager.localized("settings.action.deletePermanently"), role: .destructive) {
-                    Task { await deleteAccount() }
-                }
-            } message: {
-                Text(langManager.localized("settings.alert.deleteAccount.message"))
+            .deleteAccountConfirmation(isPresented: $showDeleteConfirm, sos: .current(coordinator)) {
+                Task { await deleteAccount() }
             }
             .alert(langManager.localized("settings.alert.dataExport.title"), isPresented: $showExportAlert) {
                 Button(langManager.localized("settings.action.requestExport")) {

@@ -23,6 +23,7 @@ import { sameSyntheticWorld } from "../services/synthetic";
 import { cancelActiveCalls } from "../services/twilio";
 import { appendLog, logLength } from "../services/escalationStore";
 import { clearActiveSos } from "../services/telemetryState";
+import { GUARDIANS_ONLY } from "../services/timelinePrivacy";
 
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
@@ -41,7 +42,9 @@ const db = admin.firestore();
  * Trigger an SOS event from the protected person's device.
  * Creates a Firestore document which triggers the escalation state machine.
  * Body: { protectedPersonId, triggerMethod?, latitude?, longitude?, batteryLevel?,
- *         clientSOSId?, clientTriggeredAt?, lastVehicleExit? }
+ *         clientSOSId?, clientTriggeredAt?, lastVehicleExit?, silent? }
+ * `silent` (or the duress trigger): nothing about it shows on the person's own phone,
+ * so its timeline entry is for the guardians only.
  */
 router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger), async (req: Request, res: Response) => {
   const {
@@ -53,6 +56,7 @@ router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger
     clientSOSId,
     clientTriggeredAt,
     lastVehicleExit,
+    silent,
   } = req.body;
 
   if (!protectedPersonId) {
@@ -70,6 +74,7 @@ router.post("/trigger", authMiddleware, createRateLimiter(RATE_LIMITS.sosTrigger
     const result = await createSOSEvent({
       personId: protectedPersonId,
       triggerMethod, latitude, longitude, batteryLevel, clientSOSId, clientTriggeredAt, lastVehicleExit,
+      silent: silent === true,
     });
     if (!result.created) {
       res.json({ sosEventId: result.sosEventId, escalationState: result.escalationState, message: "SOS already active" });
@@ -242,12 +247,22 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     };
 
     if (endedVia === "duress") {
-      // Looks ended on the phone; stays open here. Repeats (offline-queue replays) are no-ops.
-      if (sosData.duressCancelled !== true) {
-        await sosRef.update({ duressCancelled: true, duressCancelledAt: now, endedVia: "duress" });
-        await db.collection("timeline_entries").add(timelineEntry);
-        await alertCoercion(sosData.protectedPersonId, sosRef.id, "duress");
+      // Looks ended on the phone; stays open here. Check-and-set in one transaction:
+      // concurrent replays (offline queue) alert once, and a duress "end" that arrives
+      // after a guardian closed the SOS changes nothing and alerts nobody.
+      const marked = await db.runTransaction(async (tx) => {
+        const d = (await tx.get(sosRef)).data();
+        if (!d || d.resolvedAt) return "resolved" as const;
+        if (d.duressCancelled === true) return "already" as const;
+        tx.update(sosRef, { duressCancelled: true, duressCancelledAt: now, endedVia: "duress" });
+        tx.set(db.collection("timeline_entries").doc(), timelineEntry);
+        return "marked" as const;
+      });
+      if (marked === "resolved") {
+        res.status(409).json({ error: "SOS already resolved" });
+        return;
       }
+      if (marked === "marked") await alertCoercion(sosData.protectedPersonId, sosRef.id, "duress");
       res.json({ success: true, sosEventId: sosRef.id });
       return;
     }
@@ -267,14 +282,20 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     // Phones still ringing for this SOS stop now (never throws)
     const cancelling = cancelActiveCalls(sosRef.id);
 
-    await db.collection("timeline_entries").add(timelineEntry);
+    // After a duress "end" the person's phone already shows the SOS as over (and
+    // already has its "resolved" entry): this second one is for the guardians only
+    await db.collection("timeline_entries").add(
+      sosData.duressCancelled === true ? { ...timelineEntry, audience: GUARDIANS_ONLY } : timelineEntry);
 
-    // The person ended it themselves: tell the family she is safe
+    // The person ended it themselves: tell the family she is safe — unless it was ended
+    // with only a typed word (no Face ID / passcode on that phone): then "check on them"
     if (isProtected) {
       const name = (await db.collection("users").doc(uid).get()).data()?.displayName ?? "";
       const guardians = await activeGuardianIds(uid);
+      const unverified = endedVia === "confirmation";
       await Promise.all(guardians.map((g) =>
-        sendSOSEndedByPersonNotification(g, name, sosRef.id, uid).catch((e) => console.warn("[SOS] safe notice failed:", e))));
+        sendSOSEndedByPersonNotification(g, name, sosRef.id, uid, unverified)
+          .catch((e) => console.warn("[SOS] safe notice failed:", e))));
     }
 
     // Tell the protected person a guardian closed it (silently after a duress cancel:

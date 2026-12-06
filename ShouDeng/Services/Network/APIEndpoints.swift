@@ -49,6 +49,9 @@ struct SOSTriggerRequest: Codable {
     var clientTriggeredAt: Date? = nil
     /// Automatic trips: where the person last got out (shared with guardians, within 12 h)
     var lastVehicleExit: SOSVehicleExit? = nil
+    /// Nothing about it shows on this phone (lock-screen silent SOS): the server keeps
+    /// it off the person's own timeline too. Omitted otherwise.
+    var silent: Bool? = nil
 }
 
 /// Server read model of an SOS (GET /v1/sos/active, /v1/guardian/sos/active,

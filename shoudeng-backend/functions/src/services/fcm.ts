@@ -28,6 +28,9 @@ const fcmStrings: Record<string, {
   ackProtectedBody: (guardian: string) => string;
   sosSafeTitle: (name: string) => string;
   sosSafeBody: string;
+  /** Ended on the phone with only a typed word (no Face ID / passcode on it) */
+  sosEndedUnverifiedTitle: (name: string) => string;
+  sosEndedUnverifiedBody: string;
   routeTitle: (name: string) => string;
   routeBody: (place: string, mode: string) => string;
   crewSosTitle: (name: string) => string;
@@ -87,6 +90,8 @@ const fcmStrings: Record<string, {
     ackProtectedBody: (g) => `${g}已收到你的求助，正在处理`,
     sosSafeTitle: (name) => `${name}已安全`,
     sosSafeBody: "她自己结束了求助。",
+    sosEndedUnverifiedTitle: (name) => `${name}的求助已在手机上结束`,
+    sosEndedUnverifiedBody: "在手机上结束，未经面容 ID / 锁屏密码验证（该手机未设密码）。请联系对方确认平安。",
     routeTitle: (name) => `${name}正在前往`,
     routeBody: (place, mode) => `${place}（${mode === "driving" ? "开车" : mode === "transit" ? "公共交通" : "步行"}）· 打开守灯查看路线和实时位置`,
     crewSosTitle: (name) => `${name}需要帮助`,
@@ -139,6 +144,8 @@ const fcmStrings: Record<string, {
     ackProtectedBody: (g) => `${g}已收到你的求助，正在處理`,
     sosSafeTitle: (name) => `${name}已安全`,
     sosSafeBody: "她自己結束了求助。",
+    sosEndedUnverifiedTitle: (name) => `${name}的求助已在手機上結束`,
+    sosEndedUnverifiedBody: "在手機上結束，未經 Face ID / 鎖定畫面密碼驗證（該手機未設密碼）。請聯絡對方確認平安。",
     routeTitle: (name) => `${name}正在前往`,
     routeBody: (place, mode) => `${place}（${mode === "driving" ? "開車" : mode === "transit" ? "大眾運輸" : "步行"}）· 打開守燈查看路線和即時位置`,
     crewSosTitle: (name) => `${name}需要幫助`,
@@ -191,6 +198,8 @@ const fcmStrings: Record<string, {
     ackProtectedBody: (g) => `${g} got your SOS and is responding`,
     sosSafeTitle: (name) => `${name} is safe`,
     sosSafeBody: "They ended the SOS themselves.",
+    sosEndedUnverifiedTitle: (name) => `${name}'s SOS was ended on their phone`,
+    sosEndedUnverifiedBody: "Ended on their phone without Face ID / passcode (none is set on it). Check on them.",
     routeTitle: (name) => `${name} is heading to`,
     routeBody: (place, mode) => `${place} (${mode === "driving" ? "driving" : mode === "transit" ? "public transport" : "on foot"}) · open Beaconify for the route and live location`,
     crewSosTitle: (name) => `${name} needs help`,
@@ -243,6 +252,8 @@ const fcmStrings: Record<string, {
     ackProtectedBody: (g) => `${g} a reçu votre SOS et intervient`,
     sosSafeTitle: (name) => `${name} est en sécurité`,
     sosSafeBody: "La personne a mis fin au SOS elle-même.",
+    sosEndedUnverifiedTitle: (name) => `Le SOS de ${name} a été arrêté sur son téléphone`,
+    sosEndedUnverifiedBody: "Arrêté sur son téléphone sans Face ID / code (aucun code n'y est défini). Prenez de ses nouvelles.",
     routeTitle: (name) => `${name} se rend à`,
     routeBody: (place, mode) => `${place} (${mode === "driving" ? "en voiture" : mode === "transit" ? "en transports" : "à pied"}) · ouvrez Beaconify pour l'itinéraire et la position en direct`,
     crewSosTitle: (name) => `${name} a besoin d'aide`,
@@ -295,6 +306,8 @@ const fcmStrings: Record<string, {
     ackProtectedBody: (g) => `${g}さんがあなたのSOSを受け取り、対応しています`,
     sosSafeTitle: (name) => `${name}さんは無事です`,
     sosSafeBody: "本人がSOSを終了しました。",
+    sosEndedUnverifiedTitle: (name) => `${name}さんのSOSが本人の電話で終了されました`,
+    sosEndedUnverifiedBody: "Face ID / パスコードなしで終了されました（パスコード未設定の電話）。本人の無事を確認してください。",
     routeTitle: (name) => `${name}さんが向かっています`,
     routeBody: (place, mode) => `${place}（${mode === "driving" ? "車" : mode === "transit" ? "公共交通" : "徒歩"}）· Beaconify でルートと現在地を確認できます`,
     crewSosTitle: (name) => `${name}さんが助けを求めています`,
@@ -633,12 +646,18 @@ export async function sendSOSAcknowledgedToProtected(
   }, { sound: "default", "interruption-level": "time-sensitive", "content-available": 1 });
 }
 
-/** "Mom is safe — she ended the SOS herself" to each guardian. */
+/**
+ * "Mom is safe — she ended the SOS herself" to each guardian. `unverified`: it was
+ * ended with only a typed word (the phone has no passcode), so never "safe": "ended on
+ * their phone without Face ID / passcode — check on them".
+ */
 export async function sendSOSEndedByPersonNotification(
-  guardianId: string, personName: string, sosEventId: string, protectedPersonId: string
+  guardianId: string, personName: string, sosEventId: string, protectedPersonId: string, unverified = false
 ): Promise<void> {
   const s = getStrings(await getUserLocale(guardianId));
-  await sendSimple(guardianId, s.sosSafeTitle(personName), s.sosSafeBody, {
+  const title = unverified ? s.sosEndedUnverifiedTitle(personName) : s.sosSafeTitle(personName);
+  const body = unverified ? s.sosEndedUnverifiedBody : s.sosSafeBody;
+  await sendSimple(guardianId, title, body, {
     action: "sos_resolved_by_person", sos_id: sosEventId, person_id: protectedPersonId,
   }, { sound: "default", "interruption-level": "time-sensitive", "content-available": 1 });
 }

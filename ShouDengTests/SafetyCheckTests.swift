@@ -151,6 +151,63 @@ final class SafetyCheckTests: XCTestCase {
         XCTAssertEqual(without.phase, .sent)
     }
 
+    func testANoPasscodePhoneSendsUnverifiedNeverDevice() async {
+        var m = SafetyCheckAnswerMachine(hasCodeword: false)
+        XCTAssertEqual(m.confirmedWithDevice(verified: false), .unverified)
+        XCTAssertEqual(m.phase, .sent, "looks the same as any answer")
+        XCTAssertEqual(SafetyCheckOutcome.unverified.rawValue, "unverified")
+
+        struct NoPasscode: SOSOwnerAuthenticating {
+            var canAuthenticate: Bool { false }
+            func authenticate(reason: String, passcodeTitle: String) async -> SOSOwnerAuthResult { .unavailable }
+        }
+        struct Fails: SOSOwnerAuthenticating {
+            var canAuthenticate: Bool { true }
+            func authenticate(reason: String, passcodeTitle: String) async -> SOSOwnerAuthResult { .failed }
+        }
+        struct Passes: SOSOwnerAuthenticating {
+            var canAuthenticate: Bool { true }
+            func authenticate(reason: String, passcodeTitle: String) async -> SOSOwnerAuthResult { .deviceAuth }
+        }
+        let none = await SafetyCheckService.confirmWithDevice(reason: "r", authenticator: NoPasscode())
+        XCTAssertEqual(none, .noPasscode, "one tap on a phone with no passcode proves nothing")
+        let failed = await SafetyCheckService.confirmWithDevice(reason: "r", authenticator: Fails())
+        XCTAssertEqual(failed, .failed)
+        let passed = await SafetyCheckService.confirmWithDevice(reason: "r", authenticator: Passes())
+        XCTAssertEqual(passed, .verified)
+    }
+
+    @MainActor
+    func testAskErrorsByServerCode() {
+        let err = { (status: Int, code: String) in APIServerError(status: status, code: code) }
+        XCTAssertEqual(SafetyCheckService.askError(for: err(403, "TURNED_OFF")), .turnedOff)
+        XCTAssertEqual(SafetyCheckService.askError(for: err(403, "NOT_LINKED")), .notLinked)
+        XCTAssertEqual(SafetyCheckService.askError(for: err(429, "RATE_LIMITED")), .rateLimited)
+        XCTAssertEqual(SafetyCheckService.askError(for: err(429, "DAILY_LIMIT")), .dailyLimit)
+        XCTAssertEqual(SafetyCheckService.askError(for: err(429, "SOMETHING_NEW")), .rateLimited)
+        XCTAssertEqual(SafetyCheckService.askError(for: APIError.forbidden), .notLinked)
+        XCTAssertEqual(SafetyCheckService.askError(for: APIError.networkError(URLError(.notConnectedToInternet))), .failed)
+    }
+
+    func testLatestDecodesRequestsOff() throws {
+        let decoded = try JSONDecoder().decode(SafetyCheckService.Latest.self, from: Data(#"{"check":null,"requestsOff":true}"#.utf8))
+        XCTAssertEqual(decoded.requestsOff, true)
+        let older = try JSONDecoder().decode(SafetyCheckService.Latest.self, from: Data(#"{"check":null}"#.utf8))
+        XCTAssertNil(older.requestsOff)
+    }
+
+    func testSafeWordChangesAreRecordedWhenSaved() {
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        let now = Date()
+        SafeCodewordStore.save("blue tulip", now: now)
+        XCTAssertEqual(SafeCodewordStore.changedAt?.timeIntervalSince1970 ?? 0, now.timeIntervalSince1970, accuracy: 1)
+        XCTAssertTrue(SafeCodewordStore.changedRecently(now: now.addingTimeInterval(60)))
+        SafeCodewordStore.remove()
+        XCTAssertNil(SafeCodewordStore.changedAt)
+        XCTAssertFalse(SafeCodewordStore.isSet)
+    }
+
     func testServerCountWins() {
         // Two wrong answers were already counted (another try from the push, a retry)
         var m = SafetyCheckAnswerMachine(hasCodeword: true, triesLeft: 1)

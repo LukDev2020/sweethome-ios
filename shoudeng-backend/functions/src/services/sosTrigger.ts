@@ -5,6 +5,7 @@ import { hasOpenContactTexts } from "./escalationStore";
 import { vehicleExitForSOS } from "./autoTrips";
 import { syntheticTag } from "./synthetic";
 import { markActiveSos } from "./telemetryState";
+import { GUARDIANS_ONLY } from "./timelinePrivacy";
 
 // ---------------------------------------------------------------------------
 // Creating an SOS
@@ -48,6 +49,8 @@ export interface SOSTriggerInput {
   clientTriggeredAt?: unknown;
   /** Where the person last got out of a vehicle (automatic trips), sent by the phone */
   lastVehicleExit?: unknown;
+  /** Nothing about it shows on the person's phone (lock-screen silent SOS) */
+  silent?: boolean;
 }
 
 export interface SOSTriggerResult {
@@ -150,6 +153,8 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
     type: "sosTriggered",
     description: `SOS triggered (${method})`,
     detail: null,
+    // A silent / duress SOS shows nothing on the person's phone: neither does its entry
+    ...(input.silent === true || method === "duressPassword" ? { audience: GUARDIANS_ONLY } : {}),
     ...syntheticTag(personId),
   });
   return { sosEventId: sosId, escalationState: "initiated", created: true };

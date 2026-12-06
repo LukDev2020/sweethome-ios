@@ -275,11 +275,13 @@ struct SafetyCheckAnswerSheet: View {
         send(outcome)
     }
 
+    /// Face ID / passcode; a phone with no passcode sends `unverified` (the guardian is
+    /// told "replied, but not verified", never "confirmed with Face ID or passcode")
     private func confirmWithDevice() async {
         busy = true
         defer { busy = false }
-        guard await SafetyCheckService.confirmWithDevice(reason: lang.localized("safecheck.answer.deviceReason")),
-              let outcome = machine.confirmedWithDevice() else { return }
+        let result = await SafetyCheckService.confirmWithDevice(reason: lang.localized("safecheck.answer.deviceReason"))
+        guard result != .failed, let outcome = machine.confirmedWithDevice(verified: result == .verified) else { return }
         send(outcome)
     }
 
@@ -331,11 +333,45 @@ struct SafeCodewordSettingsView: View {
     @State private var confirm = ""
     @State private var error: String?
     @State private var saved = false
+    /// The owner check passed in this sheet (Change, then Save, asks once)
+    @State private var ownerVerified = false
+    /// Changing an existing word (vs. setting the first one): what the family is told
+    @State private var changing = false
+    @State private var ownerAction: OwnerAction?
+
+    private enum OwnerAction: String, Identifiable { case remove, change, save; var id: String { rawValue } }
 
     /// No setting, changing or removing during an SOS or while a check waits for my
     /// answer (whoever holds the phone could set a word, then end the SOS / "confirm safe")
     private var locked: Bool {
         SafeCodewordStore.isLocked(activeSOS: coordinator.activeSOSEvent != nil, safetyCheck: service)
+    }
+
+    /// Setting, changing or removing needs the owner (OwnerCheck). The sample family's
+    /// Explore Mode never touches the real keychain, so it isn't asked there.
+    private func requireOwner(_ action: OwnerAction) {
+        if ownerVerified || coordinator.isDemo { perform(action) } else { ownerAction = action }
+    }
+
+    private func perform(_ action: OwnerAction) {
+        guard !locked else { return }
+        switch action {
+        case .remove:
+            SafeCodewordStore.remove()
+            isSet = false
+            service.reportSafeWordChange(.removed)
+        case .change:
+            changing = true
+            isSet = false
+        case .save:
+            SafeCodewordStore.save(word)
+            service.reportSafeWordChange(changing ? .changed : .set)
+            word = ""
+            confirm = ""
+            error = nil
+            saved = true
+            isSet = true
+        }
     }
 
     var body: some View {
@@ -348,9 +384,9 @@ struct SafeCodewordSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if locked {
-                        // A duress-concealed SOS must not show through here
-                        Label(lang.localized(coordinator.sosConcealed ? "safecheck.settings.lockedNow"
-                                                                      : "safecheck.settings.locked"),
+                        // A hidden SOS (duress "end", silent, duress) must not show through here
+                        Label(lang.localized(coordinator.isSOSHidden ? "safecheck.settings.lockedNow"
+                                                                     : "safecheck.settings.locked"),
                               systemImage: "lock.fill")
                             .font(.scaled(size: 14))
                             .foregroundStyle(.secondary)
@@ -366,14 +402,15 @@ struct SafeCodewordSettingsView: View {
                         HStack(spacing: 12) {
                             Button(role: .destructive) {
                                 guard !locked else { return }
-                                SafeCodewordStore.remove()
-                                isSet = false
+                                requireOwner(.remove)
                             } label: {
                                 Text(lang.localized("safecheck.settings.remove")).frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
+                            .accessibilityIdentifier("safecheck.settings.remove")
                             Button {
-                                isSet = false
+                                guard !locked else { return }
+                                requireOwner(.change)
                             } label: {
                                 Text(lang.localized("safecheck.settings.change")).frame(maxWidth: .infinity)
                             }
@@ -436,6 +473,13 @@ struct SafeCodewordSettingsView: View {
             .navigationTitle(lang.localized("safecheck.settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .task { await service.refreshPending() }
+            .sheet(item: $ownerAction) { action in
+                OwnerCheckSheet(purpose: action == .remove ? .removeSafeWord : .safeWord) {
+                    ownerVerified = true
+                    perform(action)
+                }
+                .presentationDetents([.medium, .large])
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Label(lang.localized("common.close"), systemImage: "xmark") }
@@ -449,14 +493,11 @@ struct SafeCodewordSettingsView: View {
         switch SafeCodewordStore.validate(word, confirm: confirm, duressCode: KeychainHelper.shared.read(.duressCode)) {
         case .tooShort: error = lang.localized("safecheck.settings.error.short")
         case .mismatch: error = lang.localized("safecheck.settings.error.mismatch")
-        case .sameAsDuressCode: error = lang.localized("safecheck.settings.error.duress")
+        case .sameAsDuressCode:
+            // Only ever after the owner check (this field is behind it when changing)
+            error = lang.localized(ownerVerified || coordinator.isDemo ? "safecheck.settings.error.duress" : "sfa.code.invalid")
         case nil:
-            SafeCodewordStore.save(word)
-            word = ""
-            confirm = ""
-            error = nil
-            saved = true
-            isSet = true
+            requireOwner(.save)
         }
     }
 }
@@ -479,6 +520,8 @@ struct SafetyCheckGuardianSection: View {
     @State private var escalateNote: String?
     @State private var escalating = false
     @State private var showGuide = false
+    /// The person turned my "Are you safe?" requests off
+    @State private var requestsOff = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -504,7 +547,13 @@ struct SafetyCheckGuardianSection: View {
 
             if let check { statusCard(check) }
 
-            if check?.isPending != true {
+            if requestsOff {
+                Label(String(format: lang.localized("sfa.guardian.turnedOff"), personName), systemImage: "bell.slash")
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("safecheck.guardian.turnedOff")
+            } else if check?.isPending != true {
                 Picker(lang.localized("safecheck.guardian.window"), selection: $windowMinutes) {
                     ForEach([5, 10, 30], id: \.self) { m in
                         Text(String(format: lang.localized("safecheck.guardian.minutes"), m)).tag(m)
@@ -534,8 +583,9 @@ struct SafetyCheckGuardianSection: View {
         .task(id: personId) {
             // The latest check; every ~15 s while one is waiting for an answer
             while !Task.isCancelled {
-                if UIApplication.shared.applicationState == .active, let latest = await service.latest(personId: personId) {
-                    check = latest
+                if UIApplication.shared.applicationState == .active, let latest = await service.latestInfo(personId: personId) {
+                    check = latest.check
+                    requestsOff = latest.requestsOff == true
                 }
                 let waiting = check?.isPending == true
                 try? await Task.sleep(nanoseconds: PollInterval.nanoseconds(PollInterval.jittered(waiting ? 15 : 60)))
@@ -604,6 +654,10 @@ struct SafetyCheckGuardianSection: View {
             return ("checkmark.seal.fill", SC.safe, String(format: lang.localized("safecheck.status.confirmed"), SC.time(c.respondedAt)))
         case "confirmed_no_codeword":
             return ("checkmark.circle", SC.safe, String(format: lang.localized("safecheck.status.noCodeword"), SC.time(c.respondedAt)))
+        case "confirmed_unverified":
+            return ("questionmark.circle", SC.lamp, String(format: lang.localized("sfa.status.unverified"), personName, SC.time(c.respondedAt)))
+        case "confirmed_recent_word":
+            return ("checkmark.circle", SC.lamp, String(format: lang.localized("sfa.status.recentWord"), SC.time(c.respondedAt)))
         case "duress":
             return ("exclamationmark.triangle.fill", SC.alert, String(format: lang.localized("safecheck.status.duress"), SC.time(c.respondedAt)))
         case "no_response":
@@ -619,6 +673,8 @@ struct SafetyCheckGuardianSection: View {
         switch c.status {
         case "confirmed": return lang.localized(c.proactive ? "safecheck.detail.proactive" : "safecheck.detail.confirmed")
         case "confirmed_no_codeword": return lang.localized("safecheck.detail.noCodeword")
+        case "confirmed_unverified": return lang.localized("sfa.detail.unverified")
+        case "confirmed_recent_word": return lang.localized("sfa.detail.recentWord")
         case "duress": return lang.localized("safecheck.detail.duress")
         case "no_response", "failed": return lang.localized("safecheck.detail.overdue")
         default: return nil
@@ -678,6 +734,10 @@ struct SafetyCheckGuardianSection: View {
             message = String(format: lang.localized("safecheck.guardian.sent"), personName)
         case .failure(.rateLimited):
             message = lang.localized("safecheck.guardian.rateLimited")
+        case .failure(.dailyLimit):
+            message = lang.localized("sfa.guardian.dailyLimit")
+        case .failure(.turnedOff):
+            requestsOff = true
         case .failure(.notLinked):
             message = lang.localized("safecheck.guardian.notLinked")
         case .failure(.demo):
@@ -690,7 +750,13 @@ struct SafetyCheckGuardianSection: View {
     private func escalate(_ c: SafetyCheckStatus) async {
         escalating = true
         defer { escalating = false }
-        guard let r = await service.escalate(checkId: c.id) else {
+        let r: SafetyCheckService.EscalateResult
+        switch await service.escalate(checkId: c.id) {
+        case .done(let result): r = result
+        case .limited:
+            escalateNote = lang.localized("sfa.escalate.limited")
+            return
+        case .failed:
             escalateNote = lang.localized("safecheck.guardian.failed")
             return
         }
@@ -698,5 +764,136 @@ struct SafetyCheckGuardianSection: View {
             ? String(format: lang.localized("safecheck.escalate.sent"), r.otherGuardians)
             : lang.localized("safecheck.escalate.nobody")
         if let latest = await service.latest(personId: personId) { check = latest }
+    }
+}
+
+// MARK: - Owner check sheet
+
+/// "Confirm it's you" before the safe word or the duress code can be touched
+/// (OwnerCheck): Face ID / passcode right away; on a phone with no passcode, the current
+/// safe word, or — none set yet — typing the confirmation word. Wrong answers lock it
+/// for a while (its own counter, uptime clock).
+struct OwnerCheckSheet: View {
+    enum Purpose { case safeWord, removeSafeWord, duressCode }
+    let purpose: Purpose
+    let onVerified: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var lang = LanguageManager.shared
+    @State private var policy = OwnerCheck.makePolicy()
+    @State private var check: SOSOwnerCheck = .deviceAuth
+    @State private var input = ""
+    @State private var error: String?
+    @State private var busy = false
+    @State private var started = false
+
+    private var confirmWord: String { lang.localized("sosend.confirmWord") }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(message)
+                    .font(.scaled(size: 15))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                switch check {
+                case .deviceAuth:
+                    Button { authenticate() } label: { primary(lang.localized("sfa.owner.verify")) }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityIdentifier("owner.verify")
+                case .code:
+                    SecureField(lang.localized("sfa.owner.currentWord"), text: $input)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { handle(policy.submitCode(input)) }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                        .accessibilityIdentifier("owner.field")
+                    Button { handle(policy.submitCode(input)) } label: { primary(lang.localized("settings.action.confirm")) }
+                        .buttonStyle(.plain)
+                        .disabled(input.isEmpty)
+                case .typedConfirmation:
+                    TextField(String(format: lang.localized("sosend.typed.placeholder"), confirmWord), text: $input)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                        .accessibilityIdentifier("owner.field")
+                    Button { handle(policy.submitConfirmation(input, expected: confirmWord)) } label: {
+                        primary(lang.localized("settings.action.confirm"))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(input.isEmpty)
+                }
+                if let error {
+                    Text(error).font(.scaled(size: 13)).foregroundStyle(.red)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .navigationTitle(lang.localized("sfa.owner.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Label(lang.localized("common.close"), systemImage: "xmark") }
+                }
+            }
+        }
+        .onAppear {
+            guard !started else { return }
+            started = true
+            check = policy.primaryCheck
+            if check == .deviceAuth { authenticate() }
+        }
+    }
+
+    private var message: String {
+        switch check {
+        case .deviceAuth: return lang.localized("sfa.owner.device")
+        case .code: return lang.localized("sfa.owner.code")
+        case .typedConfirmation: return String(format: lang.localized("sfa.owner.typed"), confirmWord)
+        }
+    }
+
+    private func primary(_ title: String) -> some View {
+        Text(title)
+            .font(.scaled(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(RoundedRectangle(cornerRadius: 12).fill(SC.safe))
+    }
+
+    private func authenticate() {
+        busy = true
+        Task { @MainActor in
+            let outcome = await policy.authenticate(reason: lang.localized("sfa.owner.reason"),
+                                                    passcodeTitle: lang.localized("sosend.usePasscode"))
+            busy = false
+            handle(outcome)
+        }
+    }
+
+    private func handle(_ outcome: SOSEndPolicy.Outcome) {
+        input = ""
+        if OwnerCheck.passed(outcome) {
+            dismiss()
+            // After the sheet is gone (the next step may present its own)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onVerified() }
+            return
+        }
+        switch outcome {
+        case .cancelled, .end:
+            break
+        case .unavailable:
+            // The passcode was turned off: the safe word or the typed word
+            let next = policy.primaryCheck
+            check = next == .deviceAuth ? .typedConfirmation : next
+        case .lockedOut:
+            error = lang.localized("sfa.owner.locked")
+        case .rejected, .conceal:
+            // The duress code is simply wrong here
+            error = lang.localized(check == .deviceAuth ? "sosmode.end.failed" : "sfa.owner.wrong")
+        }
     }
 }

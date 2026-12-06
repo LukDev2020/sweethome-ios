@@ -9,6 +9,9 @@ import SwiftUI
 //    SOS (.duressPassword), whatever the "silent SOS on reveal" setting says.
 // Its counterpart is the SAFE WORD (SafeCodewordSettingsView, its own Settings row):
 // it really ends an SOS and answers "Are you safe?". The two must differ.
+// Opening it needs the phone's owner (OwnerCheckSheet: Face ID / passcode, or the
+// current safe word / typed word on a phone with no passcode); nothing of the setup
+// shows before that. Not in Explore Mode (its keychain is a throwaway overlay).
 
 struct DuressCodeSettingsView: View {
     @EnvironmentObject var coordinator: AppCoordinator
@@ -30,8 +33,45 @@ struct DuressCodeSettingsView: View {
     @State private var hasDuressCode = KeychainHelper.shared.read(.duressCode) != nil
     @State private var hasSafeWord = SafeCodewordStore.isSet
     @State private var showSafeWord = false
+    @State private var ownerVerified = false
+    @State private var showOwnerCheck = false
 
     var body: some View {
+        if ownerVerified || coordinator.isDemo {
+            content
+        } else {
+            NavigationStack {
+                VStack(spacing: 16) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 44))
+                        .foregroundStyle(lamp)
+                    Button { showOwnerCheck = true } label: {
+                        Text(langManager.localized("sfa.owner.verify"))
+                            .font(.scaled(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(safe))
+                    }
+                    .accessibilityIdentifier("duress.verifyOwner")
+                }
+                .padding(24)
+                .navigationTitle(langManager.localized("duress.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { Label(langManager.localized("duress.close"), systemImage: "xmark") }
+                    }
+                }
+            }
+            .onAppear { showOwnerCheck = true }
+            .sheet(isPresented: $showOwnerCheck) {
+                OwnerCheckSheet(purpose: .duressCode) { ownerVerified = true }
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private var content: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
@@ -290,9 +330,11 @@ struct DuressCodeSettingsView: View {
             errorMessage = langManager.localized("duress.error.mismatch")
             return
         }
-        // The duress code must never also be the safe word that really ends an SOS
+        // The duress code must never also be the safe word that really ends an SOS.
+        // Generic wording: this screen is behind the owner check, but it still must not
+        // say "that's your safe word"
         guard !SafeCodewordStore.matches(newCode) else {
-            errorMessage = langManager.localized("duress.error.sameAsSafeWord")
+            errorMessage = langManager.localized("sfa.code.invalid")
             return
         }
         KeychainHelper.shared.save(newCode, for: .duressCode)

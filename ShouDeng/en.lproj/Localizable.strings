@@ -3724,3 +3724,27 @@
 "rec.row.video" = "Video";
 "lsc.button.video" = "Video";
 "lsc.button.video.desc" = "Opens the camera from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";
+
+/* sec-fixa */
+"sfa.code.invalid" = "This code can't be used. Choose a different one.";
+"sfa.guardian.turnedOff" = "%@ turned off \"Are you safe?\" requests from you. Call them instead.";
+"sfa.guardian.dailyLimit" = "That's the most safety checks for today. Call them instead.";
+"sfa.escalate.limited" = "You've already alerted the family twice today. Call them, or call the police.";
+"sfa.status.unverified" = "%1$@ replied at %2$@, but not verified";
+"sfa.status.recentWord" = "Confirmed at %@ (safe word just changed)";
+"sfa.detail.unverified" = "Their phone has no passcode and no safe word: anyone holding it could have tapped this. Call them.";
+"sfa.detail.recentWord" = "Confirmed with a safe word changed in the last 24 hours: a weaker check. Call them.";
+"sfa.owner.title" = "Confirm it's you";
+"sfa.owner.verify" = "Confirm with Face ID or passcode";
+"sfa.owner.currentWord" = "Current safe word";
+"sfa.owner.device" = "Only you can see or change your safe word and duress code.";
+"sfa.owner.code" = "This phone has no passcode. Enter your current safe word to continue.";
+"sfa.owner.typed" = "This phone has no passcode. Type %@ to continue. Setting a passcode in iOS Settings protects this much better.";
+"sfa.owner.reason" = "Confirm it's you to change your safety codes";
+"sfa.owner.locked" = "Too many tries. Wait a little, then try again.";
+"sfa.owner.wrong" = "That's not right. Try again.";
+"sfa.delete.blocked.title" = "Can't delete the account";
+"sfa.delete.blocked.sos" = "You have an SOS on. End the SOS first: deleting your account would stop it and erase its record.";
+"sfa.delete.blocked.network" = "Couldn't delete the account. Check your connection and try again.";
+"sfa.requests.toggle" = "\"Are you safe?\" requests from %@";
+"sfa.requests.desc" = "Turn off if these requests are being misused. Their SOS alerts and everything else stay as they are; they'll see that you turned this off.";

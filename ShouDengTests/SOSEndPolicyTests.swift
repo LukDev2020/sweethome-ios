@@ -1,4 +1,5 @@
 import XCTest
+import CoreLocation
 @testable import ShouDeng
 
 /// Ending a sent SOS needs the phone's owner (SOSEndPolicy): Face ID / passcode, the
@@ -23,6 +24,8 @@ final class SOSEndPolicyTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    /// Seconds since boot, as the lockout counts (the wall clock above can be changed)
+    private var up: TimeInterval = 5_000
 
     override func setUp() {
         super.setUp()
@@ -43,7 +46,8 @@ final class SOSEndPolicyTests: XCTestCase {
                             safeCodewordIsSet: stored != nil,
                             matchesSafeCodeword: { input in stored.map { SafeCodewordStore.matches(input, stored: $0) } ?? false },
                             duressCode: duress,
-                            defaults: defaults, now: { [unowned self] in self.clock })
+                            defaults: defaults, uptime: { [unowned self] in self.up },
+                            now: { [unowned self] in self.clock })
     }
 
     // MARK: What is offered
@@ -131,7 +135,8 @@ final class SOSEndPolicyTests: XCTestCase {
         let p = SOSEndPolicy(sosKey: "sos-same", authenticator: FakeAuth(canAuthenticate: false),
                              safeCodewordIsSet: true,
                              matchesSafeCodeword: { SafeCodewordStore.matches($0, stored: stored) },
-                             duressCode: "1357", defaults: defaults, now: { [unowned self] in self.clock })
+                             duressCode: "1357", defaults: defaults, uptime: { [unowned self] in self.up },
+                             now: { [unowned self] in self.clock })
         for typed in ["blue tulip", " BLUE  Tulip "] {
             XCTAssertEqual(SafetyCheckAnswerMachine.verdict(for: typed, storedCodeword: stored, duressCode: "1357"), .codeword)
             XCTAssertEqual(p.submitCode(typed), .end(.safeCode))
@@ -174,10 +179,73 @@ final class SOSEndPolicyTests: XCTestCase {
         // The duress code still "works": whoever is forcing them sees it end
         XCTAssertEqual(p.submitCode("1357"), .conceal)
 
-        clock = until.addingTimeInterval(1)
+        up += SOSEndPolicy.lockoutSeconds + 1
         XCTAssertEqual(p.submitCode("0000"), .rejected(reportFailures: true), "each later failure is reported")
-        clock = clock.addingTimeInterval(SOSEndPolicy.lockoutSeconds + 1)
+        up += SOSEndPolicy.lockoutSeconds * 2 + 1
         XCTAssertEqual(p.submitCode("2468"), .end(.safeCode))
+    }
+
+    func testLockoutDoublesUpToFifteenMinutes() {
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: SOSEndPolicy.maxFailures - 1), 0)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 5), 30)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 6), 60)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 7), 120)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 9), 480)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 10), 900)
+        XCTAssertEqual(SOSEndPolicy.lockout(afterFailures: 50), 900, "capped at 15 min")
+
+        let p = policy(safe: "2468", duress: "1357")
+        for _ in 0..<7 {
+            if p.lockRemaining > 0 { up += p.lockRemaining + 0.5 }
+            _ = p.submitCode("0000")
+        }
+        XCTAssertEqual(p.failures, 7)
+        XCTAssertEqual(p.lockRemaining, 120, accuracy: 0.01)
+        up += 119
+        if case .lockedOut = p.submitCode("2468") {} else { XCTFail("still locked after 119 of 120 s") }
+        XCTAssertEqual(p.submitCode("1357"), .conceal, "the duress code works during any lockout")
+        up += 2
+        XCTAssertEqual(p.submitCode("2468"), .end(.safeCode))
+    }
+
+    func testChangingTheDateDoesNotEndTheLockout() {
+        let p = policy(safe: "2468")
+        for _ in 0..<SOSEndPolicy.maxFailures { _ = p.submitCode("0000") }
+        // Whoever holds the phone sets the date a day ahead: still locked
+        clock = clock.addingTimeInterval(86_400)
+        if case .lockedOut = p.submitCode("2468") {} else { XCTFail("a date change ended the lockout") }
+        // …and a day back doesn't make it longer either
+        clock = clock.addingTimeInterval(-2 * 86_400)
+        up += SOSEndPolicy.lockoutSeconds + 1
+        XCTAssertEqual(p.submitCode("2468"), .end(.safeCode))
+    }
+
+    func testARestartDoesNotEndTheLockoutEarly() {
+        let p = policy(safe: "2468")
+        up = 10_000
+        for _ in 0..<SOSEndPolicy.maxFailures { _ = p.submitCode("0000") }
+        // Rebooted: uptime starts again at 0 — the lockout counts from the boot
+        up = 5
+        XCTAssertEqual(p.lockRemaining, SOSEndPolicy.lockoutSeconds - 5, accuracy: 0.01)
+        up = SOSEndPolicy.lockoutSeconds + 1
+        XCTAssertEqual(p.lockRemaining, 0)
+    }
+
+    func testTheFailureCountSurvivesAndAnOldWallClockRecordIsIgnored() throws {
+        // A record written by the previous version (wall-clock lockedUntil)
+        let old = #"{"sos":"sos-1","failures":5,"lockedUntil":9999999999}"#
+        defaults.set(Data(old.utf8), forKey: SOSEndPolicy.storeKey)
+        let p = policy(safe: "2468")
+        XCTAssertEqual(p.failures, 5)
+        XCTAssertEqual(p.lockRemaining, 0)
+        XCTAssertEqual(p.submitCode("0000"), .rejected(reportFailures: true))
+        XCTAssertEqual(p.lockRemaining, 60, accuracy: 0.01, "the 6th failure locks for 60 s")
+    }
+
+    func testDeviceAuthAfterUsePasscodeIsRecordedHonestly() async {
+        let p = policy(FakeAuth(results: [.deviceAuth]))
+        let outcome = await p.authenticate(reason: "r", passcodeTitle: "p")
+        XCTAssertEqual(outcome, .end(.deviceAuth))
     }
 
     func testFailuresSurviveReopeningTheSheetButNotANewSOS() {
@@ -231,7 +299,95 @@ final class SOSEndPolicyTests: XCTestCase {
 
     func testEndMethodsMatchTheServer() {
         XCTAssertEqual(Set(SOSEndMethod.allCases.map(\.rawValue)),
-                       ["biometric", "passcode", "safeCode", "duress", "precancel", "confirmation"])
+                       ["biometric", "passcode", "deviceAuth", "safeCode", "duress", "precancel", "confirmation"])
+    }
+
+    // MARK: Owner check (safe word / duress settings)
+
+    func testOwnerCheckAsksFaceIDOrPasscodeFirst() {
+        let p = OwnerCheck.makePolicy(authenticator: FakeAuth(canAuthenticate: true), storedSafeWord: SafeCodewordStore.encode("Blue Tulip"),
+                                      defaults: defaults, uptime: { [unowned self] in self.up })
+        XCTAssertEqual(p.primaryCheck, .deviceAuth)
+    }
+
+    func testOwnerCheckWithoutPasscodeNeedsTheCurrentSafeWord() {
+        let p = OwnerCheck.makePolicy(authenticator: FakeAuth(canAuthenticate: false), storedSafeWord: SafeCodewordStore.encode("Blue Tulip"),
+                                      defaults: defaults, uptime: { [unowned self] in self.up })
+        XCTAssertEqual(p.primaryCheck, .code)
+        XCTAssertFalse(OwnerCheck.passed(p.submitCode("red rose")))
+        XCTAssertTrue(OwnerCheck.passed(p.submitCode("blue  tulip")))
+    }
+
+    func testOwnerCheckWithoutPasscodeOrSafeWordNeedsTheTypedWord() {
+        let p = OwnerCheck.makePolicy(authenticator: FakeAuth(canAuthenticate: false), storedSafeWord: nil,
+                                      defaults: defaults, uptime: { [unowned self] in self.up })
+        XCTAssertEqual(p.primaryCheck, .typedConfirmation)
+        XCTAssertFalse(OwnerCheck.passed(p.submitConfirmation("", expected: "SAFE")))
+        XCTAssertTrue(OwnerCheck.passed(p.submitConfirmation("safe", expected: "SAFE")))
+    }
+
+    func testOwnerCheckIgnoresTheDuressCodeAndLocksOutOnItsOwnCounter() {
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        KeychainHelper.shared.save("1357", for: .duressCode)
+        let p = OwnerCheck.makePolicy(authenticator: FakeAuth(canAuthenticate: false), storedSafeWord: SafeCodewordStore.encode("Blue Tulip"),
+                                      defaults: defaults, uptime: { [unowned self] in self.up })
+        XCTAssertEqual(p.submitCode("1357"), .rejected(reportFailures: false), "the duress code is just wrong here")
+        for _ in 0..<SOSEndPolicy.maxFailures { _ = p.submitCode("0000") }
+        if case .lockedOut = p.submitCode("blue tulip") {} else { XCTFail("guessing the safe word here is locked out too") }
+        // Its own counter: an SOS's attempts are untouched
+        XCTAssertEqual(policy(safe: "2468").failures, 0)
+    }
+
+    func testASafeWordChangedInTheLast24HoursIsRecent() {
+        let now = Date()
+        XCTAssertTrue(SafeCodewordStore.changedRecently(now: now, changedAt: now.addingTimeInterval(-3600)))
+        XCTAssertFalse(SafeCodewordStore.changedRecently(now: now, changedAt: now.addingTimeInterval(-25 * 3600)))
+        XCTAssertFalse(SafeCodewordStore.changedRecently(now: now, changedAt: nil), "set before this was recorded")
+        XCTAssertTrue(SafeCodewordStore.changedRecently(now: now, changedAt: now.addingTimeInterval(3600)), "a clock turned back")
+    }
+
+    // MARK: A hidden SOS shown again by a visible press
+
+    func testRevealedStatusShowsNothingFromBeforeThePress() throws {
+        let since = Date()
+        let before = since.addingTimeInterval(-300)
+        let iso = ISO8601DateFormatter()
+        var status = SOSStatus(
+            sosEventId: "s1", protectedPersonId: "me", personName: "Me", triggeredAt: before, triggerMethod: "duressPassword",
+            latitude: 1, longitude: 2, batteryLevel: nil, escalationState: .frozen, nextStep: nil, nextStepAt: nil,
+            guardiansNotified: 2, callsPlaced: 1, shareLinkSent: false, noGuardians: false, emergencyContactsNotified: 0,
+            acknowledgedBy: "sarah", acknowledgedByName: "Sarah", acknowledgedAt: before.addingTimeInterval(10), elapsedSeconds: 300)
+        status.trail = [SOSTrailPoint(latitude: 1, longitude: 2, at: iso.string(from: before)),
+                        SOSTrailPoint(latitude: 1, longitude: 2, at: iso.string(from: since.addingTimeInterval(5)))]
+        status.route = SOSSharedRoute(name: "Hospital", latitude: 1, longitude: 2, mode: "walking", sharedAt: iso.string(from: before))
+        status.crewResponses = [CrewResponseEntry(memberId: "k", name: "Kai", response: "going", at: before, distanceM: 100)]
+
+        let shown = status.shownAsNew(since: since, now: since.addingTimeInterval(12))
+        XCTAssertNil(shown.acknowledgedBy)
+        XCTAssertNil(shown.acknowledgedByName)
+        XCTAssertNotEqual(shown.escalationState, .frozen, "no 'someone is handling it' from before")
+        XCTAssertEqual(shown.elapsedSeconds, 12)
+        XCTAssertEqual(shown.triggeredAt, since)
+        XCTAssertEqual(shown.trail?.count, 1)
+        XCTAssertNil(shown.route)
+        XCTAssertEqual(shown.crewResponses?.count, 0)
+        XCTAssertEqual(shown.guardiansNotified, 2, "the family was told: true of a new SOS too")
+
+        // An acknowledgement after the press is shown
+        var later = status
+        later = SOSStatus(sosEventId: "s1", protectedPersonId: "me", personName: "Me", triggeredAt: before, triggerMethod: nil,
+                          latitude: nil, longitude: nil, batteryLevel: nil, escalationState: .frozen, nextStep: nil, nextStepAt: nil,
+                          guardiansNotified: 2, callsPlaced: 0, shareLinkSent: false, noGuardians: false, emergencyContactsNotified: 0,
+                          acknowledgedBy: "sarah", acknowledgedByName: "Sarah", acknowledgedAt: since.addingTimeInterval(3), elapsedSeconds: 0)
+        XCTAssertEqual(later.shownAsNew(since: since).acknowledgedByName, "Sarah")
+    }
+
+    func testLateResolveSaysHowItWasEnded() throws {
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            AppCoordinator.lateResolveRequest(serverId: "srv", userId: "u", endedVia: .safeCode))) as? [String: Any]
+        XCTAssertEqual(body?["endedVia"] as? String, "safeCode")
+        XCTAssertEqual(body?["sosEventId"] as? String, "srv")
     }
 
     func testGuardianStatusDecodesTheCoercionFlags() throws {
@@ -336,7 +492,8 @@ final class SOSEndCoordinatorTests: XCTestCase {
         // In-memory keychain: the real one is never touched
         KeychainHelper.shared.beginOverlay()
         defer { KeychainHelper.shared.endOverlay() }
-        SafeCodewordStore.save("Blue Tulip")
+        // Set two days ago (a word set in the last 24 h doesn't end an SOS)
+        SafeCodewordStore.save("Blue Tulip", now: Date().addingTimeInterval(-2 * 86_400))
         KeychainHelper.shared.save("1357", for: .duressCode)
         coordinator.activeSOSEvent = sos("local-word-\(UUID().uuidString)")
         defer { coordinator.activeSOSEvent = nil }
@@ -374,6 +531,135 @@ final class SOSEndCoordinatorTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(body)) as? [String: Any])
         XCTAssertEqual(json["attempts"] as? Int, 5)
         XCTAssertNotNil(coordinator.activeSOSEvent, "the SOS stays on")
+    }
+
+    private func silentSOS(_ id: String = "local-silent", method: SOSTriggerMethod = .duressPassword) -> SOSEvent {
+        SOSEvent(id: id, protectedPersonId: "me", triggeredAt: Date().addingTimeInterval(-20),
+                 triggerMethod: method, location: nil, batteryLevel: nil,
+                 escalationState: .hop1_notified, resolvedAt: nil, resolvedBy: nil, resolution: nil, clientSOSId: id)
+    }
+
+    func testEveryHiddenSOSIsHiddenEverywhere() async {
+        let (coordinator, _) = await makeCoordinator()
+        defer { coordinator.activeSOSEvent = nil; coordinator.sosCardSilent = false }
+        coordinator.sosCardSilent = false
+
+        // A duress SOS (disguise calculator, the duress code in "Are you safe?")
+        coordinator.activeSOSEvent = silentSOS()
+        XCTAssertFalse(coordinator.isSOSVisiblyActive)
+        XCTAssertTrue(coordinator.isSOSHidden)
+        XCTAssertNil(coordinator.visibleOwnSOSStatus)
+        XCTAssertEqual(SignOutSOSBlock.current(coordinator), .concealed, "sign-out / delete refusals read like a network failure")
+
+        // The lock-screen silent SOS
+        coordinator.activeSOSEvent = sos()
+        coordinator.sosCardSilent = true
+        XCTAssertTrue(coordinator.isSOSHidden)
+        XCTAssertEqual(SignOutSOSBlock.current(coordinator), .concealed)
+
+        // One "ended" with the duress code
+        coordinator.sosCardSilent = false
+        coordinator.sosConcealed = true
+        XCTAssertTrue(coordinator.isSOSHidden)
+
+        // A normal SOS shows, and the refusal says why
+        coordinator.sosConcealed = false
+        XCTAssertTrue(coordinator.isSOSVisiblyActive)
+        XCTAssertEqual(SignOutSOSBlock.current(coordinator), .active)
+
+        coordinator.activeSOSEvent = nil
+        XCTAssertEqual(SignOutSOSBlock.current(coordinator), .none)
+    }
+
+    func testDuressEndLeavesWhatARealEndLeaves() async throws {
+        let (coordinator, _) = await makeCoordinator()
+        coordinator.activeSOSEvent = sos()
+        defer { coordinator.activeSOSEvent = nil }
+        coordinator.sosLocalTrail = [.init(latitude: 1, longitude: 2), .init(latitude: 1.001, longitude: 2)]
+        coordinator.concealSOS()
+        XCTAssertTrue(coordinator.sosLocalTrail.isEmpty, "a real end clears the path on the map too")
+        XCTAssertNil(coordinator.visibleOwnSOSStatus)
+        XCTAssertNil(coordinator.sosShownSince)
+    }
+
+    func testAVisiblePressDuringAHiddenSOSLooksLikeANewSOS() async throws {
+        let (coordinator, _) = await makeCoordinator()
+        coordinator.sosCardSilent = false
+        defer { coordinator.activeSOSEvent = nil; coordinator.sosCardSilent = false }
+        coordinator.activeSOSEvent = sos("srv-1")
+        coordinator.concealSOS()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        StubURLProtocol.requests = []
+
+        // The press gets the normal countdown first — like any new SOS
+        coordinator.requestSOS(method: .longPress)
+        XCTAssertNotNil(coordinator.pendingSOS, "countdown, not the old SOS screen")
+        XCTAssertFalse(coordinator.isSOSScreenPresented)
+        XCTAssertTrue(coordinator.isSOSHidden)
+
+        let pressed = Date()
+        coordinator.sendPendingSOSNow()
+        XCTAssertEqual(coordinator.activeSOSEvent?.id, "srv-1", "the same SOS on the server")
+        XCTAssertTrue(coordinator.isSOSVisiblyActive)
+        XCTAssertTrue(coordinator.isSOSScreenPresented)
+        let start = try XCTUnwrap(coordinator.sosDisplayStart)
+        XCTAssertEqual(start.timeIntervalSince(pressed), 0, accuracy: 2, "the timer starts at the press, not the old SOS")
+        XCTAssertNotEqual(coordinator.sosOnScreenKey, "srv-1", "its follow-up runs as for a new SOS")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(StubURLProtocol.recorded.contains { $0.path == "/v1/sos/trigger" }, "the server SOS is joined, not restarted")
+
+        // Ending it for real afterwards clears the reveal
+        coordinator.cancelSOS(endedVia: .biometric)
+        XCTAssertNil(coordinator.sosShownSince)
+    }
+
+    func testASilentPressDuringAHiddenSOSRevealsNothing() async {
+        let (coordinator, _) = await makeCoordinator()
+        coordinator.sosCardSilent = false
+        defer { coordinator.activeSOSEvent = nil }
+        coordinator.activeSOSEvent = silentSOS()
+        coordinator.requestSOS(method: .duressPassword)
+        XCTAssertNil(coordinator.pendingSOS)
+        XCTAssertFalse(coordinator.isSOSScreenPresented)
+        XCTAssertTrue(coordinator.isSOSHidden)
+    }
+
+    func testASafeWordSetInTheLastDayDoesNotEndTheSOS() async {
+        let (coordinator, _) = await makeCoordinator()
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        SafeCodewordStore.save("Blue Tulip", now: Date().addingTimeInterval(-3600))
+        KeychainHelper.shared.save("1357", for: .duressCode)
+        coordinator.activeSOSEvent = sos("local-recent-\(UUID().uuidString)")
+        defer { coordinator.activeSOSEvent = nil }
+
+        let noPasscode = coordinator.makeSOSEndPolicy(authenticator: NoPasscode())
+        XCTAssertEqual(noPasscode?.primaryCheck, .typedConfirmation, "not the new word: the typed word instead")
+        XCTAssertEqual(noPasscode?.submitCode("blue tulip"), .rejected(reportFailures: false))
+        XCTAssertEqual(noPasscode?.submitCode("1357"), .conceal, "the duress code still works")
+        let withPasscode = coordinator.makeSOSEndPolicy(authenticator: Passcode())
+        XCTAssertEqual(withPasscode?.primaryCheck, .deviceAuth, "Face ID / passcode")
+    }
+
+    private struct Passcode: SOSOwnerAuthenticating {
+        var canAuthenticate: Bool { true }
+        func authenticate(reason: String, passcodeTitle: String) async -> SOSOwnerAuthResult { .passcode }
+    }
+
+    func testExploreModeNeverUsesTheRealSafeWordOrDuressCode() async {
+        let demo = AppCoordinator(environment: .init(
+            isDemo: true, baseURL: "https://api.test", sessionConfiguration: StubURLProtocol.session(),
+            offlineQueue: OfflineQueue(fileURL: nil), defaults: UserDefaults(suiteName: "sos-end-demo-\(UUID().uuidString)")!))
+        KeychainHelper.shared.beginOverlay()
+        defer { KeychainHelper.shared.endOverlay() }
+        SafeCodewordStore.save("Blue Tulip", now: Date().addingTimeInterval(-2 * 86_400))
+        KeychainHelper.shared.save("1357", for: .duressCode)
+        demo.activeSOSEvent = sos("demo-1")
+        defer { demo.activeSOSEvent = nil }
+        let policy = demo.makeSOSEndPolicy(authenticator: NoPasscode())
+        XCTAssertEqual(policy?.offersCode, false)
+        XCTAssertEqual(policy?.submitCode("blue tulip"), .rejected(reportFailures: false))
+        XCTAssertNotEqual(policy?.submitCode("1357"), .conceal)
     }
 
     func testPreSendCountdownStaysOneTap() async {

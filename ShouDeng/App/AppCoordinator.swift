@@ -34,7 +34,10 @@ final class AppCoordinator: ObservableObject {
     @Published var protectedPersons: [ProtectedPerson] = []  // Guardian sees these
     @Published var myGuardians: [Guardian] = []               // Protected person sees these
     @Published var activeSOSEvent: SOSEvent? {
-        didSet { if activeSOSEvent == nil, sosConcealed { sosConcealed = false } }
+        didSet {
+            if activeSOSEvent == nil, sosConcealed { sosConcealed = false }
+            if activeSOSEvent == nil { sosShownSince = nil }
+        }
     }
     /// The direct SOS request didn't get through; it is queued and retried on
     /// reconnect / foreground. Cleared when a flush delivers it.
@@ -1727,8 +1730,8 @@ final class AppCoordinator: ObservableObject {
             liveActivityManager.updateRider(riderCardInfo)
             refreshLiveActivityTimer()
             // Card (re)started in the middle of an SOS: show it
-            if !isDemo, let sos = activeSOSEvent, sos.isActive, !sosConcealed, !sosCardSilent, !sos.triggerMethod.isSilent {
-                liveActivityManager.triggerSOS(localEmergencyNumber: emergencyPhone, startedAt: sos.triggeredAt,
+            if !isDemo, let sos = activeSOSEvent, sos.isActive, isSOSVisiblyActive {
+                liveActivityManager.triggerSOS(localEmergencyNumber: emergencyPhone, startedAt: sosDisplayStart ?? sos.triggeredAt,
                                                bystander: sosCardBystander)
                 updateOwnSOSCard()
             }
@@ -1805,12 +1808,15 @@ final class AppCoordinator: ObservableObject {
     /// Entry point for user-initiated SOS. Starts a short cancel countdown
     /// (accidental presses, pocket triggers) and sends the SOS when it ends.
     func requestSOS(method: SOSTriggerMethod = .longPress) {
-        // An SOS already running: show it instead of silently ignoring the press.
-        if activeSOSEvent != nil {
-            if deferPressIfLocalSOSMayBeStale(silent: method.isSilent, reissue: { [weak self] in
+        // An SOS already running and on screen: show it instead of silently ignoring
+        // the press. One running HIDDEN (duress "end", silent, duress) is not revealed
+        // as it is: the press gets the normal countdown and then looks like a brand-new
+        // SOS (triggerSOS → revealHiddenSOSAsNew), still the same SOS on the server.
+        if activeSOSEvent != nil, method.isSilent || !isSOSHidden {
+            if deferPressIfLocalSOSMayBeStale(silent: method.isSilent, method: method, reissue: { [weak self] in
                 self?.requestSOS(method: method)
             }) { return }
-            if !method.isSilent { sosConcealed = false; isSOSScreenPresented = true }
+            if !method.isSilent { isSOSScreenPresented = true }
             return
         }
         guard pendingSOS == nil else { return }
@@ -1881,6 +1887,17 @@ final class AppCoordinator: ObservableObject {
     /// for an SOS that isn't a duress code — the lock-screen silent SOS.
     func triggerSOS(method: SOSTriggerMethod, clientSOSId: String?, silent: Bool = false) {
         let isSilent = silent || method.isSilent
+        // Already in an SOS: don't create a second local event (unless the local
+        // copy turns out to be over — then the press is sent as a new SOS)
+        if let existing = activeSOSEvent, existing.isActive {
+            Diag.log(.sos, "pressDuringSOS", ["method": method.rawValue, "sos": Self.shortId(existing.id)])
+            // A visible press during a hidden SOS looks like a new SOS from now on
+            if !isSilent, isSOSHidden { revealHiddenSOSAsNew(method: method) }
+            _ = deferPressIfLocalSOSMayBeStale(silent: isSilent, method: method) { [weak self] in
+                self?.triggerSOS(method: method, clientSOSId: clientSOSId, silent: silent)
+            }
+            return
+        }
         // authManager is the source of truth: currentUser can still be nil after a
         // locked background relaunch (BLE button, widget, dead-man switch).
         guard let userId = authManager.currentUserId ?? currentUser?.id, !userId.isEmpty else {
@@ -1888,15 +1905,6 @@ final class AppCoordinator: ObservableObject {
             print("[AppCoordinator] Cannot trigger SOS: not signed in")
             #endif
             Diag.log(.sos, "notSent", ["reason": "signedOut", "method": method.rawValue])
-            return
-        }
-        // Already in an SOS: don't create a second local event (unless the local
-        // copy turns out to be over — then the press is sent as a new SOS)
-        if let existing = activeSOSEvent, existing.isActive {
-            Diag.log(.sos, "pressDuringSOS", ["method": method.rawValue, "sos": Self.shortId(existing.id)])
-            _ = deferPressIfLocalSOSMayBeStale(silent: isSilent) { [weak self] in
-                self?.triggerSOS(method: method, clientSOSId: clientSOSId, silent: silent)
-            }
             return
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -1922,6 +1930,7 @@ final class AppCoordinator: ObservableObject {
         activeSOSEvent = sosEvent
         ownSOSStatus = nil
         sosConcealed = false
+        sosShownSince = nil
         sosLocalTrail = locationManager.bestAvailableLocation.map { [$0.coordinate] } ?? []
         if !isSilent { isSOSScreenPresented = true }
         sosCardSilent = isSilent
@@ -1933,8 +1942,8 @@ final class AppCoordinator: ObservableObject {
             resumeTracking()
         }
 
-        // Switch location to SOS mode
-        if !isDemo { locationManager.enterSOSMode() }
+        // Switch location to SOS mode (no location pill for a silent / duress SOS)
+        if !isDemo { locationManager.enterSOSMode(hidden: isSilent) }
 
         // Lock-screen card shows SOS — but a duress / disguise SOS must stay invisible and silent
         // (The demo's rider card — Kai's phone — shows its SOS state too)
@@ -1943,8 +1952,11 @@ final class AppCoordinator: ObservableObject {
         }
         if isRiderMode { updateRiderCardForSOS() }
 
-        addTimelineEntry(type: .sosTriggered, description: String(format: LanguageManager.shared.localized("timeline.sosTriggered"),
-                                                                         LanguageManager.shared.localized("sos.method.\(method.rawValue)")))
+        // Not for a silent / duress SOS: the timeline is on screen too
+        if !isSilent {
+            addTimelineEntry(type: .sosTriggered, description: String(format: LanguageManager.shared.localized("timeline.sosTriggered"),
+                                                                             LanguageManager.shared.localized("sos.method.\(method.rawValue)")))
+        }
 
         Diag.log(.sos, "triggered", [
             "method": method.rawValue, "silent": isSilent ? "yes" : "no", "sos": Self.shortId(localId),
@@ -1981,6 +1993,8 @@ final class AppCoordinator: ObservableObject {
         )
         // From the phone (works offline); the server falls back to its own copy
         triggerRequest.lastVehicleExit = Self.vehicleExitForSOS(engine: autoTripEngine, isDemo: isDemo, at: now)
+        // The server keeps a silent SOS off the person's own timeline too
+        if silent { triggerRequest.silent = true }
         let api = apiClient
         // Keep the app running until the request is out: a fall, duress code, voice
         // command or safety timer may fire while the app is in the background
@@ -2053,13 +2067,15 @@ final class AppCoordinator: ObservableObject {
     /// Device ids of SOS the person cancelled; a server answer that arrives later
     /// for one of them is closed straight away.
     private var cancelledSOSClientIds = Set<String>()
+    /// How each of those was ended (the late resolve reports it like the first one)
+    private var cancelledSOSEndMethods: [String: SOSEndMethod] = [:]
 
     private func applyServerSOSId(_ serverId: String, forClientId clientId: String?) {
         if let clientId, cancelledSOSClientIds.contains(clientId), activeSOSEvent?.clientSOSId != clientId {
             // Cancelled while the trigger was on its way: close the one the server opened
             if let userId = authManager.currentUserId {
-                apiClient.postQueued("/v1/sos/resolve", body: SOSResolveRequest(
-                    sosEventId: serverId, resolvedBy: userId, resolution: .protectedCancelled))
+                apiClient.postQueued("/v1/sos/resolve", body: Self.lateResolveRequest(
+                    serverId: serverId, userId: userId, endedVia: cancelledSOSEndMethods[clientId]))
             }
             return
         }
@@ -2116,7 +2132,7 @@ final class AppCoordinator: ObservableObject {
     /// background): keep live location at SOS rate so the family's map follows.
     func resumeSOSModeIfNeeded() {
         guard !isDemo, let sos = activeSOSEvent, sos.isActive else { return }
-        locationManager.enterSOSMode()
+        locationManager.enterSOSMode(hidden: isSOSHidden)
         // Relaunched with the trigger still queued: keep resending it
         startSOSRetryLoop()
     }
@@ -2131,7 +2147,8 @@ final class AppCoordinator: ObservableObject {
     /// all but name, so ask the server before swallowing the press. Returns true
     /// when the check takes the press over: it shows the running SOS, or clears the
     /// stale copy and re-issues the press as a new SOS.
-    private func deferPressIfLocalSOSMayBeStale(silent: Bool, reissue: @escaping () -> Void) -> Bool {
+    private func deferPressIfLocalSOSMayBeStale(silent: Bool, method: SOSTriggerMethod,
+                                                reissue: @escaping () -> Void) -> Bool {
         guard !isDemo, let local = activeSOSEvent, Date().timeIntervalSince(local.triggeredAt) > 60 else { return false }
         if sosStalenessCheckRunning { return true }
         sosStalenessCheckRunning = true
@@ -2143,7 +2160,8 @@ final class AppCoordinator: ObservableObject {
                 let finished: Set<EscalationState> = [.exhausted, .hop3_exhausted, .no_guardians]
                 guard finished.contains(still.escalationState)
                         || Date().timeIntervalSince(still.triggeredAt) > Self.sosJoinWindow else {
-                    if !silent { self.sosConcealed = false; self.isSOSScreenPresented = true }
+                    // Never the hidden SOS as it was: a new-looking one (revealHiddenSOSAsNew)
+                    if !silent { self.presentRunningSOS(method: method) }
                     return
                 }
                 self.clearEndedSOSLocally()
@@ -2339,8 +2357,15 @@ final class AppCoordinator: ObservableObject {
         Diag.log(.sos, "cancelled", ["sos": Self.shortId(sos.id),
                                      "after": "\(Int(Date().timeIntervalSince(sos.triggeredAt)))s"])
         sosConcealed = true
+        sosShownSince = nil
         bystanderTask?.cancel()
-        if !isDemo { liveActivityManager.cancelSOS() }
+        // Exactly what a real end leaves on screen: no path on the map, no location pill
+        // (location keeps going at SOS rate for the family), nothing on the lock screen
+        sosLocalTrail = []
+        if !isDemo {
+            liveActivityManager.cancelSOS()
+            locationManager.setSOSIndicatorHidden(true)
+        }
         syncWidgetState()
         // Same entry as a real end, so the timeline gives nothing away
         addTimelineEntry(type: .sosResolved, description: LanguageManager.shared.localized("timeline.sosCancelled"))
@@ -2381,6 +2406,7 @@ final class AppCoordinator: ObservableObject {
         // device id to its SOS; if it never arrived, the resolve is a harmless 404.
         if let clientId = sos.clientSOSId {
             cancelledSOSClientIds.insert(clientId)
+            if let endedVia { cancelledSOSEndMethods[clientId] = endedVia }
             _ = offlineQueue.removeItems { item in
                 item.path == "/v1/sos/trigger"
                     && item.body.flatMap { String(data: $0, encoding: .utf8) }?.contains(clientId) == true
@@ -3302,8 +3328,8 @@ final class AppCoordinator: ObservableObject {
             let userName = currentUser?.displayName
             let guardianCount = myGuardians.count
             let lastCheckIn = timeline.first(where: { $0.type == .checkIn })?.timestamp
-            let sosActive = activeSOSEvent != nil && !sosConcealed
-            let sosTriggeredAt = activeSOSEvent?.triggeredAt
+            let sosActive = isSOSVisiblyActive
+            let sosTriggeredAt = sosActive ? sosDisplayStart : nil
             let emergencyPhone: String? = localEmergencyNumber
             let timer = homeTimerForWidget.flatMap { $0.deadline > Date().addingTimeInterval(-12 * 3600) ? $0 : nil }
 

@@ -9,6 +9,7 @@ import {
 import { cancelActiveCalls } from "./twilio";
 import { localTime, onDutyAt } from "./localTime";
 import { toIso } from "./time";
+import { GUARDIANS_ONLY } from "./timelinePrivacy";
 import { sosVehicleExitOut } from "./autoTrips";
 import { sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
 import { getDocsById } from "./batchRead";
@@ -93,11 +94,12 @@ export type Resolution = typeof RESOLUTIONS[number];
 
 /**
  * How the person ended their own SOS on the phone (POST /v1/sos/resolve `endedVia`):
- * Face ID / Touch ID, the device passcode, their safe code, a typed confirmation (a
+ * Face ID / Touch ID, the device passcode, `deviceAuth` (Face ID or passcode — the
+ * phone can't tell which: the system sheet offered both), their safe code, a typed confirmation (a
  * phone with no passcode and no code), or the pre-send countdown. `duress` is the
  * duress code: the SOS is NOT resolved — see routes/sos.ts.
  */
-export const END_METHODS = ["biometric", "passcode", "safeCode", "duress", "precancel", "confirmation"] as const;
+export const END_METHODS = ["biometric", "passcode", "deviceAuth", "safeCode", "duress", "precancel", "confirmation"] as const;
 export type EndMethod = typeof END_METHODS[number];
 
 /** Failed attempts to end an SOS on the phone after which the guardians are told */
@@ -708,6 +710,9 @@ export async function acknowledgeSOS(
         type: "guardianAlert",
         description: `${guardianName} is handling the SOS`,
         detail: via,
+        // After a duress "end" the person's phone shows the SOS as over: this entry
+        // would tell whoever holds it that it never was (guardians still see it)
+        ...(result.duressCancelled ? { audience: GUARDIANS_ONLY } : {}),
       });
       const others = (await activeGuardianIds(personId)).filter((g) => g !== guardianId);
       await Promise.all([

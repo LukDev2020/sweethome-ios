@@ -90,7 +90,7 @@ describe("POST /v1/sos/resolve — endedVia", () => {
   });
 
   it("accepts every END_METHOD and rejects anything else", async () => {
-    expect([...END_METHODS].sort()).toEqual(["biometric", "confirmation", "duress", "passcode", "precancel", "safeCode"]);
+    expect([...END_METHODS].sort()).toEqual(["biometric", "confirmation", "deviceAuth", "duress", "passcode", "precancel", "safeCode"]);
     seedSOS();
     const r = await resolveAs("mom", { endedVia: "faceId" });
     expect(r.status).toBe(400);

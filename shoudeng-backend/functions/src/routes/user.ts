@@ -269,6 +269,21 @@ router.post("/delete", authMiddleware, createRateLimiter(RATE_LIMITS.accountDele
   const uid = req.uid!;
 
   try {
+    // Never while an SOS of theirs is open — including one "ended" with the duress code
+    // (duressCancelled, still open): deleting would end it and erase its record, its
+    // trail and its recordings, so whoever holds the phone could get round "ending an
+    // SOS needs Face ID / passcode / the safe word" with one confirm. The app refuses
+    // first (and words it like a network failure after a duress end).
+    const openSOS = await db.collection("sos_events")
+      .where("protectedPersonId", "==", uid)
+      .where("resolvedAt", "==", null)
+      .limit(1)
+      .get();
+    if (!openSOS.empty) {
+      res.status(409).json({ error: "An SOS is still open", code: "SOS_ACTIVE" });
+      return;
+    }
+
     // Apple requires revoking the person's Sign in with Apple (before the links go)
     const identities = await identitiesOf(uid);
     for (const identity of identities) {

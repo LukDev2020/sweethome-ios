@@ -3,7 +3,7 @@ import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter } from "../middleware/rateLimit";
 import {
   SafetyCheckError, createSafetyCheck, respondToSafetyCheck, sendProactiveSafe, pendingForPerson,
-  getSafetyCheck, latestForGuardian, escalateSafetyCheck,
+  getSafetyCheck, latestForGuardian, escalateSafetyCheck, requestSettings, setRequestsAllowed, reportSafeWordChange,
 } from "../services/safetyCheck";
 
 /**
@@ -15,7 +15,10 @@ import {
  *   POST /v1/safety-check/:id/escalate    guardian  no answer → tell the other guardians
  *   GET  /v1/safety-check/pending         person    checks waiting for my answer
  *   POST /v1/safety-check/:id/respond     person    { outcome: codeword|device|duress|wrong, … }
- *   POST /v1/safety-check/proactive       person    { outcome: codeword|device|duress, … } "I'm safe"
+ *   POST /v1/safety-check/proactive       person    { outcome: codeword|device|unverified|duress, … } "I'm safe"
+ *   GET  /v1/safety-check/requests        person    { off: [guardianId] } — guardians whose requests I turned off
+ *   PUT  /v1/safety-check/requests        person    { guardianId, allowed } turn one guardian's requests off / on
+ *   POST /v1/safety-check/safe-word       person    { change: set|changed|removed } → guardians are told
  *   GET  /v1/safety-check/:id             either (the person never sees the guardian's status)
  */
 const router = Router();
@@ -55,6 +58,15 @@ router.get("/pending", handle("pending", async (req) => ({ body: { checks: await
 router.get("/latest", handle("latest", async (req) => ({ body: await latestForGuardian(req.uid!, req.query.personId) })));
 
 router.post("/proactive", proactiveLimit, handle("proactive", async (req) => ({ body: await sendProactiveSafe(req.uid!, req.body ?? {}) })));
+
+// A safe-word change pushes every guardian: bounded, so it can't be used to spam them
+const safeWordLimiter = createRateLimiter({ name: "safetyCheckSafeWord", windowMs: 60 * 60 * 1000, maxRequests: 6 });
+
+router.get("/requests", handle("requests", async (req) => ({ body: await requestSettings(req.uid!) })));
+
+router.put("/requests", handle("setRequests", async (req) => ({ body: await setRequestsAllowed(req.uid!, req.body ?? {}) })));
+
+router.post("/safe-word", safeWordLimiter, handle("safeWord", async (req) => ({ body: await reportSafeWordChange(req.uid!, req.body ?? {}) })));
 
 router.get("/:id", handle("get", async (req) => ({ body: await getSafetyCheck(req.uid!, req.params.id) })));
 

@@ -21,3 +21,100 @@ export function withoutPlaces<T extends { type: string; description: string; det
   if (!safe) return entry;
   return { ...entry, description: safe.description, detail: safe.keepDetail ? entry.detail : null };
 }
+
+/**
+ * `audience` on a timeline entry that only the person's guardians may see. Written
+ * for what happens to an SOS the person's own phone must show as over or never
+ * started (a duress "end", a silent / duress SOS): a guardian taking it over, a
+ * guardian closing it later, the silent SOS starting. The person's own timeline
+ * (GET /v1/timeline without personId) and data export leave these out, so nothing on
+ * or from the phone tells whoever holds it that the SOS went on.
+ */
+export const GUARDIANS_ONLY = "guardians";
+
+/** The person may see this entry of their own timeline */
+export function visibleToSelf(entry: object): boolean {
+  return (entry as { audience?: unknown }).audience !== GUARDIANS_ONLY;
+}
+
+// ---------------------------------------------------------------------------
+// The person's own copy of an SOS / a safety check (data export)
+// ---------------------------------------------------------------------------
+//
+// Whoever forced the duress code may make the person download their data. Their own
+// copy always shows what a real end would have shown; the truth stays for guardians
+// (GET /v1/guardian/sos/active, the guardian's safety-check view).
+
+type Doc = Record<string, unknown>;
+
+function millis(v: unknown): number | null {
+  if (v && typeof v === "object" && typeof (v as { toMillis?: unknown }).toMillis === "function") {
+    return (v as { toMillis: () => number }).toMillis();
+  }
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "string") {
+    const ms = Date.parse(v);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  return null;
+}
+
+/** Recorded failed attempts to end the SOS (and that the guardians were alerted) */
+const END_FAILED_FIELDS = ["endFailedAttempts", "endFailedAt", "endFailedAlertedAt"];
+
+/**
+ * An SOS as its person's own export shows it. Failed attempts to end it are left out.
+ * One "ended" with the duress code shows as ended right then with the safe word (the
+ * field the duress code is typed into): resolved, escalation over, no later guardian
+ * acknowledgement, escalation steps or trail points.
+ */
+export function sosEventForSelf<T extends Doc>(sos: T): T {
+  const out: Doc = { ...sos };
+  for (const f of END_FAILED_FIELDS) delete out[f];
+  if (out.duressCancelled !== true) {
+    delete out.duressCancelled;
+    delete out.duressCancelledAt;
+    return out as T;
+  }
+  const cancelledAt = out.duressCancelledAt ?? null;
+  const cutoff = millis(cancelledAt) ?? Infinity;
+  const before = (v: unknown) => (millis(v) ?? 0) <= cutoff;
+  delete out.duressCancelled;
+  delete out.duressCancelledAt;
+  Object.assign(out, {
+    resolvedAt: cancelledAt,
+    resolvedBy: out.protectedPersonId ?? null,
+    resolution: "protectedCancelled",
+    endedVia: "safeCode",
+    escalationState: "resolved",
+    escalationNextStep: null,
+    escalationNextAt: null,
+  });
+  if (out.acknowledgedAt !== undefined && !before(out.acknowledgedAt)) {
+    out.acknowledgedBy = null;
+    out.acknowledgedAt = null;
+    delete out.acknowledgedVia;
+  }
+  if (Array.isArray(out.escalationLog)) {
+    out.escalationLog = (out.escalationLog as Doc[]).filter((e) => before(e?.sentAt ?? e?.respondedAt));
+  }
+  if (Array.isArray(out.trail)) out.trail = (out.trail as Doc[]).filter((p) => before(p?.at));
+  if (Array.isArray(out.trailPoints)) out.trailPoints = (out.trailPoints as Doc[]).filter((p) => before(p?.atMs ?? p?.at));
+  if (Array.isArray(out.crewResponses)) out.crewResponses = (out.crewResponses as Doc[]).filter((r) => before(r?.at));
+  return out as T;
+}
+
+/**
+ * A safety check about the person, as their own export shows it: a duress answer
+ * reads like a real safe-word answer (no SOS id, no outbox state naming "duress").
+ */
+export function safetyCheckForSelf<T extends Doc>(check: T): T {
+  const out: Doc = { ...check };
+  for (const f of ["notify", "notifyUntil", "escalation", "escalationUntil"]) delete out[f];
+  if (out.status === "duress") {
+    out.status = "confirmed";
+    out.sosEventId = null;
+  }
+  return out as T;
+}

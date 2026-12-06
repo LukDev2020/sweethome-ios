@@ -1233,7 +1233,8 @@ struct RiderSOSPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 14).fill(RC.alert.opacity(0.08)))
 
-            if let status = coordinator.ownSOSStatus, (status.crewNotified ?? 0) > 0 || !(status.crewResponses ?? []).isEmpty {
+            // Nothing of a hidden SOS (duress "end", silent, duress), nothing from before a reveal
+            if let status = coordinator.visibleOwnSOSStatus, (status.crewNotified ?? 0) > 0 || !(status.crewResponses ?? []).isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(String(format: lang.localized("rider.sos.crewAlerted"), status.crewNotified ?? 0))
                         .font(.scaled(size: 11, weight: .bold)).foregroundStyle(.secondary)

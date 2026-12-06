@@ -28,6 +28,8 @@ struct ProtectedGuardianDetailView: View {
     @State private var isRemoving = false
     @State private var isSavingPermissions = false
     @State private var permissionSaveError: String?
+    /// This guardian's "Are you safe?" requests reach me (nil: not loaded yet)
+    @State private var safetyChecksAllowed: Bool?
 
     private var guardian: Guardian? {
         coordinator.myGuardians.first { $0.id == guardianId }
@@ -45,6 +47,8 @@ struct ProtectedGuardianDetailView: View {
 
                     // Emergency auto-enable
                     emergencyPanel
+
+                    safetyCheckPanel(g)
 
                     // Safe revocation
                     revocationPanel
@@ -72,6 +76,9 @@ struct ProtectedGuardianDetailView: View {
         .onAppear {
             loadPermissions()
             locationDisclosureTrigger = true
+        }
+        .task {
+            if let off = await SafetyCheckService.shared.requestsTurnedOff() { safetyChecksAllowed = !off.contains(guardianId) }
         }
         .onChange(of: shareEmergencyAudio) { _, newValue in
             if newValue {
@@ -282,6 +289,47 @@ struct ProtectedGuardianDetailView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
         )
+    }
+
+    // MARK: - "Are you safe?" requests from this guardian
+
+    /// A safety check is time sensitive and can't be muted per sender in iOS: the
+    /// person turns one guardian's requests off here (the server answers that guardian
+    /// "turned off by <name>"). Their SOS alerts are not affected.
+    @ViewBuilder
+    private func safetyCheckPanel(_ g: Guardian) -> some View {
+        if let allowed = safetyChecksAllowed {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(String(format: langManager.localized("sfa.requests.toggle"), g.user.displayName))
+                        .font(.scaled(size: 13))
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { allowed },
+                        set: { newValue in
+                            safetyChecksAllowed = newValue
+                            Task {
+                                if !(await SafetyCheckService.shared.setRequests(from: guardianId, allowed: newValue)) {
+                                    safetyChecksAllowed = !newValue
+                                }
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .tint(safe)
+                    .accessibilityIdentifier("guardian.detail.safetyChecks")
+                }
+                Text(langManager.localized("sfa.requests.desc"))
+                    .font(.scaled(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
+            )
+        }
     }
 
     // MARK: - Revocation Panel

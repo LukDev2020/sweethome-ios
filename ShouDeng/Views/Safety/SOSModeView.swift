@@ -38,8 +38,9 @@ struct SOSActiveView: View {
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let ink = Color.appInk
 
-    /// Nothing about the SOS once it is ended — or looks ended (duress code)
-    private var status: SOSStatus? { ended ? nil : coordinator.ownSOSStatus }
+    /// Nothing about the SOS once it is ended — or looks ended (duress code); after a
+    /// hidden SOS was revealed by a new press, nothing from before that press
+    private var status: SOSStatus? { ended ? nil : coordinator.visibleOwnSOSStatus }
     /// Wide enough for two columns (the sheet on an open iPhone Duo is ~650 pt but
     /// reports a compact size class, so its own width decides)
     @State private var twoColumns = false
@@ -89,7 +90,7 @@ struct SOSActiveView: View {
         .onReceive(pollTimer) { _ in Task { await coordinator.refreshOwnSOSStatus() } }
         .task { await coordinator.refreshOwnSOSStatus() }
         // The follow-up chosen in Settings (call carer / emergency / text location), once per SOS
-        .task(id: coordinator.activeSOSEvent?.id) { await runFollowUp() }
+        .task(id: coordinator.sosOnScreenKey) { await runFollowUp() }
         .sheet(isPresented: $showEnd) {
             // A real end and a duress "end" must look and feel the same from here on
             EndSOSSheet(
@@ -156,7 +157,7 @@ struct SOSActiveView: View {
                       systemImage: ended ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
                     .font(.scaled(size: 20, weight: .bold))
                 Spacer()
-                if !ended, let started = coordinator.activeSOSEvent?.triggeredAt {
+                if !ended, let started = coordinator.sosDisplayStart {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(Self.elapsed(from: started, to: context.date))
                             .font(.scaled(size: 18, weight: .semibold).monospacedDigit())
@@ -193,7 +194,7 @@ struct SOSActiveView: View {
 
     /// Ended here (the claim-materials question is still on screen). A duress-concealed
     /// SOS shows exactly the same.
-    private var ended: Bool { coordinator.activeSOSEvent == nil || coordinator.sosConcealed }
+    private var ended: Bool { coordinator.activeSOSEvent == nil || !coordinator.isSOSVisiblyActive }
 
     private func showEnded() {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -316,7 +317,7 @@ struct SOSActiveView: View {
     // MARK: Follow-up and "text my location"
 
     private func runFollowUp() async {
-        guard let id = coordinator.activeSOSEvent?.id else { return }
+        guard let id = coordinator.sosOnScreenKey else { return }
         let followUp = SOSFollowUp.stored(in: coordinator.defaults)
         guard followUp != .none, SOSFollowUp.claim(for: id, defaults: coordinator.defaults) else { return }
         // Let the SOS screen show first; iOS then asks for one tap to call / send
@@ -370,7 +371,7 @@ struct SOSActiveView: View {
         SOSTextFallback.shouldOffer(ended: ended,
                                     reachedServer: coordinator.sosReachedServer,
                                     deliveryFailed: coordinator.sosDeliveryFailed,
-                                    triggeredAt: coordinator.activeSOSEvent?.triggeredAt,
+                                    triggeredAt: coordinator.sosDisplayStart,
                                     now: now)
     }
 

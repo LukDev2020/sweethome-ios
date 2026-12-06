@@ -75,13 +75,8 @@ struct ProtectedSettingsView: View {
             .sheet(isPresented: $showAbout) {
                 AboutView().environmentObject(coordinator)
             }
-            .alert(langManager.localized("settings.alert.deleteAccount.title"), isPresented: $showDeleteConfirm) {
-                Button(langManager.localized("settings.action.cancel"), role: .cancel) {}
-                Button(langManager.localized("settings.action.deletePermanently"), role: .destructive) {
-                    Task { await deleteAccount() }
-                }
-            } message: {
-                Text(langManager.localized("settings.alert.deleteAccount.message"))
+            .deleteAccountConfirmation(isPresented: $showDeleteConfirm, sos: .current(coordinator)) {
+                Task { await deleteAccount() }
             }
             .alert(langManager.localized("settings.alert.dataExport.title"), isPresented: $showExportAlert) {
                 Button(langManager.localized("settings.action.requestExport")) {
@@ -358,12 +353,15 @@ struct ProtectedSettingsView: View {
             SettingsDivider()
             Button { showEmergencyRecording = true } label: {
                 let rec = EmergencyRecordingService.shared
+                // Recording goes on during a hidden SOS (evidence), but this row must not
+                // say so (iOS's own microphone dot can't be hidden)
+                let recording = rec.isRecording && !coordinator.isSOSHidden
                 SettingsRow(icon: "record.circle", tint: SettingsTint.sos,
                             title: langManager.localized("rec.title"),
                             subtitle: langManager.localized("rec.subtitle"),
-                            value: langManager.localized(rec.isRecording ? "rec.recording"
+                            value: langManager.localized(recording ? "rec.recording"
                                 : rec.autoRecordDuringSOS && rec.hasConsent ? "settings.status.enabled" : "settings.status.disabled"),
-                            valueColor: rec.isRecording ? .red : rec.autoRecordDuringSOS && rec.hasConsent ? safe : .secondary)
+                            valueColor: recording ? .red : rec.autoRecordDuringSOS && rec.hasConsent ? safe : .secondary)
             }
             .buttonStyle(.settingsRow)
             .accessibilityIdentifier("settings.emergencyRecording")

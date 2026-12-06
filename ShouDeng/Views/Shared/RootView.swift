@@ -330,8 +330,8 @@ struct FamilyStatusBar: View {
                           text: String(format: lang.localized("status.guardian.sos"), sos.user.displayName),
                           action: { coordinator.pendingAlertPersonId = id })
         }
-        // A duress-concealed SOS must look ended
-        if coordinator.activeSOSEvent != nil, !coordinator.sosConcealed {
+        // A hidden SOS (duress "end", silent, duress) must look ended / never started
+        if coordinator.isSOSVisiblyActive {
             return Status(level: .urgent, icon: "sos", text: lang.localized("status.protected.sos"),
                           action: { coordinator.isSOSScreenPresented = true })
         }

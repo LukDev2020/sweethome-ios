@@ -346,20 +346,38 @@ final class AdaptiveLocationManager: NSObject {
         case .sos:
             locationManager.desiredAccuracy = newMode.desiredAccuracy
             locationManager.distanceFilter = newMode.distanceFilter
-            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.showsBackgroundLocationIndicator = !sosIndicatorHidden
             locationManager.startUpdatingLocation()
         }
     }
 
-    /// Enter SOS mode — maximum accuracy, maximum frequency
-    func enterSOSMode() {
-        switchMode(.sos)
+    /// The SOS must not show on this phone (silent / duress SOS, or one "ended" with the
+    /// duress code): keep SOS-rate location but no blue location pill in the status bar.
+    private(set) var sosIndicatorHidden = false
+
+    /// Enter SOS mode — maximum accuracy, maximum frequency. `hidden`: no location
+    /// indicator (see `sosIndicatorHidden`).
+    func enterSOSMode(hidden: Bool = false) {
+        sosIndicatorHidden = hidden
+        if currentMode == .sos {
+            locationManager.showsBackgroundLocationIndicator = !hidden
+        } else {
+            switchMode(.sos)
+        }
+    }
+
+    /// Show or hide the location pill of a running SOS (a duress "end" hides it; a
+    /// visible press during a hidden SOS shows it again)
+    func setSOSIndicatorHidden(_ hidden: Bool) {
+        sosIndicatorHidden = hidden
+        if currentMode == .sos { locationManager.showsBackgroundLocationIndicator = !hidden }
     }
 
     /// Exit SOS mode — return to automatic mode selection. (autoSelectMode
     /// refuses to leave .sos, so this must pick the target mode itself —
     /// otherwise GPS stays at best accuracy forever after an SOS.)
     func exitSOSMode() {
+        sosIndicatorHidden = false
         guard currentMode == .sos else { return }
         if let lastLocation = lastReportedLocation {
             switchMode(preferredMode(for: lastLocation, current: .unknown) ?? .unknown)

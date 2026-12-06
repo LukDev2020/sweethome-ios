@@ -5,6 +5,7 @@ import { PLANS, paidPlanOf, SUBSCRIPTION_OWNERS } from "./payment";
 import { leaveCrew } from "./crew";
 import { eraseIncidentReportsOf, incidentReportsFor } from "./incidentReport";
 import { EVIDENCE_PREFIX } from "./storage";
+import { visibleToSelf, sosEventForSelf, safetyCheckForSelf } from "./timelinePrivacy";
 
 // Account data rights: export, erasure, and per-plan retention.
 // The in-app privacy policy (iOS LegalView.swift) describes exactly what this does —
@@ -691,7 +692,9 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
   })));
 
   const sosSnap = await db.collection("sos_events").where("protectedPersonId", "==", uid).get();
-  const sosEvents = await Promise.all(sosSnap.docs.map(async (s) => ({
+  // The person's own copy: an SOS "ended" with the duress code reads like a real end
+  // (see timelinePrivacy.ts); guardians keep the truth
+  const sosEvents = await Promise.all(sosSnap.docs.map(async (s) => sosEventForSelf({
     id: s.id, ...s.data(), voiceNotes: rows(await s.ref.collection("voice_notes").get()),
     // Every kept point of the SOS's live trail (the document's `trail` is an overview)
     trailPoints: rows(await s.ref.collection("trail").get()),
@@ -712,7 +715,7 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     },
     checkins: await where("checkins", "userId"),
     arrivalReports: await where("arrival_reports", "userId"),
-    timeline: await where("timeline_entries", "userId"),
+    timeline: (await where("timeline_entries", "userId")).filter(visibleToSelf),
     safeZones: await where("safe_zones", "userId"),
     itineraries: await where("itineraries", "userId"),
     familyPosts: await where("family_posts", "authorId"),
@@ -727,7 +730,7 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     },
     safetyEvents: await where("safety_events", "userId"),
     safetyChecks: {
-      aboutMe: await where("safety_checks", "personId"),
+      aboutMe: (await where("safety_checks", "personId")).map(safetyCheckForSelf),
       askedByMe: await where("safety_checks", "guardianId"),
     },
     // Emergency recordings: what was recorded and when (no key; the audio is played in the app)

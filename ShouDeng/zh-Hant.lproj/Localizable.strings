@@ -3724,3 +3724,27 @@
 "rec.row.video" = "錄影";
 "lsc.button.video" = "錄影";
 "lsc.button.video.desc" = "無需解鎖即可從鎖定畫面打開相機錄影（iOS 18 起；iOS 17 會打開 App）";
+
+/* sec-fixa */
+"sfa.code.invalid" = "這個密碼不能使用，請換一個。";
+"sfa.guardian.turnedOff" = "%@關閉了你發來的「確認平安」請求。請直接打電話。";
+"sfa.guardian.dailyLimit" = "今天的平安確認次數已用完。請直接打電話。";
+"sfa.escalate.limited" = "你今天已經通知過其他家人兩次了。請打電話給對方，或報警。";
+"sfa.status.unverified" = "%1$@ 於 %2$@ 回覆了，但未經驗證";
+"sfa.status.recentWord" = "%@ 已確認（暗號剛更改過）";
+"sfa.detail.unverified" = "對方手機未設鎖定畫面密碼也未設平安暗號：任何拿著手機的人都能點這一下。請打電話確認。";
+"sfa.detail.recentWord" = "用 24 小時內剛更改的平安暗號確認，可信度較低。請打電話確認。";
+"sfa.owner.title" = "確認是你本人";
+"sfa.owner.verify" = "用 Face ID 或鎖定畫面密碼確認";
+"sfa.owner.currentWord" = "目前的平安暗號";
+"sfa.owner.device" = "只有你本人才能查看或更改平安暗號和脅迫密碼。";
+"sfa.owner.code" = "這支手機沒有鎖定畫面密碼。請輸入你目前的平安暗號繼續。";
+"sfa.owner.typed" = "這支手機沒有鎖定畫面密碼。請輸入 %@ 繼續。在 iOS 設定中設定鎖定畫面密碼會更安全。";
+"sfa.owner.reason" = "確認是你本人，才能更改安全暗號";
+"sfa.owner.locked" = "嘗試次數過多。請稍等片刻再試。";
+"sfa.owner.wrong" = "不正確，請再試一次。";
+"sfa.delete.blocked.title" = "無法刪除帳號";
+"sfa.delete.blocked.sos" = "你有一個求助正在進行。請先結束求助：刪除帳號會終止求助並清除它的紀錄。";
+"sfa.delete.blocked.network" = "無法刪除帳號。請檢查網路連線後重試。";
+"sfa.requests.toggle" = "接收%@的「確認平安」請求";
+"sfa.requests.desc" = "如果這些請求被濫用，可以關閉。對方的求助通知和其他功能不受影響；對方會看到你關閉了此項。";

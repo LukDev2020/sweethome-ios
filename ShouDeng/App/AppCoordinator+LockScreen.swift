@@ -147,10 +147,10 @@ extension AppCoordinator {
 
     /// The card's SOS from what the server reports (`ownSOSStatus`).
     func updateOwnSOSCard() {
-        guard let event = activeSOSEvent, !sosConcealed, !event.triggerMethod.isSilent, !sosCardSilent else { return }
-        let status = ownSOSStatus
+        guard isSOSVisiblyActive, let started = sosDisplayStart else { return }
+        let status = visibleOwnSOSStatus
         liveActivityManager.updateOwnSOS(.init(
-            startedAt: event.triggeredAt,
+            startedAt: started,
             guardiansNotified: status?.guardiansNotified ?? 0,
             callsPlaced: status?.callsPlaced ?? 0,
             acknowledgedByName: status?.acknowledgedByName,
@@ -165,7 +165,7 @@ extension AppCoordinator {
     /// it) with the app not opened: the card speaks to whoever finds the phone.
     func scheduleBystanderCard() {
         bystanderTask?.cancel()
-        guard activeSOSEvent != nil, !sosConcealed, !sosCardSilent, !sosCardBystander else { return }
+        guard isSOSVisiblyActive, !sosCardBystander else { return }
         bystanderTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.bystanderDelay * 1_000_000_000)
             guard let self, !Task.isCancelled, self.activeSOSEvent != nil,

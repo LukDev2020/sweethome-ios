@@ -3724,3 +3724,27 @@
 "rec.row.video" = "録画";
 "lsc.button.video" = "録画";
 "lsc.button.video.desc" = "ロック解除なしでロック画面からカメラを開いて録画（iOS 18以降。iOS 17ではアプリが開きます）";
+
+/* sec-fixa */
+"sfa.code.invalid" = "このコードは使えません。別のものを選んでください。";
+"sfa.guardian.turnedOff" = "%@さんはあなたからの「無事ですか？」を受け取らない設定にしています。電話してください。";
+"sfa.guardian.dailyLimit" = "今日の無事確認の上限に達しました。電話してください。";
+"sfa.escalate.limited" = "今日はすでに2回家族に知らせています。本人に電話するか、警察に連絡してください。";
+"sfa.status.unverified" = "%1$@さんが %2$@ に応答しました（未確認）";
+"sfa.status.recentWord" = "%@ に確認（合言葉を変更したばかり）";
+"sfa.detail.unverified" = "本人の電話にはパスコードも合言葉もありません。電話を持っている誰でも押せます。本人に電話してください。";
+"sfa.detail.recentWord" = "24時間以内に変更された合言葉での確認です。確実性は低めです。本人に電話してください。";
+"sfa.owner.title" = "ご本人の確認";
+"sfa.owner.verify" = "Face ID またはパスコードで確認";
+"sfa.owner.currentWord" = "今の合言葉";
+"sfa.owner.device" = "合言葉と強要コードを見たり変更したりできるのはご本人だけです。";
+"sfa.owner.code" = "この電話にはパスコードがありません。続けるには今の合言葉を入力してください。";
+"sfa.owner.typed" = "この電話にはパスコードがありません。続けるには %@ と入力してください。iOS の設定でパスコードを設定すると、より安全です。";
+"sfa.owner.reason" = "安全のためのコードを変更するにはご本人の確認が必要です";
+"sfa.owner.locked" = "試行回数が多すぎます。少し待ってからもう一度お試しください。";
+"sfa.owner.wrong" = "正しくありません。もう一度お試しください。";
+"sfa.delete.blocked.title" = "アカウントを削除できません";
+"sfa.delete.blocked.sos" = "SOS が進行中です。先に SOS を終了してください。アカウントを削除すると SOS が止まり、その記録も消えます。";
+"sfa.delete.blocked.network" = "アカウントを削除できませんでした。接続を確認して、もう一度お試しください。";
+"sfa.requests.toggle" = "%@さんからの「無事ですか？」";
+"sfa.requests.desc" = "悪用されている場合はオフにしてください。SOS の通知やほかの機能はそのままです。相手にはオフにしたことが表示されます。";

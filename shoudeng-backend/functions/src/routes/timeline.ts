@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { toIso } from "../services/time";
-import { withoutPlaces } from "../services/timelinePrivacy";
+import { withoutPlaces, visibleToSelf } from "../services/timelinePrivacy";
 import { linkAllows } from "../services/access";
 
 const router = Router();
@@ -72,6 +72,8 @@ router.get("/", async (req: Request, res: Response) => {
       // iOS TimelineEntry requires a timestamp — skip malformed rows instead of
       // failing the whole page.
       if (!timestamp || typeof data.type !== "string") return [];
+      // My own timeline: never what only my guardians may see (after a duress "end")
+      if (uid === caller && !visibleToSelf(data)) return [];
       const entry = {
         id: doc.id,
         type: data.type as string,

@@ -216,13 +216,40 @@ extension View {
     }
 }
 
-/// Why sign-out is refused right now (see `logoutConfirmation`)
+extension View {
+    /// "Delete account?" — refused like sign-out while an SOS is on (`sos`): deleting
+    /// would end the SOS and erase its record, trail and recordings with one confirm
+    /// (the server refuses too: 409 SOS_ACTIVE). For a hidden SOS (`.concealed`) the
+    /// refusal reads like a network failure.
+    func deleteAccountConfirmation(isPresented: Binding<Bool>, sos: SignOutSOSBlock, delete: @escaping () -> Void) -> some View {
+        let lang = LanguageManager.shared
+        return alert(lang.localized(sos == .none ? "settings.alert.deleteAccount.title" : "sfa.delete.blocked.title"),
+                     isPresented: isPresented) {
+            if sos == .none {
+                Button(lang.localized("settings.action.cancel"), role: .cancel) {}
+                Button(lang.localized("settings.action.deletePermanently"), role: .destructive, action: delete)
+            } else {
+                Button(lang.localized("settings.action.ok"), role: .cancel) {}
+            }
+        } message: {
+            switch sos {
+            case .none: Text(lang.localized("settings.alert.deleteAccount.message"))
+            case .active: Text(lang.localized("sfa.delete.blocked.sos"))
+            case .concealed: Text(lang.localized("sfa.delete.blocked.network"))
+            }
+        }
+    }
+}
+
+/// Why sign-out (or deleting the account) is refused right now (see `logoutConfirmation`)
 enum SignOutSOSBlock: Equatable {
+    /// `.concealed`: an SOS runs that this phone must not show — one "ended" with the
+    /// duress code, a silent one, a duress one: the refusal is worded as a network failure
     case none, active, concealed
 
     @MainActor static func current(_ coordinator: AppCoordinator) -> SignOutSOSBlock {
         guard coordinator.activeSOSEvent != nil else { return .none }
-        return coordinator.sosConcealed ? .concealed : .active
+        return coordinator.isSOSHidden ? .concealed : .active
     }
 }
 

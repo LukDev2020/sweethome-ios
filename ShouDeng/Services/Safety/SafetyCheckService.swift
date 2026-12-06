@@ -93,8 +93,30 @@ enum SafeCodewordStore {
     /// An empty value also counts as removed
     static var stored: String? { KeychainHelper.shared.read(account).flatMap { $0.isEmpty ? nil : $0 } }
     static var isSet: Bool { stored != nil }
-    static func save(_ word: String) { KeychainHelper.shared.save(account, value: encode(word)) }
-    static func remove() { KeychainHelper.shared.delete(account) }
+    /// Settings only, after the owner check (OwnerCheckSheet). `now` is when it changed.
+    static func save(_ word: String, now: Date = Date()) {
+        KeychainHelper.shared.save(account, value: encode(word))
+        KeychainHelper.shared.save(changedAtAccount, value: String(Int(now.timeIntervalSince1970)))
+    }
+    static func remove() {
+        KeychainHelper.shared.delete(account)
+        KeychainHelper.shared.delete(changedAtAccount)
+    }
+
+    /// When the safe word was last set or changed (nil: before this was recorded)
+    static let changedAtAccount = "safe_codeword_changed_v1"
+    static var changedAt: Date? {
+        KeychainHelper.shared.read(changedAtAccount).flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// Set or changed in the last 24 h: it doesn't end an SOS (SOSEndPolicy), and the
+    /// server counts an answer with it only as "confirmed (safe word just changed)".
+    /// A date in the future (the clock was turned back) counts as recent too.
+    static func changedRecently(now: Date = Date(), changedAt: Date? = SafeCodewordStore.changedAt) -> Bool {
+        guard let changedAt else { return false }
+        let age = now.timeIntervalSince(changedAt)
+        return age < SOSEndPolicy.recentSafeWordSeconds
+    }
 
     /// Matches the codeword saved on this phone (false when none is set).
     static func matches(_ input: String) -> Bool {
@@ -112,7 +134,9 @@ enum SafeCodewordStore {
 
 // MARK: - Answer state machine (pure, unit-tested)
 
-enum SafetyCheckOutcome: String, Codable { case codeword, device, duress, wrong }
+/// `unverified`: no safe word and no passcode on this phone — one tap could be anyone
+/// (the guardian is told "replied, but not verified").
+enum SafetyCheckOutcome: String, Codable { case codeword, device, unverified, duress, wrong }
 
 /// What the person typed, decided on the phone. The duress code wins over the codeword.
 enum SafetyCheckVerdict: Equatable { case codeword, duress, wrong, empty }
@@ -175,11 +199,12 @@ struct SafetyCheckAnswerMachine: Equatable {
         }
     }
 
-    /// Face ID / passcode passed: only when no codeword is set on this phone.
-    mutating func confirmedWithDevice() -> SafetyCheckOutcome? {
+    /// Face ID / passcode passed (`verified`), or the phone has no passcode to ask for
+    /// (`verified == false`: sent as `unverified`). Only when no codeword is set here.
+    mutating func confirmedWithDevice(verified: Bool = true) -> SafetyCheckOutcome? {
         guard phase == .answering, !hasCodeword else { return nil }
         phase = .sent
-        return .device
+        return verified ? .device : .unverified
     }
 
     /// The server's count of wrong answers wins (another phone, a retry).
@@ -330,12 +355,54 @@ final class SafetyCheckService: ObservableObject {
         return SafetyCheckAnswerResponse(received: true, triesLeft: nil, locked: nil)
     }
 
-    /// Face ID / passcode (when no codeword is set). A phone without a passcode passes.
-    static func confirmWithDevice(reason: String) async -> Bool {
-        let context = LAContext()
-        var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return true }
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
+    enum DeviceConfirmation: Equatable {
+        /// Face ID / passcode passed
+        case verified
+        /// No passcode on this phone: nothing to check (sent as `unverified`)
+        case noPasscode
+        /// Failed or cancelled
+        case failed
+    }
+
+    /// Face ID / passcode (when no codeword is set). A phone without a passcode can't
+    /// prove anything: `.noPasscode`, and the guardian hears "not verified".
+    static func confirmWithDevice(reason: String,
+                                  authenticator: SOSOwnerAuthenticating = DeviceOwnerAuthenticator()) async -> DeviceConfirmation {
+        guard authenticator.canAuthenticate else { return .noPasscode }
+        switch await authenticator.authenticate(reason: reason, passcodeTitle: "") {
+        case .biometric, .passcode, .deviceAuth: return .verified
+        case .unavailable: return .noPasscode
+        case .failed, .cancelled: return .failed
+        }
+    }
+
+    /// The person's safe word was set, changed or removed here (after the owner check):
+    /// the server tells their guardians and, for 24 h, an answer with it counts as
+    /// "safe word just changed". The word itself never leaves the phone. Queued.
+    enum SafeWordChange: String, Encodable { case set, changed, removed }
+
+    func reportSafeWordChange(_ change: SafeWordChange) {
+        guard let api else { return }
+        struct Body: Encodable { let change: SafeWordChange }
+        api.postQueued("/v1/safety-check/safe-word", body: Body(change: change))
+    }
+
+    // MARK: Person: whose "Are you safe?" requests come through
+
+    /// Guardian ids whose requests I turned off (nil: couldn't load)
+    func requestsTurnedOff() async -> Set<String>? {
+        guard let api else { return nil }
+        struct Off: Decodable { let off: [String] }
+        guard let r: Off = try? await api.get("/v1/safety-check/requests") else { return nil }
+        return Set(r.off)
+    }
+
+    func setRequests(from guardianId: String, allowed: Bool) async -> Bool {
+        guard let api else { return false }
+        struct Body: Encodable { let guardianId: String; let allowed: Bool }
+        struct Answer: Decodable { let allowed: Bool }
+        let r: Answer? = try? await api.put("/v1/safety-check/requests", body: Body(guardianId: guardianId, allowed: allowed))
+        return r?.allowed == allowed
     }
 
     // MARK: Guardian
@@ -346,28 +413,56 @@ final class SafetyCheckService: ObservableObject {
         let check: SafetyCheckStatus
     }
 
-    enum AskError: Error, Equatable { case rateLimited, notLinked, demo, failed }
+    /// `turnedOff`: the person turned this guardian's requests off (403 TURNED_OFF)
+    /// `dailyLimit`: too many checks today (per guardian, or for the person from everyone)
+    enum AskError: Error, Equatable { case rateLimited, dailyLimit, notLinked, turnedOff, demo, failed }
+
+    /// The server's answer to POST /v1/safety-check failing, by its `code`
+    static func askError(for error: Error) -> AskError {
+        if let coded = error as? APIServerError {
+            switch coded.code {
+            case "TURNED_OFF": return .turnedOff
+            case "NOT_LINKED": return .notLinked
+            case "RATE_LIMITED": return .rateLimited
+            case "DAILY_LIMIT": return .dailyLimit
+            default: break
+            }
+            if coded.status == 429 { return .rateLimited }
+            if coded.status == 403 { return .notLinked }
+            return .failed
+        }
+        switch error {
+        case APIError.rateLimited: return .rateLimited
+        case APIError.forbidden: return .notLinked
+        default: return .failed
+        }
+    }
 
     func ask(personId: String, windowMinutes: Int) async -> Result<SafetyCheckStatus, AskError> {
         if ExploreMode.blocks("safetyCheck") { return .failure(.demo) }
         guard let api else { return .failure(.failed) }
         struct Body: Encodable { let personId: String; let windowMinutes: Int }
         do {
-            let r: CreateResult = try await api.post("/v1/safety-check", body: Body(personId: personId, windowMinutes: windowMinutes))
+            let r: CreateResult = try await api.postReportingCode("/v1/safety-check", body: Body(personId: personId, windowMinutes: windowMinutes))
             return .success(r.check)
-        } catch APIError.rateLimited {
-            return .failure(.rateLimited)
-        } catch APIError.forbidden {
-            return .failure(.notLinked)
         } catch {
-            return .failure(.failed)
+            return .failure(Self.askError(for: error))
         }
     }
 
-    func latest(personId: String) async -> SafetyCheckStatus?? {
+    struct Latest: Decodable {
+        let check: SafetyCheckStatus?
+        /// The person turned my requests off (absent from older servers)
+        var requestsOff: Bool? = nil
+    }
+
+    func latestInfo(personId: String) async -> Latest? {
         guard let api, let encoded = personId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
-        struct Latest: Decodable { let check: SafetyCheckStatus? }
-        guard let r: Latest = try? await api.get("/v1/safety-check/latest?personId=\(encoded)") else { return nil }
+        return try? await api.get("/v1/safety-check/latest?personId=\(encoded)")
+    }
+
+    func latest(personId: String) async -> SafetyCheckStatus?? {
+        guard let r = await latestInfo(personId: personId) else { return nil }
         return .some(r.check)
     }
 
@@ -377,10 +472,20 @@ final class SafetyCheckService: ObservableObject {
         let otherGuardians: Int
     }
 
-    func escalate(checkId: String) async -> EscalateResult? {
-        guard let api else { return nil }
+    enum EscalateOutcome { case done(EscalateResult), limited, failed }
+
+    /// At most 2 a day per guardian and person (429 ESCALATION_LIMIT)
+    func escalate(checkId: String) async -> EscalateOutcome {
+        guard let api else { return .failed }
         struct Empty: Encodable {}
-        return try? await api.post("/v1/safety-check/\(checkId)/escalate", body: Empty())
+        do {
+            let r: EscalateResult = try await api.postReportingCode("/v1/safety-check/\(checkId)/escalate", body: Empty())
+            return .done(r)
+        } catch let coded as APIServerError where coded.status == 429 {
+            return .limited
+        } catch {
+            return .failed
+        }
     }
 }
 

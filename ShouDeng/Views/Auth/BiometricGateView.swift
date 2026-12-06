@@ -10,6 +10,8 @@ struct BiometricGateView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var biometric = BiometricAuthManager.shared
     @ObservedObject private var lang = LanguageManager.shared
+    /// Why "log out and use a code" is refused right now (an SOS is on)
+    @State private var blocked: SignOutSOSBlock?
 
     private let navy = Color(red: 1/255, green: 69/255, blue: 129/255)
     private let blue = Color(red: 61/255, green: 154/255, blue: 192/255)
@@ -70,9 +72,12 @@ struct BiometricGateView: View {
 
                 // Fallback — logout and use OTP login. Not while an SOS is on: signing
                 // out would stop its live location, and whoever holds the phone could use
-                // it to get round "ending an SOS needs Face ID / passcode".
-                if coordinator.activeSOSEvent == nil {
+                // it to get round "ending an SOS needs Face ID / passcode". The button is
+                // always there (it disappearing would give a hidden SOS away); during an
+                // SOS it explains instead — a hidden one with a network-failure message.
                 Button {
+                    let block = SignOutSOSBlock.current(coordinator)
+                    guard block == .none else { blocked = block; return }
                     biometric.disable()
                     coordinator.authManager.logout()
                 } label: {
@@ -91,11 +96,17 @@ struct BiometricGateView: View {
                     )
                 }
                 .padding(.bottom, 48)
-                }
+                .accessibilityIdentifier("biometric.gate.otp")
             }
         }
         .task {
             await attemptBiometric()
+        }
+        .alert(lang.localized("settings.logout.blocked.title"),
+               isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } })) {
+            Button(lang.localized("settings.action.ok"), role: .cancel) {}
+        } message: {
+            Text(lang.localized(blocked == .active ? "settings.logout.blocked.sos" : "settings.logout.blocked.network"))
         }
     }
 
@@ -106,6 +117,8 @@ struct BiometricGateView: View {
         case .success:
             break // isUnlocked is now true, RootView reacts
         case .biometricsChanged:
+            // Not during an SOS (it would stop its live location); the gate stays up
+            guard coordinator.activeSOSEvent == nil else { break }
             coordinator.authManager.logout()
         case .cancelled, .failed:
             break // User can tap to retry or use fallback

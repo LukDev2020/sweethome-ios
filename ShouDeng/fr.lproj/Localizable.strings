@@ -3724,3 +3724,27 @@
 "rec.row.video" = "Vidéo";
 "lsc.button.video" = "Vidéo";
 "lsc.button.video.desc" = "Ouvre la caméra depuis l'écran verrouillé sans déverrouiller (iOS 18+ ; sur iOS 17, ouvre l'app)";
+
+/* sec-fixa */
+"sfa.code.invalid" = "Ce code ne peut pas être utilisé. Choisissez-en un autre.";
+"sfa.guardian.turnedOff" = "%@ a désactivé vos demandes « Êtes-vous en sécurité ? ». Appelez plutôt.";
+"sfa.guardian.dailyLimit" = "Nombre maximal de vérifications pour aujourd'hui atteint. Appelez plutôt.";
+"sfa.escalate.limited" = "Vous avez déjà alerté la famille deux fois aujourd'hui. Appelez-le, ou appelez la police.";
+"sfa.status.unverified" = "%1$@ a répondu à %2$@, sans vérification";
+"sfa.status.recentWord" = "Confirmé à %@ (mot de sécurité tout juste changé)";
+"sfa.detail.unverified" = "Son téléphone n'a ni code ni mot de sécurité : n'importe qui le tenant a pu toucher ce bouton. Appelez-le.";
+"sfa.detail.recentWord" = "Confirmé avec un mot de sécurité changé dans les dernières 24 h : vérification plus faible. Appelez-le.";
+"sfa.owner.title" = "Confirmez que c'est vous";
+"sfa.owner.verify" = "Confirmer avec Face ID ou le code";
+"sfa.owner.currentWord" = "Mot de sécurité actuel";
+"sfa.owner.device" = "Vous seul pouvez voir ou modifier votre mot de sécurité et votre code de contrainte.";
+"sfa.owner.code" = "Ce téléphone n'a pas de code. Entrez votre mot de sécurité actuel pour continuer.";
+"sfa.owner.typed" = "Ce téléphone n'a pas de code. Tapez %@ pour continuer. Un code défini dans les Réglages iOS protège bien mieux.";
+"sfa.owner.reason" = "Confirmez que c'est vous pour modifier vos codes de sécurité";
+"sfa.owner.locked" = "Trop d'essais. Attendez un peu, puis réessayez.";
+"sfa.owner.wrong" = "Ce n'est pas correct. Réessayez.";
+"sfa.delete.blocked.title" = "Impossible de supprimer le compte";
+"sfa.delete.blocked.sos" = "Un SOS est en cours. Terminez d'abord le SOS : supprimer votre compte l'arrêterait et effacerait son historique.";
+"sfa.delete.blocked.network" = "Impossible de supprimer le compte. Vérifiez votre connexion et réessayez.";
+"sfa.requests.toggle" = "Demandes « Êtes-vous en sécurité ? » de %@";
+"sfa.requests.desc" = "Désactivez-les si ces demandes sont détournées. Ses alertes SOS et le reste ne changent pas ; il verra que vous les avez désactivées.";

@@ -230,8 +230,8 @@ extension AppCoordinator {
     /// What the rider version of the lock-screen card shows.
     var riderCardInfo: RiderCardInfo? {
         guard isRiderMode else { return nil }
-        // A duress-concealed SOS shows nothing of the SOS on the card
-        let goingName = sosConcealed ? nil : ownSOSStatus?.crewResponses?.first(where: \.isGoing)
+        // A hidden SOS (duress "end", silent, duress) shows nothing of the SOS on the card
+        let goingName = visibleOwnSOSStatus?.crewResponses?.first(where: \.isGoing)
         let s = riderSettings
         return RiderCardInfo(
             shiftStartedAt: riderShift?.startedAt,
@@ -250,7 +250,7 @@ extension AppCoordinator {
     /// The street, for whoever reads the card or calls during the SOS
     var riderCardWithAddress: RiderCardInfo? {
         var info = riderCardInfo
-        info?.sosAddress = sosConcealed ? nil : riderSOSAddress
+        info?.sosAddress = isSOSHidden ? nil : riderSOSAddress
         return info
     }
 

@@ -3724,3 +3724,27 @@
 "rec.row.video" = "录像";
 "lsc.button.video" = "录像";
 "lsc.button.video.desc" = "无需解锁即可从锁屏打开相机录像（iOS 18 起；iOS 17 会打开 App）";
+
+/* sec-fixa */
+"sfa.code.invalid" = "这个密码不能使用，请换一个。";
+"sfa.guardian.turnedOff" = "%@关闭了你发来的「确认平安」请求。请直接打电话。";
+"sfa.guardian.dailyLimit" = "今天的平安确认次数已用完。请直接打电话。";
+"sfa.escalate.limited" = "你今天已经通知过其他家人两次了。请打电话给对方，或报警。";
+"sfa.status.unverified" = "%1$@ 于 %2$@ 回复了，但未经验证";
+"sfa.status.recentWord" = "%@ 已确认（暗号刚更改过）";
+"sfa.detail.unverified" = "对方手机未设锁屏密码也未设平安暗号：任何拿着手机的人都能点这一下。请打电话确认。";
+"sfa.detail.recentWord" = "用 24 小时内刚更改的平安暗号确认，可信度较低。请打电话确认。";
+"sfa.owner.title" = "确认是你本人";
+"sfa.owner.verify" = "用面容 ID 或锁屏密码确认";
+"sfa.owner.currentWord" = "当前的平安暗号";
+"sfa.owner.device" = "只有你本人才能查看或更改平安暗号和胁迫密码。";
+"sfa.owner.code" = "这部手机没有锁屏密码。请输入你当前的平安暗号继续。";
+"sfa.owner.typed" = "这部手机没有锁屏密码。请输入 %@ 继续。在 iOS 设置中设置锁屏密码会更安全。";
+"sfa.owner.reason" = "确认是你本人，才能更改安全暗号";
+"sfa.owner.locked" = "尝试次数过多。请稍等片刻再试。";
+"sfa.owner.wrong" = "不正确，请再试一次。";
+"sfa.delete.blocked.title" = "无法删除账号";
+"sfa.delete.blocked.sos" = "你有一个求助正在进行。请先结束求助：删除账号会终止求助并清除它的记录。";
+"sfa.delete.blocked.network" = "无法删除账号。请检查网络连接后重试。";
+"sfa.requests.toggle" = "接收%@的「确认平安」请求";
+"sfa.requests.desc" = "如果这些请求被滥用，可以关闭。对方的求助通知和其他功能不受影响；对方会看到你关闭了此项。";
