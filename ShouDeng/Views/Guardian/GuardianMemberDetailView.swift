@@ -175,6 +175,31 @@ struct GuardianMemberDetailView: View {
                     )
                 }
 
+                // Emergency recordings (only if the person lets me hear emergency audio;
+                // otherwise the list says so)
+                NavigationLink {
+                    EmergencyRecordingListView(personId: personId, personName: person.user.displayName)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "waveform")
+                            .font(.scaled(size: 14))
+                            .foregroundStyle(ink)
+                        Text(langManager.localized("guardian.member.recordings"))
+                            .font(.scaled(size: 13, weight: .medium))
+                            .foregroundStyle(ink)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.scaled(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
+                    )
+                }
+                .accessibilityIdentifier("guardian.member.recordings")
+
                 // Action buttons
                 HStack(spacing: 8) {
                     actionButton(langManager.localized("guardian.member.send.message"), icon: "message.fill") {

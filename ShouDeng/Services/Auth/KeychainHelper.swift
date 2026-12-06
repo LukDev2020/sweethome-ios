@@ -192,6 +192,16 @@ final class KeychainHelper {
         }
     }
 
+    func delete(_ account: String) {
+        if overlayWrite("prefs." + account, nil) { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: safetyService,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
     func read(_ account: String) -> String? {
         if let overlaid = overlayRead("prefs." + account) { return overlaid }
         let query: [String: Any] = [

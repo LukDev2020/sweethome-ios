@@ -54,6 +54,16 @@ struct ProtectedActivityAttributes: ActivityAttributes {
         /// Who a bystander can call for the family (first guardian with a number)
         var familyContactName: String? = nil
         var familyContactPhone: String? = nil
+        /// Emergency audio recording in progress (elapsed time + stop button). iOS needs a
+        /// Live Activity on screen while an AudioRecordingIntent recording runs.
+        var recording: RecordingCardInfo? = nil
+    }
+
+    /// An emergency recording on the card
+    struct RecordingCardInfo: Codable, Hashable {
+        var startedAt: Date
+        /// Chunks recorded but not uploaded yet (offline); nil or 0: all sent
+        var pendingChunks: Int? = nil
     }
 
     /// The person's own SOS on the card. `bystander`: written for whoever finds the

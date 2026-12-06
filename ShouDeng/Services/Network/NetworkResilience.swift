@@ -28,6 +28,8 @@ enum RequestPolicy {
         "/v1/watch-back/respond", "/v1/watch-back/offer",
         // "Are you safe?" answers: a held one is a false "no response"
         "/v1/safety-check/",
+        // Emergency recordings: evidence that must leave the phone while it can
+        "/v1/recordings",
     ]
 
     static func isCritical(path: String) -> Bool {

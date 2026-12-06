@@ -99,7 +99,16 @@ struct ProtectedLiveActivity: Widget {
                     Circle().fill(protectedStatusColor(context.state.status)).frame(width: 8, height: 8)
                 }
             } compactTrailing: {
-                if named {
+                if on, let rec = context.state.recording {
+                    // Emergency recording: a red dot and the elapsed time
+                    HStack(spacing: 3) {
+                        Circle().fill(SharedColors.alert).frame(width: 7, height: 7)
+                        Text(rec.startedAt, style: .timer)
+                            .font(.caption2.bold())
+                            .monospacedDigit()
+                            .frame(maxWidth: 44)
+                    }
+                } else if named {
                 let onDuty = context.state.guardians.first(where: \.isOnDuty)
                 if let g = onDuty {
                     Text("\(g.name) \(L("la.on.duty"))")

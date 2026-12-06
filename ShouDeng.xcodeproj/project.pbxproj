@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		891E5BAD7C7CFD942C69AEA6 /* EmergencyRecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */; };
+		4B508F9AE45C0BBD38398733 /* EmergencyRecordControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30378E547645FB52E77C7EBC /* EmergencyRecordControl.swift */; };
+		55298A04CCE94410C9C777DF /* EmergencyRecordingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A755AD3B3F60C5A73D92D42 /* EmergencyRecordingViews.swift */; };
+		CE27E8E7B6F3BE7D18E05D66 /* EmergencyRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 717619F3DBB91B8E78C31617 /* EmergencyRecordingService.swift */; };
+		5BAE403AE8A1044CE257E0F1 /* EmergencyRecordingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F08426E5D637966BABBD62B /* EmergencyRecordingStore.swift */; };
 		E826437A0F1C4F8D818500F2 /* RelayFailoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */; };
 		E2BA3050943B46FB92AA753C /* BaseURLFailover.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D5128EA0A745439AAC297D /* BaseURLFailover.swift */; };
 		A8C0E0010000000000000002 /* ChinaCoordinates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0E0010000000000000001 /* ChinaCoordinates.swift */; };
@@ -349,6 +354,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingTests.swift; sourceTree = "<group>"; };
+		30378E547645FB52E77C7EBC /* EmergencyRecordControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordControl.swift; sourceTree = "<group>"; };
+		1A755AD3B3F60C5A73D92D42 /* EmergencyRecordingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingViews.swift; sourceTree = "<group>"; };
+		717619F3DBB91B8E78C31617 /* EmergencyRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingService.swift; sourceTree = "<group>"; };
+		1F08426E5D637966BABBD62B /* EmergencyRecordingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingStore.swift; sourceTree = "<group>"; };
 		7475386BF03D4C56BF3E8AF6 /* RelayFailoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayFailoverTests.swift; sourceTree = "<group>"; };
 		F4D5128EA0A745439AAC297D /* BaseURLFailover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseURLFailover.swift; sourceTree = "<group>"; };
 		A8C0E0010000000000000001 /* ChinaCoordinates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinaCoordinates.swift; sourceTree = "<group>"; };
@@ -1137,6 +1147,7 @@
 				D0A1E5F0C1B2A3D4E5F60719 /* DuoLayoutTests.swift */,
 				A075B31B4AC087B62A5FDC48 /* SOSDeliveryTests.swift */,
 				C0FFEE67A1B2C3D4E5F60718 /* LockScreenCardStyleTests.swift */,
+				F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */,
 				DD44EE010000000D /* DisclaimerTests.swift */,
 				F1A0C0DE00000000000000A3 /* ContentModerationTests.swift */,
 				5EC0AD000000000000000A03 /* TravelAdvisoryTests.swift */,
@@ -1239,6 +1250,7 @@
 				00D6D2187E81F7ADD2436B42 /* ProtectedStatusWidget.swift */,
 				28DD19C64B3FA4AFF3D91214 /* ProtectedTimerWidget.swift */,
 				B5CC500243E04462A86E5F65 /* SOSWidget.swift */,
+				30378E547645FB52E77C7EBC /* EmergencyRecordControl.swift */,
 			);
 			path = Widgets;
 			sourceTree = "<group>";
@@ -1328,6 +1340,8 @@
 				81A8E640688E46F1A5BE45E8 /* VoiceCommandService.swift */,
 				DFF29F4226BF4C368B186B83 /* AudioSessionCoordinator.swift */,
 				331DA921543B4CBF8494F9CB /* VoiceNoteService.swift */,
+				717619F3DBB91B8E78C31617 /* EmergencyRecordingService.swift */,
+				1F08426E5D637966BABBD62B /* EmergencyRecordingStore.swift */,
 				CC33DD0100001005 /* VoiceActivityDetector.swift */,
 			);
 			path = Audio;
@@ -1359,6 +1373,7 @@
 				DD44EE0100000004 /* LockScreenCardSettingsView.swift */,
 				AA11BB2200002001 /* DuressCodeSettingsView.swift */,
 				AA11BB2200002002 /* SilentAlarmSettingsView.swift */,
+				1A755AD3B3F60C5A73D92D42 /* EmergencyRecordingViews.swift */,
 				AA11BB2200002005 /* BLETrackerSettingsView.swift */,
 			);
 			path = Settings;
@@ -1681,9 +1696,12 @@
 				886F1FE080674640A06C0E51 /* VoiceCommandService.swift in Sources */,
 				589279344DF24A4C98FF98F8 /* DistressDetectionService.swift in Sources */,
 				6381F3B161D54F6CAFF43D6A /* VoiceNoteService.swift in Sources */,
+				CE27E8E7B6F3BE7D18E05D66 /* EmergencyRecordingService.swift in Sources */,
+				5BAE403AE8A1044CE257E0F1 /* EmergencyRecordingStore.swift in Sources */,
 				60EB257ED1324508AA9FF43D /* LocationBatchUploader.swift in Sources */,
 				AA11BB2200001001 /* DuressCodeSettingsView.swift in Sources */,
 				AA11BB2200001002 /* SilentAlarmSettingsView.swift in Sources */,
+				55298A04CCE94410C9C777DF /* EmergencyRecordingViews.swift in Sources */,
 				AA11BB2200001003 /* SilentAlarmService.swift in Sources */,
 				1ECBA6739B37B9507BCB905F /* SOSEndPolicy.swift in Sources */,
 				E96B5310AE0CA8BE02423681 /* SafetyCheckService.swift in Sources */,
@@ -1779,6 +1797,7 @@
 				D0A1E5F0C1B2A3D4E5F60718 /* DuoLayoutTests.swift in Sources */,
 				600B1357DC7DAF7DA3F3810E /* SOSDeliveryTests.swift in Sources */,
 				C0FFEE67A1B2C3D4E5F60719 /* LockScreenCardStyleTests.swift in Sources */,
+				891E5BAD7C7CFD942C69AEA6 /* EmergencyRecordingTests.swift in Sources */,
 				DD44EE010000000E /* DisclaimerTests.swift in Sources */,
 				F1A0C0DE00000000000000B3 /* ContentModerationTests.swift in Sources */,
 				5EC0AD000000000000000B03 /* TravelAdvisoryTests.swift in Sources */,
@@ -1844,6 +1863,7 @@
 				104682298328A68ED6876ADA /* SharedColors.swift in Sources */,
 				63A5E7FB29564BFDA8AC649A /* SOSIntent.swift in Sources */,
 				5DBA9286D1814F94900F3CCD /* SOSWidget.swift in Sources */,
+				4B508F9AE45C0BBD38398733 /* EmergencyRecordControl.swift in Sources */,
 				72311B032AFAD5E4C43442AA /* ShouDengWidgetBundle.swift in Sources */,
 				5A6CAAC1591FE8ACEF13D5F6 /* TimerTimelineProvider.swift in Sources */,
 				52489C60F5461F5FFB5287BF /* TimerWidgetViews.swift in Sources */,

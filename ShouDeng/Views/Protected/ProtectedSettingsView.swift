@@ -41,6 +41,7 @@ struct ProtectedSettingsView: View {
     @State private var showClaimMaterials = false
     @State private var showDuressCode = false
     @State private var showSilentAlarm = false
+    @State private var showEmergencyRecording = false
     @State private var showBLETracker = false
     @State private var showFakeCall = false
     @State private var showDeadManSwitch = false
@@ -135,6 +136,9 @@ struct ProtectedSettingsView: View {
             }
             .sheet(isPresented: $showSilentAlarm) {
                 SilentAlarmSettingsView().environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showEmergencyRecording) {
+                EmergencyRecordingSettingsView().environmentObject(coordinator)
             }
             .sheet(isPresented: $showBLETracker) {
                 BLETrackerSettingsView().environmentObject(coordinator)
@@ -351,6 +355,18 @@ struct ProtectedSettingsView: View {
                             valueColor: on ? safe : .secondary)
             }
             .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showEmergencyRecording = true } label: {
+                let rec = EmergencyRecordingService.shared
+                SettingsRow(icon: "record.circle", tint: SettingsTint.sos,
+                            title: langManager.localized("rec.title"),
+                            subtitle: langManager.localized("rec.subtitle"),
+                            value: langManager.localized(rec.isRecording ? "rec.recording"
+                                : rec.autoRecordDuringSOS && rec.hasConsent ? "settings.status.enabled" : "settings.status.disabled"),
+                            valueColor: rec.isRecording ? .red : rec.autoRecordDuringSOS && rec.hasConsent ? safe : .secondary)
+            }
+            .buttonStyle(.settingsRow)
+            .accessibilityIdentifier("settings.emergencyRecording")
             SettingsDivider()
             SOSFollowUpRow()
             SettingsDivider()

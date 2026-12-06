@@ -14,7 +14,7 @@ NSMotionUsageDescription = "Beaconify uses motion sensors to tell walking, ridin
 NSFaceIDUsageDescription = "Beaconify uses Face ID to verify your identity and protect access to your family safety data.";
 
 /* Microphone */
-NSMicrophoneUsageDescription = "If you turn on voice SOS, Beaconify listens for your SOS phrase so it can send your SOS hands-free. You can also record a voice note for your family. Listening happens on your device.";
+NSMicrophoneUsageDescription = "Beaconify uses the microphone when you start an emergency recording (from the lock screen, in the app, or with an SOS if you turn that on): the audio is encrypted and uploaded so you and the guardians you allow can listen. If you turn on voice SOS, it also listens for your SOS phrase on your device, and you can record voice notes for your family.";
 
 /* Photo Library */
 NSPhotoLibraryUsageDescription = "Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.";

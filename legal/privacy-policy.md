@@ -1,8 +1,8 @@
 # Privacy Policy — Beaconify (守灯)
 **DRAFT FOR LEGAL REVIEW**
 
-*Last updated: 2026-10-20*
-*Version: 1.0*
+*Last updated: 2026-12-06*
+*Version: 1.1 (emergency audio recordings)*
 
 ---
 
@@ -24,7 +24,14 @@ Beaconify is operated by Vela Care Technology (15407168 Canada Inc.), Ontario, C
 | Photos | Family circle sharing; claims evidence | Until deleted by user | Family members in guardian relationship |
 | Emergency contacts | Quick-dial and notification routing | Until account deletion | Not shared externally |
 | Crash reports | App stability improvement | 90 days | Firebase Crashlytics (Google) — no PII attached |
-| Ambient audio | Emergency SOS context (if enabled by user) | 48 hours | Linked guardians only |
+| Emergency audio recordings | Evidence you record in an emergency (only when you start it, or turn on auto-record during SOS) | 30 days, or until you delete it | You, and only the guardians you allow to hear emergency audio; Google Cloud (encrypted storage) |
+
+#### Emergency audio recordings
+- **Only when you choose.** Recording starts only when you tap Record (app, lock-screen card, Control or Shortcut) or, if you turned on "Auto-record audio during SOS" (off by default), when you send an SOS. You agree to a consent notice before the first recording; that consent is logged and you can withdraw it in Settings.
+- **Recording laws.** Laws on recording other people differ between countries and regions (some require everyone's consent). You are responsible for using this feature lawfully where you are.
+- **How it is stored.** Audio is split into ~10-second pieces. Each piece is encrypted on your phone (AES-256-GCM, a new key per recording) and uploaded straight away; pieces recorded offline wait on your phone, encrypted, and upload later. The key is stored on our servers so that people you allow can play the recording — this is not end-to-end encryption.
+- **Who can listen.** You, and guardians you have linked and allowed to hear emergency audio (switch per guardian, off unless you turn it on). Turning the switch off stops access immediately.
+- **Retention and deletion.** Recordings are deleted automatically after 30 days. You can delete any recording earlier in the app; deleting your account deletes all of them.
 
 ### 3. How We Use Your Data
 - To notify your chosen family members in emergencies
@@ -84,6 +91,13 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 | Capteurs de mouvement | Detection de chutes (sur l'appareil uniquement) | Non stocke cote serveur | Non partage |
 | Photos | Partage en cercle familial ; preuves de sinistre | Jusqu'a suppression par l'utilisateur | Famille dans la relation de tutelle |
 | Rapports de plantage | Amelioration de la stabilite | 90 jours | Firebase Crashlytics (Google) — aucune donnee personnelle |
+| Enregistrements audio d'urgence | Preuve que vous enregistrez en cas d'urgence (seulement si vous le lancez, ou si l'enregistrement auto pendant un SOS est active) | 30 jours, ou jusqu'a suppression par vous | Vous, et seulement les gardiens autorises a ecouter l'audio d'urgence ; Google Cloud (stockage chiffre) |
+
+#### Enregistrements audio d'urgence
+- **Seulement si vous le choisissez.** L'enregistrement demarre quand vous touchez Enregistrer, ou lors d'un SOS si l'option « Enregistrer l'audio pendant un SOS » (desactivee par defaut) est activee. Votre consentement est demande avant le premier enregistrement et journalise ; vous pouvez le retirer dans Parametres.
+- **Lois sur l'enregistrement.** Elles varient selon les pays et regions (certaines exigent le consentement de toutes les personnes). Vous etes responsable d'utiliser cette fonction legalement.
+- **Stockage.** L'audio est decoupe en segments d'environ 10 secondes, chacun chiffre sur votre telephone (AES-256-GCM, une cle par enregistrement) puis envoye ; hors ligne, les segments attendent chiffres sur le telephone. La cle est conservee sur nos serveurs pour permettre l'ecoute aux personnes autorisees (pas de chiffrement de bout en bout).
+- **Conservation et suppression.** Suppression automatique apres 30 jours. Vous pouvez supprimer un enregistrement a tout moment ; la suppression du compte les supprime tous.
 
 ### 3. Vos droits
 - **Acces** : Consultez toutes vos donnees dans l'application
@@ -109,6 +123,14 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 | 运动传感器 | 跌倒检测（仅在设备端处理） | 不存储在服务器 | 不共享 |
 | 照片 | 家庭圈分享；理赔材料 | 直到用户删除 | 守护关系内的家人 |
 | 崩溃报告 | 改善应用稳定性 | 90 天 | Firebase Crashlytics (Google) — 无个人信息 |
+| 紧急录音 | 紧急情况下你录下的证据（仅在你开始录音，或开启“SOS 时自动录音”时） | 30 天，或直到你删除 | 你本人，以及你允许收听紧急录音的守护者；Google Cloud（加密存储） |
+
+#### 紧急录音
+- **只在你选择时录音。** 你点“录音”（应用内、锁屏卡片、控制中心或快捷指令）时开始；若你开启了“SOS 时自动录音”（默认关闭），发出 SOS 时也会开始。首次录音前需要你同意说明，同意会被记录，可在设置中撤回。
+- **录音法律。** 不同国家和地区对录下他人声音的规定不同（有些要求所有人同意）。你需自行确保在当地合法使用。
+- **存储方式。** 录音每约 10 秒切成一段，在手机上加密（AES-256-GCM，每段录音一把新密钥）后立即上传；离线时加密保存在手机上，联网后再上传。密钥保存在我们的服务器上，以便你允许的人播放——这不是端到端加密。
+- **谁能听。** 你本人，以及你在守护者详情中逐一允许“收听紧急录音”的守护者（默认关闭）。关闭后立即失去访问权限。
+- **保留与删除。** 录音 30 天后自动删除。你可以随时在应用内删除；删除账户会删除全部录音。
 
 ### 3. 你的权利
 - **查看**：在应用内查看你的所有数据

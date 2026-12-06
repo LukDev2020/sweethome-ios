@@ -78,6 +78,13 @@ struct ProtectedGuardianDetailView: View {
                 audioDisclosureTrigger = true
             }
         }
+        .onChange(of: audioDisclosureTrigger) { _, shown in
+            // "Not now" on the disclosure: the switch goes back off
+            if !shown, shareEmergencyAudio {
+                shareEmergencyAudio = false
+                savePermissions()
+            }
+        }
         .alert(langManager.localized("guardian.detail.removeTitle"), isPresented: $showRemoveConfirm) {
             Button(langManager.localized("guardian.detail.cancel"), role: .cancel) {}
             Button(langManager.localized("guardian.detail.confirmRemove"), role: .destructive) {
@@ -261,8 +268,14 @@ struct ProtectedGuardianDetailView: View {
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
             fixedRow(langManager.localized("guardian.detail.highFreqLocation"), value: langManager.localized("guardian.detail.alwaysOn"), isOk: true)
-            // No "ambient audio" switch: the app records no SOS audio, so it
-            // would be a control that does nothing (App Review 2.1)
+            // Emergency recordings (lock screen, Settings, auto-record during SOS):
+            // this guardian may list and play them (permissions.canHearEmergencyAudio)
+            permissionToggle(langManager.localized("guardian.detail.emergencyAudio"), isOn: $shareEmergencyAudio)
+                .accessibilityIdentifier("guardian.detail.emergencyAudio")
+            Text(langManager.localized("guardian.detail.emergencyAudioDesc"))
+                .font(.scaled(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(

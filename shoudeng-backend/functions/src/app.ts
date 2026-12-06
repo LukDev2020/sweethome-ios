@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { UPLOAD_JSON_LIMIT } from "./routes/family";
+import { RECORDING_JSON_LIMIT } from "./routes/recordings";
 import { trustProxy, clientIpSampler } from "./config/relay";
 
 // The Express API, separate from index.ts so tests can mount the full app
@@ -21,6 +22,15 @@ app.use("/v1/family/upload", express.json({ limit: UPLOAD_JSON_LIMIT }));
 app.use("/v1/family/upload", (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (err?.type === "entity.too.large") {
     res.status(413).json({ error: "File too large", code: "UPLOAD_TOO_LARGE" });
+    return;
+  }
+  next(err);
+});
+// Emergency recording chunks are base64 JSON (~55 kB each): their own limit too.
+app.use("/v1/recordings", express.json({ limit: RECORDING_JSON_LIMIT }));
+app.use("/v1/recordings", (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err?.type === "entity.too.large") {
+    res.status(413).json({ error: "Chunk too large", code: "UPLOAD_TOO_LARGE" });
     return;
   }
   next(err);
@@ -74,6 +84,7 @@ import nearbyRoutes from "./routes/nearby";
 import syntheticRoutes from "./routes/synthetic";
 import advisoryRoutes from "./routes/advisories";
 import safetyCheckRoutes from "./routes/safetyCheck";
+import recordingRoutes from "./routes/recordings";
 import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
 
 /**
@@ -190,6 +201,8 @@ app.use("/v1/incident-reports", incidentReportRoutes);
 app.use("/v1/nearby", nearbyRoutes);
 // Safety check (确认平安): "Are you safe?" answered with the safe codeword
 app.use("/v1/safety-check", safetyCheckRoutes);
+// Emergency audio recordings: encrypted chunks, owner + guardians with emergency audio
+app.use("/v1/recordings", recordingRoutes);
 // Remote verification bots (synthbot-* accounts only): their recorded pushes / SMS / calls
 app.use("/v1/synthetic", syntheticRoutes);
 // Travel safety advisories (embassy notices) for the country the phone is in

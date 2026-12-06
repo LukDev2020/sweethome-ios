@@ -67,6 +67,10 @@ struct LanternShortcuts: AppShortcutsProvider {
                     phrases: ["Start shift in \(.applicationName)", "Start my \(.applicationName) shift"],
                     shortTitle: LocalizedStringResource("intent.startShift.title", defaultValue: "Start shift", table: "AppIntents"),
                     systemImageName: "bicycle")
+        AppShortcut(intent: StartEmergencyRecordingIntent(),
+                    phrases: ["Start emergency recording in \(.applicationName)", "Record with \(.applicationName)"],
+                    shortTitle: LocalizedStringResource("shortcut.record.short", defaultValue: "Emergency recording", table: "AppIntents"),
+                    systemImageName: "record.circle")
         AppShortcut(intent: EndRiderShiftIntent(),
                     phrases: ["End shift in \(.applicationName)", "End my \(.applicationName) shift"],
                     shortTitle: LocalizedStringResource("intent.endShift.title", defaultValue: "End shift", table: "AppIntents"),

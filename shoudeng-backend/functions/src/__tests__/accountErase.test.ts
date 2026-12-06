@@ -9,7 +9,7 @@ jest.mock("@google-cloud/bigquery", () => ({
   BigQuery: jest.fn(() => ({ createQueryJob: async () => [{ getQueryResults: async () => [[]] }] })),
 }));
 
-import { resetFakeAdmin, seed, readDoc, listDocs } from "./helpers/fakeAdmin";
+import { resetFakeAdmin, seed, readDoc, listDocs, savedFiles } from "./helpers/fakeAdmin";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { eraseAccount } = require("../services/accountData");
 
@@ -44,5 +44,21 @@ describe("eraseAccount", () => {
     expect(readDoc("crews/c1")).toMatchObject({ memberIds: ["lee"], ownerId: "lee" });
     expect(readDoc("users/lee")?.riderWatchers).toEqual([]);
     expect(listDocs("users").map((d: { id: string }) => d.id)).toEqual(["lee"]);
+  });
+
+  it("removes emergency recordings: metadata, keys, chunks and the audio", async () => {
+    seed("users/kai", { displayName: "Kai" });
+    seed("emergency_recordings/REC-KAI-0001", { ownerId: "kai", key: "secret", status: "finished" });
+    seed("emergency_recordings/REC-KAI-0001/audio_chunks/0", { seq: 0, path: "recordings/kai/REC-KAI-0001/000000.enc" });
+    seed("emergency_recordings/REC-LEE-0001", { ownerId: "lee", key: "other", status: "finished" });
+    savedFiles.set("recordings/kai/REC-KAI-0001/000000.enc", Buffer.from("x"));
+    savedFiles.set("recordings/lee/REC-LEE-0001/000000.enc", Buffer.from("y"));
+
+    await eraseAccount("kai");
+
+    expect(readDoc("emergency_recordings/REC-KAI-0001")).toBeUndefined();
+    expect(readDoc("emergency_recordings/REC-KAI-0001/audio_chunks/0")).toBeUndefined();
+    expect(readDoc("emergency_recordings/REC-LEE-0001")).toBeDefined();
+    expect([...savedFiles.keys()]).toEqual(["recordings/lee/REC-LEE-0001/000000.enc"]);
   });
 });

@@ -623,6 +623,7 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection("safety_events").where("userId", "==", uid)),   // falls, crashes (place, battery)
     deleteWhere(db.collection("safety_checks").where("personId", "==", uid)),  // "Are you safe?" checks (确认平安)
     deleteWhere(db.collection("safety_checks").where("guardianId", "==", uid)),
+    deleteWhere(db.collection("emergency_recordings").where("ownerId", "==", uid)), // + audio_chunks (and keys)
     eraseIncidentReportsOf(uid),                                              // + their audit trail
     deleteWhere(db.collection("insurance_reports").where("protectedPersonId", "==", uid)),
     deleteWhere(db.collection("insurance_reports").where("requestedBy", "==", uid)),
@@ -639,6 +640,8 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
   // Family photos, and evidence bundles generated about this person (by them or a guardian)
   await deleteStoragePrefix(`family/${uid}/`);
   await deleteStoragePrefix(`${EVIDENCE_PREFIX}${uid}/`);
+  // Emergency audio recordings (encrypted chunks)
+  await deleteStoragePrefix(`recordings/${uid}/`);
 
   return { bigQueryComplete: await deleteBigQueryRows(uid) };
 }
@@ -727,6 +730,12 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
       aboutMe: await where("safety_checks", "personId"),
       askedByMe: await where("safety_checks", "guardianId"),
     },
+    // Emergency recordings: what was recorded and when (no key; the audio is played in the app)
+    emergencyRecordings: (await db.collection("emergency_recordings").where("ownerId", "==", uid).get()).docs
+      .map((d) => {
+        const { key: _key, ...rest } = d.data();
+        return { id: d.id, ...rest };
+      }),
     incidentReports: await incidentReportsFor(uid),
     insuranceReports: {
       aboutMe: await where("insurance_reports", "protectedPersonId"),
