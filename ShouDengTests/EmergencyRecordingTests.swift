@@ -26,7 +26,7 @@ final class EmergencyRecordingTests: XCTestCase {
             if let failRegister { throw failRegister }
             registered[manifest.id] = key
         }
-        func upload(recordingId: String, seq: Int, durationMs: Int, data: Data) async throws {
+        func upload(recordingId: String, kind: RecordingKind, seq: Int, segment: Int, durationMs: Int, data: Data) async throws {
             if let f = failUploadAt, f.seq == seq { throw f.error }
             uploaded.append((recordingId, seq, durationMs, data))
         }

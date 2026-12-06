@@ -3565,7 +3565,7 @@
 "rec.consent.title" = "錄音前請了解";
 "rec.consent.law" = "各國家和地區的錄音法律不同，部分地區要求所有被錄音者同意。你需自行確保在所在地合法錄音。";
 "rec.consent.how" = "錄音按 10 秒分段，在手機上加密後邊錄邊上傳，即使手機被搶走，已上傳的部分也會保留。離線時會暫存在手機上，連網後再上傳。";
-"rec.consent.who" = "只有你和你允許的守護者（守護者 › 可收聽我的緊急錄音）能收聽。";
+"rec.consent.who" = "只有你和你允許的守護者（守護者 › 可查看我的緊急錄音錄影）能收聽或觀看。";
 "rec.consent.retention" = "錄音保存 30 天後刪除。你可以隨時刪除任何錄音。";
 "rec.consent.agree" = "我已了解，開啟";
 "rec.consent.notNow" = "暫不開啟";
@@ -3574,9 +3574,26 @@
 "rec.error.microphone" = "麥克風權限已關閉，請在 iOS 設定中允許本 App 使用麥克風。";
 "rec.error.start" = "無法開始錄音。";
 "rec.error.interrupted" = "錄音已停止：麥克風正被其他應用程式使用。";
-"guardian.detail.emergencyAudio" = "可收聽我的緊急錄音";
-"guardian.detail.emergencyAudioDesc" = "允許這位守護者播放你在緊急情況下的錄音（鎖定畫面、設定或 SOS 期間）。預設關閉。";
+"guardian.detail.emergencyAudio" = "可查看我的緊急錄音錄影";
+"guardian.detail.emergencyAudioDesc" = "允許這位守護者播放你在緊急情況下的錄音和錄影（鎖定畫面、設定或 SOS 期間）。預設關閉。";
 "guardian.member.recordings" = "緊急錄音";
 "lsc.button.record" = "錄音";
 "lsc.button.record.desc" = "無需解鎖即可從鎖定畫面錄音（iOS 18 起；iOS 17 會打開 App）";
-"disclosure.emergencyAudio.body.v2" = "這位守護者將可以播放你的緊急錄音：包括從鎖定畫面、設定開始的錄音，以及開啟自動錄音後 SOS 期間的錄音。部分國家和地區要求錄音需經所有在場者同意，請了解所在地法律。\n\n錄音經過加密，保存 30 天，你可以隨時刪除。";
+"disclosure.emergencyAudio.body.v2" = "這位守護者將可以播放你的緊急錄音和錄影：包括從鎖定畫面、App 內開始的錄製，以及開啟自動錄音後 SOS 期間的錄音。部分國家和地區要求錄音錄影需經所有在場者同意，請了解所在地法律。\n\n內容經過加密，保存 30 天，你可以隨時刪除。";
+
+// MARK: - Emergency video (claude/sec-video)
+"video.title" = "緊急錄影";
+"video.subtitle" = "打開相機立即錄影，邊錄邊上傳";
+"video.start" = "錄影";
+"video.stop" = "停止錄影";
+"video.capture.note" = "錄影在手機上加密，邊錄邊上傳，只有你和你允許的守護者能觀看。";
+"video.capture.uploading" = "錄影中 · 每 10 秒加密上傳一次。關閉此頁面會停止錄影。";
+"video.error.camera" = "相機權限已關閉，請在 iOS 設定中允許本 App 使用相機。";
+"video.error.start" = "無法啟動相機。";
+"video.error.interrupted" = "錄影已停止（相機被中斷）。已錄下的內容會保留並上傳。";
+"video.lockscreen.body18" = "無需解鎖：把「緊急錄影」控制項加到鎖定畫面或動作按鈕，或在鎖定畫面卡片上加入「錄影」按鈕。相機會在鎖定畫面上打開，錄影在你解鎖後保存並上傳。";
+"video.lockscreen.body17" = "在鎖定畫面卡片上加入「錄影」按鈕。在此 iOS 版本上會打開 App 的相機，需要先解鎖；iOS 18 起無需解鎖即可錄影。";
+"rec.consent.video" = "錄影也一樣：按 10 秒分段，加密後上傳。在鎖定畫面上（iOS 18）錄下的影片會在你解鎖後上傳。";
+"rec.row.video" = "錄影";
+"lsc.button.video" = "錄影";
+"lsc.button.video.desc" = "無需解鎖即可從鎖定畫面打開相機錄影（iOS 18 起；iOS 17 會打開 App）";

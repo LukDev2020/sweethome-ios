@@ -3565,7 +3565,7 @@
 "rec.consent.title" = "录音前请了解";
 "rec.consent.law" = "各国家和地区的录音法律不同，部分地区要求所有被录音者同意。你需自行确保在所在地合法录音。";
 "rec.consent.how" = "录音按 10 秒分段，在手机上加密后边录边上传，即使手机被抢走，已上传的部分也会保留。离线时会暂存在手机上，联网后再上传。";
-"rec.consent.who" = "只有你和你允许的守护者（守护者 › 可收听我的紧急录音）能收听。";
+"rec.consent.who" = "只有你和你允许的守护者（守护者 › 可查看我的紧急录音录像）能收听或观看。";
 "rec.consent.retention" = "录音保存 30 天后删除。你可以随时删除任何录音。";
 "rec.consent.agree" = "我已了解，开启";
 "rec.consent.notNow" = "暂不开启";
@@ -3574,9 +3574,26 @@
 "rec.error.microphone" = "麦克风权限已关闭，请在 iOS 设置中允许本 App 使用麦克风。";
 "rec.error.start" = "无法开始录音。";
 "rec.error.interrupted" = "录音已停止：麦克风正被其他应用使用。";
-"guardian.detail.emergencyAudio" = "可收听我的紧急录音";
-"guardian.detail.emergencyAudioDesc" = "允许这位守护者播放你在紧急情况下的录音（锁屏、设置或 SOS 期间）。默认关闭。";
+"guardian.detail.emergencyAudio" = "可查看我的紧急录音录像";
+"guardian.detail.emergencyAudioDesc" = "允许这位守护者播放你在紧急情况下的录音和录像（锁屏、设置或 SOS 期间）。默认关闭。";
 "guardian.member.recordings" = "紧急录音";
 "lsc.button.record" = "录音";
 "lsc.button.record.desc" = "无需解锁即可从锁屏录音（iOS 18 起；iOS 17 会打开 App）";
-"disclosure.emergencyAudio.body.v2" = "这位守护者将可以播放你的紧急录音：包括从锁屏、设置开始的录音，以及开启自动录音后 SOS 期间的录音。部分国家和地区要求录音需经所有在场者同意，请了解所在地法律。\n\n录音经过加密，保存 30 天，你可以随时删除。";
+"disclosure.emergencyAudio.body.v2" = "这位守护者将可以播放你的紧急录音和录像：包括从锁屏、App 内开始的录制，以及开启自动录音后 SOS 期间的录音。部分国家和地区要求录音录像需经所有在场者同意，请了解所在地法律。\n\n内容经过加密，保存 30 天，你可以随时删除。";
+
+// MARK: - Emergency video (claude/sec-video)
+"video.title" = "紧急录像";
+"video.subtitle" = "打开相机立即录像，边录边上传";
+"video.start" = "录像";
+"video.stop" = "停止录像";
+"video.capture.note" = "录像在手机上加密，边录边上传，只有你和你允许的守护者能观看。";
+"video.capture.uploading" = "录像中 · 每 10 秒加密上传一次。关闭此页面会停止录像。";
+"video.error.camera" = "相机权限已关闭，请在 iOS 设置中允许本 App 使用相机。";
+"video.error.start" = "无法启动相机。";
+"video.error.interrupted" = "录像已停止（相机被中断）。已录下的内容会保留并上传。";
+"video.lockscreen.body18" = "无需解锁：把「紧急录像」控件加到锁屏或操作按钮，或在锁屏卡片上添加「录像」按钮。相机会在锁屏上打开，录像在你解锁后保存并上传。";
+"video.lockscreen.body17" = "在锁屏卡片上添加「录像」按钮。在此 iOS 版本上会打开 App 的相机，需要先解锁；iOS 18 起无需解锁即可录像。";
+"rec.consent.video" = "录像也一样：按 10 秒分段，加密后上传。在锁屏上（iOS 18）录下的视频会在你解锁后上传。";
+"rec.row.video" = "录像";
+"lsc.button.video" = "录像";
+"lsc.button.video.desc" = "无需解锁即可从锁屏打开相机录像（iOS 18 起；iOS 17 会打开 App）";

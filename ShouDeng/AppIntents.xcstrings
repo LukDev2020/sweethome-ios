@@ -491,6 +491,76 @@
         }
       }
     },
+    "intent.video.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the camera to record video of what is happening, even when the phone is locked. The video is encrypted and uploaded so only you and guardians you allow can see it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开相机录下现场情况，锁屏时也可以。录像会加密上传，只有你和你允许的守护者能观看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開相機錄下現場情況，鎖定時也可以。錄影會加密上傳，只有你和你允許的守護者能觀看。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la caméra pour filmer ce qui se passe, même téléphone verrouillé. La vidéo est chiffrée et envoyée : seuls vous et les gardiens autorisés peuvent la voir."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック中でもカメラを開いて状況を録画します。動画は暗号化して送信され、あなたと許可した見守る人だけが見られます。"
+          }
+        }
+      }
+    },
+    "intent.video.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急录像"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急錄影"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéo d'urgence"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急録画"
+          }
+        }
+      }
+    },
     "shortcut.record.short": {
       "extractionState": "manual",
       "localizations": {

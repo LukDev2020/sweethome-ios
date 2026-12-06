@@ -32,8 +32,8 @@ final class EmergencyRecordingService: NSObject, ObservableObject {
     static let segmentSeconds: TimeInterval = 10
     /// Server cap: 3 hours of 10 s chunks
     static let maxSegments = 1080
-    /// Bump when the consent copy changes: everyone is asked again
-    static let consentVersion = "v1"
+    /// Bump when the consent copy changes: everyone is asked again (v2: covers video)
+    static let consentVersion = "v2"
     static let consentDefaultsKey = "emergency_recording_consent_version"
     static let consentLogItem = "consent.emergency_recording"
     static let autoSOSDefaultsKey = "emergency_recording_auto_sos"
@@ -78,6 +78,7 @@ final class EmergencyRecordingService: NSObject, ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private var draining = false
     private var drainAgain = false
+    private var retryScheduled = false
 
     private override init() {
         autoRecordDuringSOS = UserDefaults.standard.bool(forKey: Self.autoSOSDefaultsKey)
@@ -378,6 +379,14 @@ final class EmergencyRecordingService: NSObject, ObservableObject {
             if self.drainAgain {
                 self.drainAgain = false
                 self.requestDrain()
+            } else if result.uploaded > 0, result.remaining > 0, !self.retryScheduled {
+                // Stopped part-way after progress (a long backlog — e.g. a lock-screen
+                // video sent after unlocking — ran into the rate limit): go on shortly
+                self.retryScheduled = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+                    self.retryScheduled = false
+                    self.requestDrain()
+                }
             }
         }
     }
@@ -399,23 +408,35 @@ final class EmergencyRecordingService: NSObject, ObservableObject {
     }
 
     /// Downloads and decrypts every chunk into a temporary folder (deleted by
-    /// `discardPlayback`); returns the playable files in order.
+    /// `discardPlayback`); returns the playable files in order. Audio: one file per
+    /// chunk. Video: one movie per segment, its parts joined (RecordingReassembly).
     func preparePlayback(_ recordingId: String) async throws -> [URL] {
         guard let api else { throw APIError.unknown }
         let playback: EmergencyRecordingPlayback = try await api.get("/v1/recordings/\(recordingId)/playback")
         guard let keyData = Data(base64Encoded: playback.key), keyData.count == 32 else { throw APIError.unknown }
         let key = SymmetricKey(data: keyData)
+        let kind = RecordingKind(rawValue: playback.kind ?? "") ?? .audio
         let dir = Self.playbackFolder(recordingId)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var files: [URL] = []
-        for chunk in playback.chunks.sorted(by: { $0.seq < $1.seq }) {
-            guard let url = URL(string: chunk.url) else { continue }
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
-            if let expected = chunk.sha256, EmergencyRecordingCrypto.sha256Hex(data) != expected { continue }
-            guard let plain = try? EmergencyRecordingCrypto.open(data, key: key, recordingId: recordingId, seq: chunk.seq) else { continue }
-            let file = dir.appendingPathComponent(String(format: "%06d.m4a", chunk.seq))
+        let groups = RecordingReassembly.files(playback.chunks, kind: kind, seq: \.seq, segment: { $0.segment ?? $0.seq })
+        for group in groups {
+            var sealed: [(seq: Int, sealed: Data)] = []
+            for chunk in group {
+                guard let url = URL(string: chunk.url) else { break }
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { break }
+                if let expected = chunk.sha256, EmergencyRecordingCrypto.sha256Hex(data) != expected { break }
+                sealed.append((chunk.seq, data))
+            }
+            // A part that didn't come or doesn't open: the whole file is skipped
+            guard sealed.count == group.count,
+                  let plain = try? RecordingReassembly.open(sealed, key: key, recordingId: recordingId) else { continue }
+            let first = group[0]
+            let file = dir.appendingPathComponent(kind == .video
+                ? String(format: "%06d.mov", first.segment ?? first.seq)
+                : String(format: "%06d.m4a", first.seq))
             try plain.write(to: file, options: [.atomic, .completeFileProtection])
             files.append(file)
         }
@@ -436,6 +457,8 @@ final class EmergencyRecordingService: NSObject, ObservableObject {
 struct EmergencyRecordingSummary: Decodable, Identifiable, Equatable {
     let id: String
     let ownerId: String
+    /// "audio" | "video" (servers before video: absent → audio)
+    let kind: String?
     let status: String
     let trigger: String
     let sosId: String?
@@ -447,6 +470,10 @@ struct EmergencyRecordingSummary: Decodable, Identifiable, Equatable {
     let expireAt: Date?
 }
 
+extension EmergencyRecordingSummary {
+    var isVideo: Bool { kind == RecordingKind.video.rawValue }
+}
+
 struct EmergencyRecordingListResponse: Decodable {
     let recordings: [EmergencyRecordingSummary]
 }
@@ -454,11 +481,14 @@ struct EmergencyRecordingListResponse: Decodable {
 struct EmergencyRecordingPlayback: Decodable {
     struct Chunk: Decodable {
         let seq: Int
+        /// Video: the movie segment this part belongs to (audio: absent or = seq)
+        let segment: Int?
         let durationMs: Int
         let sha256: String?
         let url: String
     }
     let key: String
+    let kind: String?
     let chunks: [Chunk]
 }
 
@@ -475,6 +505,7 @@ struct APIRecordingTransport: RecordingTransport {
         let startedAt: Date
         let trigger: String
         let sosId: String?
+        let kind: String
     }
 
     private struct ChunkBody: Encodable {
@@ -482,6 +513,9 @@ struct APIRecordingTransport: RecordingTransport {
         let durationMs: Int
         let data: String
         let sha256: String
+        /// Video only (nil is left out of the JSON: audio requests look as before)
+        let kind: String?
+        let segment: Int?
     }
 
     private struct FinishBody: Encodable {
@@ -503,17 +537,19 @@ struct APIRecordingTransport: RecordingTransport {
         do {
             let _: EmergencyRecordingAck = try await api.post("/v1/recordings", body: StartBody(
                 recordingId: manifest.id, key: key.base64EncodedString(), startedAt: manifest.startedAt,
-                trigger: manifest.trigger.rawValue, sosId: manifest.sosId))
+                trigger: manifest.trigger.rawValue, sosId: manifest.sosId, kind: manifest.kind.rawValue))
         } catch {
             throw Self.classify(error)
         }
     }
 
-    func upload(recordingId: String, seq: Int, durationMs: Int, data: Data) async throws {
+    func upload(recordingId: String, kind: RecordingKind, seq: Int, segment: Int, durationMs: Int, data: Data) async throws {
+        let video = kind == .video
         do {
             let _: EmergencyRecordingAck = try await api.post("/v1/recordings/\(recordingId)/chunks", body: ChunkBody(
                 seq: seq, durationMs: durationMs, data: data.base64EncodedString(),
-                sha256: EmergencyRecordingCrypto.sha256Hex(data)))
+                sha256: EmergencyRecordingCrypto.sha256Hex(data),
+                kind: video ? kind.rawValue : nil, segment: video ? segment : nil))
         } catch {
             throw Self.classify(error)
         }

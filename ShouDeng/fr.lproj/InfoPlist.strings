@@ -16,6 +16,9 @@ NSFaceIDUsageDescription = "Beaconify utilise Face ID pour verifier votre identi
 /* Microphone */
 NSMicrophoneUsageDescription = "Beaconify utilise le micro quand vous lancez un enregistrement d'urgence (depuis l'écran verrouillé, dans l'app, ou avec un SOS si vous l'activez) : le son est chiffré et envoyé pour que vous et les gardiens autorisés puissiez l'écouter. Si vous activez le SOS vocal, l'app écoute aussi votre phrase de SOS sur votre appareil, et vous pouvez enregistrer des messages vocaux pour votre famille.";
 
+/* Caméra */
+NSCameraUsageDescription = "Beaconify utilise la caméra quand vous lancez une vidéo d'urgence (depuis l'écran verrouillé ou dans l'app) : la vidéo est chiffrée et envoyée pour que vous et les gardiens autorisés puissiez la voir.";
+
 /* Phototheque */
 NSPhotoLibraryUsageDescription = "Partagez des photos avec les membres de votre cercle familial. Les photos ne sont visibles que par les personnes dans votre relation de tutelle.";
 

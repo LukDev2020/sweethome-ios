@@ -1,0 +1,3 @@
+CFBundleDisplayName = "Beaconify";
+NSCameraUsageDescription = "緊急録画を開始すると（ロック画面またはアプリ内）、Beaconify はカメラを使用します。動画は暗号化して送信され、あなたと許可した見守る人だけが見られます。";
+NSMicrophoneUsageDescription = "緊急録画では音声も録音します。暗号化して送信され、あなたと許可した見守る人だけが見られます。";

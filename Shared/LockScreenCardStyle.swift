@@ -79,6 +79,9 @@ struct LockScreenCardStyle: Codable, Hashable {
         /// Emergency audio recording (iOS 18+: starts on the lock screen; iOS 17: opens
         /// the app). Never part of a template: the person adds it after the consent sheet.
         case record
+        /// Emergency video (iOS 18+: opens the lock-screen camera, no unlock; iOS 17:
+        /// opens the app's camera). Like `record`, added only after the consent sheet.
+        case video
         /// SOS and silent SOS: one of them is always on the card
         var isSOS: Bool { self == .sos || self == .silentSOS }
         var icon: String {
@@ -91,12 +94,13 @@ struct LockScreenCardStyle: Codable, Hashable {
             case .callFamily: return "phone.fill"
             case .callEmergency: return "cross.case.fill"
             case .record: return "record.circle"
+            case .video: return "video.circle"
             }
         }
         var tone: Tone {
             switch self {
             case .sos, .callEmergency: return .sos
-            case .silentSOS, .record: return .warn
+            case .silentSOS, .record, .video: return .warn
             case .checkIn, .callFamily: return .safe
             case .fakeCall, .location: return .info
             }

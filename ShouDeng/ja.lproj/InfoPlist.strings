@@ -16,6 +16,9 @@ NSFaceIDUsageDescription = "Beaconifyは、本人確認を行い、ご家族の�
 /* Microphone */
 NSMicrophoneUsageDescription = "緊急録音を開始すると（ロック画面、アプリ内、またはオンにした場合はSOSと同時に）、Beaconifyはマイクを使用します。音声は暗号化して送信され、あなたと許可した見守る人だけが再生できます。音声SOSをオンにすると、デバイス上で合言葉も聞き取ります。家族へのボイスメッセージも録音できます。";
 
+/* カメラ */
+NSCameraUsageDescription = "緊急録画を開始すると（ロック画面またはアプリ内）、Beaconify はカメラを使用します。動画は暗号化して送信され、あなたと許可した見守る人だけが見られます。";
+
 /* Photo Library */
 NSPhotoLibraryUsageDescription = "見守りグループのご家族と写真を共有できます。写真は見守り関係にある人だけが閲覧できます。";
 

@@ -84,6 +84,11 @@ export const RATE_LIMITS = {
   // for a backlog sent after a stretch offline. In memory: one hot key per recorder.
   recordingChunk: { name: "recordingChunk", windowMs: 60 * 1000, maxRequests: 120, store: "memory" },
 
+  // Emergency video parts (≤512 kB each; ~4 per 10 s segment while recording, and a
+  // lock-screen clip of several minutes is sent in one go after unlocking): 300 a
+  // minute is ~150 MB/min. Only for recordings whose kind is video (checked in the route).
+  recordingVideoChunk: { name: "recordingVideoChunk", windowMs: 60 * 1000, maxRequests: 300, store: "memory" },
+
   // Incident reports: heavy (BigQuery + Firestore over up to 7 days), rarely needed
   incidentReport: { name: "incidentReport", windowMs: 60 * 60 * 1000, maxRequests: 10 },
 

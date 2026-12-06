@@ -1,0 +1,10 @@
+/* Lock-screen camera (emergency video) */
+"capture.title" = "緊急錄影";
+"capture.note" = "已為家人保存——解鎖後會繼續上傳。";
+"capture.saved" = "已保存。解鎖手機並打開守燈後，錄影會加密上傳給你的家人。";
+"capture.open" = "打開守燈";
+"capture.setup" = "請先在守燈中開啟緊急錄音錄影（設定 › 緊急錄音）。";
+"capture.camera" = "請先在守燈中允許使用相機（設定 › 緊急錄音 › 錄影）。";
+"capture.failed" = "相機無法啟動。";
+"capture.start" = "錄影";
+"capture.stop" = "停止";

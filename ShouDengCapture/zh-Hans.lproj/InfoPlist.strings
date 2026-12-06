@@ -1,0 +1,3 @@
+CFBundleDisplayName = "守灯";
+NSCameraUsageDescription = "当你开始紧急录像时（在锁屏或 App 内），守灯会使用相机：录像会加密上传，只有你和你允许的守护者能观看。";
+NSMicrophoneUsageDescription = "紧急录像时守灯会同时录制声音：内容会加密上传，只有你和你允许的守护者能观看。";

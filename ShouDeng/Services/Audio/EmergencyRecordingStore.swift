@@ -3,6 +3,13 @@ import CryptoKit
 
 // MARK: - Emergency recording: encryption, on-disk queue, uploader
 //
+// Audio and video share all of this. Video (EmergencyVideoService, or the lock-screen
+// camera extension) records ~10 s movie segments; a segment is bigger than the server
+// takes in one request, so `enqueueVideoSegment` splits it into parts of at most
+// `VideoChunking.partBytes`, each sealed like an audio chunk under its own seq
+// (seq = segment × 64 + part). Playback joins a segment's parts back into one movie
+// file (`RecordingReassembly`).
+//
 // The parts of emergency recording that don't touch the microphone (unit-tested in
 // EmergencyRecordingTests). The recorder (EmergencyRecordingService) hands each ~10 s
 // AAC segment to `RecordingQueue`, which encrypts it at once and keeps only the
@@ -16,12 +23,78 @@ import CryptoKit
 //   finished             the end time (ISO 8601): no more chunks will come
 //   000003-9980.enc      chunk 3, 9 980 ms, AES-GCM sealed (nonce ‖ ciphertext ‖ tag)
 //   000004.m4a           the segment being recorded (plaintext, deleted once sealed)
+//   000129-10010-2.enc   video: part 1 of segment 2 (seq 2 × 64 + 1); ms on part 0 only
+//   000002.mov           video: the segment being recorded
 // Markers instead of rewriting the manifest: the recorder and the uploader never
 // write the same file. Files use "complete until first unlock" protection, so a
 // recording started on the lock screen (after the first unlock) can be written.
 
 enum RecordingTrigger: String, Codable, CaseIterable {
     case manual, lockScreen, sos, shortcut
+}
+
+enum RecordingKind: String, Codable, CaseIterable {
+    case audio, video
+}
+
+// MARK: Video parts
+
+enum VideoChunking {
+    enum ChunkingError: Error { case segmentTooLarge }
+
+    /// A segment is split into at most this many parts (the server's seq = segment × 64 + part)
+    static let partsPerSegment = 64
+    /// Plaintext bytes per part. Sealed (+28 bytes) it stays under the server's 512 KB.
+    static let partBytes = 480 * 1024
+
+    static func seq(segment: Int, part: Int) -> Int { segment * partsPerSegment + part }
+    static func segment(ofSeq seq: Int) -> Int { seq / partsPerSegment }
+    static func part(ofSeq seq: Int) -> Int { seq % partsPerSegment }
+
+    /// The segment's bytes in order, `partBytes` each (the last one shorter).
+    static func parts(of data: Data, partBytes: Int = VideoChunking.partBytes) throws -> [Data] {
+        guard !data.isEmpty else { return [] }
+        let count = (data.count + partBytes - 1) / partBytes
+        guard count <= partsPerSegment else { throw ChunkingError.segmentTooLarge }
+        return (0..<count).map { i in
+            let start = data.startIndex + i * partBytes
+            return data.subdata(in: start..<min(start + partBytes, data.endIndex))
+        }
+    }
+}
+
+// MARK: Playback
+
+enum RecordingReassembly {
+    enum ReassemblyError: Error { case empty }
+
+    /// Which chunks make up each playable file, in order. Audio: every chunk is a file.
+    /// Video: the parts of one segment, in seq order. A segment whose parts don't run
+    /// 0, 1, 2… without a gap (a part still uploading, or lost) is left out: a movie
+    /// file with a hole in it doesn't play.
+    static func files<C>(_ chunks: [C], kind: RecordingKind, seq: (C) -> Int, segment: (C) -> Int) -> [[C]] {
+        let ordered = chunks.sorted { seq($0) < seq($1) }
+        guard kind == .video else { return ordered.map { [$0] } }
+        var groups: [Int: [C]] = [:]
+        for chunk in ordered { groups[segment(chunk), default: []].append(chunk) }
+        return groups.keys.sorted().compactMap { key in
+            let parts = groups[key]!
+            let complete = parts.enumerated().allSatisfy { index, chunk in
+                VideoChunking.segment(ofSeq: seq(chunk)) == key && VideoChunking.part(ofSeq: seq(chunk)) == index
+            }
+            return complete ? parts : nil
+        }
+    }
+
+    /// Opens one file's sealed parts (each with its own seq) and joins them.
+    static func open(_ parts: [(seq: Int, sealed: Data)], key: SymmetricKey, recordingId: String) throws -> Data {
+        guard !parts.isEmpty else { throw ReassemblyError.empty }
+        var out = Data()
+        for part in parts {
+            out.append(try EmergencyRecordingCrypto.open(part.sealed, key: key, recordingId: recordingId, seq: part.seq))
+        }
+        return out
+    }
 }
 
 // MARK: Crypto
@@ -87,6 +160,22 @@ struct RecordingManifest: Codable, Equatable {
     let startedAt: Date
     let trigger: RecordingTrigger
     let sosId: String?
+    /// Manifests written before video existed have none: audio
+    var kind: RecordingKind = .audio
+}
+
+extension RecordingManifest {
+    private enum CodingKeys: String, CodingKey { case id, ownerId, startedAt, trigger, sosId, kind }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id),
+                  ownerId: try c.decode(String.self, forKey: .ownerId),
+                  startedAt: try c.decode(Date.self, forKey: .startedAt),
+                  trigger: try c.decode(RecordingTrigger.self, forKey: .trigger),
+                  sosId: try c.decodeIfPresent(String.self, forKey: .sosId),
+                  kind: try c.decodeIfPresent(RecordingKind.self, forKey: .kind) ?? .audio)
+    }
 }
 
 struct QueuedRecording: Equatable {
@@ -100,17 +189,31 @@ struct QueuedChunk: Equatable {
     let seq: Int
     let durationMs: Int
     let url: URL
+    /// Audio: the chunk itself (= seq). Video: the movie segment this part belongs to.
+    var segment: Int
 
-    /// "000003-9980.enc" → (3, 9980)
-    static func parse(_ name: String) -> (seq: Int, durationMs: Int)? {
-        guard name.hasSuffix(".enc") else { return nil }
-        let parts = name.dropLast(4).split(separator: "-")
-        guard parts.count == 2, let seq = Int(parts[0]), let ms = Int(parts[1]), seq >= 0, ms >= 0 else { return nil }
-        return (seq, ms)
+    init(recordingId: String, seq: Int, durationMs: Int, url: URL, segment: Int? = nil) {
+        self.recordingId = recordingId
+        self.seq = seq
+        self.durationMs = durationMs
+        self.url = url
+        self.segment = segment ?? seq
     }
 
-    static func fileName(seq: Int, durationMs: Int) -> String {
-        String(format: "%06d-%d.enc", seq, max(0, durationMs))
+    /// "000003-9980.enc" → (3, 9980, segment 3); video "000129-0-2.enc" → (129, 0, segment 2)
+    static func parse(_ name: String) -> (seq: Int, durationMs: Int, segment: Int)? {
+        guard name.hasSuffix(".enc") else { return nil }
+        let parts = name.dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2 || parts.count == 3,
+              let seq = Int(parts[0]), let ms = Int(parts[1]), seq >= 0, ms >= 0 else { return nil }
+        if parts.count == 2 { return (seq, ms, seq) }
+        guard let segment = Int(parts[2]), segment >= 0, segment <= seq else { return nil }
+        return (seq, ms, segment)
+    }
+
+    static func fileName(seq: Int, durationMs: Int, segment: Int? = nil) -> String {
+        if let segment { return String(format: "%06d-%d-%d.enc", seq, max(0, durationMs), segment) }
+        return String(format: "%06d-%d.enc", seq, max(0, durationMs))
     }
 }
 
@@ -149,6 +252,15 @@ final class RecordingQueue {
         folder(recordingId).appendingPathComponent(String(format: "%06d.m4a", seq))
     }
 
+    /// Video: the movie file segment `segment` is recorded into (split, sealed and deleted later).
+    func videoSegmentURL(recordingId: String, segment: Int) -> URL {
+        folder(recordingId).appendingPathComponent(String(format: "%06d.mov", segment))
+    }
+
+    func has(_ recordingId: String) -> Bool {
+        fm.fileExists(atPath: folder(recordingId).appendingPathComponent("manifest.json").path)
+    }
+
     private func makeFolder(_ url: URL) throws {
         try fm.createDirectory(at: url, withIntermediateDirectories: true,
                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
@@ -178,12 +290,29 @@ final class RecordingQueue {
     }
 
     /// Seals one segment and queues it. The plaintext never stays on disk.
-    func enqueue(recordingId: String, seq: Int, durationMs: Int, plaintext: Data) throws {
+    func enqueue(recordingId: String, seq: Int, durationMs: Int, plaintext: Data, segment: Int? = nil) throws {
         guard let keyData = keys.load(recordingId), keyData.count == 32 else { throw QueueError.noKey }
         let sealed = try EmergencyRecordingCrypto.seal(plaintext, key: SymmetricKey(data: keyData), recordingId: recordingId, seq: seq)
         let dir = folder(recordingId)
         guard fm.fileExists(atPath: dir.path) else { throw QueueError.unknownRecording }
-        try write(sealed, to: dir.appendingPathComponent(QueuedChunk.fileName(seq: seq, durationMs: durationMs)))
+        try write(sealed, to: dir.appendingPathComponent(QueuedChunk.fileName(seq: seq, durationMs: durationMs, segment: segment)))
+    }
+
+    /// Video: splits a finished movie segment into parts, seals and queues each one
+    /// (seq = segment × 64 + part; the duration goes on part 0), then deletes the movie
+    /// file when `deleteSource` (a lock-screen capture's file is the extension's: it is
+    /// removed with its session instead). Queuing the same segment again rewrites the
+    /// same parts, so an interrupted import can simply run again. Returns the part count.
+    @discardableResult
+    func enqueueVideoSegment(recordingId: String, segment: Int, durationMs: Int, file: URL, deleteSource: Bool = true) throws -> Int {
+        defer { if deleteSource { try? fm.removeItem(at: file) } }
+        let data = try Data(contentsOf: file)
+        let parts = try VideoChunking.parts(of: data)
+        for (index, part) in parts.enumerated() {
+            try enqueue(recordingId: recordingId, seq: VideoChunking.seq(segment: segment, part: index),
+                        durationMs: index == 0 ? durationMs : 0, plaintext: part, segment: segment)
+        }
+        return parts.count
     }
 
     /// Seals the segment file the recorder finished, then deletes the plaintext.
@@ -225,7 +354,7 @@ final class RecordingQueue {
         return names.compactMap { name in
             QueuedChunk.parse(name).map {
                 QueuedChunk(recordingId: recordingId, seq: $0.seq, durationMs: $0.durationMs,
-                            url: folder(recordingId).appendingPathComponent(name))
+                            url: folder(recordingId).appendingPathComponent(name), segment: $0.segment)
             }
         }
         .sorted { $0.seq < $1.seq }
@@ -255,6 +384,12 @@ final class RecordingQueue {
                 guard let seq = Int(name.dropLast(4)) else { continue }
                 try? enqueueSegment(recordingId: id, seq: seq, durationMs: 0, file: folder(id).appendingPathComponent(name))
             }
+            // Video: a movie segment cut off by the kill (recorded with movie fragments,
+            // so what was written up to the last fragment still plays)
+            for name in names where name.hasSuffix(".mov") {
+                guard let segment = Int(name.dropLast(4)) else { continue }
+                _ = try? enqueueVideoSegment(recordingId: id, segment: segment, durationMs: 0, file: folder(id).appendingPathComponent(name))
+            }
             if rec.finishedAt == nil { markFinished(id, at: now) }
         }
     }
@@ -272,7 +407,8 @@ enum RecordingUploadError: Error, Equatable {
 
 protocol RecordingTransport {
     func register(_ manifest: RecordingManifest, key: Data) async throws
-    func upload(recordingId: String, seq: Int, durationMs: Int, data: Data) async throws
+    /// `kind` / `segment`: video parts say so (the server checks them against the recording)
+    func upload(recordingId: String, kind: RecordingKind, seq: Int, segment: Int, durationMs: Int, data: Data) async throws
     func finish(recordingId: String, endedAt: Date) async throws
 }
 
@@ -330,7 +466,8 @@ actor RecordingUploader {
             for chunk in queue.chunks(id) {
                 guard let data = try? Data(contentsOf: chunk.url) else { queue.removeChunk(chunk); continue }
                 do {
-                    try await transport.upload(recordingId: id, seq: chunk.seq, durationMs: chunk.durationMs, data: data)
+                    try await transport.upload(recordingId: id, kind: rec.manifest.kind, seq: chunk.seq,
+                                               segment: chunk.segment, durationMs: chunk.durationMs, data: data)
                     queue.removeChunk(chunk)
                     result.uploaded += 1
                 } catch {

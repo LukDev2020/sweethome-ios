@@ -1,0 +1,3 @@
+CFBundleDisplayName = "Beaconify";
+NSCameraUsageDescription = "Beaconify uses the camera when you start an emergency video (from the lock screen or in the app): the video is encrypted and uploaded so you and the guardians you allow can watch it.";
+NSMicrophoneUsageDescription = "Beaconify records sound with an emergency video: it is encrypted and uploaded so you and the guardians you allow can watch it.";

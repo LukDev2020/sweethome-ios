@@ -16,6 +16,9 @@ NSFaceIDUsageDescription = "守灯使用面容 ID 验证你的身份，保护家
 /* 麦克风 */
 NSMicrophoneUsageDescription = "当你开始紧急录音时（在锁屏、App 内，或开启后随 SOS 自动开始），守灯会使用麦克风：录音会加密上传，只有你和你允许的守护者能收听。开启语音求助后，守灯也会在你的设备上监听求助口令；你还可以录语音留言给家人。";
 
+/* 相机 */
+NSCameraUsageDescription = "当你开始紧急录像时（在锁屏或 App 内），守灯会使用相机：录像会加密上传，只有你和你允许的守护者能观看。";
+
 /* 照片图库 */
 NSPhotoLibraryUsageDescription = "与守护圈内的家人分享照片。照片仅对你的守护关系内的人可见。";
 
