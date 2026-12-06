@@ -292,6 +292,8 @@ struct GuardianSettingsView: View {
             SettingsToggleRow(icon: "house.fill", tint: SettingsTint.safe,
                               title: langManager.localized("guardian.settings.notification.homeSafe"),
                               isOn: $notifHomeSafe)
+            SettingsDivider()
+            AdvisoryAlertsToggleRow()
         }
     }
 

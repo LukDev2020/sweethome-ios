@@ -3555,3 +3555,20 @@
 "settings.logout.blocked.title" = "ログアウトできません";
 "settings.logout.blocked.sos" = "SOS中です。先にSOSを終了してください。ログアウトすると家族への位置共有が止まります。";
 "settings.logout.blocked.network" = "ログアウトできませんでした。通信状況を確認してもう一度お試しください。";
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "大使館の安全情報";
+"advisory.banner.more" = "詳細";
+"advisory.banner.count" = "ほか %d 件";
+"advisory.severity.info" = "お知らせ";
+"advisory.severity.warning" = "注意";
+"advisory.severity.critical" = "緊急";
+"advisory.detail.title" = "安全情報";
+"advisory.detail.issued" = "発表日 %@";
+"advisory.detail.source" = "出典";
+"advisory.detail.openSource" = "公式の通知を読む";
+"advisory.detail.consulate" = "大使館・領事館の連絡先";
+"advisory.detail.call12308" = "12308（領事保護ホットライン）に電話";
+"advisory.detail.disclaimer" = "これは要約です。公式の通知が優先されます。";
+"advisory.detail.expired" = "この安全情報は期限切れです。";
+"settings.notification.advisory" = "大使館の安全情報";
+"settings.notification.advisory.footnote" = "現在いる国について、中国大使館・領事館が発表した安全情報を通知します。";

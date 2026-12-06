@@ -1,0 +1,19 @@
+{
+  "countries": ["SA"],
+  "severity": "critical",
+  "title": {
+    "zh-Hans": "驻沙特使馆紧急提醒：非必要不外出，远离敏感设施",
+    "zh-Hant": "駐沙特使館緊急提醒：非必要不外出，遠離敏感設施",
+    "en": "Chinese Embassy in Saudi Arabia: stay indoors unless necessary, keep away from sensitive sites"
+  },
+  "body": {
+    "zh-Hans": "利雅得近期几乎每天拦截来袭导弹和无人机，12月3日市中心一座有中资企业的办公楼受损、4人受伤，多地能源和港口设施受袭。使馆提醒：非必要不外出，储备应急物资，远离地标建筑、机场、能源和军事设施；听到警报就地避险；尽量避免乘飞机；勿拍摄或传播涉及军事、政府设施及袭击的图片视频。使馆领保电话 +966-555924745，吉达总领馆 +966-508399809。",
+    "zh-Hant": "利雅德近期幾乎每天攔截來襲導彈和無人機，12月3日市中心一座有中資企業的辦公樓受損、4人受傷，多地能源和港口設施受襲。使館提醒：非必要不外出，儲備應急物資，遠離地標建築、機場、能源和軍事設施；聽到警報就地避險；儘量避免乘飛機；勿拍攝或傳播涉及軍事、政府設施及襲擊的圖片影片。使館領保電話 +966-555924745，吉達總領館 +966-508399809。",
+    "en": "Riyadh has been intercepting incoming missiles and drones almost daily; on 3 December an office building used by Chinese companies was damaged and four people were hurt, and energy and port sites elsewhere have been hit. The embassy advises staying in unless necessary, keeping emergency supplies, and avoiding landmark buildings, airports, energy and military sites. Shelter in place when sirens sound, avoid flying where possible, and do not film or share images of military or government sites or attacks. Embassy consular line +966-555924745; Jeddah consulate +966-508399809."
+  },
+  "sourceUrl": "https://www.news.cn/world/20261206/671b1eba62494da0aaa9ac3b4ee0f425/c.html",
+  "sourceName": "中国驻沙特阿拉伯大使馆（使馆微信公众号发布，新华网转载）/ Embassy of the PRC in Saudi Arabia via Xinhua",
+  "sourceRef": "sa-embassy-wechat-2026-12-05",
+  "issuedAt": "2026-12-05T21:00:00+03:00",
+  "expiresAt": "2027-01-05T23:59:00+03:00"
+}

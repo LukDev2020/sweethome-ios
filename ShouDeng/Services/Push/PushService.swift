@@ -437,7 +437,8 @@ extension PushService: UNUserNotificationCenterDelegate {
                 },
                 shiftStillOk: { [weak self] in DispatchQueue.main.async { self?.onShiftStillOk?() } },
                 shiftTemplate: { [weak self] id in DispatchQueue.main.async { self?.onShiftTemplate?(id) } },
-                autoTripRequest: { [weak self] name in DispatchQueue.main.async { self?.onAutoTripRequest?(name) } }
+                autoTripRequest: { [weak self] name in DispatchQueue.main.async { self?.onAutoTripRequest?(name) } },
+                openAdvisory: { id in DispatchQueue.main.async { TravelAdvisoryStore.shared.pendingOpenId = id } }
             )
         )
 
@@ -464,6 +465,8 @@ extension PushService {
         var shiftTemplate: (String) -> Void = { _ in }
         /// "Please turn on automatic trips" opened → the explanation sheet
         var autoTripRequest: (String) -> Void = { _ in }
+        /// A travel safety advisory push opened → its detail sheet
+        var openAdvisory: (String) -> Void = { _ in }
     }
 
     /// Routes a notification response to the right service. Previously only the
@@ -503,6 +506,8 @@ extension PushService {
             if let id = userInfo["template_id"] as? String { handlers.shiftTemplate(id) }
         case UNNotificationDefaultActionIdentifier where action == "auto_trip_request":
             handlers.autoTripRequest(userInfo["guardian_name"] as? String ?? "")
+        case UNNotificationDefaultActionIdentifier where action == "travel_advisory":
+            if let id = TravelAdvisoryRules.advisoryId(fromPush: userInfo) { handlers.openAdvisory(id) }
         case UNNotificationDefaultActionIdentifier:
             if (action == "sos_alert" || action == "sos_acknowledged" || categoryIdentifier == categorySOSAlert),
                let personId {

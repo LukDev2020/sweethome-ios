@@ -3555,3 +3555,20 @@
 "settings.logout.blocked.title" = "無法登出";
 "settings.logout.blocked.sos" = "求助正在進行。請先結束求助，登出會停止向家人分享你的位置。";
 "settings.logout.blocked.network" = "登出失敗，請檢查網路後重試。";
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "使館安全提醒";
+"advisory.banner.more" = "查看詳情";
+"advisory.banner.count" = "另有 %d 則";
+"advisory.severity.info" = "提示";
+"advisory.severity.warning" = "警示";
+"advisory.severity.critical" = "緊急";
+"advisory.detail.title" = "安全提醒";
+"advisory.detail.issued" = "發布於 %@";
+"advisory.detail.source" = "來源";
+"advisory.detail.openSource" = "查看官方原文";
+"advisory.detail.consulate" = "使領館聯絡方式";
+"advisory.detail.call12308" = "撥打 12308 領事保護熱線";
+"advisory.detail.disclaimer" = "以上為摘要，以官方原文為準。";
+"advisory.detail.expired" = "此提醒已過期。";
+"settings.notification.advisory" = "使館安全提醒";
+"settings.notification.advisory.footnote" = "依你所在的國家，推送中國使領館發布的安全提醒。";

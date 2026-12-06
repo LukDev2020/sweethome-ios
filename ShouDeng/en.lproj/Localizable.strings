@@ -3555,3 +3555,20 @@
 "settings.logout.blocked.title" = "Can't sign out";
 "settings.logout.blocked.sos" = "You have an SOS on. End the SOS first: signing out would stop sharing your location with your family.";
 "settings.logout.blocked.network" = "Couldn't sign out. Check your connection and try again.";
+/* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
+"advisory.banner.label" = "Embassy safety alert";
+"advisory.banner.more" = "Details";
+"advisory.banner.count" = "%d more";
+"advisory.severity.info" = "Notice";
+"advisory.severity.warning" = "Warning";
+"advisory.severity.critical" = "Urgent";
+"advisory.detail.title" = "Safety advisory";
+"advisory.detail.issued" = "Issued %@";
+"advisory.detail.source" = "Source";
+"advisory.detail.openSource" = "Read the official notice";
+"advisory.detail.consulate" = "Embassy & consulate contacts";
+"advisory.detail.call12308" = "Call 12308 consular hotline";
+"advisory.detail.disclaimer" = "This is our short summary. The official notice is authoritative.";
+"advisory.detail.expired" = "This advisory has expired.";
+"settings.notification.advisory" = "Embassy safety alerts";
+"settings.notification.advisory.footnote" = "Safety notices from Chinese embassies for the country you're in.";

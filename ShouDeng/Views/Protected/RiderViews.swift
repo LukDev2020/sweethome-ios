@@ -130,6 +130,7 @@ struct RiderHomeView: View {
         header
         // Overseas edition in mainland China: maps and alerts may not work
         ChinaTravelNotice(location: coordinator.locationService)
+        TravelAdvisoryBanner()
         ForEach(coordinator.crewAlerts) { alert in crewAlertBanner(alert) }
         if AppCoordinator.shiftLooksForgotten(coordinator.riderShift) { forgottenShiftCard }
         shiftCard

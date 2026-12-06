@@ -31,11 +31,34 @@ const memoryCache = new TtlCache<string | null>(24 * 60 * 60 * 1000, 20_000);
 export const GEOCODE_NULL_TTL_MS = 30 * 60 * 1000;
 const missCache = new TtlCache<true>(GEOCODE_NULL_TTL_MS, 20_000);
 const inflight = singleFlight<string | null>();
+/**
+ * Country (ISO 3166-1 alpha-2) of each cell this instance looked up or read from the
+ * cache, filled by the same lookup as the address — never a call of its own. The
+ * location report reads it right after reverseGeocode() to keep
+ * user_telemetry.currentCountry (travel advisories, services/advisories.ts).
+ */
+const countryCache = new TtlCache<string>(24 * 60 * 60 * 1000, 20_000);
 
 /** Tests only */
 export function __clearGeocodeMemoryCache(): void {
   memoryCache.clear();
   missCache.clear();
+  countryCache.clear();
+}
+
+/**
+ * Country of the ~200 m cell around a point, if the last reverseGeocode() of that
+ * cell on this instance found one (null: unknown — no lookup, no answer, or a cache
+ * entry from before countries were stored).
+ */
+export function countryCodeAt(latitude: number, longitude: number): string | null {
+  return countryCache.get(geocodeCellKey(latitude, longitude)) ?? null;
+}
+
+/** The result's country component, upper-case alpha-2 */
+export function countryOfResult(result: { address_components?: Array<{ short_name?: string; types?: string[] }> }): string | null {
+  const c = result.address_components?.find((comp) => comp.types?.includes("country"))?.short_name;
+  return typeof c === "string" && /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : null;
 }
 
 /**
@@ -68,6 +91,7 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
     const age = Date.now() - data.cachedAt.toDate().getTime();
     if (age < CACHE_TTL_MS && typeof data.address === "string") {
       memoryCache.set(cacheKey, data.address);
+      if (typeof data.countryCode === "string") countryCache.set(cacheKey, data.countryCode);
       return data.address;
     }
     // A recent miss in this cell (any instance): not asked again yet
@@ -105,6 +129,7 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
     // Extract the most useful address
     const result = data.results[0];
     const address = formatChineseAddress(result);
+    const countryCode = countryOfResult(result);
 
     // Cache the result
     await db
@@ -113,11 +138,13 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
       .set({
         address,
         fullResult: result.formatted_address,
+        countryCode,
         latitude,
         longitude,
         cachedAt: admin.firestore.Timestamp.now(),
       });
     memoryCache.set(cacheKey, address);
+    if (countryCode) countryCache.set(cacheKey, countryCode);
 
     return address;
   } catch (error) {

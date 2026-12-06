@@ -627,6 +627,7 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection("claim_material_exports").where("userId", "==", uid)),
     deleteWhere(db.collection("org_members").where("userId", "==", uid)),
     deleteWhere(db.collection("org_roll_calls").where("userId", "==", uid)),
+    deleteWhere(db.collection("advisory_deliveries").where("userId", "==", uid)), // travel advisories pushed
     // Caution spots left on any crew's map (place + note)
     cautionsWhere("userId", "==", uid).then((docs) => Promise.all(docs.map((d) => d.ref.delete()))),
     // Comments left on other people's family posts (name + text), and the feed's copy

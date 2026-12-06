@@ -17,7 +17,8 @@ import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { heartbeatDueFields } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
 import { mapLimit } from "../services/concurrency";
-import { reverseGeocode } from "../services/geocoding";
+import { reverseGeocode, countryCodeAt } from "../services/geocoding";
+import { deliverActiveAdvisoriesOnArrival } from "../services/advisories";
 import {
   activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
 } from "../services/telemetryState";
@@ -72,6 +73,8 @@ interface StoredFix {
   activeSosId: string | null | undefined;
   /** Where the stored address was looked up (null: none yet) */
   addressAt: StoredAddress | null;
+  /** user_telemetry.currentCountry before this report (null: not known) */
+  country: string | null;
 }
 
 interface StoredAddress {
@@ -114,10 +117,11 @@ async function storeFixIfNewer(
       }
       : null;
 
+    const country = typeof data?.currentCountry === "string" ? data.currentCountry as string : null;
     const storedMs = millisOf(data?.fixAt);
     if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) {
       if (Object.keys(sosFields).length) t.set(ref, sosFields, { merge: true });
-      return { current: false, activeSosId, addressAt };
+      return { current: false, activeSosId, addressAt, country };
     }
     const at = admin.firestore.Timestamp.fromDate(fix.at);
     t.set(ref, {
@@ -129,7 +133,7 @@ async function storeFixIfNewer(
       fixAt: storedMs !== null && storedMs > fix.at.getTime() ? admin.firestore.Timestamp.fromMillis(storedMs) : at,
       ...sosFields,
     }, { merge: true });
-    return { current: true, activeSosId, addressAt };
+    return { current: true, activeSosId, addressAt, country };
   });
 }
 
@@ -144,12 +148,15 @@ export const ADDRESS_WAIT_MS = 1000;
  * path). Every attempt is recorded where it was made (addressLat / addressLng /
  * addressAt), also when it found nothing: then `address` is null and the same place
  * is not tried again before addressRetryAt (a failed lookup used to be retried on
- * every single report). Never throws.
+ * every single report). The same lookup gives the country: currentCountry is
+ * written only when it changes, and then the country's active travel advisories are
+ * pushed (services/advisories.ts). Never throws.
  */
 async function refreshAddressIfMoved(
   userId: string,
   fix: { latitude: number; longitude: number },
   addressAt: StoredAddress | null,
+  knownCountry: string | null = null,
   nowMs = Date.now(),
 ): Promise<void> {
   const moved = !addressAt ||
@@ -158,15 +165,28 @@ async function refreshAddressIfMoved(
   if (!moved && !retryDue) return;
   try {
     const address = await reverseGeocode(fix.latitude, fix.longitude);
+    const country = address ? countryAt(fix) : null;
+    const arrived = country !== null && country !== knownCountry;
     await db.collection("user_telemetry").doc(userId).set({
       address: address ?? null,
       addressLat: fix.latitude,
       addressLng: fix.longitude,
       addressAt: admin.firestore.Timestamp.now(),
       addressRetryAt: address ? null : admin.firestore.Timestamp.fromMillis(nowMs + ADDRESS_RETRY_MS),
+      ...(arrived && { currentCountry: country, currentCountryAt: admin.firestore.Timestamp.now() }),
     }, { merge: true });
+    if (arrived) await deliverActiveAdvisoriesOnArrival(userId, country);
   } catch (error) {
     console.warn("[Telemetry] address refresh failed:", (error as Error).message);
+  }
+}
+
+/** Country of the cell just geocoded (from the same lookup, no extra call); null if unknown */
+function countryAt(fix: { latitude: number; longitude: number }): string | null {
+  try {
+    return countryCodeAt(fix.latitude, fix.longitude);
+  } catch {
+    return null;
   }
 }
 
@@ -203,7 +223,7 @@ async function applyFix(
       ? recordSOSTrailPoints(userId, sosPoints)
       : recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
   }
-  if (stored?.current) work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt), ADDRESS_WAIT_MS));
+  if (stored?.current) work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt, stored.country), ADDRESS_WAIT_MS));
   await Promise.all(work);
   return stored?.current ?? true;
 }

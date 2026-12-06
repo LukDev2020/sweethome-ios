@@ -112,6 +112,8 @@ struct SimpleProtectedHomeView: View {
             header
             // Overseas edition in mainland China: maps and alerts may not work
             ChinaTravelNotice(location: coordinator.locationService)
+            // Embassy safety advisory for the country I'm in (compact; nothing when none)
+            TravelAdvisoryBanner()
             statusLine
             if buttonsFirst {
                 checkInTiles
@@ -137,6 +139,7 @@ struct SimpleProtectedHomeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     ChinaTravelNotice(location: coordinator.locationService)
+                    TravelAdvisoryBanner()
                     WhoIsOnlineRow(onInvite: { showInvite = true })
                     footer
                 }
