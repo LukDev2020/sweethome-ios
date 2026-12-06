@@ -1,0 +1,213 @@
+{
+ "source": "git show c750daf:shoudeng-backend/functions/src/routes/consulate.ts (CONSULATE_DATA, as GET /v1/consulate listed it)",
+ "countries": [
+  {
+   "countryCode": "US",
+   "name": "美国",
+   "flag": "🇺🇸",
+   "emergency": "911",
+   "police": "911",
+   "ambulance": "911",
+   "embassy": "+1-202-495-2216",
+   "consulates": [
+    {
+     "city": "纽约",
+     "phone": "+1-212-695-3125"
+    },
+    {
+     "city": "旧金山",
+     "phone": "+1-415-929-6998"
+    },
+    {
+     "city": "洛杉矶",
+     "phone": "+1-213-807-8052"
+    },
+    {
+     "city": "芝加哥",
+     "phone": "+1-312-397-3015"
+    }
+   ]
+  },
+  {
+   "countryCode": "CA",
+   "name": "加拿大",
+   "flag": "🇨🇦",
+   "emergency": "911",
+   "police": "911",
+   "ambulance": "911",
+   "embassy": "+1-613-562-1616",
+   "consulates": [
+    {
+     "city": "多伦多",
+     "phone": "+1-416-594-2308"
+    },
+    {
+     "city": "温哥华",
+     "phone": "+1-604-336-9926"
+    }
+   ]
+  },
+  {
+   "countryCode": "GB",
+   "name": "英国",
+   "flag": "🇬🇧",
+   "emergency": "999",
+   "police": "999",
+   "ambulance": "999",
+   "embassy": "+44-20-7299-8439",
+   "consulates": [
+    {
+     "city": "曼彻斯特",
+     "phone": "+44-161-224-8986"
+    },
+    {
+     "city": "爱丁堡",
+     "phone": "+44-131-337-4449"
+    }
+   ]
+  },
+  {
+   "countryCode": "AU",
+   "name": "澳大利亚",
+   "flag": "🇦🇺",
+   "emergency": "000",
+   "police": "000",
+   "ambulance": "000",
+   "embassy": "+61-2-6228-3948",
+   "consulates": [
+    {
+     "city": "悉尼",
+     "phone": "+61-2-9550-5519"
+    },
+    {
+     "city": "墨尔本",
+     "phone": "+61-3-9824-8810"
+    }
+   ]
+  },
+  {
+   "countryCode": "JP",
+   "name": "日本",
+   "flag": "🇯🇵",
+   "emergency": "119",
+   "police": "110",
+   "ambulance": "119",
+   "embassy": "+81-3-6450-2195",
+   "consulates": []
+  },
+  {
+   "countryCode": "KR",
+   "name": "韩国",
+   "flag": "🇰🇷",
+   "emergency": "119",
+   "police": "112",
+   "ambulance": "119",
+   "embassy": "+82-2-755-0572",
+   "consulates": []
+  },
+  {
+   "countryCode": "DE",
+   "name": "德国",
+   "flag": "🇩🇪",
+   "emergency": "112",
+   "police": "110",
+   "ambulance": "112",
+   "embassy": "+49-30-27588-551",
+   "consulates": [
+    {
+     "city": "法兰克福",
+     "phone": "+49-69-6953-8633"
+    },
+    {
+     "city": "慕尼黑",
+     "phone": "+49-89-7244-98146"
+    }
+   ]
+  },
+  {
+   "countryCode": "FR",
+   "name": "法国",
+   "flag": "🇫🇷",
+   "emergency": "15",
+   "police": "17",
+   "ambulance": "15",
+   "embassy": "+33-1-5375-8921",
+   "consulates": [
+    {
+     "city": "里昂",
+     "phone": "+33-7-8562-0931"
+    }
+   ]
+  },
+  {
+   "countryCode": "NZ",
+   "name": "新西兰",
+   "flag": "🇳🇿",
+   "emergency": "111",
+   "police": "111",
+   "ambulance": "111",
+   "embassy": "+64-4-499-5022",
+   "consulates": [
+    {
+     "city": "奥克兰",
+     "phone": "+64-9-525-1200"
+    }
+   ]
+  },
+  {
+   "countryCode": "SG",
+   "name": "新加坡",
+   "flag": "🇸🇬",
+   "emergency": "995",
+   "police": "999",
+   "ambulance": "995",
+   "embassy": "+65-6475-0165",
+   "consulates": []
+  },
+  {
+   "countryCode": "TH",
+   "name": "泰国",
+   "flag": "🇹🇭",
+   "emergency": "1669",
+   "police": "191",
+   "ambulance": "1669",
+   "embassy": "+66-2-245-7010",
+   "consulates": [
+    {
+     "city": "清迈",
+     "phone": "+66-81-882-3283"
+    }
+   ]
+  },
+  {
+   "countryCode": "PH",
+   "name": "菲律宾",
+   "flag": "🇵🇭",
+   "emergency": "911",
+   "police": "911",
+   "ambulance": "911",
+   "embassy": "+63-2-8231-1033",
+   "consulates": []
+  },
+  {
+   "countryCode": "MY",
+   "name": "马来西亚",
+   "flag": "🇲🇾",
+   "emergency": "999",
+   "police": "999",
+   "ambulance": "999",
+   "embassy": "+60-3-2164-5301",
+   "consulates": []
+  },
+  {
+   "countryCode": "UA",
+   "name": "乌克兰",
+   "flag": "🇺🇦",
+   "emergency": "112",
+   "police": "102",
+   "ambulance": "103",
+   "embassy": "+380-50-355-0734",
+   "consulates": []
+  }
+ ]
+}
