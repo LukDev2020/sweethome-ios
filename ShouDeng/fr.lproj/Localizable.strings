@@ -3690,3 +3690,22 @@
 "lsc.button.record" = "Enregistrer";
 "lsc.button.record.desc" = "Enregistre depuis l'écran verrouillé sans déverrouiller (iOS 18+ ; sur iOS 17, ouvre l'app)";
 "disclosure.emergencyAudio.body.v2" = "Ce gardien pourra écouter vos enregistrements d'urgence : depuis l'écran verrouillé, depuis les Réglages, ou pendant un SOS si l'enregistrement automatique est activé. Certains pays et régions exigent le consentement de toutes les personnes présentes ; renseignez-vous sur la loi locale.\n\nLes enregistrements sont chiffrés, conservés 30 jours, et vous pouvez les supprimer à tout moment.";
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "Asie";
+"consulate.area.middleEast" = "Moyen-Orient et Afrique du Nord";
+"consulate.area.africa" = "Afrique";
+"consulate.area.europe" = "Europe";
+"consulate.area.americas" = "Amériques";
+"consulate.area.oceania" = "Océanie";
+"consulate.detected" = "Pays où vous êtes";
+"consulate.kind.office" = "Bureau consulaire";
+"consulate.protectionLine" = "Protection et assistance consulaires";
+"consulate.badge24h" = "24 h/24";
+"consulate.afterHours" = "Répond aux heures de bureau — sinon, appelez le 12308";
+"consulate.switchboard" = "Standard";
+"consulate.website" = "Site officiel";
+"consulate.unverified" = "Non confirmé sur une page officielle — vérifiez sur place";
+"consulate.checkedOn" = "Numéros vérifiés auprès de sources officielles le %@";
+"consulate.hotline24h" = "24 h/24, depuis le monde entier";
+"consulate.noResults" = "Aucun pays ni aucune ville ne correspond à « %@ »";
+"emergency.svc.airRescue" = "Sauvetage aérien (Rega)";

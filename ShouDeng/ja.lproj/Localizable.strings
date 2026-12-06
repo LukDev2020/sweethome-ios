@@ -3690,3 +3690,22 @@
 "lsc.button.record" = "録音";
 "lsc.button.record.desc" = "ロックを解除せずにロック画面から録音（iOS 18以降。iOS 17ではアプリが開きます）";
 "disclosure.emergencyAudio.body.v2" = "この見守る人は、あなたの緊急録音（ロック画面や設定から開始したもの、自動録音がオンの場合はSOS中のもの）を再生できるようになります。国や地域によっては、録音にその場にいる全員の同意が必要です。現在地の法律を確認してください。\n\n録音は暗号化され、30日間保存されます。いつでも削除できます。";
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "アジア";
+"consulate.area.middleEast" = "中東・北アフリカ";
+"consulate.area.africa" = "アフリカ";
+"consulate.area.europe" = "ヨーロッパ";
+"consulate.area.americas" = "南北アメリカ";
+"consulate.area.oceania" = "オセアニア";
+"consulate.detected" = "現在いる国";
+"consulate.kind.office" = "領事事務所";
+"consulate.protectionLine" = "領事保護・援助";
+"consulate.badge24h" = "24時間";
+"consulate.afterHours" = "執務時間内のみ対応。時間外は 12308 へ";
+"consulate.switchboard" = "代表電話";
+"consulate.website" = "公式サイト";
+"consulate.unverified" = "公式ページで確認できていません。現地で確認してください";
+"consulate.checkedOn" = "番号は %@ に公式情報で確認済み";
+"consulate.hotline24h" = "24時間・世界中から";
+"consulate.noResults" = "「%@」に一致する国・都市はありません";
+"emergency.svc.airRescue" = "航空救助（Rega）";

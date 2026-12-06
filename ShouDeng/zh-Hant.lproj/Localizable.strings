@@ -3690,3 +3690,22 @@
 "lsc.button.record" = "錄音";
 "lsc.button.record.desc" = "無需解鎖即可從鎖定畫面錄音（iOS 18 起；iOS 17 會打開 App）";
 "disclosure.emergencyAudio.body.v2" = "這位守護者將可以播放你的緊急錄音：包括從鎖定畫面、設定開始的錄音，以及開啟自動錄音後 SOS 期間的錄音。部分國家和地區要求錄音需經所有在場者同意，請了解所在地法律。\n\n錄音經過加密，保存 30 天，你可以隨時刪除。";
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "亞洲";
+"consulate.area.middleEast" = "中東與北非";
+"consulate.area.africa" = "非洲";
+"consulate.area.europe" = "歐洲";
+"consulate.area.americas" = "美洲";
+"consulate.area.oceania" = "大洋洲";
+"consulate.detected" = "你目前所在的國家";
+"consulate.kind.office" = "領事辦公室";
+"consulate.protectionLine" = "領事保護與協助";
+"consulate.badge24h" = "24小時";
+"consulate.afterHours" = "辦公時間接聽，其他時間請撥打 12308";
+"consulate.switchboard" = "總機";
+"consulate.website" = "官方網站";
+"consulate.unverified" = "未能在官方頁面核實，請向當地確認";
+"consulate.checkedOn" = "號碼已於 %@ 對照官方來源核實";
+"consulate.hotline24h" = "24小時，全球可撥";
+"consulate.noResults" = "找不到與「%@」相符的國家或城市";
+"emergency.svc.airRescue" = "航空救援（Rega）";

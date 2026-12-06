@@ -29,11 +29,12 @@ struct EmergencyYellowPagesView: View {
         let number: String
     }
 
-    /// App Store markets first, then places family members often are.
+    /// Every country with a local emergency table, by name in the app's language.
     private var countries: [(code: String, flag: String, name: String)] {
-        RegionalEmergencyInfo.supportedRegions.filter { $0 != "UA" && $0 != "KR" }.map { code in
+        let locale = Locale(identifier: lang.current.rawValue)
+        return RegionalEmergencyInfo.supportedRegions.map { code in
             (code, Self.flag(code), RegionalEmergencyInfo.regionName(code))
-        }
+        }.sorted { $0.name.compare($1.name, locale: locale) == .orderedAscending }
     }
 
     private static func flag(_ code: String) -> String {

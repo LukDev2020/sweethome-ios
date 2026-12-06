@@ -3690,3 +3690,22 @@
 "lsc.button.record" = "Record";
 "lsc.button.record.desc" = "Records audio from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";
 "disclosure.emergencyAudio.body.v2" = "This guardian will be able to play your emergency recordings: from the lock screen, from Settings, or during an SOS if auto-record is on. Some countries and regions require everyone present to consent to a recording; check the law where you are.\n\nRecordings are encrypted, kept 30 days, and you can delete them at any time.";
+/* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
+"consulate.area.asia" = "Asia";
+"consulate.area.middleEast" = "Middle East & North Africa";
+"consulate.area.africa" = "Africa";
+"consulate.area.europe" = "Europe";
+"consulate.area.americas" = "Americas";
+"consulate.area.oceania" = "Oceania";
+"consulate.detected" = "Where you are now";
+"consulate.kind.office" = "Consular office";
+"consulate.protectionLine" = "Consular protection & assistance";
+"consulate.badge24h" = "24 h";
+"consulate.afterHours" = "Answered in office hours — after hours call 12308";
+"consulate.switchboard" = "Switchboard";
+"consulate.website" = "Official website";
+"consulate.unverified" = "Not confirmed on an official page — check locally";
+"consulate.checkedOn" = "Numbers checked against official sources on %@";
+"consulate.hotline24h" = "24 h, from anywhere in the world";
+"consulate.noResults" = "No country or city matches “%@”";
+"emergency.svc.airRescue" = "Air rescue (Rega)";
