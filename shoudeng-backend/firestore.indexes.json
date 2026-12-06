@@ -567,6 +567,20 @@
       ]
     },
     {
+      "collectionGroup": "advisory_deliveries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "claimedAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "safety_checks",
       "queryScope": "COLLECTION",
       "fields": [

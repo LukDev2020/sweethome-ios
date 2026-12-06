@@ -18,6 +18,7 @@ Beaconify is operated by Vela Care Technology (15407168 Canada Inc.), Ontario, C
 | Phone number | Authentication (OTP login) | Until account deletion | Firebase Auth (Google) |
 | Display name | Show your name to family members | Until account deletion | Family members you choose |
 | Precise location | Share with chosen family in emergencies; safe-zone alerts | 30 days rolling | Chosen family members; Google Cloud (server processing) |
+| Current country (derived from your location) and travel-advisory delivery records | We work out which country your phone is in from the address lookup we already do for your location, so we can send you that country's embassy safety advisories once each. We keep the current country and, per advisory, a record of whether it was pushed to you. You can turn the alerts off in Settings | Current country: until it changes or account deletion. Delivery records: 30 days after the advisory expires | Not shared; Apple push service delivers the notification. Included in your data export; deleted with your account |
 | Device push token | Deliver notifications (SOS alerts, check-in reminders) | Until token refresh or account deletion | Apple Push Notification service; Firebase Cloud Messaging (Google) |
 | Medical card data | Emergency reference for guardians (blood type, allergies, medications) | Until account deletion | Linked guardians only |
 | Motion sensor data | Fall detection (on-device only) | Not stored server-side | Not shared; on-device processing only |
@@ -91,6 +92,7 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 | Numero de telephone | Authentification (OTP) | Jusqu'a suppression du compte | Firebase Auth (Google) |
 | Nom d'affichage | Afficher votre nom aux membres de la famille | Jusqu'a suppression du compte | Membres de la famille choisis |
 | Position precise | Partager avec la famille en cas d'urgence ; alertes de zone securisee | 30 jours glissants | Membres de la famille choisis ; Google Cloud |
+| Pays actuel (deduit de votre position) et registre d'envoi des avis aux voyageurs | Nous deduisons le pays ou se trouve votre telephone de la recherche d'adresse deja faite pour votre position, afin de vous envoyer une seule fois chaque avis de securite de l'ambassade pour ce pays. Nous conservons le pays actuel et, pour chaque avis, s'il vous a ete envoye. Desactivable dans Parametres | Pays actuel : jusqu'a son changement ou la suppression du compte. Registre d'envoi : 30 jours apres l'expiration de l'avis | Non partage ; le service push d'Apple livre la notification. Inclus dans l'export de vos donnees ; supprime avec le compte |
 | Jeton push | Livrer les notifications (alertes SOS, rappels) | Jusqu'au renouvellement ou suppression | Apple APNs ; Firebase Cloud Messaging (Google) |
 | Carte medicale | Reference d'urgence pour les gardiens | Jusqu'a suppression du compte | Gardiens lies uniquement |
 | Capteurs de mouvement | Detection de chutes (sur l'appareil uniquement) | Non stocke cote serveur | Non partage |
@@ -128,6 +130,7 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 | 手机号码 | 验证码登录 | 直到账户删除 | Firebase Auth (Google) |
 | 显示名称 | 向家人显示你的名字 | 直到账户删除 | 你选择的家人 |
 | 精确位置 | 紧急情况下与选定的家人共享；安全区通知 | 30 天滚动 | 你选择的家人；Google Cloud |
+| 当前所在国家（由位置推算）及安全提醒推送记录 | 我们利用为你的位置所做的地址查询推算手机所在国家，以便把该国的使馆安全提醒每条只推送一次。我们保存当前国家，并为每条提醒记录是否已推送给你。可在设置中关闭该提醒 | 当前国家：直到变化或账户删除；推送记录：提醒过期后 30 天 | 不共享；通知经 Apple 推送服务送达。包含在你的数据导出中，随账户删除 |
 | 设备推送令牌 | 推送通知（SOS 警报、报平安提醒） | 直到刷新或账户删除 | Apple APNs；Firebase Cloud Messaging (Google) |
 | 急救卡数据 | 守护者紧急参考（血型、过敏、用药） | 直到账户删除 | 仅关联的守护者 |
 | 运动传感器 | 跌倒检测（仅在设备端处理） | 不存储在服务器 | 不共享 |

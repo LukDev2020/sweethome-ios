@@ -32,10 +32,11 @@ source and its licence are not settled (see "Automating" below).
    ```
 
 3. Read the output. **`--apply` pushes everyone in the country within minutes and
-   cannot be undone:**
+   cannot be undone.** It requires an explicit `--project` (the dry run defaults to
+   `$GCLOUD_PROJECT` or `sweethome-b4e82`; `--apply` never guesses):
 
    ```sh
-   node scripts/add-advisory.js <file>.json --apply
+   node scripts/add-advisory.js <file>.json --apply --project=sweethome-b4e82
    ```
 
    Running the same file again creates nothing (`EXISTS`). To correct text, withdraw
@@ -45,7 +46,10 @@ source and its licence are not settled (see "Automating" below).
    `"withdrawn"` (the app stops showing it within ~1 minute; pushes already sent stay).
 
 `travel_advisories/<id>.fanout` shows progress: `status` (`pending` → `running` →
-`done`, or `skipped` when expired / `notify: false`), `countriesDone`, `sentCount`.
+`done`; `skipped` when expired / `notify: false` at creation; `stopped` when withdrawn
+or expired while pages were running; `failed` when the backstop resumed it 12 times
+without finishing), `countriesDone`, `sentCount`, `progressAt` (last page finished),
+`cursors.<XX>` (next page per country), `recoveries` (backstop resumes).
 
 ## How it works
 
@@ -53,22 +57,49 @@ source and its licence are not settled (see "Automating" below).
   The location report already reverse-geocodes when the person moved ≥ 200 m; the
   country now comes from that same Google answer (`services/geocoding.ts`
   `countryCodeAt`, cached with the cell) and is written **only when it changes**.
-  No extra API call per report. Cache entries written before this change carry no
-  country, so a cell looked up before the deploy says nothing until it is looked up
-  again (≤ 30 days); travellers move through new cells constantly, so in practice
-  the country is known after the first few reports abroad.
+  No extra API call per report. Cache entries written before countries were stored
+  (no `countryCode` field) are treated as stale **once**: the next lookup of such a
+  cell asks Google again (one call per cell) and stores the country (or `null` if
+  Google gives none; if that call fails the cached address is kept and the cell is
+  not asked again). While someone's `currentCountry` is unknown, a report at the same
+  place (not moved 200 m) is looked up again for the country too, at most every 30
+  minutes (`countryRetryAt`), without touching the stored address — so a person
+  abroad who stays put still gets a country. Fallback when nothing else is known:
+  `GET /v1/advisories/current` uses the profile's `countryCode` (signup country,
+  `countrySource: "profile"`) for the **list on the person's own screen only** —
+  never for pushes, because it is where the account was made, not where the phone
+  is (and defaults to `US` when signup could not tell).
 - **Fan-out:** creating the document fires `fanOutAdvisoryOnCreate`, which queues
   page 0 per country on the `fanOutAdvisoryPage` Cloud Tasks queue. Each task reads
   200 `user_telemetry` docs `where currentCountry == XX` ordered by id, pushes them
-  (20 at a time), and queues the next page. Without Cloud Tasks (emulator, failed
-  enqueue) the next page runs inline.
-- **Once per person:** `advisory_deliveries/{advisoryId}_{uid}` is created before the
-  push; only the creator pushes. Retries, duplicate tasks and the arrival path never
-  push twice (at-most-once: a crash between claim and push means that person only
-  sees the card, no push). These docs expire by TTL 30 days after the advisory and
-  are deleted with the account.
-- **Arriving later:** when someone's `currentCountry` changes, that country's active
-  advisories are pushed to them (same claims).
+  (20 at a time), records its progress (`fanout.progressAt`, `fanout.cursors.XX`) and
+  queues the next page. Pages run inline **only** when there is no Cloud Tasks
+  (emulator, tests, `SOS_TASKS_INLINE=true`) or when the enqueue call itself throws
+  (e.g. `cloudtasks.enqueuer` missing). With the enqueuer role granted but
+  `run.invoker` missing on `fanoutadvisorypage`, tasks ARE enqueued, every attempt
+  gets 403, and Cloud Tasks drops them after 5 attempts: nobody is pushed by the
+  queue.
+- **Backstop** (every 5 minutes, inside `checkHeartbeatMissing`, no function of its
+  own): a fan-out still `running` with no page finished for 15 minutes is resumed
+  inline from its cursors (claims prevent duplicate pushes), at most 12 times; a
+  delivery claim still `pending` 10 minutes after it was made is taken over and
+  pushed. Without `run.invoker` this is what delivers — ~15 minutes late and at most
+  ~4 minutes of pages per 15 minutes — so grant it.
+- **Once per person:** `advisory_deliveries/{advisoryId}_{uid}` is created
+  (`status: "pending"`) before the push; only the creator pushes, then marks it
+  `sent` (or `failed` when the push service refused). Retries, duplicate tasks and
+  the arrival path never push a `sent` claim again. A claim left `pending` (crash
+  between claim and push) is taken over after 10 minutes by a later page or the
+  backstop, 3 attempts in all, then marked `failed`. A claim write that fails for
+  any reason other than "already exists" makes the page task fail and retry. These
+  docs expire by TTL 30 days after the advisory, are included in the account export
+  (`advisoryDeliveries`) and are deleted with the account.
+- **Arriving later:** when someone's `currentCountry` changes, the location report
+  queues an arrival task (`{ kind: "arrival" }`) on the same `fanOutAdvisoryPage`
+  queue — only if the country has an active advisory — **before** it writes the new
+  country, so a frozen or killed instance either has not recorded the country yet
+  (the next report finds the arrival again) or has already queued the push. The task
+  retries on failure; claims keep it to one push per advisory.
 - **Skipped:** `notificationPrefs.advisoryAlerts == false` (Settings → "Embassy safety
   alerts", default on), last fix older than 14 days, deleted accounts, `synthbot-*`.
   The app has no quiet hours; `info` advisories are passive (no sound, no wake).
@@ -78,15 +109,28 @@ source and its licence are not settled (see "Automating" below).
 
 ## Deploy notes
 
-- Indexes: `travel_advisories (countries CONTAINS, expiresAt ASC)`; TTL on
+- Indexes: `travel_advisories (countries CONTAINS, expiresAt ASC)`,
+  `advisory_deliveries (status ASC, claimedAt ASC)` (backstop); TTL on
   `advisory_deliveries.expireAt`. Deploy `firestore:indexes` first.
 - Functions (new, no gen-1 twin, no gap): `fanOutAdvisoryOnCreate`,
-  `fanOutAdvisoryPage` (queue: ≤ 5/s, ≤ 10 concurrent, 5 attempts). The runtime
-  service account needs `run.invoker` on `fanoutadvisorypage` like the SOS queues
-  (GEN2-MIGRATION.md §0.3); until then pages run inline in the trigger (fine up to a
-  few thousand people per country within the 9-minute limit).
+  `fanOutAdvisoryPage` (queue: ≤ 5/s, ≤ 10 concurrent, 5 attempts; pages and
+  arrivals), and `checkHeartbeatMissing` (now also runs the advisory backstop).
+- **IAM, right after the first deploy of `fanOutAdvisoryPage`** (as for the SOS
+  queues, GEN2-MIGRATION.md §0.3). `cloudtasks.enqueuer` alone is NOT enough: with
+  it, tasks are enqueued and then rejected (403) without `run.invoker`, and only the
+  15-minute backstop delivers:
+
+  ```sh
+  SA=<runtime service account, GEN2-MIGRATION.md §0>
+  gcloud run services add-iam-policy-binding fanoutadvisorypage --region us-central1 \
+    --member=serviceAccount:$SA --role=roles/run.invoker --project sweethome-b4e82
+  ```
+
+  Check: `gcloud run services get-iam-policy fanoutadvisorypage --region us-central1
+  --project sweethome-b4e82` lists `$SA` with `roles/run.invoker`; after an
+  advisory, `fanout.status` reaches `done` within minutes (not 15+).
 - The `api` function: new routes, `advisoryAlerts` preference, country tracking in
-  the location report.
+  the location report (arrival tasks need the same IAM).
 
 ## Automating (not built — decisions needed)
 

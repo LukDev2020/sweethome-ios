@@ -197,6 +197,7 @@ struct ProtectedCoverageView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(item.label) \(item.number)")
             }
+            RegionalUnverifiedNote(info: emergencyInfo)
         }
         .padding(12)
         .background(

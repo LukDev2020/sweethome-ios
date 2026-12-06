@@ -3724,3 +3724,9 @@
 "rec.row.video" = "录像";
 "lsc.button.video" = "录像";
 "lsc.button.video.desc" = "无需解锁即可从锁屏打开相机录像（iOS 18 起；iOS 17 会打开 App）";
+
+/* sec-fixc */
+"advisory.open.unavailable.title" = "该提醒已不可用";
+"advisory.open.unavailable.body" = "它已被撤回或已过期。你所在地当前的提醒会显示在首页。";
+"advisory.open.offline.title" = "无法加载该提醒";
+"advisory.open.offline.body" = "你似乎处于离线状态，请联网后再试。";

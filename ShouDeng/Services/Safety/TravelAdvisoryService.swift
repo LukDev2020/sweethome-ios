@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UserNotifications
 
 // MARK: - Travel safety advisories (使馆安全提醒)
 //
@@ -96,6 +97,16 @@ enum TravelAdvisoryRules {
         max(0, advisories.filter { $0.isActive(at: now) && !dismissed.contains($0.id) }.count - 1)
     }
 
+    /// A travel-advisory push arriving while the app is open: how to show it. Passive
+    /// (info) advisories only go to the list, without a banner or sound; others banner
+    /// and sound. nil = not an advisory push.
+    static func foregroundPresentation(
+        userInfo: [AnyHashable: Any], interruptionLevel: UNNotificationInterruptionLevel
+    ) -> UNNotificationPresentationOptions? {
+        guard (userInfo["action"] as? String) == "travel_advisory" else { return nil }
+        return interruptionLevel == .passive ? [.list] : [.banner, .sound, .list]
+    }
+
     /// Push payload → advisory id to open
     static func advisoryId(fromPush userInfo: [AnyHashable: Any]) -> String? {
         guard (userInfo["action"] as? String) == "travel_advisory",
@@ -119,15 +130,30 @@ final class TravelAdvisoryStore: ObservableObject {
     @Published var pendingOpenId: String?
     /// The advisory shown in the detail sheet from a push
     @Published var presented: TravelAdvisory?
-    @Published private(set) var openFailed = false
+    /// A tapped push whose advisory could not be loaded (RootView shows an alert)
+    @Published var openFailure: OpenFailure?
 
+    enum OpenFailure: Equatable {
+        /// Withdrawn or gone (404)
+        case unavailable
+        /// Offline / server trouble: try again later
+        case offline
+    }
+
+    /// Closed banners, oldest first (the newest `maxDismissed` are kept)
+    private var dismissedOrder: [String]
+    static let maxDismissed = 50
     private var lastAt: Date?
     private var account: String?
+    /// The client of the last load (a reload from a push uses it)
+    private var api: APIClient?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        dismissed = Set(defaults.stringArray(forKey: Self.dismissedKey) ?? [])
+        let stored = defaults.stringArray(forKey: Self.dismissedKey) ?? []
+        dismissedOrder = Array(stored.suffix(Self.maxDismissed))
+        dismissed = Set(dismissedOrder)
     }
 
     var banner: TravelAdvisory? {
@@ -139,6 +165,7 @@ final class TravelAdvisoryStore: ObservableObject {
     /// At most every 10 minutes (the server caches a minute); another account starts empty
     func load(api: APIClient, account: String?, force: Bool = false) async {
         if ExploreMode.isActive { return }
+        self.api = api
         if account != self.account {
             self.account = account
             advisories = []
@@ -158,9 +185,15 @@ final class TravelAdvisoryStore: ObservableObject {
         }
     }
 
+    /// An advisory push arrived while the app is open: refresh the banners now
+    func reload() async {
+        guard let api else { return }
+        await load(api: api, account: account, force: true)
+    }
+
     /// Push tapped: load that advisory (also an expired one) and present it
     func open(id: String, api: APIClient) async {
-        openFailed = false
+        openFailure = nil
         if let known = advisories.first(where: { $0.id == id }) {
             presented = known
             return
@@ -170,13 +203,25 @@ final class TravelAdvisoryStore: ObservableObject {
             let response: TravelAdvisoryResponse = try await api.get("/v1/advisories/\(safe)?lang=\(LanguageManager.shared.current.rawValue)")
             presented = response.advisory
         } catch {
-            openFailed = true
+            openFailure = Self.openFailure(for: error)
         }
     }
 
-    /// Closes the banner for this advisory (a newer one shows again)
+    /// 404 / bad id = the notice is gone; anything transient = offline
+    nonisolated static func openFailure(for error: Error) -> OpenFailure {
+        if let api = error as? APIError, !api.isTransient { return .unavailable }
+        return .offline
+    }
+
+    /// Closes the banner for this advisory (a newer one shows again). The newest
+    /// `maxDismissed` closures are remembered, in the order they were made.
     func dismiss(_ id: String) {
-        dismissed.insert(id)
-        defaults.set(Array(dismissed.suffix(50)), forKey: Self.dismissedKey)
+        dismissedOrder.removeAll { $0 == id }
+        dismissedOrder.append(id)
+        if dismissedOrder.count > Self.maxDismissed {
+            dismissedOrder.removeFirst(dismissedOrder.count - Self.maxDismissed)
+        }
+        dismissed = Set(dismissedOrder)
+        defaults.set(dismissedOrder, forKey: Self.dismissedKey)
     }
 }

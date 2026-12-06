@@ -282,6 +282,11 @@ struct ProtectedRecordsView: View {
                     alignment: .bottom
                 )
             }
+            if !info.verified {
+                RegionalUnverifiedNote(info: info)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(

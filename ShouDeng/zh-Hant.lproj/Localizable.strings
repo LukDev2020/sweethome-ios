@@ -3724,3 +3724,9 @@
 "rec.row.video" = "錄影";
 "lsc.button.video" = "錄影";
 "lsc.button.video.desc" = "無需解鎖即可從鎖定畫面打開相機錄影（iOS 18 起；iOS 17 會打開 App）";
+
+/* sec-fixc */
+"advisory.open.unavailable.title" = "該提醒已無法查看";
+"advisory.open.unavailable.body" = "它已被撤回或已過期。你所在地目前的提醒會顯示在首頁。";
+"advisory.open.offline.title" = "無法載入該提醒";
+"advisory.open.offline.body" = "你似乎處於離線狀態，請連上網路後再試。";

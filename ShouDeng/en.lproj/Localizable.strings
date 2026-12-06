@@ -3724,3 +3724,9 @@
 "rec.row.video" = "Video";
 "lsc.button.video" = "Video";
 "lsc.button.video.desc" = "Opens the camera from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";
+
+/* sec-fixc */
+"advisory.open.unavailable.title" = "This notice is no longer available";
+"advisory.open.unavailable.body" = "It was withdrawn or has expired. Current advisories for where you are show on the home screen.";
+"advisory.open.offline.title" = "Couldn't load the notice";
+"advisory.open.offline.body" = "You seem to be offline. Try again when you have a connection.";

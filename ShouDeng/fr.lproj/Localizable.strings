@@ -3724,3 +3724,9 @@
 "rec.row.video" = "Vidéo";
 "lsc.button.video" = "Vidéo";
 "lsc.button.video.desc" = "Ouvre la caméra depuis l'écran verrouillé sans déverrouiller (iOS 18+ ; sur iOS 17, ouvre l'app)";
+
+/* sec-fixc */
+"advisory.open.unavailable.title" = "Cet avis n'est plus disponible";
+"advisory.open.unavailable.body" = "Il a été retiré ou a expiré. Les avis en cours pour l'endroit où vous êtes s'affichent sur l'écran d'accueil.";
+"advisory.open.offline.title" = "Impossible de charger l'avis";
+"advisory.open.offline.body" = "Vous semblez hors ligne. Réessayez une fois connecté.";

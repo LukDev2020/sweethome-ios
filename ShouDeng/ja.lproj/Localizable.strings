@@ -3724,3 +3724,9 @@
 "rec.row.video" = "録画";
 "lsc.button.video" = "録画";
 "lsc.button.video.desc" = "ロック解除なしでロック画面からカメラを開いて録画（iOS 18以降。iOS 17ではアプリが開きます）";
+
+/* sec-fixc */
+"advisory.open.unavailable.title" = "このお知らせは表示できません";
+"advisory.open.unavailable.body" = "取り下げられたか、期限が切れています。現在地の最新のお知らせはホーム画面に表示されます。";
+"advisory.open.offline.title" = "お知らせを読み込めませんでした";
+"advisory.open.offline.body" = "オフラインのようです。接続してからもう一度お試しください。";

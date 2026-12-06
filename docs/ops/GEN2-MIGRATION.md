@@ -26,7 +26,7 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | Function | Trigger / options | What the gap means | What covers it | Phase |
 |---|---|---|---|---|
 | `api` | HTTPS, concurrency 80, 1 vCPU, 1 GiB, min 2, max `API_MAX_INSTANCES` (100), 60 s, public; api secrets | the app gets 404: no SOS, no telemetry, no sign-in | the app's offline queue resends telemetry; SOS retries; keep the gap to ~2–4 min at low traffic | 3 |
-| `checkHeartbeatMissing` | every 5 min, 300 s, 512 MiB; PUSH | one run missed | next run (due-at ≤ now) | 5 |
+| `checkHeartbeatMissing` | every 5 min, 300 s, 512 MiB; PUSH — also the travel-advisory backstop (stalled fan-outs, stale delivery claims) | one run missed | next run (due-at ≤ now) | 5 |
 | `checkCheckinOverdue` | every 15 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
 | `checkSilentAlarms` | every 5 min, 300 s, 512 MiB; PUSH | one run missed | next run | 5 |
 | `checkHomeTimerExpiry` | every 1 min, 300 s, 512 MiB; PUSH — home timers, crew, … (falls and safety timers moved to `checkSafetyDeadlines`) | 1–4 runs missed | next run sees every overdue timer | 5 |
@@ -46,6 +46,8 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | `syncTelemetryOnSOSWrite` | Firestore write `sos_events/{id}`, retry on, 60 s | the new `api` reads `user_telemetry.activeSosId` (falls back to the query when missing or > 2 min old) | 2 |
 | `syncTelemetryOnGuardianLinkWrite` | Firestore write `guardian_links/{id}`, retry on, 60 s | `guardianCount` for the dashboard (fallback: count query) | 2 |
 | `syncTelemetryOnCheckinCreate` | Firestore create `checkins/{id}`, retry on, 60 s | `lastCheckInAt` + `checkinOverdueAt` for check-ins from any path (same writer as the routes: `telemetryState.noteCheckIn`) | 2 |
+| `fanOutAdvisoryOnCreate` | Firestore create `travel_advisories/{id}`, retry on, 540 s, 512 MiB; PUSH — queues page 0 per country | travel advisories (operator script) | 2 |
+| `fanOutAdvisoryPage` | Cloud Tasks queue; 5 attempts, 10–300 s backoff, ≤ 5/s, ≤ 10 concurrent; 300 s, 512 MiB; PUSH — advisory pages and arrival pushes; **needs `run.invoker` (step 0.3)** | the new `api` (queues arrival pushes from the location report) | 2 |
 | `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`), unanswered safety checks (`safety_checks.dueAt`, `/v1/safety-check`) and their guardian notices | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
 
 Migrate one existing function at a time; never two of the SOS pair (`onSOSCreated`,
@@ -94,7 +96,8 @@ Migrate one existing function at a time; never two of the SOS pair (`onSOSCreate
    options — fewer grants to copy, but the deployer needs `iam.serviceAccountUser`.
 
 3. **Cloud Tasks IAM** (task queues `runEscalationStep`, `sendSosSms`,
-   `placeSosCall`; `services/taskDispatch.ts` enqueues with
+   `placeSosCall`, and the travel-advisory queue `fanOutAdvisoryPage`;
+   `services/taskDispatch.ts` enqueues with
    `getFunctions().taskQueue(<name>)` from `firebase-admin/functions`). Enqueued by
    `onSOSCreated`, `advanceEscalations` and `runEscalationStep` itself (steps queue
    texts / calls and wake-ups), all running as `$SA`:
@@ -107,7 +110,8 @@ Migrate one existing function at a time; never two of the SOS pair (`onSOSCreate
    gcloud iam service-accounts add-iam-policy-binding $SA --member=serviceAccount:$SA \
      --role=roles/iam.serviceAccountUser --project sweethome-b4e82
    # … and to invoke the task functions (gen 2 = Cloud Run services), after phase 2
-   for f in runescalationstep sendsossms placesoscall; do
+   # (fanoutadvisorypage: right after its first deploy — see the note below)
+   for f in runescalationstep sendsossms placesoscall fanoutadvisorypage; do
      gcloud run services add-iam-policy-binding $f --region us-central1 \
        --member=serviceAccount:$SA --role=roles/run.invoker --project sweethome-b4e82
    done
@@ -119,6 +123,14 @@ Migrate one existing function at a time; never two of the SOS pair (`onSOSCreate
    steps run from the 1-min backstop, texts and calls are sent inline (no Twilio rate
    limiting). `SOS_TASKS_INLINE=true` in `functions/.env` turns Cloud Tasks off on
    purpose (same fallback, no error logs); leave it `false`.
+
+   The inline fallback covers a FAILED ENQUEUE only. With `cloudtasks.enqueuer`
+   granted but `run.invoker` missing, the enqueue succeeds and every delivery of the
+   task is rejected (403) until Cloud Tasks drops it (5 attempts for
+   `fanOutAdvisoryPage`): for SOS the 1-min backstops re-run the work; for travel
+   advisories only the 5-min backstop in `checkHeartbeatMissing` resumes a fan-out
+   stalled > 15 min (docs/ops/ADVISORIES.md). Grant `run.invoker` on every queue
+   function in the same step as its deploy.
 
 4. **Eventarc / Firestore triggers** (`onSOSCreated`, `fanOutOrgAlertOnCreate`, the
    three `syncTelemetryOn*`): the Firestore database location must suit
@@ -178,7 +190,7 @@ The same deploy sets the `fieldOverrides`:
   | `checkins` | `expireAt` | default (asc, desc, array) — queried by the retention recompute |
   | `timeline_entries` | `expireAt` | default |
   | `arrival_reports` | `expireAt` | default |
-  | `advisory_deliveries` | `expireAt` (advisory expiry + 30 days) | exempt (never queried) |
+  | `advisory_deliveries` | `expireAt` (advisory expiry + 30 days) | exempt (never queried; the backstop queries `status` + `claimedAt` — composite index — and export / deletion `userId`) |
   | `safety_checks` | `expireAt` (created + 30 days) | exempt (never queried) |
   | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started) |
   | `audio_chunks` (subcollection of `emergency_recordings`) | `expireAt` | exempt (never queried) |
@@ -204,7 +216,8 @@ The same deploy sets the `fieldOverrides`:
 - **Index exemptions** for hot, never-queried, monotonically increasing fields
   (`user_telemetry.lastHeartbeat / fixAt / locationTimestamp`, `users.lastActiveAt`,
   `sos_events.escalationLog / escalationSent / escalationSms / escalationLeaseUntil /
-  escalationQueued`). `escalationQueued` (the stored copy of each queued SOS text /
+  escalationQueued`), and for `emergency_recordings.key` (the wrapped recording key:
+  never queried, and kept out of index entries). `escalationQueued` (the stored copy of each queued SOS text /
   call task) is a map; `sos_events.escalationDeliveryCheckAt` keeps its automatic
   single-field index — the delivery backstop queries it (`<= now`, ordered).
 
@@ -215,6 +228,9 @@ firebase deploy --only functions:runEscalationStep,functions:sendSosSms,function
 # then the run.invoker grants of step 0.3
 firebase deploy --only functions:fanOutOrgAlertOnCreate,functions:syncTelemetryOnSOSWrite,functions:syncTelemetryOnGuardianLinkWrite,functions:syncTelemetryOnCheckinCreate
 firebase deploy --only functions:checkSafetyDeadlines
+firebase deploy --only functions:fanOutAdvisoryOnCreate,functions:fanOutAdvisoryPage
+# then run.invoker on fanoutadvisorypage (step 0.3 loop) — without it advisory pages
+# are enqueued and dropped, and only the 5-min backstop delivers, ≥ 15 min late
 ```
 
 This also completes first-time gen-2 setup before any gap. Safe next to the old

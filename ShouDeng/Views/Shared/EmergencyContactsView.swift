@@ -113,6 +113,7 @@ struct EmergencyContactsView: View {
                     note: number.note
                 )
             }
+            RegionalUnverifiedNote(info: regionInfo)
         }
         .padding(12)
         .background(
@@ -486,6 +487,24 @@ struct EmergencyNumber {
     let note: String?
     /// Which service ("police", "ambulance", "all", …)
     var key: String? = nil
+}
+
+/// "Not confirmed on an official page — check locally": shown under a country's
+/// emergency numbers where official sources disagree (RegionalEmergencyInfo.verified
+/// false), on every screen that lists them (same note as ConsulateView's missions).
+struct RegionalUnverifiedNote: View {
+    let info: RegionalEmergencyInfo
+    @ObservedObject private var lm = LanguageManager.shared
+
+    var body: some View {
+        if !info.verified {
+            Label(lm.localized("consulate.unverified"), systemImage: "exclamationmark.triangle.fill")
+                .font(.scaled(size: 11))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("emergency.unverified")
+        }
+    }
 }
 
 struct RegionalEmergencyInfo {

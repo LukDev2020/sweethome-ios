@@ -110,7 +110,7 @@ export const DIRECTORY: Record<string, CountryDirectory> = {
     dial: "+66",
     emergency: { lines: [{ key: "ambulance", number: "1669" }, { key: "police", number: "191" }, { key: "fire", number: "199" }, { key: "touristPolice", number: "1155" }], source: "https://www.gov.uk/foreign-travel-advice/thailand", verified: true },
     missions: [
-      { kind: "embassy", cityEn: "Bangkok", cityZh: "曼谷", address: "57 Ratchadaphisek Road, Bangkok 10400 (consular hall: 2F AA Building, 55 Ratchadaphisek Soi 3)", protectionPhone: "+66-2-245-7010", protection24h: true, generalPhone: "+66-2-245-0888", website: "https://th.china-embassy.gov.cn/", source: "https://th.china-embassy.gov.cn/lxwm/", verified: true },
+      { kind: "embassy", cityEn: "Bangkok", cityZh: "曼谷", address: "57 Ratchadaphisek Road, Bangkok 10400 (consular hall: 2F AA Building, 55 Ratchadaphisek Soi 3)", protectionPhone: "+66-2-245-7010", protection24h: false, generalPhone: "+66-2-245-0888", website: "https://th.china-embassy.gov.cn/", source: "https://th.china-embassy.gov.cn/lxwm/", verified: true },
       { kind: "consulate", cityEn: "Chiang Mai", cityZh: "清迈", address: "111 Changlor Road, Tambon Haiya, Muang, Chiang Mai 50100", protectionPhone: "+66-53-280-618", protection24h: true, generalPhone: "+66-53-280-380", website: "https://chiangmai.china-consulate.gov.cn/", source: "https://chiangmai.china-consulate.gov.cn/xwdt/zlggg/202606/t20260601_11922109.htm", verified: true },
       { kind: "consulate", cityEn: "Songkhla", cityZh: "宋卡", address: "9 Sadao Alley, Tambon Bo Yang, Mueang Songkhla, Songkhla 90000", protectionPhone: "+66-81-766-5560", protection24h: false, generalPhone: "+66-74-300-798", website: "https://songkhla.china-consulate.gov.cn/", source: "https://th.china-embassy.gov.cn/chn/sgxw/202609/t20260923_12029779.html", verified: true },
       { kind: "consulate", cityEn: "Khon Kaen", cityZh: "孔敬", address: "142/44 Moo 2, Rob-Bueng Rd, Nai-Muang, Muang, Khon Kaen 40000", protectionPhone: "+66-80-936-6070", protection24h: false, generalPhone: "+66-43-001-761", website: "https://khonkaen.china-consulate.gov.cn/", source: "https://khonkaen.china-consulate.gov.cn/lxwm/201405/t20140507_5518330.htm", verified: true },
@@ -212,7 +212,7 @@ export const DIRECTORY: Record<string, CountryDirectory> = {
     dial: "+971",
     emergency: { lines: [{ key: "ambulance", number: "998" }, { key: "police", number: "999" }, { key: "fire", number: "997" }], source: "https://www.gov.uk/foreign-travel-advice/united-arab-emirates/getting-help", verified: true },
     missions: [
-      { kind: "embassy", cityEn: "Abu Dhabi", cityZh: "阿布扎比", address: "Plot No. 26, Sector W-22, Al Khaleej (No. 8) St, Abu Dhabi", protectionPhone: "+971-50-4176589", protection24h: true, generalPhone: "+971-2-4434276", website: "https://ae.china-embassy.gov.cn/", source: "https://ae.china-embassy.gov.cn/lsyw/lxwm_141198/202605/t20260518_11912448.htm", verified: true },
+      { kind: "embassy", cityEn: "Abu Dhabi", cityZh: "阿布扎比", address: "Plot No. 26, Sector W-22, Al Khaleej (No. 8) St, Abu Dhabi", protectionPhone: "+971-50-4176589", protection24h: false, generalPhone: "+971-2-4434276", website: "https://ae.china-embassy.gov.cn/", source: "https://ae.china-embassy.gov.cn/lsyw/lxwm_141198/202605/t20260518_11912448.htm", verified: true },
       { kind: "consulate", cityEn: "Dubai", cityZh: "迪拜", address: "8th Street, Umm Hurair 1, Bur Dubai, Dubai", protectionPhone: "+971-4-3947588", protection24h: true, generalPhone: "+971-4-3944733", website: "https://dubai.china-consulate.gov.cn/", source: "https://dubai.china-consulate.gov.cn/zlgxx/lxlqc/202003/t20200306_5803625.htm", verified: true },
     ],
   },
@@ -315,7 +315,7 @@ export const DIRECTORY: Record<string, CountryDirectory> = {
   NG: {
     area: "africa",
     dial: "+234",
-    emergency: { lines: [{ key: "all", number: "112" }, { key: "police", number: "911" }], source: "https://www.gov.uk/foreign-travel-advice/nigeria/getting-help", verified: true },
+    emergency: { lines: [{ key: "all", number: "112" }], source: "https://www.gov.uk/foreign-travel-advice/nigeria/getting-help", verified: true },
     missions: [
       { kind: "embassy", cityEn: "Abuja", cityZh: "阿布贾", address: "Plot 302-303 Diplomatic Drive, Central Area, FCT, Abuja (consular hall)", protectionPhone: "+234-704-0702408", protection24h: true, generalPhone: "+234-806-3378795", website: "https://ng.china-embassy.gov.cn/", source: "https://ng.china-embassy.gov.cn/sgxx/lxwm/", verified: true },
       { kind: "consulate", cityEn: "Lagos", cityZh: "拉各斯", address: "Plot 161A Idejo Street, Victoria Island, Lagos", protectionPhone: "+234-916-2791792", protection24h: true, generalPhone: "+234-707-1706025", website: "https://lagos.china-consulate.gov.cn/", source: "https://lagos.china-consulate.gov.cn/lxwm/", verified: true },
@@ -349,7 +349,7 @@ export const DIRECTORY: Record<string, CountryDirectory> = {
   ZW: {
     area: "africa",
     dial: "+263",
-    emergency: { lines: [{ key: "all", number: "112" }, { key: "police", number: "995" }], source: "https://zw.china-embassy.gov.cn/xwdt/202507/t20250727_11677957.htm", verified: true },
+    emergency: { lines: [{ key: "all", number: "112" }], source: "https://zw.china-embassy.gov.cn/xwdt/202507/t20250727_11677957.htm", verified: true },
     missions: [
       { kind: "embassy", cityEn: "Harare", cityZh: "哈拉雷", address: "58 Golden Stairs Road, Mount Pleasant, Harare", protectionPhone: "+263-77-2128308", protection24h: false, generalPhone: "+263-24-2332760", website: "https://zw.china-embassy.gov.cn/", source: "https://zw.china-embassy.gov.cn/lsyw/lsbhyxz/202401/t20240112_11222387.htm", verified: true },
     ],

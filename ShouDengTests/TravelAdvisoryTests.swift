@@ -99,6 +99,40 @@ final class TravelAdvisoryTests: XCTestCase {
         XCTAssertEqual(TravelAdvisoryStore(defaults: defaults).dismissed, ["adv_1"])
     }
 
+    /// Only the newest 50 closures are kept — by when they were closed, not set order
+    @MainActor
+    func testClosedBannersKeepTheNewest50() {
+        let suite = "TravelAdvisoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TravelAdvisoryStore(defaults: defaults)
+        for i in 0..<60 { store.dismiss("adv_\(i)") }
+        store.dismiss("adv_15")   // closed again: now the newest
+        let stored = defaults.stringArray(forKey: TravelAdvisoryStore.dismissedKey) ?? []
+        XCTAssertEqual(stored.count, TravelAdvisoryStore.maxDismissed)
+        XCTAssertEqual(stored.last, "adv_15")
+        XCTAssertEqual(stored.first, "adv_10")
+        let reloaded = TravelAdvisoryStore(defaults: defaults).dismissed
+        XCTAssertTrue(reloaded.contains("adv_59"))
+        XCTAssertTrue(reloaded.contains("adv_15"))
+        XCTAssertFalse(reloaded.contains("adv_9"))
+    }
+
+    func testOpenFailureTellsGoneFromOffline() {
+        XCTAssertEqual(TravelAdvisoryStore.openFailure(for: APIError.notFound), .unavailable)
+        XCTAssertEqual(TravelAdvisoryStore.openFailure(for: APIError.networkError(URLError(.notConnectedToInternet))), .offline)
+        XCTAssertEqual(TravelAdvisoryStore.openFailure(for: APIError.serverError(503)), .offline)
+        XCTAssertEqual(TravelAdvisoryStore.openFailure(for: URLError(.timedOut)), .offline)
+    }
+
+    func testForegroundAdvisoryPushIsQuietWhenPassive() {
+        let info: [AnyHashable: Any] = ["action": "travel_advisory", "advisoryId": "adv_1"]
+        XCTAssertEqual(TravelAdvisoryRules.foregroundPresentation(userInfo: info, interruptionLevel: .passive), [.list])
+        XCTAssertEqual(TravelAdvisoryRules.foregroundPresentation(userInfo: info, interruptionLevel: .active), [.banner, .sound, .list])
+        XCTAssertEqual(TravelAdvisoryRules.foregroundPresentation(userInfo: info, interruptionLevel: .timeSensitive), [.banner, .sound, .list])
+        XCTAssertNil(TravelAdvisoryRules.foregroundPresentation(userInfo: ["action": "sos"], interruptionLevel: .passive))
+    }
+
     // MARK: Push
 
     func testPushPayloadGivesTheAdvisoryId() {

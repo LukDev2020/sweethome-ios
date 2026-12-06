@@ -247,6 +247,14 @@ struct TravelAdvisoryPresenter: ViewModifier {
             .sheet(item: $store.presented) { advisory in
                 TravelAdvisoryDetailView(advisory: advisory).environmentObject(coordinator)
             }
+            .alert(
+                LanguageManager.shared.localized(store.openFailure == .offline ? "advisory.open.offline.title" : "advisory.open.unavailable.title"),
+                isPresented: Binding(get: { store.openFailure != nil }, set: { if !$0 { store.openFailure = nil } })
+            ) {
+                Button(LanguageManager.shared.localized("common.ok"), role: .cancel) { store.openFailure = nil }
+            } message: {
+                Text(LanguageManager.shared.localized(store.openFailure == .offline ? "advisory.open.offline.body" : "advisory.open.unavailable.body"))
+            }
     }
 }
 

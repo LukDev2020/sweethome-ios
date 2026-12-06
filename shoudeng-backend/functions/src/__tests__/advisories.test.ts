@@ -30,8 +30,10 @@ import {
 } from "../services/advisoryModel";
 import {
   startAdvisoryFanout, runAdvisoryPage, deliverActiveAdvisoriesOnArrival, __clearAdvisoryCache, ADVISORY_PAGE,
-  PRESENCE_MAX_AGE_MS, deliveryId,
+  PRESENCE_MAX_AGE_MS, deliveryId, runAdvisoryTask, runAdvisoryBackstop, queueArrivalDelivery, AdvisoryClaimError,
+  CLAIM_STALE_MS, CLAIM_MAX_ATTEMPTS, FANOUT_STALL_MS, FANOUT_MAX_RECOVERIES,
 } from "../services/advisories";
+import { exportAccount } from "../services/accountData";
 import { ingestAdvisories, AdvisorySource } from "../services/advisorySources";
 
 const app = express();
@@ -323,6 +325,200 @@ describe("fan-out", () => {
 });
 
 // ---------------------------------------------------------------------------
+describe("delivery claims and fan-out robustness", () => {
+  const claimPath = (a: string, u: string) => `advisory_deliveries/${deliveryId(a, u)}`;
+
+  it("a claim error other than ALREADY_EXISTS is not taken as delivered: the page throws (task retry)", async () => {
+    seedPerson("p1");
+    seedPerson("p2");
+    seedAdvisory("a1", { fanout: { status: "running", countriesDone: [], sentCount: 0 } });
+    const realCollection = fakeDb.collection;
+    let failOnce = true;
+    const spy = jest.spyOn(fakeDb, "collection").mockImplementation((...args: unknown[]) => {
+      const coll = realCollection(args[0] as string);
+      if (args[0] !== "advisory_deliveries") return coll;
+      const realDoc = coll.doc.bind(coll);
+      coll.doc = (id?: string) => {
+        const ref = realDoc(id);
+        if (id === deliveryId("a1", "p1") && failOnce) {
+          ref.create = async () => { failOnce = false; const e: any = new Error("UNAVAILABLE"); e.code = 14; throw e; };
+        }
+        return ref;
+      };
+      return coll;
+    });
+    await expect(runAdvisoryPage({ advisoryId: "a1", country: "TH", after: null, page: 0 })).rejects.toBeInstanceOf(AdvisoryClaimError);
+    spy.mockRestore();
+    expect(pushedTo()).toEqual(["p2"]); // the others were still pushed
+    expect(readDoc(claimPath("a1", "p1"))).toBeUndefined();
+    expect(readDoc("travel_advisories/a1")!.fanout).toMatchObject({ status: "running", sentCount: 1 });
+    // The retried task pushes p1, and p2 not again
+    await runAdvisoryPage({ advisoryId: "a1", country: "TH", after: null, page: 0 });
+    expect(pushedTo().sort()).toEqual(["p1", "p2"]);
+    expect(readDoc("travel_advisories/a1")!.fanout).toMatchObject({ status: "done", sentCount: 2 });
+  });
+
+  it("two-phase claim: a stale 'pending' claim is taken over, a fresh one or a 'sent' one never", async () => {
+    seedPerson("crashed");
+    seedPerson("inflight");
+    seedPerson("done");
+    seedPerson("gaveup");
+    seedAdvisory("a1");
+    seed(claimPath("a1", "crashed"), { advisoryId: "a1", userId: "crashed", status: "pending", attempts: 1, claimedAt: ts(now - CLAIM_STALE_MS - 1000) });
+    seed(claimPath("a1", "inflight"), { advisoryId: "a1", userId: "inflight", status: "pending", attempts: 1, claimedAt: ts(now - 1000) });
+    seed(claimPath("a1", "done"), { advisoryId: "a1", userId: "done", status: "sent", claimedAt: ts(now - 3 * CLAIM_STALE_MS) });
+    seed(claimPath("a1", "gaveup"), { advisoryId: "a1", userId: "gaveup", status: "pending", attempts: CLAIM_MAX_ATTEMPTS, claimedAt: ts(now - 3 * CLAIM_STALE_MS) });
+    await startAdvisoryFanout("a1");
+    expect(pushedTo()).toEqual(["crashed"]);
+    expect(readDoc(claimPath("a1", "crashed"))).toMatchObject({ status: "sent", attempts: 2 });
+    expect(readDoc(claimPath("a1", "inflight"))!.status).toBe("pending");
+    expect(readDoc(claimPath("a1", "gaveup"))).toMatchObject({ status: "failed", failedReason: "stale_pending" });
+  });
+
+  it("a page that finds the advisory withdrawn ends the fan-out as 'stopped'", async () => {
+    seedPerson("p1");
+    seedAdvisory("a1", { status: "withdrawn", fanout: { status: "running", countriesDone: [] } });
+    expect(await runAdvisoryPage({ advisoryId: "a1", country: "TH", after: null, page: 1 })).toBe(0);
+    expect(readDoc("travel_advisories/a1")!.fanout.status).toBe("stopped");
+    expect(sentMessages).toHaveLength(0);
+  });
+
+  it("the push names the page's country, not the advisory's first", async () => {
+    seedPerson("yangon", { country: "MM" });
+    seedAdvisory("a1", { countries: ["TH", "MM"] });
+    await startAdvisoryFanout("a1");
+    expect(pushFor("yangon")).toMatchObject({ country: "MM", aps: { "thread-id": "advisory-MM" } });
+    expect(readDoc(claimPath("a1", "yangon"))!.country).toBe("MM");
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("backstop (every 5 minutes, scheduled/heartbeatCheck.ts)", () => {
+  const claimPath = (a: string, u: string) => `advisory_deliveries/${deliveryId(a, u)}`;
+
+  it("resumes a fan-out whose queued pages never ran (e.g. run.invoker missing), from its cursor", async () => {
+    const n = ADVISORY_PAGE + 5;
+    for (let i = 0; i < n; i++) seedPerson(`u${String(i).padStart(4, "0")}`);
+    seedAdvisory("a1");
+    // Tasks are accepted by the queue but never delivered (403 → dropped)
+    const queued: string[] = [];
+    __setTaskEnqueuerForTests(async (_q, _d, o) => { queued.push(o.id!); return "enqueued"; });
+    await startAdvisoryFanout("a1");
+    expect(sentMessages).toHaveLength(0);
+    expect(readDoc("travel_advisories/a1")!.fanout.status).toBe("running");
+
+    // Page 0 did run; page 1 was lost
+    await runAdvisoryPage({ advisoryId: "a1", country: "TH", after: null, page: 0 });
+    expect(sentMessages).toHaveLength(ADVISORY_PAGE);
+    expect(readDoc("travel_advisories/a1")!.fanout.cursors.TH).toEqual({ after: `u${String(ADVISORY_PAGE - 1).padStart(4, "0")}`, page: 1 });
+
+    // Not stalled yet: untouched
+    expect((await runAdvisoryBackstop()).resumed).toBe(0);
+    const stalledAt = now + FANOUT_STALL_MS + 60_000;
+    const stats = await runAdvisoryBackstop({ nowMs: stalledAt });
+    expect(stats).toMatchObject({ resumed: 1, pages: 1 });
+    expect(sentMessages).toHaveLength(n);
+    expect(new Set(pushedTo()).size).toBe(n);
+    expect(readDoc("travel_advisories/a1")!.fanout).toMatchObject({ status: "done", sentCount: n, recoveries: 1 });
+    // Nothing left: a later run does nothing
+    expect((await runAdvisoryBackstop({ nowMs: stalledAt + FANOUT_STALL_MS * 2 })).resumed).toBe(0);
+  });
+
+  it("stops a stalled fan-out of a withdrawn advisory, and gives up after FANOUT_MAX_RECOVERIES", async () => {
+    seedAdvisory("gone", { status: "withdrawn", fanout: { status: "running", progressAt: ts(now - 2 * FANOUT_STALL_MS) } });
+    seedAdvisory("stuck", { fanout: { status: "running", progressAt: ts(now - 2 * FANOUT_STALL_MS), recoveries: FANOUT_MAX_RECOVERIES } });
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const stats = await runAdvisoryBackstop();
+    expect(stats).toMatchObject({ stopped: 1, failed: 1, resumed: 0 });
+    expect(readDoc("travel_advisories/gone")!.fanout.status).toBe("stopped");
+    expect(readDoc("travel_advisories/stuck")!.fanout.status).toBe("failed");
+  });
+
+  it("pushes claims left 'pending' by a crash, settles ones that cannot be pushed, never repeats a 'sent' one", async () => {
+    seedPerson("crashed");
+    seedPerson("muted", { prefs: { advisoryAlerts: false } });
+    seedPerson("fine");
+    seedAdvisory("a1", { fanout: { status: "done" } });
+    seedAdvisory("old", { expiresAt: ts(now - 1000), fanout: { status: "done" } });
+    const stale = ts(now - CLAIM_STALE_MS - 1000);
+    seed(claimPath("a1", "crashed"), { advisoryId: "a1", userId: "crashed", country: "TH", status: "pending", attempts: 1, claimedAt: stale });
+    seed(claimPath("a1", "muted"), { advisoryId: "a1", userId: "muted", status: "pending", attempts: 1, claimedAt: stale });
+    seed(claimPath("old", "crashed"), { advisoryId: "old", userId: "crashed", status: "pending", attempts: 1, claimedAt: stale });
+    seed(claimPath("a1", "fine"), { advisoryId: "a1", userId: "fine", status: "sent", claimedAt: stale });
+    seed(claimPath("a1", "fresh"), { advisoryId: "a1", userId: "fresh", status: "pending", attempts: 1, claimedAt: ts(now) });
+
+    const stats = await runAdvisoryBackstop();
+    expect(stats).toMatchObject({ claimsSent: 1 });
+    expect(pushedTo()).toEqual(["crashed"]);
+    expect(readDoc(claimPath("a1", "crashed"))).toMatchObject({ status: "sent", attempts: 2 });
+    expect(readDoc(claimPath("a1", "muted"))).toMatchObject({ status: "failed", failedReason: "not_eligible" });
+    expect(readDoc(claimPath("old", "crashed"))).toMatchObject({ status: "failed", failedReason: "advisory_inactive" });
+    expect(readDoc(claimPath("a1", "fresh"))!.status).toBe("pending");
+    await runAdvisoryBackstop({ nowMs: now + 2 * CLAIM_STALE_MS });
+    expect(sentMessages).toHaveLength(1);
+  });
+
+  it("is wired into the 5-minute heartbeat check (no function of its own)", () => {
+    const src = fs.readFileSync(path.resolve(__dirname, "../scheduled/heartbeatCheck.ts"), "utf8");
+    expect(src).toMatch(/runAdvisoryBackstop\(/);
+    expect(src).toMatch(/every 5 minutes/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("arrival: queued, not left to the report's background", () => {
+  it("queues one arrival task on the advisory queue, only when the country has active advisories", async () => {
+    seedAdvisory("a1", { fanout: { status: "done" } });
+    const queued: { queue: string; data: Record<string, unknown>; id?: string }[] = [];
+    __setTaskEnqueuerForTests(async (queue, data, o) => { queued.push({ queue, data, id: o.id }); return "enqueued"; });
+    await queueArrivalDelivery("trav", "TH", now);
+    await queueArrivalDelivery("trav", "JP", now); // nothing active in JP
+    expect(queued).toEqual([{ queue: "fanOutAdvisoryPage", data: { kind: "arrival", userId: "trav", country: "TH" }, id: expect.stringContaining("advisory-arrival:trav:TH:") }]);
+    expect(sentMessages).toHaveLength(0);
+  });
+
+  it("the queue handler delivers an arrival task at most once; info advisories are silent", async () => {
+    seedPerson("trav", { country: "TH" });
+    seedAdvisory("a1", { fanout: { status: "done" } });
+    seedAdvisory("a2", { fanout: { status: "done" }, severity: "info" });
+    expect(await runAdvisoryTask({ kind: "arrival", userId: "trav", country: "TH" })).toBe(2);
+    expect(await runAdvisoryTask({ kind: "arrival", userId: "trav", country: "TH" })).toBe(0);
+    expect(sentMessages).toHaveLength(2);
+    // info: passive and silent
+    const info = sentMessages.find((m) => m.payload.advisoryId === "a2")!.payload;
+    expect(info.aps["interruption-level"]).toBe("passive");
+    expect(info.aps.sound).toBeUndefined();
+  });
+
+  it("the location report queues the arrival before it records the new country", async () => {
+    seed("users/trav", { displayName: "T", locale: "en" });
+    seed("user_telemetry/trav", { currentCountry: "CN", currentCountryAt: ts(now - 10 * DAY) });
+    seedAdvisory("a1", { fanout: { status: "done" } });
+    const order: string[] = [];
+    __setTaskEnqueuerForTests(async (queue, data) => {
+      order.push(`${queue}:${(data as { kind?: string }).kind}:country=${readDoc("user_telemetry/trav")!.currentCountry}`);
+      return "enqueued";
+    });
+    const res = await as("trav").post("/v1/location/report", { userId: "trav", latitude: 13.75, longitude: 100.5, timestamp: new Date().toISOString() });
+    expect(res.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(order).toEqual(["fanOutAdvisoryPage:arrival:country=CN"]);
+    expect(readDoc("user_telemetry/trav")!.currentCountry).toBe("TH");
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("account export", () => {
+  it("includes the person's advisory deliveries", async () => {
+    seed("users/me", { displayName: "Me" });
+    seed(`advisory_deliveries/${deliveryId("a1", "me")}`, { advisoryId: "a1", userId: "me", country: "TH", status: "sent" });
+    seed(`advisory_deliveries/${deliveryId("a1", "other")}`, { advisoryId: "a1", userId: "other", status: "sent" });
+    const out = await exportAccount("me") as { advisoryDeliveries: { advisoryId: string; userId: string }[] };
+    expect(out.advisoryDeliveries).toEqual([expect.objectContaining({ advisoryId: "a1", userId: "me", country: "TH" })]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe("current country from the location report", () => {
   it("takes the country from the geocoder's own answer (no extra lookup)", () => {
     const { countryOfResult } = jest.requireActual("../services/geocoding") as typeof import("../services/geocoding");
@@ -354,6 +550,37 @@ describe("current country from the location report", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(readDoc("user_telemetry/trav")!.currentCountryAt).toEqual(at);
     expect(sentMessages).toHaveLength(1);
+  });
+
+  it("learns the country of someone who has not moved (currentCountry unknown), without touching the address", async () => {
+    seed("users/home", { displayName: "H" });
+    // Looked up before countries were stored: address known, no country, same place
+    seed("user_telemetry/home", { address: "Sukhumvit", addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
+    mockGeo.address = "Somewhere else";
+    expect((await report("home")).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/home")).toMatchObject({ currentCountry: "TH", address: "Sukhumvit", countryRetryAt: null });
+  });
+
+  it("while no country can be found at the same place, tries again only every ADDRESS_RETRY_MS", async () => {
+    seed("users/sea2", { displayName: "S" });
+    seed("user_telemetry/sea2", { address: "Pier", addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
+    mockGeo.country = null;
+    await report("sea2");
+    await new Promise((r) => setTimeout(r, 20));
+    const tel = readDoc("user_telemetry/sea2")!;
+    expect(tel.currentCountry).toBeUndefined();
+    expect(tel.address).toBe("Pier");
+    expect(tel.countryRetryAt.toMillis()).toBeGreaterThan(Date.now() + 29 * 60 * 1000);
+    // Known country + not moved: no lookup at all
+    mockGeo.country = "TH";
+    await report("sea2");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/sea2")!.currentCountry).toBeUndefined();
+    seed("user_telemetry/sea2", { ...readDoc("user_telemetry/sea2")!, countryRetryAt: ts(Date.now() - 1000) });
+    await report("sea2");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/sea2")!.currentCountry).toBe("TH");
   });
 
   it("leaves currentCountry alone when the lookup finds no country", async () => {
@@ -397,12 +624,27 @@ describe("GET /v1/advisories", () => {
   });
 
   it("/current uses the phone's current country", async () => {
-    expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, advisories: [] });
+    expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, countrySource: null, advisories: [] });
     seed("user_telemetry/me", { currentCountry: "JP" });
     const res = await as("me").get("/v1/advisories/current?lang=zh-Hans");
     expect(res.body.country).toBe("JP");
+    expect(res.body.countrySource).toBe("location");
     expect(res.body.advisories.map((a: { id: string }) => a.id)).toEqual(["jp"]);
     expect(res.body.advisories[0].title).toBe("谨防招聘骗局");
+  });
+
+  it("/current falls back to the profile country only when the phone's is unknown (list only)", async () => {
+    seed("users/me", { displayName: "Me", countryCode: "th" });
+    const res = await as("me").get("/v1/advisories/current?lang=en");
+    expect(res.body).toMatchObject({ country: "TH", countrySource: "profile" });
+    expect(res.body.advisories.map((a: { id: string }) => a.id)).toEqual(["crit", "warn"]);
+    // The phone's country wins
+    seed("user_telemetry/me", { currentCountry: "JP" });
+    expect((await as("me").get("/v1/advisories/current")).body).toMatchObject({ country: "JP", countrySource: "location" });
+    // A dialling code is not a country
+    seed("users/me", { displayName: "Me", countryCode: "+86" });
+    seed("user_telemetry/me", {});
+    expect((await as("me").get("/v1/advisories/current")).body).toMatchObject({ country: null, countrySource: null });
   });
 
   it("/:id returns one advisory (also expired), 404 when withdrawn or missing", async () => {
