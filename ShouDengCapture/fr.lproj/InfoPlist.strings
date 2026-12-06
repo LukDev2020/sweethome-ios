@@ -1,0 +1,3 @@
+CFBundleDisplayName = "Beaconify";
+NSCameraUsageDescription = "Beaconify utilise la caméra quand vous lancez une vidéo d'urgence (depuis l'écran verrouillé ou dans l'app) : la vidéo est chiffrée et envoyée pour que vous et les gardiens autorisés puissiez la voir.";
+NSMicrophoneUsageDescription = "Beaconify enregistre le son avec une vidéo d'urgence : il est chiffré et envoyé pour que vous et les gardiens autorisés puissiez la voir.";

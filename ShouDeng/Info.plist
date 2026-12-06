@@ -58,6 +58,8 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Beaconify connects to your Bluetooth panic button and tracking tags to trigger SOS alerts and detect separation. Bluetooth is used only after you pair a device in Settings.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Beaconify uses the camera when you start an emergency video (from the lock screen or in the app): the video is encrypted and uploaded so you and the guardians you allow can watch it.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Pick someone from your contacts to add as an emergency contact. Only the person you choose (name and phone number) is saved to your account, so you can call or text them from Beaconify in an emergency.</string>
 	<key>NSFaceIDUsageDescription</key>

@@ -3673,7 +3673,7 @@
 "rec.consent.title" = "Avant d'enregistrer";
 "rec.consent.law" = "Les lois sur l'enregistrement varient selon les pays et régions. Certaines exigent l'accord de toutes les personnes enregistrées. Vous êtes responsable d'enregistrer dans le respect de la loi locale.";
 "rec.consent.how" = "L'audio est enregistré par parties de 10 secondes, chiffré sur votre téléphone et envoyé au fil de l'eau : il est conservé même si on vous prend votre téléphone. Hors ligne, les parties attendent sur le téléphone et partent plus tard.";
-"rec.consent.who" = "Seuls vous et les gardiens que vous autorisez (gardien › Écouter mes enregistrements d'urgence) peuvent écouter.";
+"rec.consent.who" = "Seuls vous et les gardiens que vous autorisez (gardien › Voir et écouter mes enregistrements d'urgence) peuvent les écouter ou les regarder.";
 "rec.consent.retention" = "Les enregistrements sont conservés 30 jours, puis supprimés. Vous pouvez en supprimer un à tout moment.";
 "rec.consent.agree" = "J'ai compris, activer";
 "rec.consent.notNow" = "Pas maintenant";
@@ -3682,12 +3682,11 @@
 "rec.error.microphone" = "L'accès au micro est désactivé. Autorisez-le pour cette app dans les Réglages iOS.";
 "rec.error.start" = "Impossible de démarrer l'enregistrement.";
 "rec.error.interrupted" = "Enregistrement arrêté : le micro est utilisé par autre chose.";
-"guardian.detail.emergencyAudio" = "Écouter mes enregistrements d'urgence";
-"guardian.detail.emergencyAudioDesc" = "Permet à ce gardien d'écouter vos enregistrements d'urgence (écran verrouillé, Réglages ou pendant un SOS). Désactivé par défaut.";
+"guardian.detail.emergencyAudio" = "Voir et écouter mes enregistrements d'urgence";
+"guardian.detail.emergencyAudioDesc" = "Permet à ce gardien de lire le son et la vidéo que vous enregistrez en cas d'urgence (écran verrouillé, Réglages ou pendant un SOS). Désactivé par défaut.";
 "guardian.member.recordings" = "Enregistrements d'urgence";
 "lsc.button.record" = "Enregistrer";
 "lsc.button.record.desc" = "Enregistre depuis l'écran verrouillé sans déverrouiller (iOS 18+ ; sur iOS 17, ouvre l'app)";
-"disclosure.emergencyAudio.body.v2" = "Ce gardien pourra écouter vos enregistrements d'urgence : depuis l'écran verrouillé, depuis les Réglages, ou pendant un SOS si l'enregistrement automatique est activé. Certains pays et régions exigent le consentement de toutes les personnes présentes ; renseignez-vous sur la loi locale.\n\nLes enregistrements sont chiffrés, conservés 30 jours, et vous pouvez les supprimer à tout moment.";
 /* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
 "consulate.area.asia" = "Asie";
 "consulate.area.middleEast" = "Moyen-Orient et Afrique du Nord";
@@ -3707,3 +3706,21 @@
 "consulate.hotline24h" = "24 h/24, depuis le monde entier";
 "consulate.noResults" = "Aucun pays ni aucune ville ne correspond à « %@ »";
 "emergency.svc.airRescue" = "Sauvetage aérien (Rega)";
+"disclosure.emergencyAudio.body.v2" = "Ce gardien pourra lire vos enregistrements d'urgence, son et vidéo : depuis l'écran verrouillé, depuis l'app, ou pendant un SOS si l'enregistrement automatique est activé. Certains pays et régions exigent le consentement de toutes les personnes présentes ; renseignez-vous sur la loi locale.\n\nLes enregistrements sont chiffrés, conservés 30 jours, et vous pouvez les supprimer à tout moment.";
+
+// MARK: - Emergency video (claude/sec-video)
+"video.title" = "Vidéo d'urgence";
+"video.subtitle" = "Ouvre la caméra et filme tout de suite ; envoi au fil de l'eau";
+"video.start" = "Filmer";
+"video.stop" = "Arrêter la vidéo";
+"video.capture.note" = "La vidéo est chiffrée sur votre téléphone et envoyée au fil de l'eau, pour vous et les gardiens autorisés.";
+"video.capture.uploading" = "Enregistrement · chiffré et envoyé toutes les 10 secondes. Fermer cet écran arrête la vidéo.";
+"video.error.camera" = "L'accès à la caméra est désactivé. Autorisez-le pour cette app dans Réglages iOS.";
+"video.error.start" = "Impossible de démarrer la caméra.";
+"video.error.interrupted" = "Vidéo arrêtée (caméra interrompue). Ce qui a été filmé est conservé et envoyé.";
+"video.lockscreen.body18" = "Sans déverrouiller : ajoutez la commande « Vidéo d'urgence » à l'écran verrouillé ou au bouton Action, ou le bouton Vidéo à votre carte. La caméra s'ouvre sur l'écran verrouillé ; la vidéo est envoyée après le déverrouillage.";
+"video.lockscreen.body17" = "Ajoutez le bouton Vidéo à votre carte d'écran verrouillé. Sur cette version d'iOS, il ouvre la caméra de l'app : il faut d'abord déverrouiller. iOS 18 filme sans déverrouiller.";
+"rec.consent.video" = "La vidéo fonctionne de la même façon : par segments de 10 secondes, chiffrés et envoyés. La vidéo filmée sur l'écran verrouillé (iOS 18) est envoyée après le déverrouillage.";
+"rec.row.video" = "Vidéo";
+"lsc.button.video" = "Vidéo";
+"lsc.button.video.desc" = "Ouvre la caméra depuis l'écran verrouillé sans déverrouiller (iOS 18+ ; sur iOS 17, ouvre l'app)";

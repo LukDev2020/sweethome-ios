@@ -409,7 +409,11 @@ final class AppCoordinator: ObservableObject {
             DisguiseModeService.shared.configure(coordinator: self)
 
             // Emergency audio recording: lock-screen intents, auto-record during SOS, uploads
-            MainActor.assumeIsolated { EmergencyRecordingService.shared.configure(coordinator: self) }
+            MainActor.assumeIsolated {
+                EmergencyRecordingService.shared.configure(coordinator: self)
+                // Emergency video: in-app camera, lock-screen camera hand-off, uploads
+                EmergencyVideoService.shared.configure(coordinator: self)
+            }
     }
 
     // MARK: - Language Change Observer
@@ -950,6 +954,12 @@ final class AppCoordinator: ObservableObject {
                 // Lock-screen card "Record" on iOS 17 (iOS 18 records without opening the app)
                 if authManager.isLoggedIn {
                     Task { @MainActor in await EmergencyRecordingService.shared.start(trigger: .lockScreen) }
+                }
+                return
+            case "video":
+                // Lock-screen card "Video" on iOS 17 (iOS 18 opens the lock-screen camera)
+                if authManager.isLoggedIn {
+                    Task { @MainActor in EmergencyVideoService.shared.openCapture(trigger: .lockScreen) }
                 }
                 return
             case "rider-report":

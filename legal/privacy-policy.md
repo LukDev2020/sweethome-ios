@@ -2,7 +2,7 @@
 **DRAFT FOR LEGAL REVIEW**
 
 *Last updated: 2026-12-06*
-*Version: 1.1 (emergency audio recordings)*
+*Version: 1.2 (emergency audio and video recordings)*
 
 ---
 
@@ -32,6 +32,11 @@ Beaconify is operated by Vela Care Technology (15407168 Canada Inc.), Ontario, C
 - **How it is stored.** Audio is split into ~10-second pieces. Each piece is encrypted on your phone (AES-256-GCM, a new key per recording) and uploaded straight away; pieces recorded offline wait on your phone, encrypted, and upload later. The key is stored on our servers so that people you allow can play the recording — this is not end-to-end encryption.
 - **Who can listen.** You, and guardians you have linked and allowed to hear emergency audio (switch per guardian, off unless you turn it on). Turning the switch off stops access immediately.
 - **Retention and deletion.** Recordings are deleted automatically after 30 days. You can delete any recording earlier in the app; deleting your account deletes all of them.
+
+#### Emergency video recordings
+- **Only when you choose.** Video is recorded only when you open the emergency camera: in the app, or from the lock screen (the Emergency video control, the Action button or the lock-screen card's Video button, iOS 18 and later — this works without unlocking). The same consent notice as audio covers video.
+- **How it is stored.** Video (with sound, if you allowed the microphone) is recorded in ~10-second segments. In the app, each segment is encrypted on your phone (AES-256-GCM, a new key per recording) and uploaded straight away. Video recorded on the lock screen stays on your phone until you unlock it and Beaconify runs; it is then encrypted and uploaded, and the lock-screen copy is removed. The key is stored on our servers so that people you allow can watch — this is not end-to-end encryption.
+- **Who can watch, retention.** The same as audio: you, and the guardians you allow to access your emergency recordings; deleted automatically after 30 days, or earlier by you; deleting your account deletes all of them.
 
 ### 3. How We Use Your Data
 - To notify your chosen family members in emergencies
@@ -99,6 +104,11 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 - **Stockage.** L'audio est decoupe en segments d'environ 10 secondes, chacun chiffre sur votre telephone (AES-256-GCM, une cle par enregistrement) puis envoye ; hors ligne, les segments attendent chiffres sur le telephone. La cle est conservee sur nos serveurs pour permettre l'ecoute aux personnes autorisees (pas de chiffrement de bout en bout).
 - **Conservation et suppression.** Suppression automatique apres 30 jours. Vous pouvez supprimer un enregistrement a tout moment ; la suppression du compte les supprime tous.
 
+#### Enregistrements video d'urgence
+- **Seulement si vous le choisissez.** La video est enregistree seulement quand vous ouvrez la camera d'urgence : dans l'app, ou depuis l'ecran verrouille (commande « Video d'urgence », bouton Action ou bouton Video de la carte, iOS 18 et plus — sans deverrouiller). Le meme consentement que pour l'audio s'applique.
+- **Stockage.** La video (avec le son si le micro est autorise) est decoupee en segments d'environ 10 secondes. Dans l'app, chaque segment est chiffre sur le telephone (AES-256-GCM, une cle par enregistrement) puis envoye aussitot. La video filmee depuis l'ecran verrouille reste sur le telephone jusqu'au deverrouillage et a l'ouverture de Beaconify ; elle est alors chiffree et envoyee, et la copie de l'ecran verrouille est supprimee. La cle est conservee sur nos serveurs (pas de chiffrement de bout en bout).
+- **Acces et conservation.** Comme pour l'audio : vous et les gardiens autorises ; suppression automatique apres 30 jours, ou avant par vous ; la suppression du compte les supprime tous.
+
 ### 3. Vos droits
 - **Acces** : Consultez toutes vos donnees dans l'application
 - **Suppression** : Parametres > Supprimer le compte
@@ -131,6 +141,11 @@ Beaconify est exploite par Vela Care Technology (15407168 Canada Inc.), Ontario,
 - **存储方式。** 录音每约 10 秒切成一段，在手机上加密（AES-256-GCM，每段录音一把新密钥）后立即上传；离线时加密保存在手机上，联网后再上传。密钥保存在我们的服务器上，以便你允许的人播放——这不是端到端加密。
 - **谁能听。** 你本人，以及你在守护者详情中逐一允许“收听紧急录音”的守护者（默认关闭）。关闭后立即失去访问权限。
 - **保留与删除。** 录音 30 天后自动删除。你可以随时在应用内删除；删除账户会删除全部录音。
+
+#### 紧急录像
+- **只在你选择时录像。** 只有在你打开紧急相机时才会录像：在应用内，或在锁屏上（“紧急录像”控件、操作按钮或锁屏卡片上的“录像”按钮，iOS 18 及以上，无需解锁）。录像与录音使用同一份同意说明。
+- **存储方式。** 录像（若你允许麦克风，则包含声音）每约 10 秒切成一段。在应用内，每段在手机上加密（AES-256-GCM，每次录像一把新密钥）后立即上传。在锁屏上录下的视频会留在手机上，直到你解锁并运行守灯后再加密上传，随后删除锁屏上的副本。密钥保存在我们的服务器上——这不是端到端加密。
+- **谁能看、保留期限。** 与录音相同：你本人以及你允许访问紧急录音录像的守护者；30 天后自动删除，你也可随时删除；删除账户会删除全部内容。
 
 ### 3. 你的权利
 - **查看**：在应用内查看你的所有数据

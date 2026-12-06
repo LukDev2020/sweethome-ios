@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import LockedCameraCapture
 
 // MARK: - Emergency recording screens
 //
@@ -7,6 +8,7 @@ import AVFoundation
 // hint, my recordings), the first-use consent sheet, the recordings list (also a
 // guardian's view of someone who lets them hear emergency audio), and the sheet host
 // that asks for consent when the lock screen / a Shortcut tried to record first.
+// Emergency video shares the consent, the list and the host (EmergencyVideoCaptureView).
 
 private func L(_ key: String) -> String { LanguageManager.shared.localized(key) }
 
@@ -32,6 +34,7 @@ struct EmergencyRecordingConsentView: View {
                     .frame(maxWidth: .infinity)
                 point("building.columns", L("rec.consent.law"))
                 point("lock.icloud", L("rec.consent.how"))
+                point("video", L("rec.consent.video"))
                 point("person.2", L("rec.consent.who"))
                 point("trash", L("rec.consent.retention"))
                 VStack(spacing: 10) {
@@ -83,17 +86,42 @@ struct EmergencyRecordingConsentView: View {
 }
 
 /// Shows the consent sheet when something asked to record before the person agreed
-/// (lock screen on iOS 17, a Shortcut). Attached once, at the root.
+/// (lock screen on iOS 17, a Shortcut), and the emergency video camera. Attached once,
+/// at the root.
 struct EmergencyRecordingConsentHost: ViewModifier {
     @ObservedObject private var service = EmergencyRecordingService.shared
+    @ObservedObject private var video = EmergencyVideoService.shared
+    /// Open the camera once the consent sheet has gone (one presentation at a time)
+    @State private var cameraAfterSheet = false
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $service.consentRequested) {
-            EmergencyRecordingConsentView { agreed in
-                service.consentRequested = false
-                if agreed { Task { await service.start(trigger: .manual) } }
+        content
+            .sheet(isPresented: $service.consentRequested, onDismiss: {
+                video.openAfterConsent = false
+                if cameraAfterSheet {
+                    cameraAfterSheet = false
+                    video.showCapture = true
+                }
+            }) {
+                EmergencyRecordingConsentView { agreed in
+                    if video.openAfterConsent {
+                        // The camera was asked for: open it, don't record audio
+                        video.openAfterConsent = false
+                        cameraAfterSheet = agreed
+                    } else if agreed {
+                        Task { await service.start(trigger: .manual) }
+                    }
+                    service.consentRequested = false
+                }
             }
-        }
+            .fullScreenCover(isPresented: $video.showCapture) {
+                EmergencyVideoCaptureView()
+            }
+            // "Open Beaconify" in the lock-screen camera (after Face ID / passcode):
+            // pick up what it recorded at once
+            .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
+                video.importLockedCaptures()
+            }
     }
 }
 
@@ -112,6 +140,9 @@ struct EmergencyRecordingSettingsView: View {
     @State private var showConsent = false
     /// What to do once the person agrees
     @State private var afterConsent: (() -> Void)?
+    /// The emergency video camera (presented from here: this screen is itself a sheet)
+    @State private var showVideo = false
+    @State private var videoAfterConsent = false
 
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
@@ -161,6 +192,38 @@ struct EmergencyRecordingSettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        guard !ExploreMode.blocks("camera") else { return }
+                        if service.hasConsent { showVideo = true } else { videoAfterConsent = true; showConsent = true }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "video.circle")
+                                .font(.scaled(size: 28))
+                                .foregroundStyle(alert)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("video.start"))
+                                    .font(.scaled(size: 16, weight: .semibold))
+                                    .foregroundStyle(Color.appInk)
+                                Text(L("video.subtitle"))
+                                    .font(.scaled(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("video.open")
+                    Text(L(videoLockScreenHintKey))
+                        .font(.scaled(size: 13))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } header: {
+                    Text(L("video.title"))
+                }
+
+                Section {
                     NavigationLink {
                         EmergencyRecordingListView(personId: nil, personName: nil)
                             .environmentObject(coordinator)
@@ -188,12 +251,19 @@ struct EmergencyRecordingSettingsView: View {
                     Button(L("common.close")) { dismiss() }
                 }
             }
-            .sheet(isPresented: $showConsent) {
+            .sheet(isPresented: $showConsent, onDismiss: {
+                // The camera after the consent sheet has gone (one presentation at a time)
+                if videoAfterConsent, service.hasConsent { showVideo = true }
+                videoAfterConsent = false
+            }) {
                 EmergencyRecordingConsentView { agreed in
                     showConsent = false
                     if agreed { afterConsent?() }
                     afterConsent = nil
                 }
+            }
+            .fullScreenCover(isPresented: $showVideo) {
+                EmergencyVideoCaptureView()
             }
         }
     }
@@ -201,6 +271,11 @@ struct EmergencyRecordingSettingsView: View {
     private var lockScreenHintKey: String {
         if #available(iOS 18.0, *) { return "rec.lockscreen.body18" }
         return "rec.lockscreen.body17"
+    }
+
+    private var videoLockScreenHintKey: String {
+        if #available(iOS 18.0, *) { return "video.lockscreen.body18" }
+        return "video.lockscreen.body17"
     }
 
     private var recordButton: some View {
@@ -258,6 +333,8 @@ struct EmergencyRecordingListView: View {
     @State private var recordings: [EmergencyRecordingSummary] = []
     @State private var phase: Phase = .loading
     @State private var pendingDelete: EmergencyRecordingSummary?
+    /// A video being watched (full screen)
+    @State private var watching: EmergencyRecordingSummary?
 
     enum Phase { case loading, loaded, forbidden, failed }
 
@@ -299,6 +376,9 @@ struct EmergencyRecordingListView: View {
         .task { await load() }
         .refreshable { await load() }
         .onDisappear { player.stop() }
+        .fullScreenCover(item: $watching) { rec in
+            EmergencyVideoPlayerView(recordingId: rec.id)
+        }
         .alert(L("rec.delete.confirm.title"), isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         )) {
@@ -315,11 +395,19 @@ struct EmergencyRecordingListView: View {
     private func row(_ rec: EmergencyRecordingSummary) -> some View {
         HStack(spacing: 12) {
             Button {
-                Task { await player.toggle(rec.id) }
+                if rec.isVideo {
+                    player.stop()
+                    watching = rec
+                } else {
+                    Task { await player.toggle(rec.id) }
+                }
             } label: {
                 Group {
                     if player.loadingId == rec.id {
                         ProgressView()
+                    } else if rec.isVideo {
+                        Image(systemName: "play.rectangle.fill")
+                            .font(.scaled(size: 24))
                     } else {
                         Image(systemName: player.playingId == rec.id ? "stop.circle.fill" : "play.circle.fill")
                             .font(.scaled(size: 28))
@@ -356,7 +444,8 @@ struct EmergencyRecordingListView: View {
         let length = f.string(from: TimeInterval(rec.durationMs) / 1000) ?? ""
         let how = L("rec.row.trigger.\(RecordingTrigger(rawValue: rec.trigger)?.rawValue ?? "manual")")
         let still = rec.status == "recording" ? " · " + L("rec.row.recording") : ""
-        return "\(length) · \(how)\(still)"
+        let what = rec.isVideo ? L("rec.row.video") + " · " : ""
+        return "\(what)\(length) · \(how)\(still)"
     }
 
     private func load() async {

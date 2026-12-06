@@ -14,8 +14,9 @@ struct LockScreenCardSettingsView: View {
     @State private var style = LockScreenCardStyle.stored
     /// "Turned off … to make room"
     @State private var roomNote: String?
-    /// "Record" was added before the recording consent
+    /// "Record" / "Video" was added before the recording consent
     @State private var showRecordConsent = false
+    @State private var addAfterConsent: LockScreenCardStyle.Action = .record
 
     private var isGuardian: Bool { coordinator.userRole == .guardian }
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
@@ -99,7 +100,7 @@ struct LockScreenCardSettingsView: View {
         .sheet(isPresented: $showRecordConsent) {
             EmergencyRecordingConsentView { agreed in
                 showRecordConsent = false
-                if agreed { add(.record) }
+                if agreed { add(addAfterConsent) }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -266,7 +267,8 @@ struct LockScreenCardSettingsView: View {
 
     private func add(_ action: Action) {
         // Recording needs the person's consent first (recording laws differ by country)
-        if action == .record, !EmergencyRecordingService.shared.hasConsent {
+        if action == .record || action == .video, !EmergencyRecordingService.shared.hasConsent {
+            addAfterConsent = action
             showRecordConsent = true
             return
         }

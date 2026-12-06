@@ -255,6 +255,8 @@ struct ProtectedLockScreenCard: View {
             }
         case .record:
             recordButton(stacked: stacked, large: large, iconOnly: iconOnly)
+        case .video:
+            videoButton(stacked: stacked, large: large, iconOnly: iconOnly)
         }
     }
 
@@ -277,6 +279,24 @@ struct ProtectedLockScreenCard: View {
         } else {
             Link(destination: URL(string: "shoudeng://record")!) {
                 CardButton(icon: "record.circle", title: L("la.rec.button"), tone: .warn, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+        }
+    }
+
+    /// Video (iOS 18: the lock-screen camera opens over the lock screen, no unlock;
+    /// iOS 17: opens the app's camera after Face ID / passcode).
+    @ViewBuilder
+    private func videoButton(stacked: Bool, large: Bool, iconOnly: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            Button(intent: EmergencyVideoCaptureIntent()) {
+                CardButton(icon: "video.circle", title: L("la.video.button"), tone: .warn, st: st,
+                           stacked: stacked, large: large, iconOnly: iconOnly)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Link(destination: URL(string: "shoudeng://video")!) {
+                CardButton(icon: "video.circle", title: L("la.video.button"), tone: .warn, st: st,
                            stacked: stacked, large: large, iconOnly: iconOnly)
             }
         }

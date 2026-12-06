@@ -3673,7 +3673,7 @@
 "rec.consent.title" = "Before you record";
 "rec.consent.law" = "Recording laws differ by country and region. Some require everyone being recorded to agree. You are responsible for recording lawfully where you are.";
 "rec.consent.how" = "Audio is recorded in 10-second parts, encrypted on your phone and uploaded as it records, so it is kept even if your phone is taken. Offline, parts wait on your phone and upload later.";
-"rec.consent.who" = "Only you and the guardians you allow (guardian › Hear my emergency recordings) can listen.";
+"rec.consent.who" = "Only you and the guardians you allow (guardian › See and hear my emergency recordings) can listen to or watch them.";
 "rec.consent.retention" = "Recordings are kept for 30 days, then deleted. You can delete any recording at any time.";
 "rec.consent.agree" = "I understand, turn on";
 "rec.consent.notNow" = "Not now";
@@ -3682,12 +3682,11 @@
 "rec.error.microphone" = "Microphone access is off. Allow it for this app in iOS Settings.";
 "rec.error.start" = "Couldn't start recording.";
 "rec.error.interrupted" = "Recording stopped: the microphone is being used by something else.";
-"guardian.detail.emergencyAudio" = "Hear my emergency recordings";
-"guardian.detail.emergencyAudioDesc" = "Lets this guardian play recordings you make in an emergency (lock screen, Settings, or during an SOS). Off by default.";
+"guardian.detail.emergencyAudio" = "See and hear my emergency recordings";
+"guardian.detail.emergencyAudioDesc" = "Lets this guardian play the audio and video you record in an emergency (lock screen, Settings, or during an SOS). Off by default.";
 "guardian.member.recordings" = "Emergency recordings";
 "lsc.button.record" = "Record";
 "lsc.button.record.desc" = "Records audio from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";
-"disclosure.emergencyAudio.body.v2" = "This guardian will be able to play your emergency recordings: from the lock screen, from Settings, or during an SOS if auto-record is on. Some countries and regions require everyone present to consent to a recording; check the law where you are.\n\nRecordings are encrypted, kept 30 days, and you can delete them at any time.";
 /* ===== Consulate directory & local emergency numbers (claude/sec-numbers) ===== */
 "consulate.area.asia" = "Asia";
 "consulate.area.middleEast" = "Middle East & North Africa";
@@ -3707,3 +3706,21 @@
 "consulate.hotline24h" = "24 h, from anywhere in the world";
 "consulate.noResults" = "No country or city matches “%@”";
 "emergency.svc.airRescue" = "Air rescue (Rega)";
+"disclosure.emergencyAudio.body.v2" = "This guardian will be able to play your emergency recordings, audio and video: from the lock screen, from the app, or during an SOS if auto-record is on. Some countries and regions require everyone present to consent to a recording; check the law where you are.\n\nRecordings are encrypted, kept 30 days, and you can delete them at any time.";
+
+// MARK: - Emergency video (claude/sec-video)
+"video.title" = "Emergency video";
+"video.subtitle" = "Opens the camera and records right away; uploads as it records";
+"video.start" = "Record video";
+"video.stop" = "Stop video";
+"video.capture.note" = "Video is encrypted on your phone and uploaded as it records, for you and the guardians you allow.";
+"video.capture.uploading" = "Recording · encrypted and uploaded every 10 seconds. Closing this screen stops recording.";
+"video.error.camera" = "Camera access is off. Allow it for this app in iOS Settings.";
+"video.error.start" = "Couldn't start the camera.";
+"video.error.interrupted" = "Video stopped (the camera was interrupted). What was recorded is kept and uploaded.";
+"video.lockscreen.body18" = "Without unlocking: add the Emergency video control to your lock screen or the Action button, or the Video button to your lock-screen card. The camera opens over the lock screen; the video is saved and uploaded after you unlock.";
+"video.lockscreen.body17" = "Add the Video button to your lock-screen card. On this version of iOS it opens the app's camera, so you need to unlock first. iOS 18 can record without unlocking.";
+"rec.consent.video" = "Video works the same way: recorded in 10-second parts, encrypted and uploaded. Video taken on the lock screen (iOS 18) is uploaded after you unlock.";
+"rec.row.video" = "Video";
+"lsc.button.video" = "Video";
+"lsc.button.video.desc" = "Opens the camera from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";

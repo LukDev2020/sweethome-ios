@@ -215,6 +215,8 @@ enum WidgetDataStore {
         "la.rec.uploading": "暗号化して録音しながら送信中", "la.rec.pending": "オフライン：%d 件が送信待ち",
         "la.rec.who": "あなたと許可した見守る人だけが再生できます",
         "la.rec.control": "緊急録音", "la.rec.control.desc": "ロック画面から録音を開始。暗号化して録音しながら送信します。",
+        "la.video.button": "録画", "la.video.control": "緊急録画",
+        "la.video.control.desc": "ロックを解除せずにカメラを開いて録画。ロック解除後に暗号化して送信します。",
         "la.timer.safety": "安全タイマー",
         "la.timer.notify": "報告がなければ通知：",
         "la.timer.notify.sos": "報告がなければ SOS を送信",
@@ -341,6 +343,9 @@ enum WidgetDataStore {
         case "la.rec.pending": return isZh ? "离线：%d 段待上传" : isFr ? "Hors ligne : %d partie(s) en attente" : "Offline: %d part(s) waiting to upload"
         case "la.rec.control": return isZh ? "紧急录音" : isFr ? "Enregistrement d'urgence" : "Emergency recording"
         case "la.rec.control.desc": return isZh ? "在锁屏上开始录音，加密后边录边上传。" : isFr ? "Démarre un enregistrement depuis l'écran verrouillé, chiffré et envoyé au fil de l'eau." : "Starts recording from the lock screen; encrypted and uploaded as it records."
+        case "la.video.button": return isZh ? "录像" : isFr ? "Vidéo" : "Video"
+        case "la.video.control": return isZh ? "紧急录像" : isFr ? "Vidéo d'urgence" : "Emergency video"
+        case "la.video.control.desc": return isZh ? "无需解锁即可打开相机录像，解锁后加密上传。" : isFr ? "Ouvre la caméra sans déverrouiller ; la vidéo est chiffrée et envoyée après déverrouillage." : "Opens the camera without unlocking; the video is encrypted and uploaded after you unlock."
         case "la.rec.who": return isZh ? "只有你和你允许的守护者能收听" : isFr ? "Seuls vous et les gardiens autorisés peuvent écouter" : "Only you and guardians you allow can listen"
         case "la.timer.safety": return isZh ? "安全倒计时" : isFr ? "Minuteur sécurité" : "Safety timer"
         case "la.timer.notify": return isZh ? "到期未报平安会通知 " : isFr ? "Sans nouvelles, on alerte " : "No check-in? Alerts "

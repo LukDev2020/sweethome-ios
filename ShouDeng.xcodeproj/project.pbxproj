@@ -7,6 +7,20 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		13246F7DD9EC49DC4292FDDE /* EmergencyVideoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1797CEE68D14E52BA53AD458 /* EmergencyVideoTests.swift */; };
+		6422D55C75FB579BE6FDC73F /* EmergencyVideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A858BB1BE76D262775345A /* EmergencyVideoRecorder.swift */; };
+		63E03B5F1874F3CDD9B8AF5F /* EmergencyVideoCaptureIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BC8D730D5151659E847A05 /* EmergencyVideoCaptureIntent.swift */; };
+		9555E806BF192697C42F5B4C /* EmergencyVideoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C62F09801F04EDF03E528A8 /* EmergencyVideoService.swift */; };
+		C66FF40134962BCF0C686540 /* EmergencyVideoCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7F676DD6295671958CEC14 /* EmergencyVideoCaptureView.swift */; };
+		60596077A47CFB2FA1B06D12 /* EmergencyVideoCaptureIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BC8D730D5151659E847A05 /* EmergencyVideoCaptureIntent.swift */; };
+		DDB2BC1697C5FD1B19894F10 /* EmergencyVideoControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = B796BAF9F779D527A7445521 /* EmergencyVideoControl.swift */; };
+		5BBD76ED2B352FB7A24A2461 /* ShouDengCaptureExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13CAAFF4D2A3EADB3C4F918 /* ShouDengCaptureExtension.swift */; };
+		ACBDB3D630A41B39975D3C99 /* EmergencyCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14C220C8C6F974A2D20BEB85 /* EmergencyCaptureView.swift */; };
+		DD3E01C27A34860B8C31711D /* EmergencyVideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A858BB1BE76D262775345A /* EmergencyVideoRecorder.swift */; };
+		967297D560EA1AC7A6E5C1D6 /* EmergencyVideoCaptureIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BC8D730D5151659E847A05 /* EmergencyVideoCaptureIntent.swift */; };
+		356DFFC58AFBA544B9C61C40 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A178C967E32EDBFCE2158471 /* Localizable.strings */; };
+		ED51F14A9752C1F9C1382232 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4564E80BFF82881E9E8FB96F /* InfoPlist.strings */; };
+		FB98DB1CE5A742104F176400 /* ShouDengCapture.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = D6D519A8C638AD5D0A77F9B1 /* ShouDengCapture.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		891E5BAD7C7CFD942C69AEA6 /* EmergencyRecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */; };
 		4B508F9AE45C0BBD38398733 /* EmergencyRecordControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30378E547645FB52E77C7EBC /* EmergencyRecordControl.swift */; };
 		55298A04CCE94410C9C777DF /* EmergencyRecordingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A755AD3B3F60C5A73D92D42 /* EmergencyRecordingViews.swift */; };
@@ -324,6 +338,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		32938EC5AD985C7ADD51AD4E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4117B4ADC58A2AA990F72F0A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 53D1527B6AA1C3918EF765BB;
+			remoteInfo = ShouDengCapture;
+		};
 		1356A13D6341B0AEE792338B /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 4117B4ADC58A2AA990F72F0A /* Project object */;
@@ -341,6 +362,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		9D67AA5592CB518E54F27F69 /* Embed ExtensionKit Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				FB98DB1CE5A742104F176400 /* ShouDengCapture.appex in Embed ExtensionKit Extensions */,
+			);
+			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		002A9A60637BDFAFD403FD1A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -355,6 +387,26 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1797CEE68D14E52BA53AD458 /* EmergencyVideoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoTests.swift; sourceTree = "<group>"; };
+		C5A858BB1BE76D262775345A /* EmergencyVideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoRecorder.swift; sourceTree = "<group>"; };
+		56BC8D730D5151659E847A05 /* EmergencyVideoCaptureIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoCaptureIntent.swift; sourceTree = "<group>"; };
+		0C62F09801F04EDF03E528A8 /* EmergencyVideoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoService.swift; sourceTree = "<group>"; };
+		8E7F676DD6295671958CEC14 /* EmergencyVideoCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoCaptureView.swift; sourceTree = "<group>"; };
+		B796BAF9F779D527A7445521 /* EmergencyVideoControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyVideoControl.swift; sourceTree = "<group>"; };
+		A13CAAFF4D2A3EADB3C4F918 /* ShouDengCaptureExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShouDengCaptureExtension.swift; sourceTree = "<group>"; };
+		14C220C8C6F974A2D20BEB85 /* EmergencyCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyCaptureView.swift; sourceTree = "<group>"; };
+		F5B42BF68EB74261E1A02E62 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		EE233C0016AA8A6571469C43 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		738EEFA5DF44CBA791CA96F0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		704125A4A81580DA47FCE43A /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh-Hans; path = zh-Hans.lproj/Localizable.strings; sourceTree = "<group>"; };
+		D026D3129B20C2A2E55D7FD5 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh-Hans; path = zh-Hans.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		EA52526CB806117AF801B88E /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh-Hant; path = zh-Hant.lproj/Localizable.strings; sourceTree = "<group>"; };
+		3845ECD6F75D0B44884F3C5B /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh-Hant; path = zh-Hant.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		62739F2E1CB08E14E39525FF /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
+		BCE8752C6DB149B6D13B9F8C /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		7BA71557A126C0A14B87A2F3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
+		DEAEBE1A713AF5BB94DB04EA /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		D6D519A8C638AD5D0A77F9B1 /* ShouDengCapture.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = ShouDengCapture.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingTests.swift; sourceTree = "<group>"; };
 		30378E547645FB52E77C7EBC /* EmergencyRecordControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordControl.swift; sourceTree = "<group>"; };
 		1A755AD3B3F60C5A73D92D42 /* EmergencyRecordingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyRecordingViews.swift; sourceTree = "<group>"; };
@@ -686,6 +738,18 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		1F5183C54AA8D3E6C1D3C364 /* ShouDengCapture */ = {
+			isa = PBXGroup;
+			children = (
+				A13CAAFF4D2A3EADB3C4F918 /* ShouDengCaptureExtension.swift */,
+				14C220C8C6F974A2D20BEB85 /* EmergencyCaptureView.swift */,
+				F5B42BF68EB74261E1A02E62 /* Info.plist */,
+				A178C967E32EDBFCE2158471 /* Localizable.strings */,
+				4564E80BFF82881E9E8FB96F /* InfoPlist.strings */,
+			);
+			path = ShouDengCapture;
+			sourceTree = "<group>";
+		};
 		7A11C0DE0000000000000C01 /* Tutorial */ = {
 			isa = PBXGroup;
 			children = (
@@ -726,6 +790,8 @@
 		02824A70A93F7EFA69ABCE4E /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				C5A858BB1BE76D262775345A /* EmergencyVideoRecorder.swift */,
+				56BC8D730D5151659E847A05 /* EmergencyVideoCaptureIntent.swift */,
 				C0E1C1E117AC143584838AA4 /* GuardianActivityAttributes.swift */,
 				6CD6466B4BA2EA1E57F4AEBC /* ProtectedActivityAttributes.swift */,
 				89A06F4A4A91CD6FCD7305FC /* SharedColors.swift */,
@@ -1074,6 +1140,7 @@
 		945AF55BCB541D240DB491D4 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				D6D519A8C638AD5D0A77F9B1 /* ShouDengCapture.appex */,
 				F19D2204A1EC532BE980B3A4 /* ShouDeng.app */,
 				5F68D8D02E8E13BB676F2194 /* ShouDengTests.xctest */,
 				E2D380787D5C7576D1DF4B6C /* ShouDengWidgets.appex */,
@@ -1112,6 +1179,7 @@
 				D0C7B1DB75D360A8488FB5AB /* ShouDeng */,
 				B20E3F0D68214D5E2E1BC2CA /* ShouDengTests */,
 				E0A162A65941B6B63B555FBA /* ShouDengWidgets */,
+				1F5183C54AA8D3E6C1D3C364 /* ShouDengCapture */,
 				945AF55BCB541D240DB491D4 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -1151,6 +1219,7 @@
 				A075B31B4AC087B62A5FDC48 /* SOSDeliveryTests.swift */,
 				C0FFEE67A1B2C3D4E5F60718 /* LockScreenCardStyleTests.swift */,
 				F557B76B55F5BB0B12685B09 /* EmergencyRecordingTests.swift */,
+				1797CEE68D14E52BA53AD458 /* EmergencyVideoTests.swift */,
 				DD44EE010000000D /* DisclaimerTests.swift */,
 				F1A0C0DE00000000000000A3 /* ContentModerationTests.swift */,
 				5EC0AD000000000000000A03 /* TravelAdvisoryTests.swift */,
@@ -1249,6 +1318,7 @@
 		DBF496AF7F2E842DBFF167F0 /* Widgets */ = {
 			isa = PBXGroup;
 			children = (
+				B796BAF9F779D527A7445521 /* EmergencyVideoControl.swift */,
 				284B21E6768A3FB61D56C283 /* GuardianStatusWidget.swift */,
 				00D6D2187E81F7ADD2436B42 /* ProtectedStatusWidget.swift */,
 				28DD19C64B3FA4AFF3D91214 /* ProtectedTimerWidget.swift */,
@@ -1339,6 +1409,7 @@
 		D556AA218FBB44F58BA9F1D1 /* Audio */ = {
 			isa = PBXGroup;
 			children = (
+				0C62F09801F04EDF03E528A8 /* EmergencyVideoService.swift */,
 				3650C968B13243ACA7C7214C /* DistressDetectionService.swift */,
 				81A8E640688E46F1A5BE45E8 /* VoiceCommandService.swift */,
 				DFF29F4226BF4C368B186B83 /* AudioSessionCoordinator.swift */,
@@ -1370,6 +1441,7 @@
 		AA11BB2200003001 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				8E7F676DD6295671958CEC14 /* EmergencyVideoCaptureView.swift */,
 				76201186900769D5C1688768 /* AutoTripSettingsView.swift */,
 				1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */,
 				FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */,
@@ -1428,6 +1500,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		53D1527B6AA1C3918EF765BB /* ShouDengCapture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 025EBC3429A65862DB1E4532 /* Build configuration list for PBXNativeTarget "ShouDengCapture" */;
+			buildPhases = (
+				6A05F3F4C832876A9DE5E9F0 /* Sources */,
+				B1001C2A9B102D1045884BE2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShouDengCapture;
+			packageProductDependencies = (
+			);
+			productName = ShouDengCapture;
+			productReference = D6D519A8C638AD5D0A77F9B1 /* ShouDengCapture.appex */;
+			productType = "com.apple.product-type.extensionkit-extension";
+		};
 		736F0647B4E0CF06F425D172 /* ShouDengWidgets */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 653E96C4E92D588184FF0162 /* Build configuration list for PBXNativeTarget "ShouDengWidgets" */;
@@ -1454,11 +1544,13 @@
 				1502607422426A012A6BD8E8 /* Resources */,
 				C14CF5236DF4F977C44E8F1A /* Frameworks */,
 				002A9A60637BDFAFD403FD1A /* Embed Foundation Extensions */,
+				9D67AA5592CB518E54F27F69 /* Embed ExtensionKit Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				E32139653EDAB6912096C0BC /* PBXTargetDependency */,
+				C355C9E15F25F6C40382935D /* PBXTargetDependency */,
 			);
 			name = ShouDeng;
 			packageProductDependencies = (
@@ -1502,6 +1594,10 @@
 					8D420AC1EF30AD969CAA73E9 = {
 						ProvisioningStyle = Automatic;
 					};
+					53D1527B6AA1C3918EF765BB = {
+						CreatedOnToolsVersion = 27.2;
+						ProvisioningStyle = Automatic;
+					};
 				};
 			};
 			buildConfigurationList = 8F00C102CD4CBF81907EA882 /* Build configuration list for PBXProject "ShouDeng" */;
@@ -1527,12 +1623,22 @@
 			targets = (
 				8D420AC1EF30AD969CAA73E9 /* ShouDeng */,
 				736F0647B4E0CF06F425D172 /* ShouDengWidgets */,
+				53D1527B6AA1C3918EF765BB /* ShouDengCapture */,
 				EEBF3F50CC8C08255B17FF06 /* ShouDengTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		B1001C2A9B102D1045884BE2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				356DFFC58AFBA544B9C61C40 /* Localizable.strings in Resources */,
+				ED51F14A9752C1F9C1382232 /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		1502607422426A012A6BD8E8 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1560,10 +1666,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		6A05F3F4C832876A9DE5E9F0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5BBD76ED2B352FB7A24A2461 /* ShouDengCaptureExtension.swift in Sources */,
+				ACBDB3D630A41B39975D3C99 /* EmergencyCaptureView.swift in Sources */,
+				DD3E01C27A34860B8C31711D /* EmergencyVideoRecorder.swift in Sources */,
+				967297D560EA1AC7A6E5C1D6 /* EmergencyVideoCaptureIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		24989EDFEC16706E5A326D92 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6422D55C75FB579BE6FDC73F /* EmergencyVideoRecorder.swift in Sources */,
+				63E03B5F1874F3CDD9B8AF5F /* EmergencyVideoCaptureIntent.swift in Sources */,
+				9555E806BF192697C42F5B4C /* EmergencyVideoService.swift in Sources */,
+				C66FF40134962BCF0C686540 /* EmergencyVideoCaptureView.swift in Sources */,
 				B748BA7DB6073F7D0CA1125E /* AutoTripSimulation.swift in Sources */,
 				5BDAE870C185FAAB05E0C550 /* DemoAutoTrips.swift in Sources */,
 				FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */,
@@ -1802,6 +1923,7 @@
 				600B1357DC7DAF7DA3F3810E /* SOSDeliveryTests.swift in Sources */,
 				C0FFEE67A1B2C3D4E5F60719 /* LockScreenCardStyleTests.swift in Sources */,
 				891E5BAD7C7CFD942C69AEA6 /* EmergencyRecordingTests.swift in Sources */,
+				13246F7DD9EC49DC4292FDDE /* EmergencyVideoTests.swift in Sources */,
 				DD44EE010000000E /* DisclaimerTests.swift in Sources */,
 				F1A0C0DE00000000000000B3 /* ContentModerationTests.swift in Sources */,
 				5EC0AD000000000000000B03 /* TravelAdvisoryTests.swift in Sources */,
@@ -1851,6 +1973,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				60596077A47CFB2FA1B06D12 /* EmergencyVideoCaptureIntent.swift in Sources */,
+				DDB2BC1697C5FD1B19894F10 /* EmergencyVideoControl.swift in Sources */,
 				CEEC2E0C6AA7EABE397E5FDB /* CheckInIntent.swift in Sources */,
 				08008D4727E3F87A4F8C3F87 /* DismissTimerIntent.swift in Sources */,
 				3917D763BCD59FF3CB69955D /* GuardianActivityAttributes.swift in Sources */,
@@ -1884,6 +2008,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		C355C9E15F25F6C40382935D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 53D1527B6AA1C3918EF765BB /* ShouDengCapture */;
+			targetProxy = 32938EC5AD985C7ADD51AD4E /* PBXContainerItemProxy */;
+		};
 		86FA1013AE3A213FDA18B232 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 8D420AC1EF30AD969CAA73E9 /* ShouDeng */;
@@ -1897,6 +2026,30 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		A178C967E32EDBFCE2158471 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				EE233C0016AA8A6571469C43 /* en */,
+				704125A4A81580DA47FCE43A /* zh-Hans */,
+				EA52526CB806117AF801B88E /* zh-Hant */,
+				62739F2E1CB08E14E39525FF /* fr */,
+				7BA71557A126C0A14B87A2F3 /* ja */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		4564E80BFF82881E9E8FB96F /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				738EEFA5DF44CBA791CA96F0 /* en */,
+				D026D3129B20C2A2E55D7FD5 /* zh-Hans */,
+				3845ECD6F75D0B44884F3C5B /* zh-Hant */,
+				BCE8752C6DB149B6D13B9F8C /* fr */,
+				DEAEBE1A713AF5BB94DB04EA /* ja */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		59D411FE3BFAC1C32E76DD4E /* Localizable.strings */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -1924,6 +2077,69 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		83D293C1ADC46779FBE6A938 /* Beta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = B98QT5LTWZ;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShouDengCapture/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.capture;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Beta;
+		};
+		FB47544906ED4EF26393B6F9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = B98QT5LTWZ;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShouDengCapture/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.capture;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		35AF7E5C5D276306050AFE10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = B98QT5LTWZ;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShouDengCapture/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.capture;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		2E4F41EBCD1982D9BB95C042 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2092,6 +2308,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					LockedCameraCapture,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2110,6 +2331,11 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					LockedCameraCapture,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app;
 				SDKROOT = iphoneos;
@@ -2149,6 +2375,11 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					LockedCameraCapture,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app;
 				SDKROOT = iphoneos;
@@ -2283,6 +2514,16 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		025EBC3429A65862DB1E4532 /* Build configuration list for PBXNativeTarget "ShouDengCapture" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				83D293C1ADC46779FBE6A938 /* Beta */,
+				FB47544906ED4EF26393B6F9 /* Debug */,
+				35AF7E5C5D276306050AFE10 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Beta;
+		};
 		400228D730DEB5DC3BC186FD /* Build configuration list for PBXNativeTarget "ShouDeng" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

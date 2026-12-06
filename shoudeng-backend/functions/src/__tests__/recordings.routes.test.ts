@@ -15,7 +15,9 @@ import request from "supertest";
 import { resetFakeAdmin, seed, readDoc, listDocs, savedFiles, tokenFor, ts } from "./helpers/fakeAdmin";
 import {
   RECORDING_JSON_LIMIT, MAX_CHUNK_BYTES, MAX_CHUNKS, RECORDING_RETENTION_DAYS, recordingChunkPath,
+  VIDEO_PARTS_PER_SEGMENT, MAX_VIDEO_SEQ, MAX_VIDEO_CHUNKS,
 } from "../routes/recordings";
+import { RATE_LIMITS } from "../middleware/rateLimit";
 
 const app = express();
 app.use("/v1/recordings", express.json({ limit: RECORDING_JSON_LIMIT }));
@@ -244,5 +246,107 @@ describe("delete", () => {
     expect([...savedFiles.keys()].filter((k) => k.startsWith("recordings/"))).toEqual([]);
     expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(200);
     expect((await as("mom").get(`/v1/recordings/${REC}/playback`)).status).toBe(404);
+  });
+});
+
+describe("video", () => {
+  const VID = "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D";
+  /** A "movie" bigger than one chunk, split the way the phone splits it */
+  const MOVIE = crypto.randomBytes(MAX_CHUNK_BYTES + 200_000);
+  const PART = MAX_CHUNK_BYTES - 32 * 1024;
+  const parts = [MOVIE.subarray(0, PART), MOVIE.subarray(PART)];
+
+  const startVideo = (uid = "mom", body: object = {}) =>
+    as(uid).post("/v1/recordings", { recordingId: VID, key: KEY.toString("base64"), startedAt: new Date().toISOString(),
+      trigger: "lockScreen", kind: "video", ...body });
+  const part = (segment: number, index: number, plain: Buffer, extra: object = {}) => {
+    const seq = segment * VIDEO_PARTS_PER_SEGMENT + index;
+    const data = seal(plain, seq, VID);
+    return as("mom").post(`/v1/recordings/${VID}/chunks`, {
+      seq, segment, kind: "video", durationMs: index === 0 ? 10_000 : 0, data: data.toString("base64"),
+      sha256: crypto.createHash("sha256").update(data).digest("hex"), ...extra,
+    });
+  };
+
+  test("old documents and requests without a kind are audio", async () => {
+    await start();
+    expect(readDoc(`emergency_recordings/${REC}`)!.kind).toBe("audio");
+    seed("emergency_recordings/OLD-REC-00001", { ownerId: "mom", status: "finished", startedAt: ts(Date.now()),
+      expireAt: ts(Date.now() + 86_400_000), key: KEY.toString("base64") });
+    const list = await as("mom").get("/v1/recordings");
+    expect(list.body.recordings.find((r: { id: string }) => r.id === "OLD-REC-00001").kind).toBe("audio");
+    expect((await as("mom").get("/v1/recordings/OLD-REC-00001/playback")).body.kind).toBe("audio");
+  });
+
+  test("registers a video recording; an unknown kind is refused; the kind can't change", async () => {
+    expect((await startVideo("mom", { kind: "photo" })).status).toBe(400);
+    expect((await startVideo()).status).toBe(201);
+    expect(readDoc(`emergency_recordings/${VID}`)!.kind).toBe("video");
+    expect((await startVideo()).status).toBe(200);
+    // Same id and key, but as audio: not the same recording
+    expect((await startVideo("mom", { kind: "audio" })).status).toBe(409);
+  });
+
+  test("parts bigger than an audio chunk count are stored per seq with their segment; playback reassembles", async () => {
+    await startVideo();
+    expect((await part(0, 0, parts[0])).status).toBe(201);
+    expect((await part(0, 1, parts[1])).status).toBe(201);
+    expect((await part(1, 0, AUDIO)).status).toBe(201);
+    // A retried part is not counted twice
+    expect((await part(0, 1, parts[1])).status).toBe(200);
+    const d = readDoc(`emergency_recordings/${VID}`)!;
+    expect(d.chunkCount).toBe(3);
+    expect(d.durationMs).toBe(20_000);
+
+    const play = await as("sarah").get(`/v1/recordings/${VID}/playback`);
+    expect(play.status).toBe(200);
+    expect(play.body.kind).toBe("video");
+    expect(play.body.recording.kind).toBe("video");
+    const chunks = play.body.chunks as { seq: number; segment: number }[];
+    expect(chunks.map((c) => [c.seq, c.segment])).toEqual([[0, 0], [1, 0], [VIDEO_PARTS_PER_SEGMENT, 1]]);
+    // Joining segment 0's parts (each opened with its own seq) gives the movie back
+    const key = Buffer.from(play.body.key, "base64");
+    const segment0 = Buffer.concat(chunks.filter((c) => c.segment === 0)
+      .map((c) => open(savedFiles.get(recordingChunkPath("mom", VID, c.seq))!, c.seq, key, VID)));
+    expect(segment0.equals(MOVIE)).toBe(true);
+  });
+
+  test("seq, segment and kind must agree with the recording", async () => {
+    await startVideo();
+    await start(); // REC is audio
+    // segment must be seq ÷ 64
+    expect((await part(2, 0, AUDIO, { segment: 1 })).status).toBe(400);
+    expect((await part(0, 0, AUDIO, { segment: -1 })).status).toBe(400);
+    // beyond the video range
+    expect((await part(0, 0, AUDIO, { seq: MAX_VIDEO_SEQ, segment: undefined })).status).toBe(400);
+    // a "video" part sent to an audio recording (would borrow the bigger video bucket)
+    const data = seal(AUDIO, 5);
+    expect((await as("mom").post(`/v1/recordings/${REC}/chunks`, { seq: 5, kind: "video", data: data.toString("base64") })).status).toBe(400);
+    // an audio recording still stops at its own limit even though video seqs go higher
+    expect((await chunk(MAX_CHUNKS)).status).toBe(400);
+    // an audio-kind part sent to a video recording
+    expect((await part(0, 0, AUDIO, { kind: "audio" })).status).toBe(400);
+  });
+
+  test("a video stops taking parts at the size cap", async () => {
+    await startVideo();
+    seed(`emergency_recordings/${VID}`, { ...readDoc(`emergency_recordings/${VID}`)!, chunkCount: MAX_VIDEO_CHUNKS });
+    expect((await part(0, 0, AUDIO)).status).toBe(413);
+  });
+
+  test("tenancy and delete are the same as audio", async () => {
+    await startVideo();
+    await part(0, 0, parts[0]);
+    for (const uid of ["lily", "owen", "kai", "mallory"]) {
+      expect((await as(uid).get(`/v1/recordings/${VID}/playback`)).status).toBe(403);
+    }
+    expect((await as("sarah").del(`/v1/recordings/${VID}`)).status).toBe(403);
+    expect((await as("mom").del(`/v1/recordings/${VID}`)).status).toBe(200);
+    expect([...savedFiles.keys()].filter((k) => k.startsWith(`recordings/mom/${VID}/`))).toEqual([]);
+  });
+
+  test("video parts have their own, bigger rate bucket", () => {
+    expect(RATE_LIMITS.recordingVideoChunk.maxRequests).toBeGreaterThan(RATE_LIMITS.recordingChunk.maxRequests);
+    expect(RATE_LIMITS.recordingVideoChunk.windowMs).toBe(60_000);
   });
 });
