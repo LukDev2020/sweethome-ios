@@ -3552,3 +3552,6 @@
 "safecode.lockedDuringSOS" = "The safe code can't be changed while an SOS is on.";
 "guardian.alert.duress" = "Ended with the duress code: they may be forced. Their phone shows the SOS as ended, but it is still on.";
 "guardian.alert.endFailed" = "%d failed attempts to end the SOS on their phone. The SOS is still on.";
+"settings.logout.blocked.title" = "Can't sign out";
+"settings.logout.blocked.sos" = "You have an SOS on. End the SOS first: signing out would stop sharing your location with your family.";
+"settings.logout.blocked.network" = "Couldn't sign out. Check your connection and try again.";

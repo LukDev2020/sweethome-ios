@@ -68,7 +68,10 @@ struct BiometricGateView: View {
 
                 Spacer()
 
-                // Fallback — logout and use OTP login
+                // Fallback — logout and use OTP login. Not while an SOS is on: signing
+                // out would stop its live location, and whoever holds the phone could use
+                // it to get round "ending an SOS needs Face ID / passcode".
+                if coordinator.activeSOSEvent == nil {
                 Button {
                     biometric.disable()
                     coordinator.authManager.logout()
@@ -88,6 +91,7 @@ struct BiometricGateView: View {
                     )
                 }
                 .padding(.bottom, 48)
+                }
             }
         }
         .task {

@@ -151,7 +151,7 @@ struct ProtectedSettingsView: View {
             .sheet(isPresented: $showDisguiseMode) {
                 DisguiseModeSettingsView().environmentObject(coordinator)
             }
-            .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: true) {
+            .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: true, sos: .current(coordinator)) {
                 coordinator.authManager.logout()
             }
         }

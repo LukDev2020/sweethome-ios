@@ -148,7 +148,7 @@ struct GuardianSettingsView: View {
             .onChange(of: notifSOSCritical) { coordinator.setSOSCriticalAlerts(enabled: notifSOSCritical) }
             .onChange(of: notifCheckinOverdue) { coordinator.syncNotificationPrefs() }
             .onChange(of: notifHomeSafe) { coordinator.syncNotificationPrefs() }
-            .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: false) {
+            .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: false, sos: .current(coordinator)) {
                 coordinator.authManager.logout()
             }
         }

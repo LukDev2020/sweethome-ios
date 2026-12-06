@@ -3552,3 +3552,6 @@
 "safecode.lockedDuringSOS" = "Le code de sécurité ne peut pas être modifié pendant un SOS.";
 "guardian.alert.duress" = "Arrêté avec le code de contrainte : la personne est peut-être forcée. Son téléphone affiche le SOS comme terminé, mais il continue.";
 "guardian.alert.endFailed" = "%d tentatives échouées pour arrêter le SOS sur son téléphone. Le SOS continue.";
+"settings.logout.blocked.title" = "Déconnexion impossible";
+"settings.logout.blocked.sos" = "Un SOS est en cours. Arrêtez d'abord le SOS : la déconnexion couperait le partage de votre position avec vos proches.";
+"settings.logout.blocked.network" = "Échec de la déconnexion. Vérifiez votre connexion et réessayez.";

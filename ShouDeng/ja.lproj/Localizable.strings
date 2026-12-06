@@ -3552,3 +3552,6 @@
 "safecode.lockedDuringSOS" = "SOSの間は安全コードを変更できません。";
 "guardian.alert.duress" = "脅迫コードで終了されました。脅されている可能性があります。本人の電話では終了と表示されていますが、SOSは続いています。";
 "guardian.alert.endFailed" = "本人の電話でSOS終了の認証に%d回失敗しました。SOSは続いています。";
+"settings.logout.blocked.title" = "ログアウトできません";
+"settings.logout.blocked.sos" = "SOS中です。先にSOSを終了してください。ログアウトすると家族への位置共有が止まります。";
+"settings.logout.blocked.network" = "ログアウトできませんでした。通信状況を確認してもう一度お試しください。";

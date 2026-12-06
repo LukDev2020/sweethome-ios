@@ -3552,3 +3552,6 @@
 "safecode.lockedDuringSOS" = "求助進行中，不能修改安全碼。";
 "guardian.alert.duress" = "對方用脅迫碼結束了求助，可能正被脅迫。對方手機上顯示已結束，但求助仍在進行。";
 "guardian.alert.endFailed" = "對方手機上結束求助的驗證已失敗 %d 次。求助仍在進行。";
+"settings.logout.blocked.title" = "無法登出";
+"settings.logout.blocked.sos" = "求助正在進行。請先結束求助，登出會停止向家人分享你的位置。";
+"settings.logout.blocked.network" = "登出失敗，請檢查網路後重試。";

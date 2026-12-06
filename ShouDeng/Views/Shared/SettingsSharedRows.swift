@@ -189,14 +189,40 @@ struct SOSNotificationRows: View {
 
 extension View {
     /// "Log out?" — a stray tap must not quietly stop the family's alerts
-    func logoutConfirmation(isPresented: Binding<Bool>, isProtected: Bool, logout: @escaping () -> Void) -> some View {
+    ///
+    /// `sos`: while this phone has an SOS on, signing out would stop its live location,
+    /// so it is refused. Someone holding the phone must not get round "end SOS needs
+    /// Face ID / passcode" by signing out. After a duress cancel (`.concealed`) the
+    /// refusal reads like a network failure so it gives nothing away.
+    func logoutConfirmation(isPresented: Binding<Bool>, isProtected: Bool, sos: SignOutSOSBlock = .none, logout: @escaping () -> Void) -> some View {
         let lang = LanguageManager.shared
-        return alert(lang.localized("settings.logout.confirm.title"), isPresented: isPresented) {
-            Button(lang.localized("settings.action.cancel"), role: .cancel) {}
-            Button(lang.localized("settings.logout"), role: .destructive, action: logout)
+        return alert(lang.localized(sos == .none ? "settings.logout.confirm.title" : "settings.logout.blocked.title"), isPresented: isPresented) {
+            if sos == .none {
+                Button(lang.localized("settings.action.cancel"), role: .cancel) {}
+                Button(lang.localized("settings.logout"), role: .destructive, action: logout)
+            } else {
+                Button(lang.localized("settings.action.ok"), role: .cancel) {}
+            }
         } message: {
-            Text(lang.localized(isProtected ? "settings.logout.confirm.protected" : "settings.logout.confirm.guardian"))
+            switch sos {
+            case .none:
+                Text(lang.localized(isProtected ? "settings.logout.confirm.protected" : "settings.logout.confirm.guardian"))
+            case .active:
+                Text(lang.localized("settings.logout.blocked.sos"))
+            case .concealed:
+                Text(lang.localized("settings.logout.blocked.network"))
+            }
         }
+    }
+}
+
+/// Why sign-out is refused right now (see `logoutConfirmation`)
+enum SignOutSOSBlock: Equatable {
+    case none, active, concealed
+
+    @MainActor static func current(_ coordinator: AppCoordinator) -> SignOutSOSBlock {
+        guard coordinator.activeSOSEvent != nil else { return .none }
+        return coordinator.sosConcealed ? .concealed : .active
     }
 }
 
