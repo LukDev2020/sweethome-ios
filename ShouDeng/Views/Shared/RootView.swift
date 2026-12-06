@@ -132,6 +132,8 @@ private struct AuthenticatedRootView: View {
                                 }
                             }
                             .sosOverlays(coordinator)
+                            // "Are you safe?" from a guardian: banner + answer sheet
+                            .safetyCheckHost(coordinator)
                             .alert(
                                 LanguageManager.shared.localized("sos.confirmExternal.title"),
                                 isPresented: Binding(

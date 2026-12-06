@@ -58,6 +58,7 @@
 		AA11BB2200001001 /* DuressCodeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002001 /* DuressCodeSettingsView.swift */; };
 		AA11BB2200001002 /* SilentAlarmSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002002 /* SilentAlarmSettingsView.swift */; };
 		AA11BB2200001003 /* SilentAlarmService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002003 /* SilentAlarmService.swift */; };
+		E96B5310AE0CA8BE02423681 /* SafetyCheckService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA971DFF7B9BD146E8DDA51 /* SafetyCheckService.swift */; };
 		DD44EE0100000016 /* RiderIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000015 /* RiderIntents.swift */; };
 		AA11BB2200001004 /* BLETrackerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002004 /* BLETrackerService.swift */; };
 		AA11BB2200001005 /* BLETrackerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB2200002005 /* BLETrackerSettingsView.swift */; };
@@ -144,6 +145,7 @@
 		A1B2C3D4E5F60002B0000001 /* StoreKitPurchaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60002A0000001 /* StoreKitPurchaseTests.swift */; };
 				A1B2C3D4E5F60001B0000002 /* ConsentLoggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001A0000002 /* ConsentLoggerTests.swift */; };
 				A1B2C3D4E5F60001B0000003 /* KeychainHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001A0000003 /* KeychainHelperTests.swift */; };
+				7FE854C993DF7E9B77BA3438 /* SafetyCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A24162476DEDCAF5A75CDB /* SafetyCheckTests.swift */; };
 		5E1BA1B8E61306352C819EA8 /* AuthManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C38041E8CCB6EAE0ECF2D4F /* AuthManagerTests.swift */; };
 		F49C3B6B905C232E7083DA3E /* IdentitySignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283410D1B012013890AF29D9 /* IdentitySignInTests.swift */; };
 		2C1F0D7A6FF97BBB910A62E2 /* WorldClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 137EC194660E62DCD73BF67A /* WorldClockTests.swift */; };
@@ -280,6 +282,7 @@
 		CC33DD0100002007 /* CrowdSourcedBLEService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD0100001007 /* CrowdSourcedBLEService.swift */; };
 		CC33DD0100002008 /* IndoorPositioningService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD0100001008 /* IndoorPositioningService.swift */; };
 		CC33DD0100002009 /* FakeCallSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD0100001009 /* FakeCallSettingsView.swift */; };
+		283411DD78DE17158D8498F0 /* SafetyCheckViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0DA422C81FB3A6E1B9DFF9 /* SafetyCheckViews.swift */; };
 		CC33DD010000200A /* DeadManSwitchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100A /* DeadManSwitchView.swift */; };
 		CC33DD010000200B /* TrackerDetectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100B /* TrackerDetectionView.swift */; };
 		CC33DD0100002102 /* SimpleProtectedHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD0100001102 /* SimpleProtectedHomeView.swift */; };
@@ -425,6 +428,7 @@
 		A1B2C3D4E5F60002A0000001 /* StoreKitPurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitPurchaseTests.swift; sourceTree = "<group>"; };
 				A1B2C3D4E5F60001A0000002 /* ConsentLoggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsentLoggerTests.swift; sourceTree = "<group>"; };
 				A1B2C3D4E5F60001A0000003 /* KeychainHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelperTests.swift; sourceTree = "<group>"; };
+				22A24162476DEDCAF5A75CDB /* SafetyCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyCheckTests.swift; sourceTree = "<group>"; };
 		3C38041E8CCB6EAE0ECF2D4F /* AuthManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthManagerTests.swift; sourceTree = "<group>"; };
 		283410D1B012013890AF29D9 /* IdentitySignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentitySignInTests.swift; sourceTree = "<group>"; };
 		137EC194660E62DCD73BF67A /* WorldClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldClockTests.swift; sourceTree = "<group>"; };
@@ -583,6 +587,7 @@
 		AA11BB2200002001 /* DuressCodeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuressCodeSettingsView.swift; sourceTree = "<group>"; };
 		AA11BB2200002002 /* SilentAlarmSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilentAlarmSettingsView.swift; sourceTree = "<group>"; };
 		AA11BB2200002003 /* SilentAlarmService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilentAlarmService.swift; sourceTree = "<group>"; };
+		EAA971DFF7B9BD146E8DDA51 /* SafetyCheckService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyCheckService.swift; sourceTree = "<group>"; };
 		DD44EE0100000015 /* RiderIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderIntents.swift; sourceTree = "<group>"; };
 		AA11BB2200002004 /* BLETrackerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLETrackerService.swift; sourceTree = "<group>"; };
 		AA11BB2200002005 /* BLETrackerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLETrackerSettingsView.swift; sourceTree = "<group>"; };
@@ -616,6 +621,7 @@
 		CC33DD0100001007 /* CrowdSourcedBLEService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrowdSourcedBLEService.swift; sourceTree = "<group>"; };
 		CC33DD0100001008 /* IndoorPositioningService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndoorPositioningService.swift; sourceTree = "<group>"; };
 		CC33DD0100001009 /* FakeCallSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeCallSettingsView.swift; sourceTree = "<group>"; };
+		DA0DA422C81FB3A6E1B9DFF9 /* SafetyCheckViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyCheckViews.swift; sourceTree = "<group>"; };
 		CC33DD010000100A /* DeadManSwitchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeadManSwitchView.swift; sourceTree = "<group>"; };
 		CC33DD010000100B /* TrackerDetectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackerDetectionView.swift; sourceTree = "<group>"; };
 		CC33DD0100001102 /* SimpleProtectedHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimpleProtectedHomeView.swift; sourceTree = "<group>"; };
@@ -1135,6 +1141,7 @@
 				137EC194660E62DCD73BF67A /* WorldClockTests.swift */,
 				A7F00C0100000000000000A2 /* StabilityA11yTests.swift */,
 				A1B2C3D4E5F60001A0000003 /* KeychainHelperTests.swift */,
+				22A24162476DEDCAF5A75CDB /* SafetyCheckTests.swift */,
 				A1B2C3D4E5F60001A0000002 /* ConsentLoggerTests.swift */,
 				A1B2C3D4E5F60001A0000001 /* StoreKitGatingTests.swift */,
 				A1B2C3D4E5F60002A0000001 /* StoreKitPurchaseTests.swift */,
@@ -1358,6 +1365,7 @@
 			isa = PBXGroup;
 			children = (
 				AA11BB2200002003 /* SilentAlarmService.swift */,
+				EAA971DFF7B9BD146E8DDA51 /* SafetyCheckService.swift */,
 				7A11C0DE0000000000000A11 /* NearbyAlertsService.swift */,
 				DD44EE0100000015 /* RiderIntents.swift */,
 				CC33DD0100001001 /* FakeCallService.swift */,
@@ -1372,6 +1380,7 @@
 			isa = PBXGroup;
 			children = (
 				CC33DD0100001009 /* FakeCallSettingsView.swift */,
+				DA0DA422C81FB3A6E1B9DFF9 /* SafetyCheckViews.swift */,
 				CC33DD010000100A /* DeadManSwitchView.swift */,
 				CC33DD010000100B /* TrackerDetectionView.swift */,
 				CC33DD010000100C /* DisguiseCalculatorView.swift */,
@@ -1659,6 +1668,7 @@
 				AA11BB2200001001 /* DuressCodeSettingsView.swift in Sources */,
 				AA11BB2200001002 /* SilentAlarmSettingsView.swift in Sources */,
 				AA11BB2200001003 /* SilentAlarmService.swift in Sources */,
+				E96B5310AE0CA8BE02423681 /* SafetyCheckService.swift in Sources */,
 				DD44EE0100000016 /* RiderIntents.swift in Sources */,
 				AA11BB2200001004 /* BLETrackerService.swift in Sources */,
 				AA11BB2200001005 /* BLETrackerSettingsView.swift in Sources */,
@@ -1709,6 +1719,7 @@
 				CC33DD0100002007 /* CrowdSourcedBLEService.swift in Sources */,
 				CC33DD0100002008 /* IndoorPositioningService.swift in Sources */,
 				CC33DD0100002009 /* FakeCallSettingsView.swift in Sources */,
+				283411DD78DE17158D8498F0 /* SafetyCheckViews.swift in Sources */,
 				CC33DD010000200A /* DeadManSwitchView.swift in Sources */,
 				CC33DD010000200B /* TrackerDetectionView.swift in Sources */,
 				CC33DD0100002102 /* SimpleProtectedHomeView.swift in Sources */,
@@ -1769,6 +1780,7 @@
 				2C1F0D7A6FF97BBB910A62E2 /* WorldClockTests.swift in Sources */,
 				A7F00C0100000000000000A1 /* StabilityA11yTests.swift in Sources */,
 				A1B2C3D4E5F60001B0000003 /* KeychainHelperTests.swift in Sources */,
+				7FE854C993DF7E9B77BA3438 /* SafetyCheckTests.swift in Sources */,
 				A1B2C3D4E5F60001B0000002 /* ConsentLoggerTests.swift in Sources */,
 				A1B2C3D4E5F60001B0000001 /* StoreKitGatingTests.swift in Sources */,
 				A1B2C3D4E5F60002B0000001 /* StoreKitPurchaseTests.swift in Sources */,

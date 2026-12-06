@@ -621,6 +621,8 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection(SUBSCRIPTION_OWNERS).where("uid", "==", uid)), // frees the Apple subscription
     deleteWhere(db.collection("auth_identities").where("uid", "==", uid)),   // Apple / Alipay / added phone
     deleteWhere(db.collection("safety_events").where("userId", "==", uid)),   // falls, crashes (place, battery)
+    deleteWhere(db.collection("safety_checks").where("personId", "==", uid)),  // "Are you safe?" checks (确认平安)
+    deleteWhere(db.collection("safety_checks").where("guardianId", "==", uid)),
     eraseIncidentReportsOf(uid),                                              // + their audit trail
     deleteWhere(db.collection("insurance_reports").where("protectedPersonId", "==", uid)),
     deleteWhere(db.collection("insurance_reports").where("requestedBy", "==", uid)),
@@ -720,6 +722,10 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
       received: await where("auto_trip_requests", "personId"),
     },
     safetyEvents: await where("safety_events", "userId"),
+    safetyChecks: {
+      aboutMe: await where("safety_checks", "personId"),
+      askedByMe: await where("safety_checks", "guardianId"),
+    },
     incidentReports: await incidentReportsFor(uid),
     insuranceReports: {
       aboutMe: await where("insurance_reports", "protectedPersonId"),
