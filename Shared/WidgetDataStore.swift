@@ -214,6 +214,7 @@ enum WidgetDataStore {
         "la.rec.button": "録音", "la.rec.stop": "停止", "la.rec.active": "緊急録音中", "la.rec.short": "録音中",
         "la.rec.uploading": "暗号化して録音しながら送信中", "la.rec.pending": "オフライン：%d 件が送信待ち",
         "la.rec.who": "あなたと許可した見守る人だけが再生できます",
+        "la.rec.setup": "録音するには Beaconify で設定を完了してください",
         "la.rec.control": "緊急録音", "la.rec.control.desc": "ロック画面から録音を開始。暗号化して録音しながら送信します。",
         "la.video.button": "録画", "la.video.control": "緊急録画",
         "la.video.control.desc": "ロックを解除せずにカメラを開いて録画。ロック解除後に暗号化して送信します。",
@@ -346,6 +347,7 @@ enum WidgetDataStore {
         case "la.video.button": return isZh ? "录像" : isFr ? "Vidéo" : "Video"
         case "la.video.control": return isZh ? "紧急录像" : isFr ? "Vidéo d'urgence" : "Emergency video"
         case "la.video.control.desc": return isZh ? "无需解锁即可打开相机录像，解锁后加密上传。" : isFr ? "Ouvre la caméra sans déverrouiller ; la vidéo est chiffrée et envoyée après déverrouillage." : "Opens the camera without unlocking; the video is encrypted and uploaded after you unlock."
+        case "la.rec.setup": return isZh ? "请在守灯中完成设置后再录音" : isFr ? "Terminez la configuration dans Beaconify pour enregistrer" : "Finish setup in Beaconify to record"
         case "la.rec.who": return isZh ? "只有你和你允许的守护者能收听" : isFr ? "Seuls vous et les gardiens autorisés peuvent écouter" : "Only you and guardians you allow can listen"
         case "la.timer.safety": return isZh ? "安全倒计时" : isFr ? "Minuteur sécurité" : "Safety timer"
         case "la.timer.notify": return isZh ? "到期未报平安会通知 " : isFr ? "Sans nouvelles, on alerte " : "No check-in? Alerts "

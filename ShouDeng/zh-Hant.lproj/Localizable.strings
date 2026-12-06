@@ -3724,3 +3724,22 @@
 "rec.row.video" = "錄影";
 "lsc.button.video" = "錄影";
 "lsc.button.video.desc" = "無需解鎖即可從鎖定畫面打開相機錄影（iOS 18 起；iOS 17 會打開 App）";
+
+/* sec-fixb */
+"rec.error.diskFull" = "手機儲存空間快滿了，錄製已停止。請清理空間後再錄。";
+"rec.error.save" = "有一段錄製暫時無法保存，已留在手機上，稍後會再試。";
+"rec.status.paused" = "因通話或 Siri 暫停，結束後會繼續錄音。";
+"rec.paused" = "已暫停";
+"rec.auto.desc2" = "在守燈開啟時發出 SOS，會同時開始錄音，SOS 結束時停止。iOS 不允許應用程式在背景啟動麥克風：此時請用鎖定畫面卡片上的「錄音」。預設關閉。";
+"rec.auto.missed" = "上次 SOS 發出時守燈在背景，自動錄音未能開始。";
+"rec.played.someone" = "一位守護者";
+"rec.played.once" = "%@ 播放過 %d 次";
+"rec.played.times" = "%@ 播放過 %d 次";
+"rec.delete.confirm.message2" = "錄製會立即對你和守護者隱藏，24 小時後從伺服器徹底刪除，能收聽的守護者會收到通知。SOS 進行中無法刪除錄製。";
+"rec.delete.type.title" = "確認刪除";
+"rec.delete.type.word" = "刪除";
+"rec.delete.type.message" = "這部手機未設定密碼，無法確認是你本人。請輸入「%@」以刪除。";
+"rec.delete.type.wrong" = "未刪除：輸入的文字不一致。";
+"rec.delete.auth.reason" = "確認是你本人，才能刪除這段緊急錄製。";
+"rec.delete.duringSOS" = "SOS 進行中，無法刪除錄製。";
+"rec.play.missing" = "缺少 %d 段：無法下載。";

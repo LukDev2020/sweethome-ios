@@ -12,11 +12,13 @@ jest.mock("firebase-admin/firestore", () => require("./helpers/fakeAdmin").fakeF
 import * as crypto from "crypto";
 import express from "express";
 import request from "supertest";
-import { resetFakeAdmin, seed, readDoc, listDocs, savedFiles, tokenFor, ts } from "./helpers/fakeAdmin";
+import { resetFakeAdmin, seed, readDoc, listDocs, savedFiles, savedMetadata, sentMessages, tokenFor, ts } from "./helpers/fakeAdmin";
 import {
   RECORDING_JSON_LIMIT, MAX_CHUNK_BYTES, MAX_CHUNKS, RECORDING_RETENTION_DAYS, recordingChunkPath,
-  VIDEO_PARTS_PER_SEGMENT, MAX_VIDEO_SEQ, MAX_VIDEO_CHUNKS,
+  VIDEO_PARTS_PER_SEGMENT, MAX_VIDEO_SEQ, MAX_VIDEO_CHUNKS, PLAYBACK_LINK_MS, DELETE_GRACE_MS, LATE_UPLOAD_MIN_DAYS,
+  ACCESS_LOG, recordingExpiry,
 } from "../routes/recordings";
+import { purgeDeletedRecordings } from "../scheduled/recordingsPurge";
 import { RATE_LIMITS } from "../middleware/rateLimit";
 
 const app = express();
@@ -227,25 +229,214 @@ describe("list and playback (tenancy)", () => {
 });
 
 describe("delete", () => {
+  const DAY = 86_400_000;
+  /** Mom's SOS is over: a recording may be deleted */
+  const resolveSos = () => seed("sos_events/sos1", { ...readDoc("sos_events/sos1")!, status: "resolved", resolvedAt: ts(Date.now()) });
+
   beforeEach(async () => {
-    await start();
+    await start("mom", { sosId: "sos1" });
     await chunk(0);
+    seed("users/mom", { displayName: "Mom" });
+    seed("users/sarah", { displayName: "Sarah", locale: "en" });
+    for (const uid of ["sarah", "lily", "owen", "kai"]) {
+      seed(`device_tokens/tok-${uid}`, { userId: uid, token: `tok-${uid}`, environment: "production", platform: "ios" });
+    }
   });
 
   test("a guardian (even with audio on) can't delete", async () => {
+    resolveSos();
     expect((await as("sarah").del(`/v1/recordings/${REC}`)).status).toBe(403);
     expect((await as("mallory").del(`/v1/recordings/${REC}`)).status).toBe(403);
-    expect(readDoc(`emergency_recordings/${REC}`)).toBeDefined();
+    expect(readDoc(`emergency_recordings/${REC}`)!.deletedAt).toBeUndefined();
   });
 
-  test("the owner deletes audio, chunks and key; again is fine", async () => {
+  test("refused while its SOS is unresolved, or any other SOS of the owner is", async () => {
+    const res = await as("mom").del(`/v1/recordings/${REC}`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("sos_active");
+    expect(readDoc(`emergency_recordings/${REC}`)!.deletedAt).toBeUndefined();
+
+    // Its own SOS over, but another one is running (as sosTrigger writes it: resolvedAt null)
+    resolveSos();
+    seed("sos_events/sos2", { protectedPersonId: "mom", status: "active", resolvedAt: null, triggeredAt: ts(Date.now()) });
+    expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(409);
+
+    // An SOS nobody closed for over a day no longer holds it; someone else's never did
+    seed("sos_events/sos2", { protectedPersonId: "mom", status: "active", resolvedAt: null, triggeredAt: ts(Date.now() - 2 * DAY) });
+    seed("sos_events/sosY", { protectedPersonId: "mallory", status: "active", resolvedAt: null, triggeredAt: ts(Date.now()) });
+    expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(200);
+  });
+
+  test("the owner's delete hides it at once and erases it 24 h later; again is fine", async () => {
+    resolveSos();
+    const before = Date.now();
     const res = await as("mom").del(`/v1/recordings/${REC}`);
     expect(res.status).toBe(200);
+    const d = readDoc(`emergency_recordings/${REC}`)!;
+    expect(d.deletedAt).toBeDefined();
+    expect(d.purgeAfter.toMillis()).toBeGreaterThanOrEqual(before + DELETE_GRACE_MS);
+    expect(d.expireAt.toMillis()).toBeLessThanOrEqual(Date.now() + 2 * DAY);   // TTL backstop
+
+    // Gone for everyone right away
+    expect((await as("mom").get("/v1/recordings")).body.recordings).toEqual([]);
+    expect((await as("sarah").get("/v1/recordings?personId=mom")).body.recordings).toEqual([]);
+    expect((await as("mom").get(`/v1/recordings/${REC}/playback`)).status).toBe(404);
+    expect((await as("sarah").get(`/v1/recordings/${REC}/playback`)).status).toBe(404);
+    // Takes nothing more (another phone still uploading)
+    expect((await chunk(1)).status).toBe(404);
+    expect((await as("mom").post(`/v1/recordings/${REC}/finish`, {})).status).toBe(404);
+    expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(200);
+
+    // Not before its time…
+    expect((await purgeDeletedRecordings(Date.now())).purged).toBe(0);
+    expect(readDoc(`emergency_recordings/${REC}`)).toBeDefined();
+    // …then the audio, chunks, key and access log go for good
+    expect((await purgeDeletedRecordings(Date.now() + DELETE_GRACE_MS + 1000)).purged).toBe(1);
     expect(readDoc(`emergency_recordings/${REC}`)).toBeUndefined();
     expect(listDocs(`emergency_recordings/${REC}/audio_chunks`)).toEqual([]);
     expect([...savedFiles.keys()].filter((k) => k.startsWith("recordings/"))).toEqual([]);
     expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(200);
-    expect((await as("mom").get(`/v1/recordings/${REC}/playback`)).status).toBe(404);
+  });
+
+  test("the purge never erases a recording that wasn't deleted", async () => {
+    seed(`emergency_recordings/${REC}`, { ...readDoc(`emergency_recordings/${REC}`)!, purgeAfter: ts(Date.now() - 1000) });
+    expect((await purgeDeletedRecordings()).purged).toBe(0);
+    expect(readDoc(`emergency_recordings/${REC}`)).toBeDefined();
+  });
+
+  test("the guardians who could play it are told who deleted it — only them", async () => {
+    resolveSos();
+    expect((await as("mom").del(`/v1/recordings/${REC}`)).status).toBe(200);
+    const to = sentMessages.map((m) => m.token);
+    expect(to).toEqual(["tok-sarah"]);   // not Lily / Owen (audio off), not Kai (revoked)
+    expect(JSON.stringify(sentMessages[0].payload)).toContain("Mom deleted an emergency recording");
+    expect(sentMessages[0].payload.action ?? sentMessages[0].payload.data?.action).toBe("recording_deleted");
+    // A second delete tells nobody again
+    sentMessages.length = 0;
+    await as("mom").del(`/v1/recordings/${REC}`);
+    expect(sentMessages).toEqual([]);
+  });
+});
+
+describe("late uploads, parts and races", () => {
+  const DAY = 86_400_000;
+
+  test("expiry: 30 days from the start, but at least 7 from upload; 30 from upload if already past", () => {
+    const now = Date.UTC(2026, 11, 6);
+    expect(recordingExpiry(now, now)).toBe(now + RECORDING_RETENTION_DAYS * DAY);
+    expect(recordingExpiry(now - 3 * DAY, now)).toBe(now + (RECORDING_RETENTION_DAYS - 3) * DAY);
+    expect(recordingExpiry(now - 28 * DAY, now)).toBe(now + LATE_UPLOAD_MIN_DAYS * DAY);
+    expect(recordingExpiry(now - 40 * DAY, now)).toBe(now + RECORDING_RETENTION_DAYS * DAY);
+  });
+
+  test("a lock-screen video uploaded 10 days late keeps its real start time", async () => {
+    const startedAt = new Date(Date.now() - 10 * DAY).toISOString();
+    expect((await start("mom", { startedAt })).status).toBe(201);
+    const d = readDoc(`emergency_recordings/${REC}`)!;
+    expect(d.startedAt.toDate().toISOString()).toBe(startedAt);
+    const left = (d.expireAt.toMillis() - Date.now()) / DAY;
+    expect(left).toBeGreaterThan(RECORDING_RETENTION_DAYS - 10 - 0.01);
+    // …and its end, also in the past, is kept (not "now")
+    const endedAt = new Date(Date.now() - 10 * DAY + 60_000).toISOString();
+    expect((await as("mom").post(`/v1/recordings/${REC}/finish`, { endedAt })).status).toBe(200);
+    expect(readDoc(`emergency_recordings/${REC}`)!.endedAt.toDate().toISOString()).toBe(endedAt);
+  });
+
+  test("one older than the retention keeps its real start and gets 30 days from upload", async () => {
+    const startedAt = new Date(Date.now() - 45 * DAY).toISOString();
+    await start("mom", { startedAt });
+    const d = readDoc(`emergency_recordings/${REC}`)!;
+    expect(d.startedAt.toDate().toISOString()).toBe(startedAt);
+    expect((d.expireAt.toMillis() - Date.now()) / DAY).toBeCloseTo(RECORDING_RETENTION_DAYS, 1);
+    // A list doesn't drop it as expired
+    expect((await as("mom").get("/v1/recordings")).body.recordings).toHaveLength(1);
+  });
+
+  test("a start time over a year back or in the future is a clock gone wrong: now", async () => {
+    for (const startedAt of [new Date(Date.now() - 400 * DAY).toISOString(), new Date(Date.now() + DAY).toISOString()]) {
+      resetFakeAdmin();
+      const before = Date.now();
+      await start("mom", { startedAt });
+      expect(readDoc(`emergency_recordings/${REC}`)!.startedAt.toMillis()).toBeGreaterThanOrEqual(before);
+    }
+  });
+
+  test("two requests racing for one seq can't overwrite each other: the stored object is what's recorded", async () => {
+    await start();
+    // Another request already wrote the object (a re-seal: other nonce, other bytes)…
+    const first = seal(AUDIO, 0);
+    const firstSha = crypto.createHash("sha256").update(first).digest("hex");
+    const path = recordingChunkPath("mom", REC, 0);
+    await require("firebase-admin").storage().bucket().file(path).save(first, { metadata: { metadata: { sha256: firstSha } } });
+    // …this one loses the race: no overwrite, and the chunk record describes what is stored
+    expect((await chunk(0)).status).toBe(201);
+    expect(savedFiles.get(path)!.equals(first)).toBe(true);
+    expect(savedMetadata.get(path)!.sha256).toBe(firstSha);
+    const c = readDoc(`emergency_recordings/${REC}/audio_chunks/0`)!;
+    expect(c.sha256).toBe(firstSha);
+    expect(c.bytes).toBe(first.length);
+  });
+
+  test("video parts carry the segment's part count to playback; nonsense counts are refused", async () => {
+    const VID = "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D";
+    await as("mom").post("/v1/recordings", { recordingId: VID, key: KEY.toString("base64"), kind: "video", trigger: "lockScreen" });
+    const send = (seq: number, parts: unknown) => {
+      const data = seal(AUDIO, seq, VID);
+      return as("mom").post(`/v1/recordings/${VID}/chunks`, { seq, kind: "video", parts, durationMs: 0, data: data.toString("base64") });
+    };
+    expect((await send(0, 2)).status).toBe(201);
+    expect((await send(VIDEO_PARTS_PER_SEGMENT, 0)).status).toBe(400);
+    expect((await send(VIDEO_PARTS_PER_SEGMENT, VIDEO_PARTS_PER_SEGMENT + 1)).status).toBe(400);
+    expect((await send(VIDEO_PARTS_PER_SEGMENT + 3, 2)).status).toBe(400);   // part 3 of 2
+    expect((await send(VIDEO_PARTS_PER_SEGMENT, 1.5)).status).toBe(400);
+    // Audio has no parts
+    await start();
+    expect((await chunk(0, "mom", { parts: 1 })).status).toBe(400);
+    const play = await as("mom").get(`/v1/recordings/${VID}/playback`);
+    expect(play.body.chunks.map((c: { seq: number; parts?: number }) => [c.seq, c.parts])).toEqual([[0, 2]]);
+  });
+});
+
+describe("playback links and the access log", () => {
+  beforeEach(async () => {
+    await start();
+    await chunk(0);
+    seed("users/sarah", { displayName: "Sarah" });
+  });
+
+  test("links live 5 minutes", async () => {
+    const before = Date.now();
+    const play = await as("mom").get(`/v1/recordings/${REC}/playback`);
+    const until = Date.parse(play.body.linksExpireAt);
+    expect(until).toBeGreaterThanOrEqual(before + PLAYBACK_LINK_MS - 1000);
+    expect(until).toBeLessThanOrEqual(Date.now() + PLAYBACK_LINK_MS);
+    expect(PLAYBACK_LINK_MS).toBe(5 * 60 * 1000);
+  });
+
+  test("a guardian's playback is logged; the owner sees who and how often, nobody else does", async () => {
+    // The owner's own playback isn't logged
+    await as("mom").get(`/v1/recordings/${REC}/playback`);
+    expect(listDocs(`emergency_recordings/${REC}/${ACCESS_LOG}`)).toEqual([]);
+
+    await as("sarah").get(`/v1/recordings/${REC}/playback`);
+    // A refetch for fresh links minutes later is the same listening
+    await as("sarah").get(`/v1/recordings/${REC}/playback`);
+    const log = listDocs(`emergency_recordings/${REC}/${ACCESS_LOG}`).map((e) => e.data);
+    expect(log).toHaveLength(2);
+    expect(log.every((e) => e.uid === "sarah" && e.name === "Sarah")).toBe(true);
+
+    // Another listening, after the dedupe window
+    const d = readDoc(`emergency_recordings/${REC}`)!;
+    seed(`emergency_recordings/${REC}`, { ...d, plays: { sarah: { ...d.plays.sarah, lastAt: ts(Date.now() - 3_600_000) } } });
+    await as("sarah").get(`/v1/recordings/${REC}/playback`);
+
+    const mine = (await as("mom").get("/v1/recordings")).body.recordings[0];
+    expect(mine.playedBy).toEqual([expect.objectContaining({ name: "Sarah", count: 2 })]);
+    expect((await as("mom").get(`/v1/recordings/${REC}/playback`)).body.recording.playedBy).toHaveLength(1);
+    // A guardian's list doesn't show who else listened
+    const theirs = (await as("sarah").get("/v1/recordings?personId=mom")).body.recordings[0];
+    expect(theirs.playedBy).toBeUndefined();
+    expect((await as("sarah").get(`/v1/recordings/${REC}/playback`)).body.recording.playedBy).toBeUndefined();
   });
 });
 
@@ -341,7 +532,10 @@ describe("video", () => {
       expect((await as(uid).get(`/v1/recordings/${VID}/playback`)).status).toBe(403);
     }
     expect((await as("sarah").del(`/v1/recordings/${VID}`)).status).toBe(403);
+    seed("sos_events/sos1", { ...readDoc("sos_events/sos1")!, resolvedAt: ts(Date.now()) });
     expect((await as("mom").del(`/v1/recordings/${VID}`)).status).toBe(200);
+    expect((await as("sarah").get(`/v1/recordings/${VID}/playback`)).status).toBe(404);
+    await purgeDeletedRecordings(Date.now() + DELETE_GRACE_MS + 1000);
     expect([...savedFiles.keys()].filter((k) => k.startsWith(`recordings/mom/${VID}/`))).toEqual([]);
   });
 

@@ -176,6 +176,41 @@
         }
       }
     },
+    "intent.record.notReady": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency recording couldn't start. Open Beaconify to finish setting it up."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急录音未能开始。请打开守灯完成设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急錄音未能開始。請打開守燈完成設定。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'enregistrement d'urgence n'a pas pu démarrer. Ouvrez Beaconify pour terminer la configuration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急録音を開始できませんでした。Beaconify を開いて設定を完了してください。"
+          }
+        }
+      }
+    },
     "intent.record.notStarted": {
       "extractionState": "manual",
       "localizations": {

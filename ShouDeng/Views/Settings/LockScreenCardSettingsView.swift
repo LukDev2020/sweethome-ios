@@ -98,7 +98,7 @@ struct LockScreenCardSettingsView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(lang.localized("lsc.title"))
         .sheet(isPresented: $showRecordConsent) {
-            EmergencyRecordingConsentView { agreed in
+            EmergencyRecordingConsentView(forVideo: addAfterConsent == .video) { agreed in
                 showRecordConsent = false
                 if agreed { add(addAfterConsent) }
             }
@@ -276,6 +276,12 @@ struct LockScreenCardSettingsView: View {
         guard buttons.count < LockScreenCardStyle.maxButtons, !buttons.contains(action) else { return }
         buttons.append(action)
         setButtons(buttons)
+        // The lock screen can't show a permission prompt: ask now, in the app
+        if action == .record {
+            Task { await EmergencyRecordingService.requestMicrophone() }
+        } else if action == .video {
+            Task { await EmergencyRecordingService.requestCameraAndMicrophone() }
+        }
     }
 
     private func remove(_ action: Action) {

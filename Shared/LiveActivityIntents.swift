@@ -127,13 +127,28 @@ enum EmergencyRecordingBridge {
     }
 }
 
+/// The app couldn't record (no consent yet, microphone not allowed, signed out): the
+/// system shows this message instead of the button silently doing nothing. The card
+/// also says "Finish setup in Beaconify" until the app is opened.
+enum EmergencyRecordingIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case notReady
+
+    var localizedStringResource: LocalizedStringResource {
+        LocalizedStringResource("intent.record.notReady",
+                                defaultValue: "Emergency recording couldn't start. Open Beaconify to finish setting it up.",
+                                table: "AppIntents")
+    }
+}
+
 @available(iOS 18.0, *)
 struct LockScreenRecordIntent: AudioRecordingIntent, LiveActivityIntent {
     static var title: LocalizedStringResource = LocalizedStringResource("intent.record.title", defaultValue: "Start emergency recording", table: "AppIntents")
     static var isDiscoverable: Bool = false
 
     func perform() async throws -> some IntentResult {
-        _ = await EmergencyRecordingBridge.run(.start(trigger: "lockScreen"))
+        guard await EmergencyRecordingBridge.run(.start(trigger: "lockScreen")) else {
+            throw EmergencyRecordingIntentError.notReady
+        }
         return .result()
     }
 }

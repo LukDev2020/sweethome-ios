@@ -230,6 +230,8 @@ struct LockedCaptureManifest: Codable, Equatable {
     let id: String
     let startedAt: Date
     var endedAt: Date?
+    /// The account it was recorded for (EmergencyVideoContext.ownerTag; nil: older extension)
+    var ownerTag: String? = nil
 
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()

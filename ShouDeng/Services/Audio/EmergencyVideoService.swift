@@ -45,6 +45,8 @@ final class EmergencyVideoService: ObservableObject {
     private var importing = false
     private var importAgain = false
     private var lastContext: EmergencyVideoContext?
+    /// The phone filled up: the recording ended with "phone full" (not "interrupted")
+    fileprivate var stoppedForDiskSpace = false
 
     private var recordingService: EmergencyRecordingService { .shared }
 
@@ -62,11 +64,31 @@ final class EmergencyVideoService: ObservableObject {
         let queue = recordingService.queue
         recorder.onSegment = { segment in
             // On the recorder's queue: seal and queue the finished segment (its folder is
-            // the recording's queue folder), then upload
+            // the recording's queue folder), then upload. If that fails the movie file
+            // stays (sealed again when the recording ends / next launch) and the person
+            // is told; a nearly full phone stops the recording with a message.
             let id = segment.url.deletingLastPathComponent().lastPathComponent
-            _ = try? queue.enqueueVideoSegment(recordingId: id, segment: segment.index,
-                                           durationMs: segment.durationMs, file: segment.url)
-            Task { @MainActor in EmergencyRecordingService.shared.requestDrain() }
+            var saved = true
+            do {
+                try queue.enqueueVideoSegment(recordingId: id, segment: segment.index,
+                                              durationMs: segment.durationMs, file: segment.url)
+            } catch {
+                saved = false
+            }
+            let room = RecordingDiskSpace.hasRoom(for: .video, available: RecordingDiskSpace.available(at: queue.root))
+            Task { @MainActor in
+                let service = EmergencyVideoService.shared
+                if !saved {
+                    Diag.log(.upload, "video.seal.failed")
+                    service.lastError = LanguageManager.shared.localized("rec.error.save")
+                }
+                if !room, service.isRecording {
+                    Diag.log(.app, "video.diskFull")
+                    service.stop()
+                    service.stoppedForDiskSpace = true
+                }
+                EmergencyRecordingService.shared.requestDrain()
+            }
         }
         recorder.onFinish = { [weak self] error in
             self?.recordingEnded(error)
@@ -120,10 +142,13 @@ final class EmergencyVideoService: ObservableObject {
     /// Tells the lock-screen extension whether it may record and in which language.
     func updateAppContext() {
         guard #available(iOS 18.0, *) else { return }
+        let owner = signedInOwner
         let context = EmergencyVideoContext(
-            ready: signedInOwner != nil && recordingService.hasConsent,
+            ready: owner != nil && recordingService.hasConsent,
             cameraAllowed: VideoSegmentRecorder.cameraAllowed,
-            language: LanguageManager.shared.current.rawValue)
+            language: LanguageManager.shared.current.rawValue,
+            // Written into each lock-screen clip: imported only into this account
+            ownerTag: owner.map(EmergencyVideoContext.ownerTag(for:)))
         guard context != lastContext else { return }
         lastContext = context
         Task.detached { try? await EmergencyVideoCaptureIntent.updateAppContext(context) }
@@ -151,12 +176,12 @@ final class EmergencyVideoService: ObservableObject {
             lastError = LanguageManager.shared.localized("rec.error.signedOut")
             return false
         }
-        guard await Self.requestAccess(.video) else {
+        guard await EmergencyRecordingService.requestCaptureAccess(.video) else {
             lastError = LanguageManager.shared.localized("video.error.camera")
             updateAppContext()
             return false
         }
-        _ = await Self.requestAccess(.audio) // without it: video only
+        _ = await EmergencyRecordingService.requestCaptureAccess(.audio) // without it: video only
         updateAppContext()
         // The camera records sound too, and needs the microphone to itself
         if recordingService.isRecording { recordingService.stop() }
@@ -170,16 +195,6 @@ final class EmergencyVideoService: ObservableObject {
         }
     }
 
-    private static func requestAccess(_ type: AVMediaType) async -> Bool {
-        switch AVCaptureDevice.authorizationStatus(for: type) {
-        case .authorized: return true
-        case .notDetermined:
-            guard UIApplication.shared.applicationState == .active else { return false }
-            return await AVCaptureDevice.requestAccess(for: type)
-        default: return false
-        }
-    }
-
     /// Starts recording (the camera screen is up).
     @discardableResult
     func start() -> Bool {
@@ -188,6 +203,12 @@ final class EmergencyVideoService: ObservableObject {
             lastError = LanguageManager.shared.localized("video.error.start")
             return false
         }
+        guard RecordingDiskSpace.hasRoom(for: .video, available: RecordingDiskSpace.available()) else {
+            lastError = LanguageManager.shared.localized("rec.error.diskFull")
+            Diag.log(.app, "video.start.diskFull")
+            return false
+        }
+        stoppedForDiskSpace = false
         if recordingService.isRecording { recordingService.stop() }
 
         let now = Date()
@@ -224,15 +245,33 @@ final class EmergencyVideoService: ObservableObject {
     }
 
     private func recordingEnded(_ error: Error?) {
-        if let id = currentRecordingId {
-            recordingService.queue.markFinished(id, at: Date())
-        }
+        // Segments that didn't seal are tried again, then the recording is finished
+        // (in order with the recorder's last segment)
+        if let id = currentRecordingId { recordingService.finishQueued(id) }
         currentRecordingId = nil
         isRecording = false
         startedAt = nil
         UIApplication.shared.isIdleTimerDisabled = false
-        if error != nil { lastError = LanguageManager.shared.localized("video.error.interrupted") }
-        recordingService.requestDrain()
+        if stoppedForDiskSpace {
+            lastError = LanguageManager.shared.localized("rec.error.diskFull")
+        } else if error != nil {
+            lastError = LanguageManager.shared.localized("video.error.interrupted")
+        }
+        stoppedForDiskSpace = false
+    }
+
+    /// The account was deleted: lock-screen clips not yet imported go too, and the
+    /// lock-screen camera may no longer record for it.
+    func accountWasDeleted() {
+        stop()
+        lastContext = nil
+        updateAppContext()
+        guard #available(iOS 18.0, *) else { return }
+        let urls = LockedCameraCaptureManager.shared.sessionContentURLs
+        Task {
+            for url in urls { try? await LockedCameraCaptureManager.shared.invalidateSessionContent(at: url) }
+        }
+        try? FileManager.default.removeItem(at: LockedVideoImporter.defaultMarkers)
     }
 
     // MARK: Lock-screen captures
@@ -271,26 +310,74 @@ final class EmergencyVideoService: ObservableObject {
 
 /// Reads one lock-screen camera session folder (<session>/<recording id>/manifest.json
 /// + 000000.mov …) into the recording queue. A recording still being written (no end
-/// time and a file changed in the last minute) is left for the next time. Importing
-/// twice queues the same parts again (same seq): nothing is duplicated on the server.
+/// time and a file changed in the last minute) is left for the next time.
+///
+/// - A clip recorded for another account (its manifest's owner tag isn't the signed-in
+///   account's) is held, never imported into this one; it waits for its own account.
+/// - A recording imported completely gets a marker (in the app's own storage) and its
+///   folder is removed from the session, so importing again never uploads it twice
+///   (its queue folder is gone once uploaded, so the queue can't tell).
 struct LockedVideoImporter {
     struct Result: Equatable {
         /// Segments queued
         var segments = 0
         /// Everything in the folder is in the queue: the folder can go
         var complete = true
+        /// Recordings held back because they belong to another account
+        var otherAccount = 0
     }
 
     let queue: RecordingQueue
     /// A recording with no end time counts as over once nothing changed for this long
     var settleSeconds: TimeInterval = 60
+    /// "Already imported" markers, one empty file per recording id
+    var markers: URL = LockedVideoImporter.defaultMarkers
+    /// Markers older than this are forgotten (the session is long gone by then)
+    var markerLifetime: TimeInterval = 60 * 24 * 60 * 60
+
+    static var defaultMarkers: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("EmergencyRecordingImports", isDirectory: true)
+    }
+
+    func wasImported(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: markers.appendingPathComponent(id).path)
+    }
+
+    private func markImported(_ id: String) {
+        try? FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: markers.appendingPathComponent(id).path, contents: Data())
+    }
+
+    private func pruneMarkers(now: Date) {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: markers, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        for file in files {
+            let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? now
+            if now.timeIntervalSince(created) > markerLifetime { try? fm.removeItem(at: file) }
+        }
+    }
 
     func importSession(at sessionURL: URL, owner: String, now: Date = Date()) -> Result {
         var result = Result()
         let fm = FileManager.default
+        pruneMarkers(now: now)
+        let ownerTag = EmergencyVideoContext.ownerTag(for: owner)
         let folders = (try? fm.contentsOfDirectory(at: sessionURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         for folder in folders.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard let manifest = LockedCaptureManifest.read(from: folder) else { continue }
+            let id = manifest.id
+            if wasImported(id) {
+                // Imported before (the folder couldn't be removed then): never again
+                try? fm.removeItem(at: folder)
+                continue
+            }
+            // Recorded while another account was signed in: not this account's evidence
+            if let tag = manifest.ownerTag, tag != ownerTag {
+                result.otherAccount += 1
+                result.complete = false
+                continue
+            }
             let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
                 .compactMap { url -> (index: Int, url: URL)? in
                     EmergencyVideoLimits.segmentIndex(fileName: url.lastPathComponent).map { ($0, url) }
@@ -303,7 +390,6 @@ struct LockedVideoImporter {
                 result.complete = false
                 continue
             }
-            let id = manifest.id
             do {
                 if !queue.has(id) {
                     try queue.begin(RecordingManifest(id: id, ownerId: owner, startedAt: manifest.startedAt,
@@ -318,6 +404,8 @@ struct LockedVideoImporter {
                     result.segments += 1
                 }
                 queue.markFinished(id, at: ended)
+                markImported(id)
+                try? fm.removeItem(at: folder)
             } catch {
                 result.complete = false
             }

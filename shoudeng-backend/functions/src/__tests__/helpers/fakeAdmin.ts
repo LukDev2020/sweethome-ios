@@ -536,7 +536,7 @@ export const fakeAdminModule = {
       getFiles: async (opts: { prefix?: string } = {}) =>
         [[...savedFiles.keys()].filter((n) => n.startsWith(opts.prefix ?? "")).map(fakeFile)],
       deleteFiles: async (opts: { prefix?: string } = {}) => {
-        for (const n of [...savedFiles.keys()]) if (n.startsWith(opts.prefix ?? "")) savedFiles.delete(n);
+        for (const n of [...savedFiles.keys()]) if (n.startsWith(opts.prefix ?? "")) { savedFiles.delete(n); savedMetadata.delete(n); }
       },
     }),
   }),
@@ -546,16 +546,28 @@ function fakeFile(name: string) {
   return {
     name,
     metadata: { timeCreated: new Date().toISOString() },
-    save: async (data: Buffer | string) => { savedFiles.set(name, Buffer.from(data)); },
+    save: async (data: Buffer | string, opts?: { metadata?: { metadata?: Record<string, string> }; preconditionOpts?: { ifGenerationMatch?: number } }) => {
+      // Like Cloud Storage: "only if no object exists" fails with 412
+      if (opts?.preconditionOpts?.ifGenerationMatch === 0 && savedFiles.has(name)) {
+        throw Object.assign(new Error("Precondition Failed"), { code: 412 });
+      }
+      savedFiles.set(name, Buffer.from(data));
+      savedMetadata.set(name, { ...(opts?.metadata?.metadata ?? {}) });
+    },
     makePublic: async () => undefined,
     getSignedUrl: async () => ["https://signed"],
-    getMetadata: async () => [{ timeCreated: new Date().toISOString() }],
-    delete: async () => { savedFiles.delete(name); },
+    getMetadata: async () => [{
+      timeCreated: new Date().toISOString(),
+      ...(savedFiles.has(name) && { size: String(savedFiles.get(name)!.length), metadata: savedMetadata.get(name) ?? {} }),
+    }],
+    delete: async () => { savedFiles.delete(name); savedMetadata.delete(name); },
   };
 }
 
 /** Files written through admin.storage().bucket().file(name).save(). */
 export const savedFiles = new Map<string, Buffer>();
+/** Their custom metadata (save's `metadata.metadata`). */
+export const savedMetadata = new Map<string, Record<string, string>>();
 
 /**
  * Collection path of every query run (not single-document reads), in order: lets a
@@ -568,6 +580,7 @@ export function resetFakeAdmin() {
   store.clear();
   updateTimes.clear();
   savedFiles.clear();
+  savedMetadata.clear();
   sentMessages.length = 0;
   failingTokens.clear();
   installFakeApns();

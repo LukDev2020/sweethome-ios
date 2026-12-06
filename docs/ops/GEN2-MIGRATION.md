@@ -47,6 +47,7 @@ per function: `api` = Twilio + APNs + Google Maps + Apple / Alipay sign-in keys;
 | `syncTelemetryOnGuardianLinkWrite` | Firestore write `guardian_links/{id}`, retry on, 60 s | `guardianCount` for the dashboard (fallback: count query) | 2 |
 | `syncTelemetryOnCheckinCreate` | Firestore create `checkins/{id}`, retry on, 60 s | `lastCheckInAt` + `checkinOverdueAt` for check-ins from any path (same writer as the routes: `telemetryState.noteCheckIn`) | 2 |
 | `checkSafetyDeadlines` | every 1 min, 300 s, 512 MiB, retry 0; PUSH — unanswered falls, expired safety timers (split out of `checkHomeTimerExpiry`), unanswered safety checks (`safety_checks.dueAt`, `/v1/safety-check`) and their guardian notices | gen-2 `checkHomeTimerExpiry`, which no longer does falls / safety timers | 2 |
+| `purgeRecordings` | every 60 min, 300 s, 512 MiB, retry 0 — erases emergency recordings the owner deleted, 24 h after the delete (`purgeAfter`: chunks under `recordings/<owner>/<id>/`, chunk docs, access log, key) | nothing depends on it: a deleted recording is hidden at once by the api; its `expireAt` (≤ 48 h after the delete) is the TTL backstop | 2 |
 
 Migrate one existing function at a time; never two of the SOS pair (`onSOSCreated`,
 `advanceEscalations`) at once.
@@ -180,8 +181,9 @@ The same deploy sets the `fieldOverrides`:
   | `arrival_reports` | `expireAt` | default |
   | `advisory_deliveries` | `expireAt` (advisory expiry + 30 days) | exempt (never queried) |
   | `safety_checks` | `expireAt` (created + 30 days) | exempt (never queried) |
-  | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started) |
+  | `emergency_recordings` | `expireAt` | exempt (never queried; 30 days after the recording started, at least 7 days after a late upload, ≤ 48 h after the owner deleted it) |
   | `audio_chunks` (subcollection of `emergency_recordings`) | `expireAt` | exempt (never queried) |
+  | `access_log` (subcollection of `emergency_recordings`: who played it) | `expireAt` (the recording's) | exempt (never queried) |
 
   Check: `gcloud firestore fields ttls list --project sweethome-b4e82` → `ACTIVE` for
   all of them (`CREATING` can take a while on a large collection). The nightly
@@ -215,6 +217,7 @@ firebase deploy --only functions:runEscalationStep,functions:sendSosSms,function
 # then the run.invoker grants of step 0.3
 firebase deploy --only functions:fanOutOrgAlertOnCreate,functions:syncTelemetryOnSOSWrite,functions:syncTelemetryOnGuardianLinkWrite,functions:syncTelemetryOnCheckinCreate
 firebase deploy --only functions:checkSafetyDeadlines
+firebase deploy --only functions:purgeRecordings
 ```
 
 This also completes first-time gen-2 setup before any gap. Safe next to the old

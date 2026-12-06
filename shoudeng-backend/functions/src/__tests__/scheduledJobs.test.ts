@@ -839,6 +839,7 @@ describe("scheduled functions: gen 2, explicit timeouts, same names and schedule
     ["safetyChecks", "checkSafetyDeadlines", "every 1 minutes", 300],
     ["integrityProof", "computeIntegrityProof", "0 4 * * *", 540],
     ["ttlCleanup", "ttlCleanup", "0 3 * * *", 540],
+    ["recordingsPurge", "purgeRecordings", "every 60 minutes", 300],
   ];
   for (const [file, name, schedule, timeout] of jobs) {
     it(`${name}: ${schedule}, ${timeout} s`, () => {

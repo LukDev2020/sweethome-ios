@@ -3724,3 +3724,22 @@
 "rec.row.video" = "Video";
 "lsc.button.video" = "Video";
 "lsc.button.video.desc" = "Opens the camera from the lock screen without unlocking (iOS 18+; on iOS 17 it opens the app)";
+
+/* sec-fixb */
+"rec.error.diskFull" = "Your phone is almost full: recording stopped. Free some space to record.";
+"rec.error.save" = "A part of the recording couldn't be saved yet. It is kept on this phone and tried again.";
+"rec.status.paused" = "Paused by a call or Siri — recording goes on when it ends.";
+"rec.paused" = "Paused";
+"rec.auto.desc2" = "When you send an SOS with Beaconify open, recording starts too and stops when the SOS ends. iOS doesn't let an app start the microphone in the background: then use Record on the lock-screen card. Off by default.";
+"rec.auto.missed" = "Your last SOS started while Beaconify was in the background, so auto-record couldn't start.";
+"rec.played.someone" = "A guardian";
+"rec.played.once" = "Played by %@, %d time";
+"rec.played.times" = "Played by %@, %d times";
+"rec.delete.confirm.message2" = "It disappears for you and your guardians now and is erased from our server after 24 hours. Guardians who could play it are told. Recordings can't be deleted during an SOS.";
+"rec.delete.type.title" = "Confirm deletion";
+"rec.delete.type.word" = "DELETE";
+"rec.delete.type.message" = "This phone has no passcode, so we can't check it's you. Type %@ to delete.";
+"rec.delete.type.wrong" = "Not deleted: the word didn't match.";
+"rec.delete.auth.reason" = "Confirm it's you to delete this emergency recording.";
+"rec.delete.duringSOS" = "Recordings can't be deleted while an SOS is on.";
+"rec.play.missing" = "%d part(s) missing: they couldn't be downloaded.";

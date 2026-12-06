@@ -3,7 +3,10 @@ import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
-import { guardianAccess } from "../services/access";
+import { guardianAccess, linkAllows } from "../services/access";
+import { sendPushToUser } from "../services/push";
+import { Lang, userLang } from "../services/locale";
+import { deliverableTo } from "../services/synthetic";
 
 /**
  * Emergency recordings, audio or video (lock screen, Shortcut, or automatically
@@ -25,8 +28,13 @@ import { guardianAccess } from "../services/access";
  *    server holds the key so guardians can listen without the owner's phone), or a
  *    compromised authorized device. This is "encrypted at rest + access-checked
  *    key release", not end-to-end encryption.
- *  - Playback links are signed for 15 minutes; the key travels only over TLS in the
- *    playback response (Cache-Control: no-store) and is never in a list response.
+ *  - Playback links are signed for 5 minutes (the phone asks again for fresh links
+ *    when one expires mid-playback); the key travels only over TLS in the playback
+ *    response (Cache-Control: no-store) and is never in a list response.
+ *  - A key once released can't be taken back. What the owner gets instead: an access
+ *    log — every playback by someone else is recorded (`access_log` subcollection,
+ *    and a per-person count on the recording), and the owner's list says "played by
+ *    Sarah, 2 times".
  *
  * Video (`kind: "video"`): the phone records ~10 s movie segments. A segment is
  * bigger than one chunk, so it is split into parts of at most MAX_CHUNK_BYTES, each
@@ -42,8 +50,17 @@ import { guardianAccess } from "../services/access";
  * emergency_recordings and audio_chunks, see firestore.indexes.json and
  * docs/ops/GEN2-MIGRATION.md); Storage objects under recordings/ are removed by a
  * bucket lifecycle rule (storage-lifecycle.json) — expired recordings are also hidden
- * from list / playback straight away, whatever the TTL lag. The owner can delete a
- * recording at any time; account erasure deletes them all.
+ * from list / playback straight away, whatever the TTL lag. A recording that reaches
+ * the server late (a lock-screen video uploaded days later, a phone offline) keeps
+ * its real start time; its retention then runs at least 7 days from upload, and 30
+ * days from upload if it is already older than the retention (`recordingExpiry`).
+ *
+ * Deleting (owner only, after Face ID / passcode on the phone) is refused while an
+ * SOS of the owner is unresolved (409 `sos_active`: evidence of a running emergency
+ * stays). Otherwise the recording is hidden at once (`deletedAt`), the guardians who
+ * could play it are told, and it is erased 24 h later (`purgeAfter`, scheduled
+ * purgeDeletedRecordings; `expireAt` shortened to 48 h as the TTL backstop). Account
+ * erasure deletes them all.
  */
 
 const router = Router();
@@ -69,8 +86,22 @@ export const MAX_VIDEO_CHUNKS = 3000;
 export const RECORDING_KINDS = ["audio", "video"] as const;
 export type RecordingKind = (typeof RECORDING_KINDS)[number];
 const MAX_CHUNK_MS = 60_000;
-const PLAYBACK_LINK_MS = 15 * 60 * 1000;
+/** Signed playback links live this long (the phone refetches /playback when one expires). */
+export const PLAYBACK_LINK_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A deleted recording is erased for good this long after the owner deleted it. */
+export const DELETE_GRACE_MS = DAY_MS;
+/** …and the TTL backstop, should the purge not have run. */
+const DELETE_TTL_BACKSTOP_MS = 2 * DAY_MS;
+/** A recording that reaches the server late still stays at least this long. */
+export const LATE_UPLOAD_MIN_DAYS = 7;
+/** A start time further back than this is a clock gone wrong (or forged): "now". */
+const MAX_START_AGE_MS = 365 * DAY_MS;
+/** An SOS older than this counts as over even if nobody closed it (as ttlCleanup's STALE_SOS_HOURS). */
+const SOS_STALE_MS = DAY_MS;
+/** Plays by the same person within this long count once ("played 2 times"). */
+const PLAY_DEDUPE_MS = 10 * 60 * 1000;
+export const ACCESS_LOG = "access_log";
 const TRIGGERS = new Set(["manual", "lockScreen", "sos", "shortcut"]);
 
 /** Client-generated recording ids (UUIDs): safe as a document id and a path segment. */
@@ -94,14 +125,31 @@ export function recordingChunkPath(ownerId: string, recordingId: string, seq: nu
   return `${RECORDINGS_PREFIX}${ownerId}/${recordingId}/${String(seq).padStart(6, "0")}.enc`;
 }
 
-function parseDate(v: unknown, fallback: Date): Date {
+/**
+ * A time from the phone, in the past (up to `maxAgeMs`) or at most 10 minutes ahead
+ * (clock skew); anything else is `fallback`. Retention never depends on it alone
+ * (see recordingExpiry), so an old start time is kept: lock-screen video is uploaded
+ * only after the phone is unlocked, maybe days later.
+ */
+function parseDate(v: unknown, fallback: Date, maxAgeMs = MAX_START_AGE_MS, notBefore?: number): Date {
   if (typeof v !== "string") return fallback;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return fallback;
-  // A phone clock far off (or a forged value) must not move retention
   const now = Date.now();
-  if (d.getTime() > now + 10 * 60 * 1000 || d.getTime() < now - 7 * DAY_MS) return fallback;
+  if (d.getTime() > now + 10 * 60 * 1000 || d.getTime() < now - maxAgeMs) return fallback;
+  if (notBefore !== undefined && d.getTime() < notBefore) return fallback;
   return d;
+}
+
+/**
+ * When a recording expires: 30 days after it started — but one that reaches the
+ * server late keeps at least LATE_UPLOAD_MIN_DAYS from now, and one already older than
+ * the retention gets the full 30 days from upload (its start time stays the real one).
+ */
+export function recordingExpiry(startedMs: number, nowMs: number): number {
+  const fromStart = startedMs + RECORDING_RETENTION_DAYS * DAY_MS;
+  if (fromStart <= nowMs) return nowMs + RECORDING_RETENTION_DAYS * DAY_MS;
+  return Math.max(fromStart, nowMs + LATE_UPLOAD_MIN_DAYS * DAY_MS);
 }
 
 const iso = (v: unknown): string | null =>
@@ -114,8 +162,21 @@ function expired(data: FirebaseFirestore.DocumentData, now = Date.now()): boolea
   return !!exp && exp.toMillis() <= now;
 }
 
-/** What a list shows: never the key. */
-function summary(id: string, d: FirebaseFirestore.DocumentData) {
+/** Who (other than the owner) played it, newest first — shown to the owner only. */
+function playedBy(d: FirebaseFirestore.DocumentData) {
+  const plays = (d.plays ?? {}) as Record<string, { name?: unknown; count?: unknown; lastAt?: unknown }>;
+  return Object.values(plays)
+    .map((p) => ({
+      name: typeof p.name === "string" ? p.name : null,
+      count: typeof p.count === "number" ? p.count : 0,
+      lastAt: iso(p.lastAt),
+    }))
+    .filter((p) => p.count > 0)
+    .sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
+}
+
+/** What a list shows: never the key. `forOwner`: with who played it. */
+function summary(id: string, d: FirebaseFirestore.DocumentData, forOwner = false) {
   return {
     id,
     ownerId: d.ownerId,
@@ -129,6 +190,7 @@ function summary(id: string, d: FirebaseFirestore.DocumentData) {
     durationMs: d.durationMs ?? 0,
     bytes: d.bytes ?? 0,
     expireAt: iso(d.expireAt),
+    ...(forOwner && { playedBy: playedBy(d) }),
   };
 }
 
@@ -136,6 +198,87 @@ function summary(id: string, d: FirebaseFirestore.DocumentData) {
 async function mayListen(uid: string, ownerId: string): Promise<boolean> {
   if (uid === ownerId) return true;
   return (await guardianAccess(uid, ownerId)).can("audio");
+}
+
+/** Cloud Storage "412 Precondition Failed": the object already exists. */
+function preconditionFailed(error: unknown): boolean {
+  const e = error as { code?: unknown; status?: unknown } | null;
+  return e?.code === 412 || e?.status === 412 || e?.code === "412";
+}
+
+/** An SOS of the owner still unresolved (the one the recording belongs to, or any). */
+async function sosUnresolved(ownerId: string, sosId: unknown, now = Date.now()): Promise<boolean> {
+  const open = (d: FirebaseFirestore.DocumentData | undefined) => {
+    if (!d || d.resolvedAt || d.protectedPersonId !== ownerId) return false;
+    const at = d.triggeredAt as FirebaseFirestore.Timestamp | undefined;
+    return !at || typeof at.toMillis !== "function" || now - at.toMillis() < SOS_STALE_MS;
+  };
+  if (typeof sosId === "string" && sosId.length > 0 && sosId.length <= 128 && !sosId.includes("/")) {
+    if (open((await db.collection("sos_events").doc(sosId).get()).data())) return true;
+  }
+  const snap = await db.collection("sos_events")
+    .where("protectedPersonId", "==", ownerId)
+    .where("resolvedAt", "==", null)
+    .limit(10)
+    .get();
+  return snap.docs.some((d) => open(d.data()));
+}
+
+const DELETE_COPY: Record<Lang, { title: string; body: (name: string) => string; someone: string }> = {
+  en: { title: "Recording deleted", body: (n) => `${n} deleted an emergency recording.`, someone: "Your family member" },
+  zh: { title: "录制已删除", body: (n) => `${n}删除了一段紧急录制。`, someone: "你的家人" },
+  "zh-Hant": { title: "錄製已刪除", body: (n) => `${n}刪除了一段緊急錄製。`, someone: "你的家人" },
+  fr: { title: "Enregistrement supprimé", body: (n) => `${n} a supprimé un enregistrement d'urgence.`, someone: "Votre proche" },
+  ja: { title: "記録が削除されました", body: (n) => `${n}が緊急記録を削除しました。`, someone: "ご家族" },
+};
+
+/** "Mom deleted a recording" to every guardian who could play it. Never throws. */
+async function notifyGuardiansOfDeletion(ownerId: string, recordingId: string): Promise<number> {
+  try {
+    const [owner, links] = await Promise.all([
+      db.collection("users").doc(ownerId).get(),
+      db.collection("guardian_links").where("protectedPersonId", "==", ownerId).where("status", "==", "active").get(),
+    ]);
+    const name = owner.data()?.displayName;
+    let sent = 0;
+    for (const link of links.docs) {
+      const d = link.data();
+      const guardianId = d.guardianId;
+      if (typeof guardianId !== "string" || !linkAllows(d, "audio") || !deliverableTo(ownerId, guardianId, "recording deleted")) continue;
+      const copy = DELETE_COPY[userLang((await db.collection("users").doc(guardianId).get()).data())] ?? DELETE_COPY.en;
+      const who = typeof name === "string" && name.trim() ? name.trim() : copy.someone;
+      await sendPushToUser(guardianId, {
+        notification: { title: copy.title, body: copy.body(who) },
+        data: { action: "recording_deleted", recordingId, personId: ownerId },
+      }, "recording deleted");
+      sent += 1;
+    }
+    return sent;
+  } catch (error) {
+    console.error("[Recordings] delete notice failed:", (error as Error).message);
+    return 0;
+  }
+}
+
+/** A playback by someone other than the owner: the access log and the per-person count. */
+async function recordPlay(ref: FirebaseFirestore.DocumentReference, rec: FirebaseFirestore.DocumentData, uid: string) {
+  try {
+    const now = Date.now();
+    const prev = (rec.plays ?? {})[uid] as { lastAt?: FirebaseFirestore.Timestamp } | undefined;
+    const counts = !prev?.lastAt || typeof prev.lastAt.toMillis !== "function" || now - prev.lastAt.toMillis() > PLAY_DEDUPE_MS;
+    const user = (await db.collection("users").doc(uid).get()).data();
+    const name = typeof user?.displayName === "string" ? user.displayName : null;
+    const at = admin.firestore.Timestamp.fromMillis(now);
+    await ref.collection(ACCESS_LOG).add({ uid, name, at, counted: counts, expireAt: rec.expireAt ?? null });
+    if (!SAFE_UID.test(uid)) return;
+    await ref.update({
+      [`plays.${uid}.name`]: name,
+      [`plays.${uid}.lastAt`]: at,
+      ...(counts && { [`plays.${uid}.count`]: admin.firestore.FieldValue.increment(1) }),
+    });
+  } catch (error) {
+    console.error("[Recordings] access log failed:", (error as Error).message);
+  }
 }
 
 router.use(authMiddleware);
@@ -176,7 +319,7 @@ router.post("/", createRateLimiter(RATE_LIMITS.general), async (req: Request, re
     }
     const now = Date.now();
     const started = parseDate(startedAt, new Date(now));
-    const expireAt = admin.firestore.Timestamp.fromMillis(started.getTime() + RECORDING_RETENTION_DAYS * DAY_MS);
+    const expireAt = admin.firestore.Timestamp.fromMillis(recordingExpiry(started.getTime(), now));
     const ref = db.collection(RECORDINGS).doc(recordingId);
     const keyB64 = keyBytes.toString("base64");
 
@@ -232,19 +375,27 @@ function chunkLimiter(req: Request, res: Response, next: () => void) {
 /**
  * POST /v1/recordings/:id/chunks — one encrypted chunk.
  * Body: { seq, durationMs, data (base64 ciphertext: nonce ‖ ciphertext ‖ tag), sha256? (hex of data),
- *         kind? (must match the recording; "video" for video parts), segment? (video: seq ÷ 64) }
- * A chunk already stored answers 200 (the phone retried after a lost response).
+ *         kind? (must match the recording; "video" for video parts), segment? (video: seq ÷ 64),
+ *         parts? (video: how many parts the segment has; playback leaves out a segment missing any) }
+ * A chunk already stored answers 200 (the phone retried after a lost response). Two
+ * requests racing for the same seq can't overwrite each other: the object is written
+ * only if none exists (ifGenerationMatch 0); the loser records what is stored.
  */
 router.post("/:id/chunks", chunkLimiter, async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { id } = req.params;
-  const { seq, durationMs, data, sha256, kind, segment } = req.body ?? {};
+  const { seq, durationMs, data, sha256, kind, segment, parts } = req.body ?? {};
   if (!RECORDING_ID.test(id) || !Number.isInteger(seq) || seq < 0 || seq >= MAX_VIDEO_SEQ) {
     res.status(400).json({ error: "Invalid recording or seq" });
     return;
   }
   if (segment !== undefined && segment !== null && (!Number.isInteger(segment) || segment < 0 || segment > seq)) {
     res.status(400).json({ error: "Invalid segment" });
+    return;
+  }
+  if (parts !== undefined && parts !== null && (!Number.isInteger(parts) || parts < 1 || parts > VIDEO_PARTS_PER_SEGMENT
+      || seq % VIDEO_PARTS_PER_SEGMENT >= parts)) {
+    res.status(400).json({ error: "Invalid parts" });
     return;
   }
   if (typeof data !== "string" || data.length === 0) {
@@ -281,8 +432,14 @@ router.post("/:id/chunks", chunkLimiter, async (req: Request, res: Response) => 
       res.status(403).json({ error: "Not your recording" });
       return;
     }
+    if (rec.deletedAt) {
+      // The owner deleted it (on another phone): nothing more is taken
+      res.status(404).json({ error: "Recording not found" });
+      return;
+    }
     const recKind = recordingKind(rec);
-    if ((kind !== undefined && kind !== null && kind !== recKind) || seq >= maxSeq(recKind)) {
+    if ((kind !== undefined && kind !== null && kind !== recKind) || seq >= maxSeq(recKind)
+        || (parts !== undefined && parts !== null && recKind !== "video")) {
       res.status(400).json({ error: "Invalid recording or seq" });
       return;
     }
@@ -304,20 +461,37 @@ router.post("/:id/chunks", chunkLimiter, async (req: Request, res: Response) => 
     }
 
     const path = recordingChunkPath(uid, id, seq);
-    await admin.storage().bucket().file(path).save(bytes, {
-      contentType: "application/octet-stream",
-      metadata: { metadata: { recordingId: id, seq: String(seq), sha256: digest } },
-    });
+    const file = admin.storage().bucket().file(path);
+    // What is stored at this position (normally what we were sent)
+    let storedDigest = digest;
+    let storedBytes = bytes.length;
+    try {
+      await file.save(bytes, {
+        contentType: "application/octet-stream",
+        metadata: { metadata: { recordingId: id, seq: String(seq), sha256: digest } },
+        // Never overwrite: a concurrent retry of the same seq (possibly sealed again
+        // with another nonce) must not replace the object another request recorded
+        preconditionOpts: { ifGenerationMatch: 0 },
+      });
+    } catch (error) {
+      if (!preconditionFailed(error)) throw error;
+      const [meta] = await file.getMetadata();
+      const shaStored = (meta?.metadata as Record<string, unknown> | undefined)?.sha256;
+      if (typeof shaStored === "string") storedDigest = shaStored;
+      const size = Number(meta?.size);
+      if (Number.isFinite(size) && size > 0) storedBytes = size;
+    }
 
     const created = await db.runTransaction(async (t) => {
       if ((await t.get(chunkRef)).exists) return false;
       t.set(chunkRef, {
         seq,
         segment: seg,
+        ...(typeof parts === "number" && { parts }),
         path,
-        bytes: bytes.length,
+        bytes: storedBytes,
         durationMs: ms,
-        sha256: digest,
+        sha256: storedDigest,
         createdAt: admin.firestore.Timestamp.now(),
         // The chunk goes with its recording
         expireAt: rec.expireAt ?? admin.firestore.Timestamp.fromMillis(Date.now() + RECORDING_RETENTION_DAYS * DAY_MS),
@@ -325,7 +499,7 @@ router.post("/:id/chunks", chunkLimiter, async (req: Request, res: Response) => 
       t.update(ref, {
         chunkCount: admin.firestore.FieldValue.increment(1),
         durationMs: admin.firestore.FieldValue.increment(ms),
-        bytes: admin.firestore.FieldValue.increment(bytes.length),
+        bytes: admin.firestore.FieldValue.increment(storedBytes),
         lastChunkAt: admin.firestore.Timestamp.now(),
       });
       return true;
@@ -354,11 +528,18 @@ router.post("/:id/finish", createRateLimiter(RATE_LIMITS.general), async (req: R
       res.status(404).json({ error: "Recording not found" });
       return;
     }
-    if (doc.data()!.ownerId !== uid) {
+    const rec = doc.data()!;
+    if (rec.ownerId !== uid) {
       res.status(403).json({ error: "Not your recording" });
       return;
     }
-    const endedAt = parseDate(req.body?.endedAt, new Date());
+    if (rec.deletedAt) {
+      res.status(404).json({ error: "Recording not found" });
+      return;
+    }
+    // Not before it started (a late upload's end can be days ago)
+    const startedMs = typeof rec.startedAt?.toMillis === "function" ? rec.startedAt.toMillis() : undefined;
+    const endedAt = parseDate(req.body?.endedAt, new Date(), MAX_START_AGE_MS, startedMs);
     await ref.update({ status: "finished", endedAt: admin.firestore.Timestamp.fromDate(endedAt) });
     res.json({ success: true });
   } catch (error) {
@@ -385,7 +566,9 @@ router.get("/", async (req: Request, res: Response) => {
       .limit(50)
       .get();
     const now = Date.now();
-    const recordings = snap.docs.filter((d) => !expired(d.data(), now)).map((d) => summary(d.id, d.data()));
+    const recordings = snap.docs
+      .filter((d) => !expired(d.data(), now) && !d.data().deletedAt)
+      .map((d) => summary(d.id, d.data(), uid === personId));
     res.set("Cache-Control", "no-store");
     res.json({ recordings });
   } catch (error) {
@@ -395,8 +578,9 @@ router.get("/", async (req: Request, res: Response) => {
 });
 
 /**
- * GET /v1/recordings/:id/playback — the key and a 15-minute signed link per chunk,
- * for the owner or a guardian with canHearEmergencyAudio.
+ * GET /v1/recordings/:id/playback — the key and a 5-minute signed link per chunk,
+ * for the owner or a guardian with canHearEmergencyAudio. A playback by anyone but
+ * the owner is written to the access log the owner sees.
  */
 router.get("/:id/playback", createRateLimiter(RATE_LIMITS.general), async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -409,8 +593,9 @@ router.get("/:id/playback", createRateLimiter(RATE_LIMITS.general), async (req: 
     const ref = db.collection(RECORDINGS).doc(id);
     const doc = await ref.get();
     const rec = doc.data();
-    if (!rec || expired(rec) || !(await mayListen(uid, rec.ownerId))) {
-      res.status(rec && !expired(rec) ? 403 : 404).json({ error: "Recording not available" });
+    const gone = !rec || expired(rec) || !!rec.deletedAt;
+    if (gone || !(await mayListen(uid, rec!.ownerId))) {
+      res.status(gone ? 404 : 403).json({ error: "Recording not available" });
       return;
     }
     const recKind = recordingKind(rec);
@@ -425,13 +610,17 @@ router.get("/:id/playback", createRateLimiter(RATE_LIMITS.general), async (req: 
         seq: d.seq,
         // Audio: each chunk is its own file. Video: the parts of one movie segment share it.
         segment: typeof d.segment === "number" ? d.segment : d.seq,
+        ...(typeof d.parts === "number" && { parts: d.parts }),
         durationMs: d.durationMs ?? 0, bytes: d.bytes ?? 0, sha256: d.sha256 ?? null, url,
       };
     }));
-    if (uid !== rec.ownerId) console.info(`[Recordings] played by a guardian: ${id}`);
+    if (uid !== rec.ownerId) {
+      console.info(`[Recordings] played by a guardian: ${id}`);
+      await recordPlay(ref, rec, uid);
+    }
     res.set("Cache-Control", "no-store");
     res.json({
-      recording: summary(id, rec),
+      recording: summary(id, rec, uid === rec.ownerId),
       key: rec.key,
       alg: rec.keyAlg ?? "AES-256-GCM",
       aadFormat: "rec:{recordingId}:{seq}",
@@ -446,8 +635,10 @@ router.get("/:id/playback", createRateLimiter(RATE_LIMITS.general), async (req: 
 });
 
 /**
- * DELETE /v1/recordings/:id — the owner deletes a recording (audio or video, and metadata).
- * Already gone: 200.
+ * DELETE /v1/recordings/:id — the owner deletes a recording (audio or video).
+ * Refused (409, code "sos_active") while an SOS of the owner is unresolved. Otherwise
+ * hidden at once, the guardians who could play it are told, and erased 24 h later
+ * (purgeDeletedRecordings). Already deleted or gone: 200.
  */
 router.delete("/:id", createRateLimiter(RATE_LIMITS.general), async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -463,13 +654,31 @@ router.delete("/:id", createRateLimiter(RATE_LIMITS.general), async (req: Reques
       res.json({ deleted: true });
       return;
     }
-    if (doc.data()!.ownerId !== uid) {
+    const rec = doc.data()!;
+    if (rec.ownerId !== uid) {
       res.status(403).json({ error: "Only the owner can delete a recording" });
       return;
     }
-    await admin.storage().bucket().deleteFiles({ prefix: `${RECORDINGS_PREFIX}${uid}/${id}/` });
-    await db.recursiveDelete(ref);
-    res.json({ deleted: true });
+    if (rec.deletedAt) {
+      res.json({ deleted: true, purgeAfter: iso(rec.purgeAfter) });
+      return;
+    }
+    if (await sosUnresolved(uid, rec.sosId)) {
+      res.status(409).json({ error: "An SOS is still on: its recordings can't be deleted yet", code: "sos_active" });
+      return;
+    }
+    const now = Date.now();
+    const purgeAfter = admin.firestore.Timestamp.fromMillis(now + DELETE_GRACE_MS);
+    const backstop = now + DELETE_TTL_BACKSTOP_MS;
+    const exp = rec.expireAt as FirebaseFirestore.Timestamp | undefined;
+    await ref.update({
+      deletedAt: admin.firestore.Timestamp.fromMillis(now),
+      purgeAfter,
+      expireAt: exp && typeof exp.toMillis === "function" && exp.toMillis() < backstop
+        ? exp : admin.firestore.Timestamp.fromMillis(backstop),
+    });
+    await notifyGuardiansOfDeletion(uid, id);
+    res.json({ deleted: true, purgeAfter: purgeAfter.toDate().toISOString() });
   } catch (error) {
     console.error("[Recordings] delete error:", (error as Error).message);
     res.status(500).json({ error: "Failed to delete recording" });

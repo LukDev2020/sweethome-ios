@@ -257,7 +257,66 @@ final class GuardianActivityManager {
 
     /// Emergency recording on the card: elapsed time + Stop (nil: none running)
     func updateRecording(_ info: ProtectedActivityAttributes.RecordingCardInfo?) {
-        updateProtected { $0.recording = info }
+        updateProtected { state in
+            state.recording = info
+            if info != nil { state.recordingSetupNeededAt = nil }
+        }
+    }
+
+    /// The lock screen asked to record and the app couldn't (no consent / microphone
+    /// yet): the card says "finish setup in Beaconify" (nil: clear)
+    func updateRecordingSetupNeeded(_ at: Date?) {
+        updateProtected { $0.recordingSetupNeededAt = at }
+    }
+
+    /// The SOS card offers Record (auto-record couldn't start in the background)
+    func updateRecordOffer(_ offered: Bool) {
+        updateProtected { $0.recordOffered = offered ? true : nil }
+    }
+
+    /// A card that only shows an emergency recording (iOS requires one on screen while
+    /// a recording started from the lock screen runs) for someone without the protected
+    /// card — a guardian, say. Other cards stay up.
+    func startRecordingActivity(userName: String, emergencyPhone: String,
+                                recording: ProtectedActivityAttributes.RecordingCardInfo) {
+        guard !ExploreMode.isActive, protectedActivity == nil,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        var state = ProtectedActivityAttributes.ContentState(
+            status: .normal,
+            statusText: WidgetDataStore.localized("la.normal"),
+            guardians: [],
+            lastCheckIn: nil,
+            homeTimerDeadline: nil,
+            homeTimerLabel: nil,
+            emergencyPhone: emergencyPhone,
+            emergencyLabel: emergencyPhone,
+            bloodType: nil,
+            allergies: [],
+            conditions: [],
+            emergencyNote: nil,
+            emergencyMedications: [],
+            latestUpdate: nil,
+            latestUpdateAt: nil,
+            cardStyle: .stored
+        )
+        state.recording = recording
+        do {
+            protectedActivity = try Activity.request(
+                attributes: ProtectedActivityAttributes(userName: userName),
+                content: .init(state: state, staleDate: Self.stale),
+                pushType: nil
+            )
+        } catch {
+            Self.log.error("Recording card start failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// Ends only the protected card (a guardian card stays).
+    func endProtectedActivity() {
+        if let activity = protectedActivity {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            protectedActivity = nil
+        }
     }
 
     /// Who a bystander can call for the family
@@ -398,6 +457,8 @@ final class GuardianActivityManager {
     var isRunning: Bool {
         protectedActivity != nil || guardianActivity != nil
     }
+
+    var hasProtectedActivity: Bool { protectedActivity != nil }
 
     // MARK: - Helpers
 

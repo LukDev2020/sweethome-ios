@@ -17,17 +17,20 @@ final class EmergencyVideoTests: XCTestCase {
     private final class FakeTransport: RecordingTransport, @unchecked Sendable {
         var registered: [String: RecordingManifest] = [:]
         var uploaded: [(id: String, kind: RecordingKind, seq: Int, segment: Int, ms: Int, data: Data)] = []
+        var parts: [Int?] = []
         var finished: [String] = []
 
         func register(_ manifest: RecordingManifest, key: Data) async throws { registered[manifest.id] = manifest }
-        func upload(recordingId: String, kind: RecordingKind, seq: Int, segment: Int, durationMs: Int, data: Data) async throws {
+        func upload(recordingId: String, kind: RecordingKind, seq: Int, segment: Int, parts: Int?, durationMs: Int, data: Data) async throws {
             uploaded.append((recordingId, kind, seq, segment, durationMs, data))
+            self.parts.append(parts)
         }
         func finish(recordingId: String, endedAt: Date) async throws { finished.append(recordingId) }
     }
 
     private var root: URL!
     private var keys: MemoryKeys!
+    private var markers: URL { root.appendingPathComponent("imported", isDirectory: true) }
 
     override func setUp() {
         super.setUp()
@@ -82,6 +85,13 @@ final class EmergencyVideoTests: XCTestCase {
         XCTAssertNil(QueuedChunk.parse("000003-0-9.enc"), "segment can't be past seq")
         XCTAssertNil(QueuedChunk.parse("000003-0-x.enc"))
         XCTAssertNil(QueuedChunk.parse("000003-0--1.enc"))
+        // With the segment's part count (sec-fixb)
+        XCTAssertEqual(QueuedChunk.fileName(seq: 129, durationMs: 0, segment: 2, parts: 3), "000129-0-2-3.enc")
+        XCTAssertEqual(QueuedChunk.parse("000129-0-2-3.enc")?.parts, 3)
+        XCTAssertNil(QueuedChunk.parse("000129-0-2.enc")?.parts)
+        XCTAssertNil(QueuedChunk.parse("000129-0-2-1.enc"), "part 1 can't be in a 1-part segment")
+        XCTAssertNil(QueuedChunk.parse("000129-0-2-0.enc"))
+        XCTAssertNil(QueuedChunk.parse("000129-0-2-65.enc"))
     }
 
     // MARK: Queue → playback
@@ -101,6 +111,7 @@ final class EmergencyVideoTests: XCTestCase {
         let chunks = q.chunks(m.id)
         XCTAssertEqual(chunks.map(\.seq), [0, 1, 64])
         XCTAssertEqual(chunks.map(\.segment), [0, 0, 1])
+        XCTAssertEqual(chunks.map(\.parts), [2, 2, 1])
         XCTAssertEqual(chunks.map(\.durationMs), [10_000, 0, 10_000], "a segment's length counts once")
         for chunk in chunks {
             let sealed = try Data(contentsOf: chunk.url)
@@ -128,6 +139,7 @@ final class EmergencyVideoTests: XCTestCase {
         XCTAssertEqual(files.map { $0.map(\.seq) }, [[0, 1], [128, 129]])
         // Audio: every chunk is its own file, in order
         let audio: [C] = [(2, 2), (0, 0), (1, 1)]
+        XCTAssertEqual(RecordingReassembly.split(audio, kind: .audio, seq: \.seq, segment: \.segment).incomplete, 0)
         XCTAssertEqual(RecordingReassembly.files(audio, kind: .audio, seq: \.seq, segment: \.segment).map { $0.map(\.seq) },
                        [[0], [1], [2]])
     }
@@ -165,6 +177,7 @@ final class EmergencyVideoTests: XCTestCase {
         XCTAssertEqual(t.uploaded.map(\.kind), [.video, .video])
         XCTAssertEqual(t.uploaded.map(\.seq), [192, 193])
         XCTAssertEqual(t.uploaded.map(\.segment), [3, 3])
+        XCTAssertEqual(t.parts, [2, 2], "every part says how many parts its segment has")
         XCTAssertEqual(t.finished, [m.id])
         XCTAssertTrue(q.recordings().isEmpty)
     }
@@ -182,8 +195,8 @@ final class EmergencyVideoTests: XCTestCase {
 
     // MARK: Lock-screen capture import
 
-    private func lockedSession(_ recordings: [(LockedCaptureManifest, [Data])]) throws -> URL {
-        let session = root.appendingPathComponent("session-\(UUID().uuidString)", isDirectory: true)
+    private func lockedSession(_ recordings: [(LockedCaptureManifest, [Data])], into existing: URL? = nil) throws -> URL {
+        let session = existing ?? root.appendingPathComponent("session-\(UUID().uuidString)", isDirectory: true)
         for (manifest, segments) in recordings {
             let folder = session.appendingPathComponent(manifest.id, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -202,7 +215,7 @@ final class EmergencyVideoTests: XCTestCase {
         let segments = [movie(VideoChunking.partBytes + 1), movie(300), movie(200)]
         let session = try lockedSession([(manifest, segments)])
 
-        let result = LockedVideoImporter(queue: q).importSession(at: session, owner: "mom", now: start.addingTimeInterval(30))
+        let result = LockedVideoImporter(queue: q, markers: markers).importSession(at: session, owner: "mom", now: start.addingTimeInterval(30))
         XCTAssertEqual(result, .init(segments: 3, complete: true))
         let rec = try XCTUnwrap(q.recordings().first)
         XCTAssertEqual(rec.manifest.id, manifest.id)
@@ -212,15 +225,63 @@ final class EmergencyVideoTests: XCTestCase {
         XCTAssertEqual(rec.finishedAt, manifest.endedAt)
         XCTAssertEqual(q.chunks(manifest.id).map(\.seq), [0, 1, 64, 128])
         XCTAssertEqual(q.chunks(manifest.id).map(\.durationMs), [10_000, 0, 10_000, 4_000])
-        // The extension's files are left for invalidateSessionContent to remove
-        XCTAssertTrue(FileManager.default.fileExists(atPath:
-            session.appendingPathComponent(manifest.id).appendingPathComponent("000000.mov").path))
+        XCTAssertEqual(q.chunks(manifest.id).map(\.parts), [2, 2, 1, 1])
+        // Imported: marked, and its folder taken out of the session
+        XCTAssertTrue(LockedVideoImporter(queue: q, markers: markers).wasImported(manifest.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.appendingPathComponent(manifest.id).path))
 
-        // Running again (an import cut short) adds nothing new and keeps the key
+        // Running again adds nothing new and keeps the key
         let key = keys.keys[manifest.id]
-        _ = LockedVideoImporter(queue: q).importSession(at: session, owner: "mom", now: start.addingTimeInterval(40))
+        _ = LockedVideoImporter(queue: q, markers: markers).importSession(at: session, owner: "mom", now: start.addingTimeInterval(40))
         XCTAssertEqual(q.chunks(manifest.id).count, 4)
         XCTAssertEqual(keys.keys[manifest.id], key)
+    }
+
+    func testAnImportedClipIsNeverUploadedTwice() throws {
+        let q = RecordingQueue(root: root.appendingPathComponent("queue"), keys: keys)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let manifest = LockedCaptureManifest(id: UUID().uuidString, startedAt: start, endedAt: start.addingTimeInterval(5))
+        let session = try lockedSession([(manifest, [movie(500)])])
+        let importer = LockedVideoImporter(queue: q, markers: markers)
+        XCTAssertEqual(importer.importSession(at: session, owner: "mom", now: start.addingTimeInterval(30)).segments, 1)
+        // Uploaded: the queue forgets it…
+        q.remove(manifest.id)
+        // …and the session folder couldn't be removed (it is put back here)
+        _ = try lockedSession([(manifest, [movie(500)])], into: session)
+        let again = importer.importSession(at: session, owner: "mom", now: start.addingTimeInterval(60))
+        XCTAssertEqual(again.segments, 0, "the marker stops a second upload")
+        XCTAssertTrue(again.complete)
+        XCTAssertTrue(q.recordings().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.appendingPathComponent(manifest.id).path))
+    }
+
+    func testAClipRecordedForAnotherAccountIsHeld() throws {
+        let q = RecordingQueue(root: root.appendingPathComponent("queue"), keys: keys)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let dads = LockedCaptureManifest(id: UUID().uuidString, startedAt: start, endedAt: start.addingTimeInterval(5),
+                                         ownerTag: EmergencyVideoContext.ownerTag(for: "dad"))
+        let session = try lockedSession([(dads, [movie(500)])])
+        let importer = LockedVideoImporter(queue: q, markers: markers)
+        let asMom = importer.importSession(at: session, owner: "mom", now: start.addingTimeInterval(30))
+        XCTAssertEqual(asMom, .init(segments: 0, complete: false, otherAccount: 1), "never imported into another account")
+        XCTAssertTrue(q.recordings().isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.appendingPathComponent(dads.id).path), "kept for its owner")
+        let asDad = importer.importSession(at: session, owner: "dad", now: start.addingTimeInterval(40))
+        XCTAssertEqual(asDad.segments, 1)
+        XCTAssertEqual(q.recordings().first?.manifest.ownerId, "dad")
+        // The tag is not the uid
+        XCTAssertNotEqual(EmergencyVideoContext.ownerTag(for: "dad"), "dad")
+        XCTAssertEqual(EmergencyVideoContext.ownerTag(for: "dad").count, 24)
+    }
+
+    func testASegmentMissingItsLastPartIsLeftOut() {
+        typealias C = (seq: Int, segment: Int, parts: Int?)
+        // Segment 0 says 3 parts and has 2 (the last never arrived); segment 1 is whole;
+        // segment 2 is from before parts were counted (judged by the gap check)
+        let chunks: [C] = [(0, 0, 3), (1, 0, 3), (64, 1, 2), (65, 1, 2), (128, 2, nil)]
+        let split = RecordingReassembly.split(chunks, kind: .video, seq: \.seq, segment: \.segment, parts: \.parts)
+        XCTAssertEqual(split.complete.map { $0.map(\.seq) }, [[64, 65], [128]])
+        XCTAssertEqual(split.incomplete, 1)
     }
 
     func testAClipStillBeingWrittenWaits() throws {
@@ -228,11 +289,11 @@ final class EmergencyVideoTests: XCTestCase {
         let now = Date()
         let open = LockedCaptureManifest(id: UUID().uuidString, startedAt: now.addingTimeInterval(-5), endedAt: nil)
         let session = try lockedSession([(open, [movie(100)])])
-        let waiting = LockedVideoImporter(queue: q).importSession(at: session, owner: "mom", now: now)
-        XCTAssertEqual(waiting, .init(segments: 0, complete: false))
+        let waiting = LockedVideoImporter(queue: q, markers: markers).importSession(at: session, owner: "mom", now: now)
+        XCTAssertEqual(waiting, .init(segments: 0, complete: false, otherAccount: 0))
         XCTAssertTrue(q.recordings().isEmpty)
         // Nothing changed for a while (the extension was killed): taken as it is
-        let later = LockedVideoImporter(queue: q).importSession(at: session, owner: "mom", now: now.addingTimeInterval(120))
+        let later = LockedVideoImporter(queue: q, markers: markers).importSession(at: session, owner: "mom", now: now.addingTimeInterval(120))
         XCTAssertEqual(later, .init(segments: 1, complete: true))
         XCTAssertNotNil(q.recordings().first?.finishedAt)
     }
@@ -261,5 +322,14 @@ final class EmergencyVideoTests: XCTestCase {
     func testTheLockScreenContextRoundTrips() throws {
         let context = EmergencyVideoContext(ready: true, cameraAllowed: false, language: "zh-Hant")
         XCTAssertEqual(try JSONDecoder().decode(EmergencyVideoContext.self, from: JSONEncoder().encode(context)), context)
+        let tagged = EmergencyVideoContext(ready: true, cameraAllowed: true, language: "en",
+                                           ownerTag: EmergencyVideoContext.ownerTag(for: "mom"))
+        XCTAssertEqual(try JSONDecoder().decode(EmergencyVideoContext.self, from: JSONEncoder().encode(tagged)), tagged)
+        // A context saved by an older app (no tag) still decodes
+        let old = #"{"ready":true,"cameraAllowed":true,"language":"fr"}"#
+        XCTAssertNil(try JSONDecoder().decode(EmergencyVideoContext.self, from: Data(old.utf8)).ownerTag)
+        // …and so does a clip manifest written by an older extension
+        let oldClip = #"{"id":"A1","startedAt":"2027-01-15T08:00:00Z"}"#
+        XCTAssertNil(try LockedCaptureManifest.decoder.decode(LockedCaptureManifest.self, from: Data(oldClip.utf8)).ownerTag)
     }
 }

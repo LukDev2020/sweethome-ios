@@ -189,6 +189,7 @@ export function createRateLimiter(
       res.set("Retry-After", String(retryAfter));
       res.status(429).json({
         error: "Too many requests",
+        code: "rate_limited",
         retryAfter,
       });
       return;
