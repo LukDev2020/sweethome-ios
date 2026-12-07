@@ -77,6 +77,8 @@ interface StoredFix {
   country: string | null;
   /** While the country is unknown: when it may be looked up again at the same place (ms; null: now) */
   countryRetryAtMs: number | null;
+  /** When the phone last reported its own country (ms; null: never / an app version that does not) */
+  deviceCountryAtMs: number | null;
 }
 
 interface StoredAddress {
@@ -98,7 +100,8 @@ interface StoredAddress {
  */
 async function storeFixIfNewer(
   userId: string,
-  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date }
+  fix: { latitude: number; longitude: number; accuracy: number | null; at: Date },
+  deviceCountry: string | null = null,
 ): Promise<StoredFix> {
   const ref = db.collection("user_telemetry").doc(userId);
   return db.runTransaction(async (t) => {
@@ -121,10 +124,11 @@ async function storeFixIfNewer(
 
     const country = typeof data?.currentCountry === "string" ? data.currentCountry as string : null;
     const countryRetryAtMs = millisOf(data?.countryRetryAt);
+    const deviceCountryAtMs = millisOf(data?.deviceCountryAt);
     const storedMs = millisOf(data?.fixAt);
     if (storedMs !== null && fix.at.getTime() < storedMs - FIX_ORDER_MARGIN_MS) {
       if (Object.keys(sosFields).length) t.set(ref, sosFields, { merge: true });
-      return { current: false, activeSosId, addressAt, country, countryRetryAtMs };
+      return { current: false, activeSosId, addressAt, country, countryRetryAtMs, deviceCountryAtMs };
     }
     const at = admin.firestore.Timestamp.fromDate(fix.at);
     t.set(ref, {
@@ -134,9 +138,12 @@ async function storeFixIfNewer(
       locationTimestamp: at,
       // never moves back (a report inside the margin may be slightly older)
       fixAt: storedMs !== null && storedMs > fix.at.getTime() ? admin.firestore.Timestamp.fromMillis(storedMs) : at,
+      // The phone's own answer for this fix (Apple's geocoder, see applyFix); the
+      // country itself is recorded after the arrival push is queued
+      ...(deviceCountry && { deviceCountry, deviceCountryAt: admin.firestore.Timestamp.now() }),
       ...sosFields,
     }, { merge: true });
-    return { current: true, activeSosId, addressAt, country, countryRetryAtMs };
+    return { current: true, activeSosId, addressAt, country, countryRetryAtMs, deviceCountryAtMs };
   });
 }
 
@@ -159,6 +166,9 @@ export const ADDRESS_WAIT_MS = 1000;
  * moved 200 m since before countries were stored, or whose cell's cached answer had
  * no country), the same place is also looked up again for the country — at most
  * every ADDRESS_RETRY_MS (countryRetryAt), and without touching a stored address.
+ *
+ * `decideCountry` false: the phone reports its own country (recordDeviceCountry), so
+ * this lookup only refreshes the address and never changes the country.
  * Never throws.
  */
 async function refreshAddressIfMoved(
@@ -168,17 +178,18 @@ async function refreshAddressIfMoved(
   knownCountry: string | null = null,
   countryRetryAtMs: number | null = null,
   nowMs = Date.now(),
+  decideCountry = true,
 ): Promise<void> {
   const moved = !addressAt ||
     metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) >= ADDRESS_REFRESH_METERS;
   const retryDue = !!addressAt?.missing && (addressAt.retryAtMs === null || addressAt.retryAtMs <= nowMs);
-  const countryDue = knownCountry === null && (countryRetryAtMs === null || countryRetryAtMs <= nowMs);
+  const countryDue = decideCountry && knownCountry === null && (countryRetryAtMs === null || countryRetryAtMs <= nowMs);
   if (!moved && !retryDue && !countryDue) return;
   // Only here to learn the country: a stored address stays as it is
   const countryOnly = !moved && !retryDue;
   try {
     const address = await reverseGeocode(fix.latitude, fix.longitude);
-    const country = address ? countryAt(fix) : null;
+    const country = decideCountry && address ? countryAt(fix) : null;
     const arrived = country !== null && country !== knownCountry;
     // The arrival push is queued BEFORE the new country is recorded: gen-2 may freeze
     // this (after-the-response) work at any point, and then either the country is not
@@ -193,7 +204,7 @@ async function refreshAddressIfMoved(
     };
     if (arrived) {
       Object.assign(update, { currentCountry: country, currentCountryAt: admin.firestore.Timestamp.now(), countryRetryAt: null });
-    } else if (knownCountry === null && country === null) {
+    } else if (decideCountry && knownCountry === null && country === null) {
       update.countryRetryAt = admin.firestore.Timestamp.fromMillis(nowMs + ADDRESS_RETRY_MS);
     }
     if (Object.keys(update).length) await db.collection("user_telemetry").doc(userId).set(update, { merge: true });
@@ -219,19 +230,58 @@ function atMost(work: Promise<unknown>, ms: number): Promise<unknown> {
 }
 
 /**
+ * After the phone last reported its own country, the server's lookup (Google) does
+ * not change the country for this long: a report sent before the phone's geocoder
+ * answered must not flip the country back and forth at a border. An app version that
+ * never reports one keeps the server lookup, and so does a phone that stopped
+ * reporting it for a day.
+ */
+export const DEVICE_COUNTRY_TRUST_MS = 24 * 60 * 60 * 1000;
+
+/** The country field of a location report: ISO 3166-1 alpha-2, upper-case; null if absent or malformed */
+export function deviceCountryOf(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z]{2}$/.test(value.trim()) ? value.trim().toUpperCase() : null;
+}
+
+/**
+ * The phone's own country for a current fix (Apple's geocoder on the phone — the
+ * same answer the app's consulate page uses; it also knows border areas, the sea
+ * and places without a street address). Written only when it changes, after the
+ * arrival push is queued (as refreshAddressIfMoved). Never throws.
+ */
+async function recordDeviceCountry(userId: string, country: string, knownCountry: string | null, nowMs: number): Promise<void> {
+  if (country === knownCountry) return;
+  try {
+    await queueArrivalDelivery(userId, country, nowMs);
+    await db.collection("user_telemetry").doc(userId).set({
+      currentCountry: country,
+      currentCountryAt: admin.firestore.Timestamp.now(),
+      countryRetryAt: null,
+    }, { merge: true });
+  } catch (error) {
+    console.warn("[Telemetry] device country not recorded:", (error as Error).message);
+  }
+}
+
+/**
  * The fix is stored, then (unless telemetry knows there is no open SOS) the SOS
  * map follows it, then the address catches up — waited for at most ADDRESS_WAIT_MS,
  * so a slow geocoder never holds up a location report. `sosPoints`: every point of
- * a batch, all of which go to an open SOS's trail (the newest is `fix`). Never throws.
+ * a batch, all of which go to an open SOS's trail (the newest is `fix`).
+ *
+ * `deviceCountry`: the country the phone found for this fix. It decides the
+ * country (recordDeviceCountry); without it the server's lookup does, unless the
+ * phone reported one within DEVICE_COUNTRY_TRUST_MS. Never throws.
  */
 async function applyFix(
   userId: string,
   fix: { latitude: number; longitude: number; accuracy: number | null; at: Date },
   sosPoints?: { latitude: number; longitude: number; at: Date }[],
+  deviceCountry: string | null = null,
 ): Promise<boolean> {
   let stored: StoredFix | null = null;
   try {
-    stored = await storeFixIfNewer(userId, fix);
+    stored = await storeFixIfNewer(userId, fix, deviceCountry);
   } catch (error) {
     console.warn("[Telemetry] user_telemetry location write failed:", error);
   }
@@ -245,7 +295,14 @@ async function applyFix(
       : recordSOSLocation(userId, fix.latitude, fix.longitude, fix.at));
   }
   if (stored?.current) {
-    work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt, stored.country, stored.countryRetryAtMs), ADDRESS_WAIT_MS));
+    const nowMs = Date.now();
+    const phoneDecides = deviceCountry !== null ||
+      (stored.deviceCountryAtMs !== null && nowMs - stored.deviceCountryAtMs < DEVICE_COUNTRY_TRUST_MS);
+    if (deviceCountry !== null) {
+      work.push(atMost(recordDeviceCountry(userId, deviceCountry, stored.country, nowMs), ADDRESS_WAIT_MS));
+    }
+    work.push(atMost(refreshAddressIfMoved(userId, fix, stored.addressAt, stored.country, stored.countryRetryAtMs,
+      nowMs, !phoneDecides), ADDRESS_WAIT_MS));
   }
   await Promise.all(work);
   return stored?.current ?? true;
@@ -339,6 +396,8 @@ function bigQueryErrorIsTransient(error: unknown): boolean {
  * POST /v1/location/report
  * Record a location report from the iOS client.
  * Written to BigQuery for time-series and trail reconstruction.
+ * Optional `countryCode`: the country the phone's geocoder found for this fix
+ * (travel advisories go by it; see applyFix).
  */
 router.post("/location/report", authMiddleware, telemetryLimit, async (req: Request, res: Response) => {
   const {
@@ -353,6 +412,7 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
     safeZoneName,
     activityType,
     encryptedPayload,
+    countryCode,
   } = req.body;
 
   if (!userId || latitude === undefined || longitude === undefined) {
@@ -380,7 +440,7 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
       longitude: longitude as number,
       accuracy: typeof accuracy === "number" ? accuracy : null,
       at,
-    }),
+    }, undefined, deviceCountryOf(countryCode)),
     insertLocationReport({
       userId,
       latitude,
@@ -650,7 +710,8 @@ router.post("/location/batch", authMiddleware, telemetryLimit, async (req: Reque
         longitude: newest.r.longitude,
         accuracy: typeof newest.r.accuracy === "number" ? newest.r.accuracy : null,
         at: newest.at,
-      }, valid.map(({ r, at }) => ({ latitude: r.latitude as number, longitude: r.longitude as number, at })))
+      }, valid.map(({ r, at }) => ({ latitude: r.latitude as number, longitude: r.longitude as number, at })),
+      deviceCountryOf(newest.r.countryCode))
       : Promise.resolve(true),
   ]);
 

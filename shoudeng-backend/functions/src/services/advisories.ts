@@ -118,9 +118,17 @@ export async function activeAdvisories(country: string, lang: unknown, nowMs: nu
 }
 
 /** The freshest country we know the person is in (null: unknown) */
-export function currentCountryOf(telemetry: Record<string, unknown> | undefined): string | null {
+/**
+ * Where someone is now (user_telemetry.currentCountry). With `nowMs`: null as well
+ * when their last location (fixAt, else locationTimestamp, else when the country was
+ * set) is older than PRESENCE_MAX_AGE_MS or unknown — a country left long ago.
+ */
+export function currentCountryOf(telemetry: Record<string, unknown> | undefined, nowMs?: number): string | null {
   const c = telemetry?.currentCountry;
-  return typeof c === "string" && /^[A-Z]{2}$/.test(c) ? c : null;
+  if (typeof c !== "string" || !/^[A-Z]{2}$/.test(c)) return null;
+  if (nowMs === undefined) return c;
+  const lastSeenMs = millisOf(telemetry?.fixAt) ?? millisOf(telemetry?.locationTimestamp) ?? millisOf(telemetry?.currentCountryAt);
+  return lastSeenMs !== null && nowMs - lastSeenMs <= PRESENCE_MAX_AGE_MS ? c : null;
 }
 
 interface Recipient {

@@ -1,5 +1,6 @@
 import XCTest
 import UserNotifications
+import CoreLocation
 @testable import ShouDeng
 
 /// Travel safety advisories: decoding the API, the "show a banner" rule, push routing.
@@ -160,4 +161,93 @@ final class TravelAdvisoryTests: XCTestCase {
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as? [String: Any]
         XCTAssertEqual(json?["advisoryAlerts"] as? Bool, false)
     }
+
+    // MARK: - The phone's own country (DeviceCountryResolver)
+
+    func testCountryCodeIsNormalisedOrRejected() {
+        XCTAssertEqual(DeviceCountryResolver.normalized(" th "), "TH")
+        XCTAssertEqual(DeviceCountryResolver.normalized("MM"), "MM")
+        for bad in [nil, "", "THA", "+6", "1A", "Ü1"] as [String?] {
+            XCTAssertNil(DeviceCountryResolver.normalized(bad), "\(String(describing: bad))")
+        }
+    }
+
+    func testAnAnswerServesFixesWithinTwoKilometres() {
+        let answer = DeviceCountryResolver.Answer(latitude: 13.75, longitude: 100.5, countryCode: "TH", at: Date())
+        XCTAssertTrue(DeviceCountryResolver.answerNear(answer, latitude: 13.76, longitude: 100.5))   // ~1.1 km
+        XCTAssertFalse(DeviceCountryResolver.answerNear(answer, latitude: 13.78, longitude: 100.5))  // ~3.3 km
+        XCTAssertFalse(DeviceCountryResolver.answerNear(nil, latitude: 13.75, longitude: 100.5))
+    }
+
+    func testLookupsAreDueOnlyWhenNeededAndNeverTwiceAMinute() {
+        let now = Date()
+        let fresh = DeviceCountryResolver.Answer(latitude: 0, longitude: 0, countryCode: "TH", at: now.addingTimeInterval(-60))
+        let old = DeviceCountryResolver.Answer(latitude: 0, longitude: 0, countryCode: "TH", at: now.addingTimeInterval(-7 * 3600))
+        XCTAssertTrue(DeviceCountryResolver.lookupDue(answer: nil, lastAttemptAt: nil, now: now))
+        XCTAssertFalse(DeviceCountryResolver.lookupDue(answer: fresh, lastAttemptAt: nil, now: now))
+        XCTAssertTrue(DeviceCountryResolver.lookupDue(answer: old, lastAttemptAt: nil, now: now))
+        XCTAssertFalse(DeviceCountryResolver.lookupDue(answer: nil, lastAttemptAt: now.addingTimeInterval(-30), now: now))
+        XCTAssertTrue(DeviceCountryResolver.lookupDue(answer: nil, lastAttemptAt: now.addingTimeInterval(-61), now: now))
+    }
+
+    @MainActor
+    func testResolverSendsTheCountryOnlyNearWhereItWasFoundAndReportsChanges() async {
+        let calls = LockedBox<[String]>([])
+        let answers = LockedBox<[String?]>(["th", "MM"])
+        let resolver = DeviceCountryResolver(geocode: { location in
+            calls.mutate { $0.append(String(format: "%.2f", location.coordinate.latitude)) }
+            return answers.mutate { $0.isEmpty ? nil : $0.removeFirst() }
+        })
+        var changes: [String] = []
+        resolver.onCountryChanged = { changes.append($0) }
+        let t0 = Date()
+
+        // First fix: nothing known yet, a lookup starts
+        XCTAssertNil(resolver.countryCode(latitude: 13.75, longitude: 100.5, now: t0))
+        await waitUntil { resolver.answer != nil }
+        XCTAssertEqual(changes, ["TH"])
+        // Near it: sent, no new lookup
+        XCTAssertEqual(resolver.countryCode(latitude: 13.751, longitude: 100.5, now: t0.addingTimeInterval(5)), "TH")
+        XCTAssertEqual(calls.value.count, 1)
+        // 300 km away within a minute: not sent (unknown there), no lookup yet (throttled)
+        XCTAssertNil(resolver.countryCode(latitude: 16.7, longitude: 98.5, now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(calls.value.count, 1)
+        // After the minute: looked up, a different country is reported once
+        XCTAssertNil(resolver.countryCode(latitude: 16.7, longitude: 98.5, now: t0.addingTimeInterval(90)))
+        await waitUntil { resolver.answer?.countryCode == "MM" }
+        XCTAssertEqual(changes, ["TH", "MM"])
+        XCTAssertEqual(resolver.countryCode(latitude: 16.7, longitude: 98.5, now: t0.addingTimeInterval(95)), "MM")
+        // A failed lookup keeps the last answer and reports nothing
+        XCTAssertNil(resolver.countryCode(latitude: 20, longitude: 100, now: t0.addingTimeInterval(200)))
+        await waitUntil { calls.value.count == 3 }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(resolver.answer?.countryCode, "MM")
+        XCTAssertEqual(changes, ["TH", "MM"])
+    }
+
+    func testLocationReportCarriesTheCountryOnlyWhenKnown() throws {
+        var report = LocationReportRequest(userId: "u", latitude: 1, longitude: 2, accuracy: 5, altitude: nil, speed: nil,
+                                           timestamp: Date(), isInSafeZone: nil, safeZoneName: nil)
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as? [String: Any]
+        XCTAssertNil(json?["countryCode"])
+        report.countryCode = "TH"
+        json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as? [String: Any]
+        XCTAssertEqual(json?["countryCode"] as? String, "TH")
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(condition(), "timed out")
+    }
+}
+
+/// A value shared with a @Sendable test closure
+private final class LockedBox<T>: @unchecked Sendable {
+    private var stored: T
+    private let lock = NSLock()
+    init(_ value: T) { stored = value }
+    var value: T { lock.lock(); defer { lock.unlock() }; return stored }
+    @discardableResult func mutate<R>(_ body: (inout T) -> R) -> R { lock.lock(); defer { lock.unlock() }; return body(&stored) }
 }

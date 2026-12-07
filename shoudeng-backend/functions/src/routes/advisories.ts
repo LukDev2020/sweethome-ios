@@ -36,29 +36,20 @@ router.get("/", limit, async (req: Request, res: Response) => {
 
 /**
  * GET /v1/advisories/current — active advisories for the country the caller's phone
- * last reported from (user_telemetry.currentCountry; `countrySource: "location"`).
+ * is in (user_telemetry.currentCountry, from its location reports: the phone's own
+ * geocoder, else the server's lookup — routes/telemetry.ts).
  *
- * Only when that is not known yet (no location report since countries were stored,
- * location off), the profile's country (users.countryCode, set at signup from the
- * phone number / client) is used instead, `countrySource: "profile"`. Trade-off: the
- * profile country is where the account was made, not where the phone is — so it is
- * used ONLY for this list on the person's own screen, never for pushes (fan-out and
- * arrival use currentCountry alone). country null = neither is known.
+ * Only where the person actually is: no country (`country` null, empty list) when
+ * it is not known — location off, no report yet — or when the last location is older
+ * than PRESENCE_MAX_AGE_MS (the same rule as the pushes): a country someone has left
+ * long ago is not shown. The profile country (where the account was made) is never
+ * used. `countrySource` is "location" or null (kept for older apps).
  */
 router.get("/current", limit, async (req: Request, res: Response) => {
   try {
-    const db = admin.firestore();
-    const telemetry = (await db.collection("user_telemetry").doc(req.uid!).get()).data();
-    let country = currentCountryOf(telemetry);
-    let countrySource: "location" | "profile" | null = country ? "location" : null;
-    if (!country) {
-      const profileCountry = (await db.collection("users").doc(req.uid!).get()).get("countryCode");
-      if (typeof profileCountry === "string" && /^[A-Za-z]{2}$/.test(profileCountry)) {
-        country = profileCountry.toUpperCase();
-        countrySource = "profile";
-      }
-    }
-    res.json({ country, countrySource, advisories: country ? await activeAdvisories(country, langOf(req)) : [] });
+    const telemetry = (await admin.firestore().collection("user_telemetry").doc(req.uid!).get()).data();
+    const country = currentCountryOf(telemetry, Date.now());
+    res.json({ country, countrySource: country ? "location" : null, advisories: country ? await activeAdvisories(country, langOf(req)) : [] });
   } catch (error) {
     console.error("[Advisory] current error:", error);
     res.status(500).json({ error: "Failed to load advisories" });

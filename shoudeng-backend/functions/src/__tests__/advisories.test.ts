@@ -34,6 +34,7 @@ import {
   CLAIM_STALE_MS, CLAIM_MAX_ATTEMPTS, FANOUT_STALL_MS, FANOUT_MAX_RECOVERIES,
 } from "../services/advisories";
 import { exportAccount } from "../services/accountData";
+import { DEVICE_COUNTRY_TRUST_MS } from "../routes/telemetry";
 import { ingestAdvisories, AdvisorySource } from "../services/advisorySources";
 
 const app = express();
@@ -607,6 +608,65 @@ describe("current country from the location report", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(readDoc("user_telemetry/sea")!.currentCountry).toBe("JP");
   });
+
+  // The phone's own geocoder (Apple) — the country the app reports with the fix
+  const reportWith = (uid: string, countryCode: unknown, lat = 13.75, lng = 100.5, at = new Date()) =>
+    as(uid).post("/v1/location/report", { userId: uid, latitude: lat, longitude: lng, timestamp: at.toISOString(), countryCode });
+
+  it("the phone's country decides, also where the server's lookup says otherwise (a border)", async () => {
+    seed("users/rider", { displayName: "R", locale: "en" });
+    seed("device_tokens/tok-rider", { userId: "rider", token: "tok-rider", environment: "production" });
+    seed("user_telemetry/rider", { currentCountry: "TH", currentCountryAt: ts(now - DAY) });
+    seedAdvisory("mm", { countries: ["MM"], fanout: { status: "done" } });
+    mockGeo.country = "TH"; // the server's lookup of the same cell
+    expect((await reportWith("rider", "mm", 16.7, 98.5)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/rider")).toMatchObject({ currentCountry: "MM", deviceCountry: "MM", countryRetryAt: null });
+    expect(pushedTo()).toEqual(["rider"]);
+    // The same country again: nothing rewritten, no second push
+    const at = readDoc("user_telemetry/rider")!.currentCountryAt;
+    expect((await reportWith("rider", "MM", 16.71, 98.51)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/rider")!.currentCountryAt).toEqual(at);
+    expect(sentMessages).toHaveLength(1);
+  });
+
+  it("after the phone reported a country, a report without one does not let the server's lookup flip it", async () => {
+    seed("users/flip", { displayName: "F" });
+    seed("user_telemetry/flip", {});
+    mockGeo.country = "TH";
+    await reportWith("flip", "MM", 16.7, 98.5);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/flip")!.currentCountry).toBe("MM");
+    // Moved 30 km, the phone's geocoder has not answered yet: the server's lookup runs (address) but keeps MM
+    mockGeo.address = "Mae Sot";
+    await report("flip", 16.9, 98.6);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/flip")).toMatchObject({ currentCountry: "MM", address: "Mae Sot" });
+    // A day without the phone's answer (an older app version, say): the server's lookup decides again
+    seed("user_telemetry/flip", { ...readDoc("user_telemetry/flip")!, deviceCountryAt: ts(Date.now() - DEVICE_COUNTRY_TRUST_MS - 1000) });
+    await report("flip", 17.2, 98.9);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/flip")!.currentCountry).toBe("TH");
+  });
+
+  it("ignores a malformed country and the country of a replayed (older) fix", async () => {
+    seed("users/odd", { displayName: "O" });
+    seed("user_telemetry/odd", { currentCountry: "JP", currentCountryAt: ts(now - DAY), fixAt: ts(Date.now()) });
+    mockGeo.country = null;
+    for (const bad of ["+66", "THA", "", 66, null]) {
+      expect((await reportWith("odd", bad, 35.6, 139.7)).status).toBe(200);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/odd")!.currentCountry).toBe("JP");
+    expect(readDoc("user_telemetry/odd")!.deviceCountry).toBeUndefined();
+    // An hour-old fix sent late (offline queue): neither its position nor its country is taken
+    const res = await reportWith("odd", "TH", 13.75, 100.5, new Date(Date.now() - 60 * 60 * 1000));
+    expect(res.body.stale).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readDoc("user_telemetry/odd")!.currentCountry).toBe("JP");
+    expect(sentMessages).toHaveLength(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -640,7 +700,7 @@ describe("GET /v1/advisories", () => {
 
   it("/current uses the phone's current country", async () => {
     expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, countrySource: null, advisories: [] });
-    seed("user_telemetry/me", { currentCountry: "JP" });
+    seed("user_telemetry/me", { currentCountry: "JP", fixAt: ts(now - 60 * 60 * 1000) });
     const res = await as("me").get("/v1/advisories/current?lang=zh-Hans");
     expect(res.body.country).toBe("JP");
     expect(res.body.countrySource).toBe("location");
@@ -648,18 +708,22 @@ describe("GET /v1/advisories", () => {
     expect(res.body.advisories[0].title).toBe("谨防招聘骗局");
   });
 
-  it("/current falls back to the profile country only when the phone's is unknown (list only)", async () => {
-    seed("users/me", { displayName: "Me", countryCode: "th" });
-    const res = await as("me").get("/v1/advisories/current?lang=en");
-    expect(res.body).toMatchObject({ country: "TH", countrySource: "profile" });
-    expect(res.body.advisories.map((a: { id: string }) => a.id)).toEqual(["crit", "warn"]);
-    // The phone's country wins
-    seed("user_telemetry/me", { currentCountry: "JP" });
-    expect((await as("me").get("/v1/advisories/current")).body).toMatchObject({ country: "JP", countrySource: "location" });
-    // A dialling code is not a country
-    seed("users/me", { displayName: "Me", countryCode: "+86" });
-    seed("user_telemetry/me", {});
-    expect((await as("me").get("/v1/advisories/current")).body).toMatchObject({ country: null, countrySource: null });
+  it("/current never uses the profile country (where the account was made)", async () => {
+    seed("users/me", { displayName: "Me", countryCode: "TH" });
+    expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, countrySource: null, advisories: [] });
+    seed("user_telemetry/me", { latitude: 1, longitude: 2, fixAt: ts(now - 1000) }); // location, no country yet
+    expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, countrySource: null, advisories: [] });
+  });
+
+  it("/current shows nothing for a country whose last location is older than PRESENCE_MAX_AGE_MS", async () => {
+    seed("user_telemetry/me", { currentCountry: "TH", fixAt: ts(now - PRESENCE_MAX_AGE_MS - DAY) });
+    expect((await as("me").get("/v1/advisories/current")).body).toEqual({ country: null, countrySource: null, advisories: [] });
+    // No time at all: not known how old it is
+    seed("user_telemetry/me", { currentCountry: "TH" });
+    expect((await as("me").get("/v1/advisories/current")).body.country).toBeNull();
+    // Recent location: shown
+    seed("user_telemetry/me", { currentCountry: "TH", locationTimestamp: ts(now - DAY) });
+    expect((await as("me").get("/v1/advisories/current")).body.country).toBe("TH");
   });
 
   it("/:id returns one advisory (also expired), 404 when withdrawn or missing", async () => {

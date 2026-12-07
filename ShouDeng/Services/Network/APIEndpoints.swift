@@ -33,6 +33,8 @@ struct LocationReportRequest: Codable {
     let safeZoneName: String?
     var activityType: String?
     var encryptedPayload: E2ELocationEncryption.EncryptedPayload?
+    /// The country the phone's geocoder found for this fix (DeviceCountryResolver); travel advisories go by it
+    var countryCode: String? = nil
 }
 
 // MARK: - SOS

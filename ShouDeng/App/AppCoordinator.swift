@@ -181,6 +181,8 @@ final class AppCoordinator: ObservableObject {
 
     let connectivity = ConnectivityMonitor()
     let locationManager = AdaptiveLocationManager()
+    /// Which country the phone is in (Apple's geocoder), sent with each location report
+    let deviceCountry = DeviceCountryResolver()
     let motionService = MotionService()
     let heartbeatService = HeartbeatService()
     let pushService = PushService()
@@ -1476,6 +1478,15 @@ final class AppCoordinator: ObservableObject {
             self?.heartbeatService.recordBeat(source: .significantLocation, location: location)
             self?.handleLocationUpdate(location)
         }
+        // A first or different country: the last report goes again with it, so the
+        // server learns it now (travel advisories) instead of at the next move. Same
+        // fix (BigQuery dedupes the row by its hash); never while tracking is paused.
+        deviceCountry.onCountryChanged = { [weak self] _ in
+            guard let self, !self.isTrackingPaused, self.currentUser != nil, let fix = self.lastReportedFix,
+                  DeviceCountryResolver.answerNear(self.deviceCountry.answer, latitude: fix.latitude, longitude: fix.longitude)
+            else { return }
+            self.handleLocationUpdate(fix)
+        }
         // Trip recording gets every GPS fix while it runs (not only the
         // de-duplicated reports above, which can be ten minutes apart)
         locationManager.onTripLocation = { [weak self] fix in
@@ -2535,7 +2546,11 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - Event Handlers
 
+    /// The last fix handed to handleLocationUpdate (resent once when the phone's country is first known / changes)
+    private var lastReportedFix: Location?
+
     private func handleLocationUpdate(_ location: Location) {
+        lastReportedFix = location
         if activeSOSEvent != nil {
             let point = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
             if let last = sosLocalTrail.last,
@@ -2585,7 +2600,8 @@ final class AppCoordinator: ObservableObject {
             isInSafeZone: location.isInSafeZone,
             safeZoneName: location.safeZoneName,
             activityType: location.activityType?.rawValue,
-            encryptedPayload: encryptedPayload
+            encryptedPayload: encryptedPayload,
+            countryCode: deviceCountry.countryCode(latitude: location.latitude, longitude: location.longitude)
         ), duringSOS: activeSOSEvent != nil, onResult: nil)
 
         // Live Activity is updated via startLiveActivityIfNeeded / sync calls

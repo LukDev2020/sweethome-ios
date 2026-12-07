@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import SwiftUI
 import UserNotifications
 
@@ -223,5 +224,97 @@ final class TravelAdvisoryStore: ObservableObject {
         }
         dismissed = Set(dismissedOrder)
         defaults.set(dismissedOrder, forKey: Self.dismissedKey)
+    }
+}
+
+// MARK: - The country the phone is in (sent with location reports)
+
+/// Apple's geocoder on the phone answers which country a fix is in — the same answer
+/// the consulate page uses, and one that also covers border areas, the sea and places
+/// without a street address. The location report carries it (`countryCode`); the
+/// server goes by it for travel advisories (banner and pushes), so they follow where
+/// the person actually is.
+///
+/// One lookup serves every fix within `reuseRadius` of it; a new one is made when the
+/// phone is farther away or the answer is older than `refreshAfter` — at most once a
+/// `minLookupInterval` (Apple throttles apps that geocode often). A fix with no answer
+/// near it goes without a country (the server keeps the last one), and the first
+/// answer, or a different country, asks for one fresh fix so the server learns it now.
+///
+/// Main thread only (location reports arrive there); answers are applied on the main actor.
+final class DeviceCountryResolver {
+    struct Answer: Equatable {
+        let latitude: Double
+        let longitude: Double
+        let countryCode: String
+        let at: Date
+    }
+
+    nonisolated static let reuseRadius: CLLocationDistance = 2_000
+    nonisolated static let refreshAfter: TimeInterval = 6 * 60 * 60
+    nonisolated static let minLookupInterval: TimeInterval = 60
+
+    private(set) var answer: Answer?
+    private var lastAttemptAt: Date?
+    private var inFlight = false
+    private let geocode: @Sendable (CLLocation) async -> String?
+    /// The first country, or a different one, was found (not called for the same country again)
+    var onCountryChanged: ((String) -> Void)?
+
+    init(geocode: @escaping @Sendable (CLLocation) async -> String? = DeviceCountryResolver.appleGeocode) {
+        self.geocode = geocode
+    }
+
+    /// The country to send with this fix (nil: none known near it yet). Starts a lookup when one is due.
+    func countryCode(latitude: Double, longitude: Double, now: Date = Date()) -> String? {
+        guard CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)) else { return nil }
+        let near = Self.answerNear(answer, latitude: latitude, longitude: longitude)
+        if !inFlight, Self.lookupDue(answer: near ? answer : nil, lastAttemptAt: lastAttemptAt, now: now) {
+            lookUp(latitude: latitude, longitude: longitude, now: now)
+        }
+        return near ? answer?.countryCode : nil
+    }
+
+    /// Is `answer` for a place within `reuseRadius` of this fix?
+    nonisolated static func answerNear(_ answer: Answer?, latitude: Double, longitude: Double) -> Bool {
+        guard let answer else { return false }
+        return CLLocation(latitude: answer.latitude, longitude: answer.longitude)
+            .distance(from: CLLocation(latitude: latitude, longitude: longitude)) <= reuseRadius
+    }
+
+    /// A lookup is due without an answer near the fix, or when that answer is old — never twice within `minLookupInterval`
+    nonisolated static func lookupDue(answer nearAnswer: Answer?, lastAttemptAt: Date?, now: Date) -> Bool {
+        if let lastAttemptAt, now.timeIntervalSince(lastAttemptAt) < minLookupInterval { return false }
+        guard let nearAnswer else { return true }
+        return now.timeIntervalSince(nearAnswer.at) >= refreshAfter
+    }
+
+    /// ISO 3166-1 alpha-2, upper-case; nil for anything else
+    nonisolated static func normalized(_ code: String?) -> String? {
+        guard let code = code?.trimmingCharacters(in: .whitespaces).uppercased(),
+              code.count == 2, code.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        return code
+    }
+
+    private func lookUp(latitude: Double, longitude: Double, now: Date) {
+        inFlight = true
+        lastAttemptAt = now
+        let location = CLLocation(latitude: latitude, longitude: longitude)
+        let geocode = self.geocode
+        Task { @MainActor [weak self] in
+            let raw = await geocode(location)
+            guard let self else { return }
+            self.inFlight = false
+            // No answer (offline, throttled, open sea with no country): keep the old one, try again later
+            guard let code = Self.normalized(raw) else { return }
+            let previous = self.answer?.countryCode
+            self.answer = Answer(latitude: latitude, longitude: longitude, countryCode: code, at: Date())
+            if previous != code { self.onCountryChanged?(code) }
+        }
+    }
+
+    nonisolated static func appleGeocode(_ location: CLLocation) async -> String? {
+        try? await CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "en_US_POSIX"))
+            .first?.isoCountryCode
     }
 }
