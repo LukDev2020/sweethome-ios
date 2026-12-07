@@ -4,7 +4,7 @@ import * as path from "path";
 import type { SignedDataVerifier, Environment } from "@apple/app-store-server-library";
 import { v5 as uuidv5 } from "uuid";
 import { insertConsentAudit } from "./bigquery";
-import { SEAT_PRODUCT_IDS } from "./seats";
+import { SEAT_PRODUCT_IDS, DEFAULT_SEATS, fitSeats, invalidSeatConfig, seatLimits, SeatConfig } from "./seats";
 import { requestRetentionRecompute } from "./retentionRecompute";
 
 const db = admin.firestore();
@@ -508,9 +508,34 @@ export function paidPlanOf(
       !sandboxLifetimeOver(lifetime, now)) {
     candidates.push({ planId: lifetime.planId, source: "lifetime" });
   }
-  candidates.sort((a, b) => PLAN_RANK[b.planId] - PLAN_RANK[a.planId] ||
-    (a.source === "lifetime" ? -1 : 1));
+  candidates.sort((a, b) => PLAN_RANK[b.planId] - PLAN_RANK[a.planId] || tieOrder(a, b, data));
   return candidates[0] ?? null;
+}
+
+/** -1: limit with no cap */
+const atLeast = (a: number, b: number) => a === -1 || (b !== -1 && a >= b);
+
+/**
+ * Same rank (lifetime Family vs a per-person subscription): the per-person plan wins
+ * when its seats give at least the room of the other plan — someone who had lifetime
+ * Family and buys more seats gets them. Otherwise the lifetime purchase wins.
+ */
+function tieOrder(
+  a: { planId: PlanId; source: "subscription" | "lifetime" },
+  b: { planId: PlanId; source: "subscription" | "lifetime" },
+  data: Partial<SubscriptionDoc> | FirebaseFirestore.DocumentData,
+): number {
+  const seatsSub = [a, b].find((c) => c.source === "subscription" && c.planId === "seats");
+  const other = [a, b].find((c) => c !== seatsSub);
+  if (seatsSub && other) {
+    const raw = (data as FirebaseFirestore.DocumentData).seats;
+    const chosen = raw && !invalidSeatConfig(raw) ? raw as SeatConfig : DEFAULT_SEATS;
+    const room = seatLimits(fitSeats({ protected: chosen.protected, guardians: chosen.guardians, dual: chosen.dual }, data.appleProductId));
+    const plan = PLANS[other.planId];
+    const seatsWin = atLeast(room.maxProtected, plan.maxProtected) && atLeast(room.maxGuardians, plan.maxGuardians);
+    return (a === seatsSub) === seatsWin ? -1 : 1;
+  }
+  return a.source === "lifetime" ? -1 : 1;
 }
 
 export interface VerifiedReceipt {
@@ -680,7 +705,7 @@ export async function applyTransaction(params: {
  * Returns the plan details, or the free tier when there is no subscription or it
  * no longer grants access (expired, refunded/revoked, billing retry, transferred).
  */
-export async function getSubscription(userId: string): Promise<{
+export async function getSubscription(userId: string, reread = false): Promise<{
   planId: PlanId;
   status: string;
   expiresAt: string | null;
@@ -710,7 +735,14 @@ export async function getSubscription(userId: string): Promise<{
   let status: string = data.status ?? "expired";
   if ((data.status === "active" || data.status === "grace_period") && !hasPaidAccess(data, now)) {
     status = "expired";
-    await subDoc.ref.update({ status: "expired", updatedAt: admin.firestore.Timestamp.now() });
+    try {
+      // Only if nothing was written since the read: a renewal landing in between wins
+      await subDoc.ref.update({ status: "expired", updatedAt: admin.firestore.Timestamp.now() },
+        subDoc.updateTime ? { lastUpdateTime: subDoc.updateTime } : undefined);
+    } catch (error) {
+      if ((error as { code?: number }).code === 9 && !reread) return getSubscription(userId, true);
+      if ((error as { code?: number }).code !== 9) throw error;
+    }
   }
 
   if (!paid) {
@@ -780,12 +812,19 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
   const uuid = typeof payload.notificationUUID === "string" && NOTIFICATION_UUID_RE.test(payload.notificationUUID)
     ? payload.notificationUUID : null;
   const seenRef = uuid ? db.collection("apple_notifications").doc(uuid) : null;
-  if (seenRef && (await seenRef.get()).exists) {
+  if (seenRef && !(await claimNotification(seenRef))) {
     console.log(`[Payment] Notification ${uuid} already handled`);
     return { outcome: "duplicate", notificationType: payload.notificationType };
   }
 
-  const result = await applyAppleNotification(payload, environment);
+  let result: Awaited<ReturnType<typeof applyAppleNotification>>;
+  try {
+    result = await applyAppleNotification(payload, environment);
+  } catch (error) {
+    // Not applied: let Apple's retry of this delivery apply it
+    if (seenRef) await seenRef.delete().catch(() => undefined);
+    throw error;
+  }
 
   if (seenRef) {
     const now = Date.now();
@@ -801,6 +840,30 @@ export async function handleAppleNotification(signedPayload: string): Promise<{
 }
 
 const NOTIFICATION_UUID_RE = /^[A-Za-z0-9-]{1,64}$/;
+/** A claim this old was left by a run that died: the next delivery takes it over */
+const NOTIFICATION_CLAIM_STALE_MS = 10 * 60 * 1000;
+
+/**
+ * Claim a notification UUID in one transaction, so two deliveries arriving together
+ * don't both apply it. false: handled already, or being handled right now.
+ */
+async function claimNotification(ref: FirebaseFirestore.DocumentReference): Promise<boolean> {
+  return db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (snap.exists) {
+      const d = snap.data() ?? {};
+      const claimedAt = toDate(d.claimedAt)?.getTime() ?? 0;
+      if (!d.processing || Date.now() - claimedAt < NOTIFICATION_CLAIM_STALE_MS) return false;
+    }
+    const now = Date.now();
+    t.set(ref, {
+      processing: true,
+      claimedAt: admin.firestore.Timestamp.fromMillis(now),
+      expireAt: admin.firestore.Timestamp.fromMillis(now + NOTIFICATION_SEEN_TTL_MS),
+    });
+    return true;
+  });
+}
 /** Apple retries for up to about 3 days; keep the record well past that */
 const NOTIFICATION_SEEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -1034,6 +1097,12 @@ async function applyAppleNotification(payload: DecodedNotification, environment:
       // signedDate); a refund of an older, replaced subscription changes nothing
       if (current?.appleOriginalTransactionId && current.appleOriginalTransactionId !== otid) {
         console.log(`[Payment] ${notificationType} for ${otid}, not the subscription on file — ignored`);
+        return { outcome: "ignored", notificationType, userId };
+      }
+      if (notificationType === "REFUND" && appliedPurchase !== undefined &&
+          typeof tx.purchaseDate === "number" && tx.purchaseDate < appliedPurchase) {
+        // An earlier period was refunded; the current, later period is still paid for
+        console.log(`[Payment] REFUND of an earlier period of ${otid} — the current period stays`);
         return { outcome: "ignored", notificationType, userId };
       }
       await subRef.update({

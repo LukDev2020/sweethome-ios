@@ -73,10 +73,11 @@ import request from "supertest";
 import { resetFakeAdmin, seed, readDoc, ts, tokenFor } from "./helpers/fakeAdmin";
 import {
   appAccountTokenFor, getSubscription, hasPaidAccess, resetAppleVerifiersForTests, verifyAppleReceipt,
-  mapProductToPlan, isLifetimeProduct,
+  mapProductToPlan, isLifetimeProduct, handleAppleNotification,
 } from "../services/payment";
 import { requireFeature } from "../middleware/subscription";
 import { paidRetentionByUser } from "../services/accountData";
+import { SEAT_PRODUCT_IDS } from "../services/seats";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const appleLib = require("@apple/app-store-server-library");
@@ -867,5 +868,79 @@ describe("review fixes (2026-12-07)", () => {
     const res = await webhook(notification("DID_RENEW", aliceTx({ productId: "com.shoudeng.app.unknown.monthly" })));
     expect(res.status).toBe(200);
     expect(res.body.outcome).toBe("ignored");
+  });
+});
+
+describe("review fixes, low risk (2026-12-07)", () => {
+  const aliceTx = (over: Record<string, unknown> = {}) => tx({ appAccountToken: appAccountTokenFor("alice"), ...over });
+  const verify = (t: object) => as("alice").post("/v1/payment/verify-receipt", { signedTransaction: jws(t) });
+
+  test("a refund of an earlier period doesn't end the current, later one; a refund of the current one does", async () => {
+    const current = aliceTx({ purchaseDate: Date.now() - DAY, expiresDate: Date.now() + 29 * DAY });
+    await verify(current);
+    const earlier = aliceTx({ purchaseDate: Date.now() - 31 * DAY, expiresDate: Date.now() - DAY, revocationDate: Date.now() });
+    const res = await webhook(notification("REFUND", earlier));
+    expect(res.body.outcome).toBe("ignored");
+    expect(sub("alice")?.status).toBe("active");
+    await webhook(notification("REFUND", { ...current, revocationDate: Date.now() }));
+    expect(sub("alice")?.status).toBe("cancelled");
+  });
+
+  test("a renewal written while getSubscription marks a lapsed period expired wins", async () => {
+    seed("subscriptions/alice", {
+      userId: "alice", planId: "family", status: "active", appleOriginalTransactionId: "OTX1",
+      currentPeriodEnd: ts(Date.now() - 1000),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { FakeDocRef } = require("./helpers/fakeAdmin");
+    const original = FakeDocRef.prototype.update;
+    jest.spyOn(FakeDocRef.prototype, "update").mockImplementationOnce(async function (this: unknown, data: unknown, pre: unknown) {
+      // DID_RENEW lands between the read and the write
+      seed("subscriptions/alice", { ...readDoc("subscriptions/alice"), currentPeriodEnd: ts(Date.now() + 30 * DAY) });
+      return original.call(this, data, pre);
+    });
+    const s = await getSubscription("alice");
+    expect(s).toMatchObject({ planId: "family", status: "active" });
+    expect(sub("alice")?.status).toBe("active");
+    jest.restoreAllMocks();
+    // Without a renewal it is still marked expired
+    seed("subscriptions/alice", { ...readDoc("subscriptions/alice"), currentPeriodEnd: ts(Date.now() - 1000) });
+    expect((await getSubscription("alice")).planId).toBe("free");
+    expect(sub("alice")?.status).toBe("expired");
+  });
+
+  test("the same notification delivered twice at once is applied once", async () => {
+    await verify(aliceTx());
+    const n = notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { subtype: "AUTO_RENEW_DISABLED", uuid: "n-twice", signedDate: Date.now() });
+    const [a, b] = await Promise.all([handleAppleNotification(n), handleAppleNotification(n)]);
+    expect([a.outcome, b.outcome].sort()).toEqual(["applied", "duplicate"]);
+    expect(readDoc("apple_notifications/n-twice")).toMatchObject({ outcome: "applied" });
+    expect(readDoc("apple_notifications/n-twice")?.processing).toBeUndefined();
+  });
+
+  test("a claim left by a run that died is taken over; a fresh one isn't", async () => {
+    await verify(aliceTx());
+    seed("apple_notifications/n-fresh", { processing: true, claimedAt: ts(Date.now() - 60_000) });
+    seed("apple_notifications/n-dead", { processing: true, claimedAt: ts(Date.now() - 11 * 60_000) });
+    const opts = { subtype: "AUTO_RENEW_DISABLED", signedDate: Date.now() };
+    expect((await webhook(notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { ...opts, uuid: "n-fresh" }))).body.outcome).toBe("duplicate");
+    expect((await webhook(notification("DID_CHANGE_RENEWAL_STATUS", aliceTx(), { ...opts, uuid: "n-dead" }))).body.outcome).toBe("applied");
+  });
+
+  test("lifetime Family + per-person seats: the seats win when they give at least Family's room", async () => {
+    const lifetime = { ...aliceTx({ originalTransactionId: "LTF" }), productId: "com.shoudeng.app.family.lifetime" } as Record<string, unknown>;
+    delete lifetime.expiresDate;
+    await verify(lifetime);
+    await verify(aliceTx({ originalTransactionId: "SEATS1", productId: "com.shoudeng.app.seats.monthly.499" }));
+    // 1 + 1 seats: less room than Family, the lifetime plan stays in effect
+    expect((await getSubscription("alice")).planId).toBe("family");
+    // ...but the seats can be set (and are shown) all the same
+    const max = SEAT_PRODUCT_IDS.filter((id) => id.includes(".monthly.")).sort((x, y) => Number(y.split(".").pop()) - Number(x.split(".").pop()))[0];
+    await verify(aliceTx({ originalTransactionId: "SEATS1", productId: max, purchaseDate: Date.now() }));
+    const put = await request(app).put("/v1/payment/seats").set("Authorization", `Bearer ${tokenFor("alice")}`)
+      .send({ protected: 4, guardians: 3, dual: false });
+    expect(put.status).toBe(200);
+    expect((await getSubscription("alice")).planId).toBe("seats");
+    expect((await as("alice").get("/v1/payment/subscription")).body.seats.chosen).toMatchObject({ protected: 4, guardians: 3 });
   });
 });

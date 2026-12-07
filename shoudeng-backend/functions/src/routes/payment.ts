@@ -7,6 +7,7 @@ import {
   claimSubscription,
   ensureAppAccountToken,
   getSubscription,
+  hasPaidAccess,
   handleAppleNotification,
   mapProductToPlan,
   isLifetimeProduct,
@@ -63,10 +64,11 @@ router.get(
         console.warn("[Payment] household summary failed:", error);
       }
       // Per person: the seats chosen and what the price level pays for
+      // (shown whenever a per-person subscription is active, even beside a lifetime plan)
       let seats = null;
-      if (sub.planId === "seats") {
-        const doc = await admin.firestore().collection("subscriptions").doc(uid).get();
-        seats = { chosen: doc.data()?.seats ?? null, paidFor: seatsPaidFor(doc.data()) };
+      const subData = (await admin.firestore().collection("subscriptions").doc(uid).get()).data();
+      if (subData?.planId === "seats" && hasPaidAccess(subData)) {
+        seats = { chosen: subData.seats ?? null, paidFor: seatsPaidFor(subData) };
       }
       // Free trial (services/trial.ts): only on the free plan, by the plan in effect
       // (a family member's paid plan covers this account too). When the family's plan
@@ -110,13 +112,13 @@ router.put("/seats", authMiddleware, async (req: Request, res: Response) => {
   }
   const seats: SeatConfig = { protected: req.body.protected, guardians: req.body.guardians, dual: req.body.dual };
   try {
-    const sub = await getSubscription(uid);
-    if (sub.planId !== "seats" || sub.lifetime) {
+    const ref = admin.firestore().collection("subscriptions").doc(uid);
+    const data = (await ref.get()).data();
+    if (data?.planId !== "seats" || !hasPaidAccess(data)) {
       res.status(409).json({ error: "No per-person plan on this account", code: "NOT_PER_PERSON" });
       return;
     }
-    const ref = admin.firestore().collection("subscriptions").doc(uid);
-    const productId = (await ref.get()).data()?.appleProductId as string | undefined;
+    const productId = data.appleProductId as string | undefined;
     if (!productCovers(productId, seats)) {
       const level = seatLevelOf(productId);
       res.status(402).json({
