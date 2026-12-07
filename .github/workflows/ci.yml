@@ -53,6 +53,15 @@ jobs:
           echo "Simulator $ID"
           echo "SIM_ID=$ID" >> "$GITHUB_ENV"
 
+      # The real Firebase config is not in git. A placeholder (API_KEY starting with
+      # "YOUR_") lets the app build; AppDelegate then skips FirebaseApp.configure().
+      - name: Placeholder Firebase config
+        run: |
+          plutil -create xml1 ShouDeng/GoogleService-Info.plist
+          for k in API_KEY BUNDLE_ID CLIENT_ID GCM_SENDER_ID GOOGLE_APP_ID PROJECT_ID REVERSED_CLIENT_ID STORAGE_BUCKET; do
+            plutil -insert "$k" -string "YOUR_$k" ShouDeng/GoogleService-Info.plist
+          done
+
       - name: Resolve SPM dependencies
         run: xcodebuild -resolvePackageDependencies -project ShouDeng.xcodeproj -scheme ShouDeng
 
