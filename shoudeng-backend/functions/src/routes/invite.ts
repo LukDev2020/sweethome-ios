@@ -272,6 +272,11 @@ router.post("/accept", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, asy
   // The guardian app shows an explicit consent screen for SOS critical
   // alerts before accepting; record that choice.
   const criticalAlertConsent = req.body?.criticalAlertConsent === true;
+  // As PUT /v1/user/me: a base64 key, not an arbitrary blob copied onto the profile and the link
+  if (publicKey !== undefined && publicKey !== null && (typeof publicKey !== "string" || publicKey.length > 200)) {
+    res.status(400).json({ error: "publicKey must be a base64 string of 200 characters or less" });
+    return;
+  }
 
   try {
     // Find invite by ID or code (outside transaction for query support)

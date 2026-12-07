@@ -5,7 +5,7 @@ import { PLANS, paidPlanOf, SUBSCRIPTION_OWNERS } from "./payment";
 import { leaveCrew } from "./crew";
 import { eraseIncidentReportsOf, incidentReportsFor } from "./incidentReport";
 import { EVIDENCE_PREFIX } from "./storage";
-import { visibleToSelf, sosEventForSelf, safetyCheckForSelf } from "./timelinePrivacy";
+import { visibleToSelf, sosEventForSelf, sosShownToSelf, safetyCheckForSelf } from "./timelinePrivacy";
 
 // Account data rights: export, erasure, and per-plan retention.
 // The in-app privacy policy (iOS LegalView.swift) describes exactly what this does —
@@ -537,6 +537,24 @@ async function eraseComments(uid: string): Promise<number> {
   return snap.size;
 }
 
+/**
+ * Playbacks of other people's recordings: each left an access_log entry (uid + name)
+ * and plays.{uid}.name on the recording. The owner keeps that a recording was played
+ * and how often; the deleted person's id and name go.
+ */
+async function anonymizePlays(uid: string): Promise<number> {
+  const log = await db.collectionGroup("access_log").where("uid", "==", uid).get();
+  const recordings = new Map<string, FirebaseFirestore.DocumentReference>();
+  for (const doc of log.docs) {
+    const rec = doc.ref.parent.parent;
+    if (rec) recordings.set(rec.path, rec);
+  }
+  await Promise.all(log.docs.map((d) => d.ref.update({ uid: null, name: null }).catch(() => undefined)));
+  await Promise.all([...recordings.values()].map((rec) =>
+    rec.update({ [`plays.${uid}.name`]: null }).catch(() => undefined)));
+  return log.size;
+}
+
 /** Firestore `in` takes at most 30 values. */
 async function deleteWhereIn(collection: string, field: string, values: string[]): Promise<number> {
   let n = 0;
@@ -563,7 +581,11 @@ async function deleteStoragePrefix(prefix: string): Promise<void> {
 export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boolean }> {
   // Read what other collections are keyed by before the profile and SOS records go
   const profile = (await db.collection("users").doc(uid).get()).data() ?? {};
-  const phones = [profile.phone, profile.phoneNumber].filter((p): p is string => typeof p === "string" && p.length > 0);
+  // Numbers added to an Apple / Alipay account (auth_identities, deleted below) too
+  const linkedPhones = (await db.collection("auth_identities").where("uid", "==", uid).get()).docs
+    .map((d) => d.data()).filter((d) => d.provider === "phone").map((d) => d.phone);
+  const phones = [...new Set([profile.phone, profile.phoneNumber, ...linkedPhones]
+    .filter((p): p is string => typeof p === "string" && p.length > 0))];
   const sosIds = (await db.collection("sos_events").where("protectedPersonId", "==", uid).get()).docs.map((d) => d.id);
 
   // Leave the crew first: it updates the user doc, which is deleted below (and the
@@ -587,7 +609,9 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
   const byId = ["users", "subscriptions", "home_timers", "safety_timers", "medical_cards", "selected_hotlines",
     "user_telemetry", "emergency_contacts", "silent_alarm_schedules",
     // An open shift would keep sending "shift overdue" alerts for a deleted person
-    "rider_shifts", "user_preferences"];
+    "rider_shifts", "user_preferences",
+    // A queued expireAt recompute (services/retentionRecompute.ts)
+    "retention_recompute"];
   await Promise.all(byId.map((c) => db.recursiveDelete(db.collection(c).doc(uid))));
 
   await Promise.all([
@@ -636,6 +660,14 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     cautionsWhere("userId", "==", uid).then((docs) => Promise.all(docs.map((d) => d.ref.delete()))),
     // Comments left on other people's family posts (name + text), and the feed's copy
     eraseComments(uid),
+    // What they said on someone else's SOS: the voice notes, and the timeline copy of each
+    deleteWhere(db.collectionGroup("voice_notes").where("senderId", "==", uid)),
+    deleteWhere(db.collection("timeline_entries").where("senderId", "==", uid)),
+    // Their name on others' recordings they played (the owner keeps the counts)
+    anonymizePlays(uid),
+    // Organization alerts they sent stay with the organization, without who sent them
+    db.collection("org_alerts").where("sentBy", "==", uid).get().then((snap) =>
+      Promise.all(snap.docs.map((d) => d.ref.update({ sentBy: null })))),
   ]);
 
   // Family photos, and evidence bundles generated about this person (by them or a guardian)
@@ -694,7 +726,7 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
   const sosSnap = await db.collection("sos_events").where("protectedPersonId", "==", uid).get();
   // The person's own copy: an SOS "ended" with the duress code reads like a real end
   // (see timelinePrivacy.ts); guardians keep the truth
-  const sosEvents = await Promise.all(sosSnap.docs.map(async (s) => sosEventForSelf({
+  const sosEvents = await Promise.all(sosSnap.docs.filter((s) => sosShownToSelf(s.data())).map(async (s) => sosEventForSelf({
     id: s.id, ...s.data(), voiceNotes: rows(await s.ref.collection("voice_notes").get()),
     // Every kept point of the SOS's live trail (the document's `trail` is an overview)
     trailPoints: rows(await s.ref.collection("trail").get()),

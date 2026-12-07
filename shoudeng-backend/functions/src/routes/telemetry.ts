@@ -597,6 +597,8 @@ router.post("/location/pause", authMiddleware, telemetryLimit, async (req: Reque
       type: paused ? "trackingPaused" : "trackingResumed",
       description: paused ? "暂停了位置共享" : "恢复了位置共享",
       detail: until ? until.toISOString() : null,
+      ...syntheticTag(userId),
+      ...(await retentionFields(userId, "checkin", now)),
     });
     res.json({ success: true, pausedUntil: until ? until.toISOString() : null });
   } catch (error) {

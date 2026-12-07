@@ -79,7 +79,8 @@ router.post("/", async (req: Request, res: Response) => {
 
 /**
  * GET /v1/itinerary
- * Get itineraries: my own and those of everyone I look after (any account role).
+ * Get itineraries: my own and those of everyone I look after (any account role)
+ * who has not hidden their location from me.
  */
 router.get("/", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -94,6 +95,9 @@ router.get("/", async (req: Request, res: Response) => {
       .where("status", "==", "active")
       .get();
     for (const linkDoc of linksSnapshot.docs) {
+      // Trips name cities and flights: not for a guardian the person hid their location
+      // from (as their trips and places, services/movementAccess.ts)
+      if (linkDoc.data().permissions?.canSeeLocation === false) continue;
       const personId = linkDoc.data().protectedPersonId;
       if (typeof personId === "string" && !personIds.includes(personId)) personIds.push(personId);
     }

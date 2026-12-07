@@ -9,6 +9,8 @@ const db = admin.firestore();
 router.use(authMiddleware);
 
 const NAME_MAX = 100;
+/** Zones one person may have (iOS monitors at most 20 regions per app; room for inactive ones) */
+export const MAX_SAFE_ZONES = 50;
 /** Zone ids are UUIDs made here; older clients may hold other plain ids */
 const ZONE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -56,9 +58,13 @@ router.post("/save", async (req: Request, res: Response) => {
 
     // Update only your own zone: someone who learns a zone id must not be able
     // to move (or take over) another person's zone.
-    const owned = await db.runTransaction(async (t) => {
+    const owned = await db.runTransaction(async (t): Promise<boolean | "full"> => {
       const existing = await t.get(ref);
       if (existing.exists && existing.data()?.userId !== uid) return false;
+      if (!existing.exists) {
+        const count = (await t.get(db.collection("safe_zones").where("userId", "==", uid).count())).data().count;
+        if (count >= MAX_SAFE_ZONES) return "full";
+      }
       t.set(
         ref,
         {
@@ -77,6 +83,10 @@ router.post("/save", async (req: Request, res: Response) => {
     });
     if (!owned) {
       res.status(404).json({ error: "Safe zone not found" });
+      return;
+    }
+    if (owned === "full") {
+      res.status(409).json({ error: `At most ${MAX_SAFE_ZONES} safe zones`, code: "SAFE_ZONE_LIMIT", max: MAX_SAFE_ZONES });
       return;
     }
 

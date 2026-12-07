@@ -18,6 +18,18 @@ export const UPLOAD_JSON_LIMIT = "8mb";
 /** Newest comments returned per post in the feed. */
 const COMMENTS_PER_POST = 10;
 
+/** What the app uploads (AppCoordinator.uploadMedia: JPEG photos) and the file extension each gets. */
+export const UPLOAD_TYPES: Record<string, string> = { "image/jpeg": ".jpg", "video/mp4": ".mp4" };
+
+/** decodeURIComponent, or null for a malformed escape (it throws on "%E0%A4%A") */
+function safeDecode(s: string): string | null {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return null;
+  }
+}
+
 /** App-generated id for a post (lets a retried send land on the same document). */
 const CLIENT_POST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -101,8 +113,8 @@ async function signedFamilyMedia(urls: unknown): Promise<string[]> {
   const expires = familyMediaExpiry();
   return Promise.all(urls.filter((u): u is string => typeof u === "string").map(async (u) => {
     if (!u.startsWith(prefix)) return u;
-    const path = decodeURIComponent(u.slice(prefix.length));
-    if (!path.startsWith("family/") || path.includes("..")) return u;
+    const path = safeDecode(u.slice(prefix.length));
+    if (!path || !path.startsWith("family/") || path.includes("..")) return u;
     const cacheKey = `${bucket.name}/${path}`;
     const cached = signedLinks.get(cacheKey);
     if (cached && cached.expires === expires) return cached.url;
@@ -257,9 +269,13 @@ router.post("/posts", createRateLimiter(RATE_LIMITS.general), async (req: Reques
   // Our own storage links only for the author's own uploads (the feed signs them,
   // so someone else's photo path must not be attachable)
   const storagePrefix = `https://storage.googleapis.com/${admin.storage().bucket().name}/`;
+  if ((mediaURLs || []).some((u: string) => u.startsWith(storagePrefix) && safeDecode(u.slice(storagePrefix.length)) === null)) {
+    res.status(400).json({ error: "Invalid media URL" });
+    return;
+  }
   const media: string[] = (mediaURLs || []).filter((u: string) =>
     /^https:\/\//i.test(u)
-    && (!u.startsWith(storagePrefix) || decodeURIComponent(u.slice(storagePrefix.length)).startsWith(`family/${req.uid!}/`)));
+    && (!u.startsWith(storagePrefix) || safeDecode(u.slice(storagePrefix.length))!.startsWith(`family/${req.uid!}/`)));
   if (media.length > 9) {
     res.status(400).json({ error: "At most 9 photos per post" });
     return;
@@ -350,7 +366,7 @@ router.post("/posts/:postId/comments", async (req: Request, res: Response) => {
   const { postId } = req.params;
   const { text } = req.body;
 
-  if (!text || text.trim().length === 0) {
+  if (typeof text !== "string" || text.trim().length === 0) {
     res.status(400).json({ error: "Comment text is required" });
     return;
   }
@@ -424,8 +440,12 @@ router.put("/posts/:postId", async (req: Request, res: Response) => {
   const { postId } = req.params;
   const { text } = req.body;
 
-  if (!text || text.trim().length === 0) {
+  if (typeof text !== "string" || text.trim().length === 0) {
     res.status(400).json({ error: "Post text is required" });
+    return;
+  }
+  if (text.length > 5000) {
+    res.status(400).json({ error: "Post text must be 5000 characters or less" });
     return;
   }
 
@@ -499,12 +519,18 @@ router.delete("/posts/:postId", async (req: Request, res: Response) => {
  * route's own JSON limit (UPLOAD_JSON_LIMIT, mounted in app.ts ahead of the global
  * 100 kB parser). Anything bigger gets 413 with code UPLOAD_TOO_LARGE.
  */
-router.post("/upload", async (req: Request, res: Response) => {
+router.post("/upload", createRateLimiter(RATE_LIMITS.familyUpload), async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { data, mimeType } = req.body;
 
   if (!data || typeof data !== "string") {
     res.status(400).json({ error: "Missing data" });
+    return;
+  }
+  // No type means a JPEG (older app builds); anything else the app doesn't send is refused
+  const contentType = mimeType === undefined || mimeType === null ? "image/jpeg" : mimeType;
+  if (typeof contentType !== "string" || !Object.prototype.hasOwnProperty.call(UPLOAD_TYPES, contentType)) {
+    res.status(400).json({ error: "Unsupported media type", allowed: Object.keys(UPLOAD_TYPES) });
     return;
   }
 
@@ -520,13 +546,12 @@ router.post("/upload", async (req: Request, res: Response) => {
     }
 
     const bucket = admin.storage().bucket();
-    const extension_ = mimeType === "image/jpeg" ? ".jpg" : mimeType === "video/mp4" ? ".mp4" : ".bin";
-    const fileName = `family/${uid}/${Date.now()}${extension_}`;
+    const fileName = `family/${uid}/${Date.now()}${UPLOAD_TYPES[contentType]}`;
     const file = bucket.file(fileName);
 
     await file.save(buffer, {
       metadata: {
-        contentType: mimeType || "image/jpeg",
+        contentType,
       },
     });
 

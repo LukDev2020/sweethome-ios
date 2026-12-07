@@ -8,6 +8,7 @@ import { sendIncidentReportCreated } from "./fcm";
 import { toIso } from "./time";
 import { deliverableTo } from "./synthetic";
 import { guardianAccess, Capability } from "./access";
+import { sosEventForSelf, sosShownToSelf, visibleToSelf } from "./timelinePrivacy";
 
 // ---------------------------------------------------------------------------
 // Incident reports for police (docs/police-incident-report.md)
@@ -241,7 +242,12 @@ async function nameOf(uid: string | null | undefined): Promise<string | null> {
   return ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? null;
 }
 
-export async function gatherReportData(req: ReportRequest, can: (cap: Capability) => boolean) {
+/**
+ * `self`: the person's own report shows what their phone shows them — an SOS "ended"
+ * with the duress code reads as really ended then, a duress-answer SOS and
+ * guardians-only timeline entries are left out (timelinePrivacy.ts, as the data export).
+ */
+export async function gatherReportData(req: ReportRequest, can: (cap: Capability) => boolean, self = false) {
   const { personId, start, end, sections } = req;
   const want = (s: Section) => sections.includes(s);
   // Heartbeat rows are moments the phone was in use (phone activity); their levels,
@@ -259,7 +265,7 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
   };
   const needPositions = want("locations") || want("activity");
 
-  const [user, history, heartbeats, sosDocs, timeline, checkins, trips, falls] = await Promise.all([
+  const [user, history, heartbeats, sosFound, timelineFound, checkins, trips, falls] = await Promise.all([
     db().collection("users").doc(personId).get().then((d) => d.data() ?? {}),
     attempt("locationHistory", needPositions, () => queryLocations(personId, start.toISOString(), end.toISOString()), [] as Record<string, unknown>[]),
     attempt("heartbeats", want("device") && showActivity, () => queryHeartbeats(personId, start.toISOString(), end.toISOString()), [] as Record<string, unknown>[]),
@@ -288,6 +294,9 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
     attempt("falls", want("falls") || needPositions, () => fallsBetween(personId, start, end), [] as FirebaseFirestore.DocumentData[]),
   ]);
 
+  const sosDocs = self ? sosFound.filter((d) => sosShownToSelf(d.data())) : sosFound;
+  const timeline = self ? timelineFound.filter(visibleToSelf) : timelineFound;
+
   const inWindow = (iso: string | null) => !!iso && Date.parse(iso) >= start.getTime() && Date.parse(iso) <= end.getTime();
 
   // Positions from every place they are kept
@@ -305,10 +314,14 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
       activity: typeof r.activityType === "string" ? r.activityType : null, source: "trip" });
   }
   // Every kept point of each SOS (the document itself only holds an overview)
-  const sosTrails: TrailPoint[][] = await Promise.all(sosDocs.map((d) =>
-    fullSOSTrail(d).catch((): TrailPoint[] => (Array.isArray(d.data().trail) ? d.data().trail : []))));
+  const sosTrails: TrailPoint[][] = await Promise.all(sosDocs.map(async (d) => {
+    const trail = await fullSOSTrail(d).catch((): TrailPoint[] => (Array.isArray(d.data().trail) ? d.data().trail : []));
+    // Their own copy: no trail points after a duress "end"
+    return self ? (sosEventForSelf({ ...d.data(), trail }).trail as TrailPoint[]) : trail;
+  }));
+  const sosData = sosDocs.map((d) => (self ? sosEventForSelf(d.data()) : d.data()));
   sosDocs.forEach((d, i) => {
-    const x = d.data();
+    const x = sosData[i];
     const at = toIso(x.triggeredAt);
     if (isCoord(x.latitude, x.longitude) && at) {
       raw.push({ at, latitude: x.latitude, longitude: x.longitude, accuracy: n(x.accuracy), speed: null, altitude: null, activity: null, source: "sos" });
@@ -333,7 +346,7 @@ export async function gatherReportData(req: ReportRequest, can: (cap: Capability
   const points = merged.points;
 
   const sos = want("sos") ? await Promise.all(sosDocs.map(async (d, i) => {
-    const x = d.data();
+    const x = sosData[i];
     return {
       id: d.id,
       triggeredAt: toIso(x.triggeredAt),
@@ -410,7 +423,7 @@ export async function createIncidentReport(uid: string, body: Record<string, unk
   const now = admin.firestore.Timestamp.now();
   const reporterName = await nameOf(uid);
 
-  const data = await gatherReportData(req, can);
+  const data = await gatherReportData(req, can, role === "self");
   const report = {
     reportId,
     verifyCode: code,

@@ -3,7 +3,7 @@ import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
 import { requireFeature } from "../middleware/subscription";
-import { withoutPlaces } from "../services/timelinePrivacy";
+import { withoutPlaces, sosEventForSelf, sosShownToSelf, visibleToSelf } from "../services/timelinePrivacy";
 import { guardianAccess } from "../services/access";
 
 const router = Router();
@@ -76,6 +76,9 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
       return;
     }
     const { targetId, withLocation, withHealth } = subject;
+    // The person's own copy shows what their phone shows them (timelinePrivacy.ts):
+    // a duress "end" reads as a real end, no duress-answer SOS, no guardians-only entries
+    const self = targetId === uid;
     const includeLocation = withLocation && req.body.includeLocation !== false;
 
     const halfWindow = windowHours * 60 * 60 * 1000;
@@ -94,8 +97,8 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
         .where("triggeredAt", ">=", startTs)
         .where("triggeredAt", "<=", endTs)
         .get();
-      sosEvents = sosSnap.docs.map((d) => {
-        const data = d.data();
+      sosEvents = sosSnap.docs.filter((d) => !self || sosShownToSelf(d.data())).map((d) => {
+        const data = self ? sosEventForSelf(d.data()) : d.data();
         return {
           triggeredAt: data.triggeredAt.toDate().toISOString(),
           triggerMethod: data.triggerMethod || null,
@@ -137,7 +140,7 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
         .where("timestamp", "<=", endTs)
         .orderBy("timestamp", "asc")
         .get();
-      timeline = tlSnap.docs.map((d) => {
+      timeline = tlSnap.docs.filter((d) => !self || visibleToSelf(d.data())).map((d) => {
         const data = d.data();
         const entry = {
           type: typeof data.type === "string" ? data.type : "",
