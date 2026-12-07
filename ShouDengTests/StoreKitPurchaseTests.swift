@@ -311,3 +311,60 @@ final class StoreKitPurchaseTests: XCTestCase {
         XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/v1/payment/restore" })
     }
 }
+
+/// Free trial (3 days from sign-up, server: services/trial.ts)
+@MainActor
+final class FreeTrialTests: XCTestCase {
+
+    func testTheServersTrialDecodes() throws {
+        let json = #"{"days":3,"startedAt":"2026-12-07T10:00:00.000Z","endsAt":"2026-12-10T10:00:00.000Z","daysLeft":2,"expired":false}"#
+        let trial = try JSONDecoder().decode(StoreKitManager.TrialInfo.self, from: Data(json.utf8))
+        XCTAssertEqual(trial.days, 3)
+        XCTAssertEqual(trial.daysLeft, 2)
+        XCTAssertFalse(trial.expired)
+        XCTAssertEqual(trial.endsAt, ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z"))
+    }
+
+    func testDaysLeftCountDownWhileTheAppIsOpen() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(StoreKitManager.TrialInfo.daysLeft(until: end, now: end.addingTimeInterval(-3 * 86_400)), 3)
+        XCTAssertEqual(StoreKitManager.TrialInfo.daysLeft(until: end, now: end.addingTimeInterval(-86_401)), 2)
+        XCTAssertEqual(StoreKitManager.TrialInfo.daysLeft(until: end, now: end.addingTimeInterval(-60)), 1)
+        XCTAssertEqual(StoreKitManager.TrialInfo.daysLeft(until: end, now: end), 0)
+    }
+
+    func testTrialEndsOnTimeAndGoesAwayWithAPurchase() {
+        let manager = StoreKitManager(apiClient: APIClient(config: .init(baseURL: "https://api.test"),
+                                                           offlineQueue: OfflineQueue(fileURL: nil)),
+                                      observeTransactions: false)
+        XCTAssertNil(manager.trialNow(), "no trial from the server: nothing shown (paid plan, demo)")
+
+        let end = Date().addingTimeInterval(2 * 86_400 - 60)
+        manager.applyTrial(.init(days: 3, endsAt: end, daysLeft: 2, expired: false))
+        XCTAssertEqual(manager.trialNow()?.daysLeft, 2)
+        XCTAssertEqual(manager.trialNow()?.expired, false)
+        // The app stayed open past the end: over without asking the server again
+        XCTAssertEqual(manager.trialNow(end.addingTimeInterval(1))?.expired, true)
+
+        // Bought here, before the server knows: no trial line, no "trial ended" screen
+        manager.purchasedPlanId = "seats"
+        XCTAssertNil(manager.trialNow(end.addingTimeInterval(1)))
+        manager.purchasedPlanId = nil
+
+        // Signing out forgets it
+        manager.setAccount("someone")
+        XCTAssertNil(manager.trialNow())
+    }
+
+    func testTrialWording() {
+        let lang = LanguageManager.shared
+        let saved = lang.current
+        defer { lang.current = saved }
+        lang.current = .english
+        let end = Date().addingTimeInterval(86_400)
+        XCTAssertEqual(TrialCopy.left(.init(days: 3, endsAt: end, daysLeft: 3, expired: false), lang), "Free trial: 3 days left")
+        XCTAssertEqual(TrialCopy.left(.init(days: 3, endsAt: end, daysLeft: 1, expired: false), lang), "Last day of your free trial")
+        lang.current = .chinese
+        XCTAssertEqual(TrialCopy.left(.init(days: 3, endsAt: end, daysLeft: 2, expired: false), lang), "免费试用还剩 2 天")
+    }
+}

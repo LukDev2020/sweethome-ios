@@ -15,6 +15,7 @@ import {
   PLANS,
 } from "../services/payment";
 import { householdSummary, seatsInUse, seatsPaidFor } from "../services/household";
+import { trialFor } from "../services/trial";
 import * as admin from "firebase-admin";
 import { SeatConfig, SEAT_CAPS, invalidSeatConfig, productCovers, seatPricing, seatProductFor, seatLevelOf } from "../services/seats";
 
@@ -65,7 +66,17 @@ router.get(
         const doc = await admin.firestore().collection("subscriptions").doc(uid).get();
         seats = { chosen: doc.data()?.seats ?? null, paidFor: seatsPaidFor(doc.data()) };
       }
-      res.json({ ...sub, household, seats });
+      // Free trial (services/trial.ts): only on the free plan, by the plan in effect
+      // (a family member's paid plan covers this account too)
+      let trial = null;
+      if (sub.planId === "free" && (household?.planId ?? "free") === "free") {
+        try {
+          trial = await trialFor(uid, "free");
+        } catch (error) {
+          console.warn("[Payment] trial failed:", error);
+        }
+      }
+      res.json({ ...sub, household, seats, trial });
     } catch (error) {
       console.error("[Payment] get subscription error:", error);
       res.status(500).json({ error: "Failed to get subscription" });

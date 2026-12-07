@@ -126,12 +126,18 @@ private struct AuthenticatedRootView: View {
                                     .environmentObject(coordinator)
                                 SatelliteModeBanner()
                                     .environmentObject(coordinator)
-                                switch coordinator.userRole {
-                                case .protected_:
-                                    ProtectedTabView()
-                                case .guardian:
-                                    GuardianTabView()
+                                // Free trial: days left, then a plan is needed
+                                TrialBanner(store: coordinator.storeKitManager)
+                                    .environmentObject(coordinator)
+                                TrialGate(store: coordinator.storeKitManager) {
+                                    switch coordinator.userRole {
+                                    case .protected_:
+                                        ProtectedTabView()
+                                    case .guardian:
+                                        GuardianTabView()
+                                    }
                                 }
+                                .environmentObject(coordinator)
                             }
                             .sosOverlays(coordinator)
                             // "Are you safe?" from a guardian: banner + answer sheet

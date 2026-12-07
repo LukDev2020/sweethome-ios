@@ -3771,3 +3771,16 @@
 "rec.delete.auth.reason" = "この緊急記録を削除するには本人確認が必要です。";
 "rec.delete.duringSOS" = "SOS 中は記録を削除できません。";
 "rec.play.missing" = "%d 件の部分を取得できませんでした。";
+
+/* Free trial (3 days from sign-up) */
+"trial.daysLeft" = "無料体験 残り%d日";
+"trial.lastDay" = "無料体験は今日が最終日";
+"trial.choosePlan" = "プランを選ぶ";
+"trial.ended.title" = "無料体験が終了しました";
+"trial.ended.body" = "%d日間の無料体験が終了しました。プランを選んで、家族で見守り合いを続けましょう。家族があなたの分を支払っている場合は「更新」をタップしてください。SOS は引き続き使えます。";
+"trial.ended.refresh" = "更新";
+"trial.ended.restore" = "購入を復元";
+"trial.ended.signOut" = "ログアウト";
+"trial.ended.delete" = "アカウントを削除";
+"trial.ended.deleteFailed" = "アカウントを削除できませんでした。しばらくしてからもう一度お試しください。";
+"trial.ended.stillNone" = "このアカウントで使えるプランはまだありません。";

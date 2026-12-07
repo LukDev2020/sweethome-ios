@@ -424,3 +424,222 @@ private struct CountStepper: View {
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - Free trial (3 days from sign-up; server: services/trial.ts)
+
+/// One small line above the screens while the free trial runs: "Free trial: 2 days
+/// left · Choose a plan ›". Nothing for a paid plan, a plan a family member pays, or the
+/// demo (the server sends no trial). Tapping it opens the plans.
+struct TrialBanner: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject var store: StoreKitManager
+    @ObservedObject private var lang = LanguageManager.shared
+    @State private var showPlans = false
+
+    private let lamp = Color(red: 232/255, green: 165/255, blue: 61/255)
+    private let ink = Color.appInk
+
+    var body: some View {
+        // Redraws on the hour: the count goes down while the app stays open
+        TimelineView(.periodic(from: .now, by: 3600)) { context in
+            if let trial = store.trialNow(context.date), !trial.expired {
+                Button { showPlans = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "hourglass")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(TrialCopy.left(trial, lang))
+                            .font(.scaled(size: 13, weight: .semibold))
+                        Text("·").font(.scaled(size: 13))
+                        Text(lang.localized("trial.choosePlan"))
+                            .font(.scaled(size: 13, weight: .bold))
+                            .underline()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .background(lamp.opacity(trial.daysLeft <= 1 ? 0.45 : 0.22))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("trial.banner")
+            }
+        }
+        .sheet(isPresented: $showPlans) {
+            NavigationStack {
+                SeatPaywallView(mode: .new, onDone: { showPlans = false })
+                    .environmentObject(coordinator)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(lang.localized("common.cancel")) { showPlans = false }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+enum TrialCopy {
+    /// "Free trial: 2 days left" / "Last day of your free trial"
+    static func left(_ trial: StoreKitManager.TrialInfo, _ lang: LanguageManager) -> String {
+        trial.daysLeft <= 1 ? lang.localized("trial.lastDay")
+            : String(format: lang.localized("trial.daysLeft"), trial.daysLeft)
+    }
+}
+
+/// The free trial is over and no plan covers this account: in place of the app's
+/// screens. Choose a plan, restore a purchase, or refresh (a family member may have
+/// just paid). SOS still works — a trial never stands between someone and help — and
+/// signing out / deleting the account stay possible.
+struct TrialEndedView: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject var store: StoreKitManager
+    @ObservedObject private var lang = LanguageManager.shared
+    @State private var showPlans = false
+    @State private var busy = false
+    @State private var note: String?
+    @State private var showLogout = false
+    @State private var showDelete = false
+    @State private var deleteFailed = false
+
+    private let ink = Color.appInk
+    private let navy = Color(red: 20/255, green: 36/255, blue: 58/255)
+    private let lamp = Color(red: 232/255, green: 165/255, blue: 61/255)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "hourglass.bottomhalf.filled")
+                        .font(.system(size: 44, weight: .semibold))
+                        .foregroundStyle(lamp)
+                        .padding(.top, 36)
+                    Text(lang.localized("trial.ended.title"))
+                        .font(.scaled(size: 24, weight: .bold))
+                        .foregroundStyle(ink)
+                        .multilineTextAlignment(.center)
+                    Text(String(format: lang.localized("trial.ended.body"), store.trial?.days ?? 3))
+                        .font(.scaled(size: 16))
+                        .foregroundStyle(ink.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button { showPlans = true } label: {
+                        Text(lang.localized("trial.choosePlan"))
+                            .font(.scaled(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(navy, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .accessibilityIdentifier("trial.ended.choose")
+                    .padding(.top, 8)
+
+                    HStack(spacing: 20) {
+                        Button(lang.localized("trial.ended.refresh")) {
+                            Task { await refresh() }
+                        }
+                        Button(lang.localized("trial.ended.restore")) {
+                            Task { await restore() }
+                        }
+                    }
+                    .font(.scaled(size: 15, weight: .semibold))
+                    .foregroundStyle(navy)
+                    .disabled(busy)
+
+                    if busy { ProgressView() }
+                    if let note {
+                        Text(note)
+                            .font(.scaled(size: 14))
+                            .foregroundStyle(ink.opacity(0.7))
+                            .multilineTextAlignment(.center)
+                    }
+
+                    HStack(spacing: 20) {
+                        Button(lang.localized("trial.ended.signOut")) { showLogout = true }
+                        Button(lang.localized("trial.ended.delete"), role: .destructive) { showDelete = true }
+                    }
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(ink.opacity(0.6))
+                    .padding(.top, 12)
+                }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+            // SOS keeps working after the trial
+            SOSHoldBar()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+        }
+        .background(Color(red: 250/255, green: 247/255, blue: 240/255))
+        .sheet(isPresented: $showPlans) {
+            NavigationStack {
+                SeatPaywallView(mode: .new, onDone: { showPlans = false })
+                    .environmentObject(coordinator)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(lang.localized("common.cancel")) { showPlans = false }
+                        }
+                    }
+            }
+        }
+        .logoutConfirmation(isPresented: $showLogout, isProtected: coordinator.userRole == .protected_,
+                            sos: .current(coordinator)) {
+            coordinator.authManager.logout()
+        }
+        .deleteAccountConfirmation(isPresented: $showDelete, sos: .current(coordinator)) {
+            Task { await deleteAccount() }
+        }
+        .alert(lang.localized("trial.ended.deleteFailed"), isPresented: $deleteFailed) {
+            Button(lang.localized("common.ok"), role: .cancel) {}
+        }
+        .accessibilityIdentifier("trial.ended")
+    }
+
+    private func refresh() async {
+        busy = true; note = nil
+        await coordinator.fetchSubscription()
+        busy = false
+        if store.trialNow()?.expired == true { note = lang.localized("trial.ended.stillNone") }
+    }
+
+    private func restore() async {
+        busy = true; note = nil
+        let result = await store.restorePurchases()
+        await coordinator.fetchSubscription()
+        busy = false
+        if store.trialNow()?.expired == true {
+            note = result == .restored ? nil : lang.localized("guardian.billing.restore.none")
+        }
+    }
+
+    private func deleteAccount() async {
+        do {
+            let _: EmptyResponse = try await coordinator.apiClient.post("/v1/user/delete", body: EmptyBody())
+            coordinator.accountWasDeleted()
+        } catch {
+            deleteFailed = true
+        }
+    }
+}
+
+/// The app's screens, or — once the free trial is over with no plan — the screen that
+/// asks for one (SOS overlays above it still show)
+struct TrialGate<Content: View>: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject var store: StoreKitManager
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if store.trialNow(context.date)?.expired == true {
+                TrialEndedView(store: store)
+            } else {
+                content()
+            }
+        }
+    }
+}

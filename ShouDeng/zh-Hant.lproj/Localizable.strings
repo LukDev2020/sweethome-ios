@@ -3771,3 +3771,16 @@
 "rec.delete.auth.reason" = "確認是你本人，才能刪除這段緊急錄製。";
 "rec.delete.duringSOS" = "SOS 進行中，無法刪除錄製。";
 "rec.play.missing" = "缺少 %d 段：無法下載。";
+
+/* Free trial (3 days from sign-up) */
+"trial.daysLeft" = "免費試用還剩 %d 天";
+"trial.lastDay" = "免費試用最後一天";
+"trial.choosePlan" = "選擇方案";
+"trial.ended.title" = "免費試用已結束";
+"trial.ended.body" = "%d 天的免費試用已經結束。選擇一個方案，繼續和家人互相守護；如果家人已經為你訂閱，點「重新整理」即可。SOS 求助仍然可以使用。";
+"trial.ended.refresh" = "重新整理";
+"trial.ended.restore" = "恢復購買";
+"trial.ended.signOut" = "退出登入";
+"trial.ended.delete" = "刪除帳號";
+"trial.ended.deleteFailed" = "刪除帳號失敗，請稍後再試。";
+"trial.ended.stillNone" = "還沒有找到可用的方案。";

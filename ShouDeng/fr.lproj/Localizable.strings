@@ -3771,3 +3771,16 @@
 "rec.delete.auth.reason" = "Confirmez que c'est vous pour supprimer cet enregistrement d'urgence.";
 "rec.delete.duringSOS" = "Impossible de supprimer un enregistrement pendant un SOS.";
 "rec.play.missing" = "%d partie(s) manquante(s) : impossible de les télécharger.";
+
+/* Free trial (3 days from sign-up) */
+"trial.daysLeft" = "Essai gratuit : encore %d jours";
+"trial.lastDay" = "Dernier jour de votre essai gratuit";
+"trial.choosePlan" = "Choisir une offre";
+"trial.ended.title" = "Votre essai gratuit est terminé";
+"trial.ended.body" = "Votre essai gratuit de %d jours est terminé. Choisissez une offre pour continuer à veiller les uns sur les autres — ou, si un proche paie pour vous, touchez Actualiser. Le SOS fonctionne toujours.";
+"trial.ended.refresh" = "Actualiser";
+"trial.ended.restore" = "Restaurer les achats";
+"trial.ended.signOut" = "Déconnexion";
+"trial.ended.delete" = "Supprimer le compte";
+"trial.ended.deleteFailed" = "Impossible de supprimer le compte. Réessayez plus tard.";
+"trial.ended.stillNone" = "Aucune offre trouvée pour ce compte.";

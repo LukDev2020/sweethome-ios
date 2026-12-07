@@ -146,6 +146,7 @@ final class StoreKitManager: ObservableObject {
         accountId = userId
         foreignOriginalIds = []
         household = nil
+        trial = nil
         if userId == nil {
             purchasedPlanId = nil
             lifetimePlanId = nil
@@ -623,6 +624,58 @@ final class StoreKitManager: ObservableObject {
     private struct SubscriptionResponse: Decodable {
         let household: HouseholdInfo?
         var seats: SeatsInfo? = nil
+        var trial: TrialInfo? = nil
+    }
+
+    /// Free trial of a new account on the free plan (server: services/trial.ts). The
+    /// server decides; nil when it doesn't apply (paid plan, family member pays, demo).
+    struct TrialInfo: Decodable, Equatable {
+        let days: Int
+        let endsAt: Date
+        let daysLeft: Int
+        let expired: Bool
+
+        private enum CodingKeys: String, CodingKey { case days, endsAt, daysLeft, expired }
+
+        init(days: Int, endsAt: Date, daysLeft: Int, expired: Bool) {
+            self.days = days; self.endsAt = endsAt; self.daysLeft = daysLeft; self.expired = expired
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            days = try c.decode(Int.self, forKey: .days)
+            let raw = try c.decode(String.self, forKey: .endsAt)
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) else {
+                throw DecodingError.dataCorruptedError(forKey: .endsAt, in: c, debugDescription: raw)
+            }
+            endsAt = date
+            daysLeft = try c.decode(Int.self, forKey: .daysLeft)
+            expired = try c.decode(Bool.self, forKey: .expired)
+        }
+
+        /// Days left as of `now` (the server's count can be hours old): rounded up, 0 when over
+        static func daysLeft(until end: Date, now: Date = Date()) -> Int {
+            let left = end.timeIntervalSince(now)
+            return left > 0 ? Int((left / 86_400).rounded(.up)) : 0
+        }
+    }
+
+    @MainActor @Published private(set) var trial: TrialInfo?
+
+    @MainActor
+    func applyTrial(_ info: TrialInfo?) {
+        trial = info
+    }
+
+    /// The trial as it stands now, nil once a plan is bought here (before the server
+    /// has heard of it) or when there is none
+    @MainActor
+    func trialNow(_ now: Date = Date()) -> TrialInfo? {
+        guard let trial, purchasedPlanId == nil, lifetimePlanId == nil else { return nil }
+        let left = TrialInfo.daysLeft(until: trial.endsAt, now: now)
+        return TrialInfo(days: trial.days, endsAt: trial.endsAt, daysLeft: left, expired: trial.expired || left == 0)
     }
 
     /// Per person: the seats chosen and what the price level pays for
@@ -647,6 +700,7 @@ final class StoreKitManager: ObservableObject {
             let response: SubscriptionResponse = try await apiClient.get("/v1/payment/subscription")
             applyHousehold(response.household)
             seats = response.seats
+            applyTrial(response.trial)
             await sendPendingSeats()
         } catch {
             #if DEBUG

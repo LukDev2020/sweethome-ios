@@ -3771,3 +3771,16 @@
 "rec.delete.auth.reason" = "Confirm it's you to delete this emergency recording.";
 "rec.delete.duringSOS" = "Recordings can't be deleted while an SOS is on.";
 "rec.play.missing" = "%d part(s) missing: they couldn't be downloaded.";
+
+/* Free trial (3 days from sign-up) */
+"trial.daysLeft" = "Free trial: %d days left";
+"trial.lastDay" = "Last day of your free trial";
+"trial.choosePlan" = "Choose a plan";
+"trial.ended.title" = "Your free trial has ended";
+"trial.ended.body" = "Your %d-day free trial is over. Choose a plan to keep looking out for each other — or, if a family member pays for you, tap Refresh. SOS still works.";
+"trial.ended.refresh" = "Refresh";
+"trial.ended.restore" = "Restore Purchase";
+"trial.ended.signOut" = "Log Out";
+"trial.ended.delete" = "Delete Account";
+"trial.ended.deleteFailed" = "Couldn't delete the account. Please try again later.";
+"trial.ended.stillNone" = "No plan found for this account yet.";

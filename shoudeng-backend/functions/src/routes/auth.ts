@@ -605,6 +605,8 @@ router.post("/signup", async (req: Request, res: Response) => {
       cityName: "",
       createdAt: now,
       updatedAt: now,
+      // Free trial starts at sign-up (services/trial.ts)
+      trialStartedAt: now,
       ...syntheticTag(uid),
     };
     if (email && typeof email === "string" && email.includes("@")) {
