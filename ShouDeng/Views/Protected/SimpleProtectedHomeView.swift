@@ -105,6 +105,19 @@ struct SimpleProtectedHomeView: View {
         }
         // SOS never scrolls away, at any text size
         .safeAreaInset(edge: .bottom, spacing: 0) { sosBar }
+        // A check-in made outside this screen (lock-screen card, widget, Siri) is in the
+        // timeline: show it. Before, the status was read once when the screen opened and
+        // said "not checked in today" after an OK from the lock screen.
+        .onReceive(coordinator.$timeline) { entries in
+            lastCheckIn = Self.newerCheckIn(lastCheckIn, from: entries)
+        }
+    }
+
+    /// The later of what is shown and the newest check-in in the timeline
+    static func newerCheckIn(_ shown: Date?, from timeline: [TimelineEntry]) -> Date? {
+        guard let latest = timeline.filter({ $0.type == .checkIn }).map(\.timestamp).max() else { return shown }
+        guard let shown else { return latest }
+        return max(shown, latest)
     }
 
     private func pageColumn(buttonsFirst: Bool) -> some View {

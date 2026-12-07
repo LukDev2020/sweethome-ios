@@ -92,10 +92,18 @@ final class FakeCallService: NSObject, ObservableObject {
     private var durationTimer: Timer?
     private var audioPlayer: AVAudioPlayer?
     private var ringTimer: Timer?
+    /// Ends a call nobody answers, like a real missed call
+    private var missedTimer: Timer?
     private let voice = AVSpeechSynthesizer()
     private var voiceLine = 0
     /// This call is on the system call screen (CallKit), not the app's own
     private var viaCallKit = false
+
+    /// An unanswered fake call stops ringing after this, like a real one. Without it the
+    /// app's own call screen stayed up for good and covered everything, the SOS included.
+    static let defaultRingTimeout: TimeInterval = 30
+    /// Tests shorten it
+    var ringTimeout: TimeInterval = FakeCallService.defaultRingTimeout
 
     /// CallKit may not be used in mainland China (App Store rule); the app's own
     /// call screen is used there instead.
@@ -191,6 +199,10 @@ final class FakeCallService: NSObject, ObservableObject {
 
     private func triggerIncomingCall() {
         callState = .ringing
+        missedTimer?.invalidate()
+        missedTimer = Timer.scheduledTimer(withTimeInterval: ringTimeout, repeats: false) { [weak self] _ in
+            self?.endUnanswered()
+        }
 
         if Self.callKitAllowed, provider != nil, !ExploreMode.isActive {
             reportCallKitIncoming()
@@ -212,6 +224,27 @@ final class FakeCallService: NSObject, ObservableObject {
     func declineInApp() {
         guard showsInAppScreen else { return }
         tearDownCall(triggeredBySOS: false)
+    }
+
+    /// Rang for `ringTimeout` without an answer: a missed call (never an SOS)
+    private func endUnanswered() {
+        guard callState == .ringing else { return }
+        if viaCallKit, let uuid = activeCallUUID {
+            provider?.reportCall(with: uuid, endedAt: Date(), reason: .unanswered)
+        }
+        tearDownCall(triggeredBySOS: false)
+    }
+
+    /// An SOS is being sent: the app's own call screen (and a call still waiting to
+    /// ring) gets out of the way — it sat above the SOS countdown and screen. The SOS
+    /// goes out anyway, so this never adds one. The system call screen (CallKit) is
+    /// not over the app and is left alone.
+    func yieldToSOS() {
+        if showsInAppScreen {
+            tearDownCall(triggeredBySOS: false)
+        } else if isScheduled, !viaCallKit {
+            cancelScheduledCall()
+        }
     }
 
     // MARK: - CallKit Incoming Report
@@ -268,9 +301,20 @@ final class FakeCallService: NSObject, ObservableObject {
             content.categoryIdentifier = "FAKE_CALL_INCOMING"
             content.interruptionLevel = .timeSensitive
             UNUserNotificationCenter.current().add(UNNotificationRequest(
-                identifier: "fakeCall_\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil))
+                identifier: "\(Self.notificationPrefix)\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil))
         }
     }
+
+    /// The "incoming call" notification(s) of the app's own screen: gone with the call
+    private func removeCallNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let ids = delivered.map(\.request.identifier).filter { $0.hasPrefix(Self.notificationPrefix) }
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
+    static let notificationPrefix = "fakeCall_"
 
     private func ringOnce() {
         AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
@@ -285,6 +329,8 @@ final class FakeCallService: NSObject, ObservableObject {
     // MARK: - Active Call (audio playback)
 
     private func beginActiveCall() {
+        missedTimer?.invalidate()
+        missedTimer = nil
         callState = .active
         callDuration = 0
         startDurationTimer()
@@ -386,6 +432,9 @@ final class FakeCallService: NSObject, ObservableObject {
         audioPlayer = nil
         voice.stopSpeaking(at: .immediate)
         stopRinging()
+        missedTimer?.invalidate()
+        missedTimer = nil
+        removeCallNotifications()
         showsInAppScreen = false
         viaCallKit = false
 
@@ -402,8 +451,9 @@ final class FakeCallService: NSObject, ObservableObject {
         deactivateAudioSession()
 
         // Reset to idle after a brief pause so the UI can show "ended" state
+        // (only if no new call started meanwhile — it was reset to idle while ringing)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.callState = .idle
+            if self?.callState == .ended { self?.callState = .idle }
         }
 
         // Never from the demo: it must not reach anyone

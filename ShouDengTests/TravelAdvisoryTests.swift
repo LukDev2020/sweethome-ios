@@ -244,7 +244,8 @@ final class TravelAdvisoryTests: XCTestCase {
 }
 
 /// A value shared with a @Sendable test closure
-private final class LockedBox<T>: @unchecked Sendable {
+/// Thread-safe box for values written from concurrent test work (shared by the test target)
+final class LockedBox<T>: @unchecked Sendable {
     private var stored: T
     private let lock = NSLock()
     init(_ value: T) { stored = value }

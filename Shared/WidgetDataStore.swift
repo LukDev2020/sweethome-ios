@@ -71,13 +71,42 @@ enum WidgetDataStore {
     /// within `silentSOSWindow` returns true — send — and disarms.
     static func silentSOSTap(now: Date = Date()) -> Bool {
         guard let defaults = sharedDefaults else { return false }
-        let armedUntil = defaults.double(forKey: silentArmedKey)
-        if armedUntil > 0, now.timeIntervalSince1970 <= armedUntil {
-            defaults.removeObject(forKey: silentArmedKey)
-            return true
+        // Two quick taps reach the app as two intents running AT THE SAME TIME: without
+        // the lock both read "not armed", both arm, and the SOS is never sent
+        return withSharedLock {
+            let armedUntil = defaults.double(forKey: silentArmedKey)
+            if armedUntil > 0, now.timeIntervalSince1970 <= armedUntil {
+                defaults.removeObject(forKey: silentArmedKey)
+                return true
+            }
+            defaults.set(now.addingTimeInterval(silentSOSWindow).timeIntervalSince1970, forKey: silentArmedKey)
+            return false
         }
-        defaults.set(now.addingTimeInterval(silentSOSWindow).timeIntervalSince1970, forKey: silentArmedKey)
-        return false
+    }
+
+    // MARK: - Lock for read-modify-write
+
+    private static let inProcessLock = NSLock()
+    private static let lockFileName = ".widget-actions.lock"
+
+    /// Runs `body` alone: no other thread of this process and no other process of the
+    /// App Group (the widget extension's intents write the same queue) is inside at the
+    /// same time. Each read-modify-write of the queue and of the silent-SOS state goes
+    /// through here. An flock lock belongs to the open file, so two threads that each
+    /// open the file exclude each other as well; the NSLock covers the case without
+    /// an App Group container (tests run without the entitlement).
+    static func withSharedLock<T>(_ body: () -> T) -> T {
+        inProcessLock.lock()
+        defer { inProcessLock.unlock() }
+        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) else {
+            return body()
+        }
+        let fd = open(dir.appendingPathComponent(lockFileName).path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return body() }
+        defer { close(fd) }
+        flock(fd, LOCK_EX)
+        defer { flock(fd, LOCK_UN) }
+        return body()
     }
 
     /// Until when a first tap is waiting for the second (nil: not armed)
@@ -95,10 +124,12 @@ enum WidgetDataStore {
 
     static func enqueuePendingAction(_ action: PendingAction, at date: Date = Date()) {
         guard !writesSuspended, let defaults = sharedDefaults else { return }
-        var entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
-        entries.append(PendingEntry(action: action, at: date))
-        if let data = try? encoder.encode(Array(entries.suffix(10))) {
-            defaults.set(data, forKey: pendingKey)
+        withSharedLock {
+            var entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
+            entries.append(PendingEntry(action: action, at: date))
+            if let data = try? encoder.encode(Array(entries.suffix(10))) {
+                defaults.set(data, forKey: pendingKey)
+            }
         }
     }
 
@@ -106,13 +137,16 @@ enum WidgetDataStore {
     /// the others stay queued.
     static func takePendingActions(_ kinds: Set<PendingAction>, maxAge: TimeInterval = 600, now: Date = Date()) -> [PendingAction] {
         guard !writesSuspended, let defaults = sharedDefaults else { return [] }
-        let entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
-        let (taken, kept) = (entries.filter { kinds.contains($0.action) }, entries.filter { !kinds.contains($0.action) })
-        guard !taken.isEmpty else { return [] }
-        if kept.isEmpty {
-            defaults.removeObject(forKey: pendingKey)
-        } else if let data = try? encoder.encode(kept) {
-            defaults.set(data, forKey: pendingKey)
+        let taken: [PendingEntry] = withSharedLock {
+            let entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
+            let (taken, kept) = (entries.filter { kinds.contains($0.action) }, entries.filter { !kinds.contains($0.action) })
+            guard !taken.isEmpty else { return [] }
+            if kept.isEmpty {
+                defaults.removeObject(forKey: pendingKey)
+            } else if let data = try? encoder.encode(kept) {
+                defaults.set(data, forKey: pendingKey)
+            }
+            return taken
         }
         return taken.filter { now.timeIntervalSince($0.at) <= maxAge && $0.at <= now.addingTimeInterval(5) }.map(\.action)
     }
@@ -120,8 +154,11 @@ enum WidgetDataStore {
     /// Returns and clears pending actions newer than `maxAge`.
     static func takePendingActions(maxAge: TimeInterval = 600, now: Date = Date()) -> [PendingAction] {
         guard !writesSuspended, let defaults = sharedDefaults else { return [] }
-        let entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
-        defaults.removeObject(forKey: pendingKey)
+        let entries: [PendingEntry] = withSharedLock {
+            let entries = (defaults.data(forKey: pendingKey)).flatMap { try? decoder.decode([PendingEntry].self, from: $0) } ?? []
+            defaults.removeObject(forKey: pendingKey)
+            return entries
+        }
         return entries.filter { now.timeIntervalSince($0.at) <= maxAge && $0.at <= now.addingTimeInterval(5) }.map(\.action)
     }
 

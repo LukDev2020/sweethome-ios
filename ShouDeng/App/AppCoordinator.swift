@@ -935,6 +935,8 @@ final class AppCoordinator: ObservableObject {
             case "sos":
                 // Never trigger directly from a URL — ask the user first.
                 if case .loggedIn = authState, isProtectedSide {
+                    // The question must not open under a ringing fake call
+                    FakeCallService.shared.yieldToSOS()
                     pendingSOSConfirmation = .widgetTap
                 }
                 return
@@ -1819,6 +1821,8 @@ final class AppCoordinator: ObservableObject {
     /// Entry point for user-initiated SOS. Starts a short cancel countdown
     /// (accidental presses, pocket triggers) and sends the SOS when it ends.
     func requestSOS(method: SOSTriggerMethod = .longPress) {
+        // The app's own fake-call screen sits above everything: never above an SOS
+        if !method.isSilent { FakeCallService.shared.yieldToSOS() }
         // An SOS already running and on screen: show it instead of silently ignoring
         // the press. One running HIDDEN (duress "end", silent, duress) is not revealed
         // as it is: the press gets the normal countdown and then looks like a brand-new

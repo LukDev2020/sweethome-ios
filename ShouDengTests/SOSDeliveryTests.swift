@@ -307,6 +307,70 @@ final class SafetyPathTests: XCTestCase {
         XCTAssertTrue(WidgetDataStore.silentSOSTap(now: t0.addingTimeInterval(27)))
     }
 
+    /// Two quick taps on "Silent SOS" reach the app as two intents running at the same
+    /// time. Both used to read "not armed" and only arm: the SOS was never sent.
+    func testTwoSimultaneousSilentSOSTapsSendExactlyOnce() {
+        for round in 0..<20 {
+            let t0 = Date().addingTimeInterval(Double(round) * 100)
+            _ = WidgetDataStore.silentSOSTap(now: t0.addingTimeInterval(-50))   // arm or send: reset below
+            if WidgetDataStore.silentSOSArmedUntil(now: t0.addingTimeInterval(-50)) != nil {
+                _ = WidgetDataStore.silentSOSTap(now: t0.addingTimeInterval(-50))
+            }
+            let results = LockedBox<[Bool]>([])
+            DispatchQueue.concurrentPerform(iterations: 2) { _ in
+                let sent = WidgetDataStore.silentSOSTap(now: t0)
+                results.mutate { $0.append(sent) }
+            }
+            XCTAssertEqual(results.value.filter { $0 }.count, 1, "round \(round): one tap arms, the other sends"); XCTAssertEqual(results.value.count, 2)
+        }
+    }
+
+    /// Several actions queued at the same time (quick taps, the widget extension next to
+    /// the app) all stay in the queue
+    func testActionsQueuedAtTheSameTimeAreAllKept() {
+        for _ in 0..<10 {
+            _ = WidgetDataStore.takePendingActions()
+            let actions: [WidgetDataStore.PendingAction] = [.checkIn, .fakeCall, .silentSOS, .shareLocation, .extendTimer,
+                                                            .arrived, .armSilentSOS, .acknowledgeSOS]
+            DispatchQueue.concurrentPerform(iterations: actions.count) { WidgetDataStore.enqueuePendingAction(actions[$0]) }
+            XCTAssertEqual(Set(WidgetDataStore.takePendingActions()), Set(actions))
+        }
+    }
+
+    /// Queueing and taking at the same time: every action is taken exactly once
+    func testTakingWhileQueueingNeverLosesOrRepeatsAnAction() {
+        _ = WidgetDataStore.takePendingActions()
+        let taken = LockedBox<[WidgetDataStore.PendingAction]>([])
+        DispatchQueue.concurrentPerform(iterations: 16) { i in
+            if i.isMultiple(of: 2) {
+                WidgetDataStore.enqueuePendingAction(i.isMultiple(of: 4) ? .checkIn : .fakeCall)
+            } else {
+                let got = WidgetDataStore.takePendingActions([.checkIn, .fakeCall])
+                taken.mutate { $0 += got }
+            }
+        }
+        let rest = WidgetDataStore.takePendingActions()
+        let all = taken.value + rest
+        XCTAssertEqual(all.filter { $0 == .checkIn }.count, 4)
+        XCTAssertEqual(all.filter { $0 == .fakeCall }.count, 4)
+    }
+
+    /// "OK" on the lock-screen card is a check-in in the timeline: the simple home shows
+    /// it (it kept saying "not checked in today", read once when the screen opened)
+    func testSimpleHomeShowsTheNewestCheckInFromTheTimeline() {
+        let now = Date()
+        func entry(_ type: TimelineEntryType, _ ago: TimeInterval) -> TimelineEntry {
+            TimelineEntry(id: UUID().uuidString, timestamp: now.addingTimeInterval(-ago), type: type, description: "", detail: nil)
+        }
+        let timeline = [entry(.sosResolved, 10), entry(.checkIn, 60), entry(.checkIn, 3600)]
+        XCTAssertEqual(SimpleProtectedHomeView.newerCheckIn(nil, from: timeline), now.addingTimeInterval(-60))
+        XCTAssertEqual(SimpleProtectedHomeView.newerCheckIn(now.addingTimeInterval(-7200), from: timeline),
+                       now.addingTimeInterval(-60), "a newer check-in from the lock screen replaces what is shown")
+        XCTAssertEqual(SimpleProtectedHomeView.newerCheckIn(now, from: timeline), now, "never goes back to an older one")
+        XCTAssertEqual(SimpleProtectedHomeView.newerCheckIn(now, from: [entry(.sosResolved, 5)]), now)
+        XCTAssertNil(SimpleProtectedHomeView.newerCheckIn(nil, from: []))
+    }
+
     func testTakingSomeActionsLeavesTheOthersQueued() {
         _ = WidgetDataStore.takePendingActions()
         WidgetDataStore.enqueuePendingAction(.checkIn)
@@ -528,6 +592,107 @@ final class SafetyPathTests: XCTestCase {
         service.handleSecretGestureDetected(duress: true)
         XCTAssertFalse(service.isDisguiseActive)
         XCTAssertTrue(spy.methods.isEmpty, "the demo never alerts anyone")
+    }
+
+    /// Nobody answers: the app's own call screen stops ringing like a real call (it
+    /// stayed up for good and covered the SOS) — a missed call, never an SOS
+    @MainActor
+    func testUnansweredFakeCallEndsByItself() async throws {
+        ExploreModeController.shared.exit()
+        let service = FakeCallService.shared
+        let had = (service.selectedDelay, service.triggerSilentSOSOnEnd, service.onTriggerSOS, service.ringTimeout)
+        var sent: [SOSTriggerMethod] = []
+        service.onTriggerSOS = { sent.append($0) }
+        defer {
+            service.selectedDelay = had.0
+            service.triggerSilentSOSOnEnd = had.1
+            service.onTriggerSOS = had.2
+            service.ringTimeout = had.3
+        }
+        XCTAssertEqual(FakeCallService.defaultRingTimeout, 30)
+        service.selectedDelay = .instant
+        service.triggerSilentSOSOnEnd = true
+        service.ringTimeout = 0.3
+
+        service.scheduleCall()
+        XCTAssertTrue(service.showsInAppScreen)
+        try await Task.sleep(for: .seconds(0.8))
+        XCTAssertFalse(service.showsInAppScreen, "unanswered: the call screen goes away")
+        XCTAssertNotEqual(service.callState, .ringing)
+        XCTAssertEqual(sent, [], "a missed call is not an SOS")
+
+        // Answered in time: the timeout does not cut the call
+        service.scheduleCall()
+        service.answerInApp()
+        try await Task.sleep(for: .seconds(0.8))
+        XCTAssertEqual(service.callState, .active, "an answered call runs on")
+        service.declineInApp()
+    }
+
+    /// An SOS is requested while the app's own call screen rings (or a call waits to
+    /// ring): the call gets out of the way, without an SOS of its own
+    @MainActor
+    func testFakeCallYieldsToAnSOS() {
+        ExploreModeController.shared.exit()
+        let service = FakeCallService.shared
+        let had = (service.selectedDelay, service.triggerSilentSOSOnEnd, service.onTriggerSOS)
+        var sent: [SOSTriggerMethod] = []
+        service.onTriggerSOS = { sent.append($0) }
+        defer {
+            service.selectedDelay = had.0
+            service.triggerSilentSOSOnEnd = had.1
+            service.onTriggerSOS = had.2
+        }
+        service.triggerSilentSOSOnEnd = true
+
+        service.selectedDelay = .instant
+        service.scheduleCall()
+        XCTAssertTrue(service.showsInAppScreen)
+        service.yieldToSOS()
+        XCTAssertFalse(service.showsInAppScreen)
+
+        // Answered and running: also out of the way, and no extra "end of call" SOS
+        service.scheduleCall()
+        service.answerInApp()
+        service.yieldToSOS()
+        XCTAssertFalse(service.showsInAppScreen)
+
+        // Still waiting to ring: it never rings over the SOS
+        service.selectedDelay = .thirty
+        service.scheduleCall()
+        XCTAssertTrue(service.isScheduled)
+        service.yieldToSOS()
+        XCTAssertFalse(service.isScheduled)
+        XCTAssertEqual(sent, [])
+    }
+
+    /// The lock-screen card's changes build on each other: a change starts from the
+    /// newest state written even while the card still shows an older one (that is how
+    /// "Sent" came back after a silent SOS a guardian had closed), and a state set from
+    /// outside (a push) is kept.
+    func testCardChangesStartFromTheNewestWrittenState() {
+        typealias Updates = CardUpdates<ProtectedActivityAttributes>
+        func card(_ sent: Date?, _ checkIn: Date? = nil) -> ProtectedActivityAttributes.ContentState {
+            var s = ProtectedActivityAttributes.ContentState(
+                status: .normal, statusText: "", guardians: [], lastCheckIn: checkIn,
+                homeTimerDeadline: nil, homeTimerLabel: nil, emergencyPhone: "", emergencyLabel: "",
+                bloodType: nil, allergies: [], conditions: [], emergencyNote: nil,
+                emergencyMedications: [], latestUpdate: nil, latestUpdateAt: nil)
+            s.silentSOSSentAt = sent
+            return s
+        }
+        let sentAt = Date(timeIntervalSince1970: 1_000), checkIn = Date(timeIntervalSince1970: 2_000)
+        let withSent = card(sentAt), cleared = card(nil), clearedAndCheckIn = card(nil, checkIn)
+
+        // Nothing written yet: what the card shows
+        XCTAssertEqual(Updates.base(shown: withSent, written: []), withSent)
+        // The card still shows "Sent" (one or two writes behind): build on the newest write
+        XCTAssertEqual(Updates.base(shown: withSent, written: [withSent, cleared]), cleared)
+        XCTAssertEqual(Updates.base(shown: withSent, written: [withSent, cleared, clearedAndCheckIn]),
+                       clearedAndCheckIn)
+        // Changed from outside: that wins
+        let pushed = card(nil, Date(timeIntervalSince1970: 3_000))
+        XCTAssertEqual(Updates.base(shown: pushed, written: [withSent, cleared]), pushed)
     }
 
     /// Fake call without the system call screen (simulator, mainland China, demo,

@@ -26,25 +26,20 @@ final class GuardianActivityManager {
 
     private static var stale: Date { Date().addingTimeInterval(600) }
 
+    /// Each card's changes, one after the other (see `CardUpdates`)
+    private let protectedUpdates = CardUpdates<ProtectedActivityAttributes>()
+    private let guardianUpdates = CardUpdates<GuardianActivityAttributes>()
+
     /// Changes the protected card's state (nothing if no card is up).
-    private func updateProtected(_ change: @escaping (inout ProtectedActivityAttributes.ContentState) -> Void) {
+    private func updateProtected(alert: AlertConfiguration? = nil,
+                                 _ change: @escaping (inout ProtectedActivityAttributes.ContentState) -> Void) {
         guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
-            change(&state)
-            guard state != activity.content.state else { return }
-            await activity.update(.init(state: state, staleDate: Self.stale))
-        }
+        protectedUpdates.enqueue(activity, alert: alert, change)
     }
 
     private func updateGuardian(_ change: @escaping (inout GuardianActivityAttributes.ContentState) -> Void) {
         guard let activity = guardianActivity else { return }
-        Task {
-            var state = activity.content.state
-            change(&state)
-            guard state != activity.content.state else { return }
-            await activity.update(.init(state: state, staleDate: Self.stale))
-        }
+        guardianUpdates.enqueue(activity, change)
     }
 
     // MARK: - Start (Protected Person role)
@@ -76,8 +71,9 @@ final class GuardianActivityManager {
             return
         }
 
-        endAllActivities()
-
+        // The card that is up stays until its replacement is: iOS starts a card only
+        // while the app is in front, and ending first left the lock screen with none
+        // when the restart came a moment after the app went to the background.
         let attributes = ProtectedActivityAttributes(userName: userName)
         var state = ProtectedActivityAttributes.ContentState(
             status: .normal,
@@ -106,11 +102,21 @@ final class GuardianActivityManager {
                 content: .init(state: state, staleDate: Date().addingTimeInterval(600)),
                 pushType: Self.pushType
             )
+            endActivities(except: activity.id)
+            guardianActivity = nil
             protectedActivity = activity
             Self.log.info("Protected started: \(activity.id, privacy: .private)")
             observePushToken(activity)
         } catch {
             Self.log.error("Protected start failed: \(String(describing: error), privacy: .private)")
+            // Keep the card that is up, with the new content; a guardian card (role
+            // switch) is the wrong one and goes
+            endActivities(of: GuardianActivityAttributes.self)
+            guardianActivity = nil
+            if let current = Activity<ProtectedActivityAttributes>.activities.first(where: { $0.activityState == .active }) {
+                protectedActivity = current
+                protectedUpdates.enqueue(current) { $0 = state }
+            }
         }
     }
 
@@ -132,7 +138,7 @@ final class GuardianActivityManager {
             return
         }
 
-        endAllActivities()
+        // Replace, don't end first (see startProtectedActivity)
 
         let overallStatus = Self.computeOverallStatus(persons)
         let attributes = GuardianActivityAttributes(guardianName: guardianName)
@@ -152,43 +158,41 @@ final class GuardianActivityManager {
                 content: .init(state: state, staleDate: Date().addingTimeInterval(600)),
                 pushType: Self.pushType
             )
+            endActivities(except: activity.id)
+            protectedActivity = nil
             guardianActivity = activity
             Self.log.info("Guardian started: \(activity.id, privacy: .private)")
             observePushToken(activity)
         } catch {
             Self.log.error("Guardian start failed: \(String(describing: error), privacy: .private)")
+            endActivities(of: ProtectedActivityAttributes.self)
+            protectedActivity = nil
+            if let current = Activity<GuardianActivityAttributes>.activities.first(where: { $0.activityState == .active }) {
+                guardianActivity = current
+                guardianUpdates.enqueue(current) { $0 = state }
+            }
         }
     }
 
     // MARK: - Update (Protected)
 
     func updateProtectedStatus(_ status: ProtectedActivityAttributes.OverallStatus, text: String) {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
+        updateProtected { state in
             state.status = status
             state.statusText = text
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
         }
     }
 
     func updateProtectedGuardians(_ guardians: [ProtectedActivityAttributes.GuardianInfo]) {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
-            state.guardians = guardians
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-        }
+        updateProtected { $0.guardians = guardians }
     }
 
     func updateProtectedCheckIn() {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
-            state.lastCheckIn = Date()
+        let now = Date()
+        updateProtected { state in
+            state.lastCheckIn = now
             state.status = .normal
             state.statusText = WidgetDataStore.localized("la.normal")
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
         }
     }
 
@@ -199,25 +203,18 @@ final class GuardianActivityManager {
         latestUpdate: String?,
         latestUpdateAt: Date?
     ) {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
+        updateProtected { state in
             state.guardians = guardians
             if let lastCheckIn, lastCheckIn > (state.lastCheckIn ?? .distantPast) { state.lastCheckIn = lastCheckIn }
             state.latestUpdate = latestUpdate
             state.latestUpdateAt = latestUpdateAt
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
         }
     }
 
     /// "Location" on the card: a fresh location went to the family.
     func updateProtectedLocationShared() {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
-            state.lastLocationShare = Date()
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-        }
+        let now = Date()
+        updateProtected { $0.lastLocationShare = now }
     }
 
     /// The running countdown (safety timer or home timer) on the card; nil ends it.
@@ -341,89 +338,56 @@ final class GuardianActivityManager {
         priorityName: String,
         priorityPhone: String
     ) {
-        guard let activity = guardianActivity else { return }
         let status = Self.computeOverallStatus(persons)
-        Task {
-            var newState = GuardianActivityAttributes.ContentState(
-                overallStatus: status,
-                overallStatusText: Self.overallStatusText(status, count: persons.count),
-                persons: Array(persons.prefix(3)),
-                priorityPersonName: priorityName,
-                priorityPersonPhone: priorityPhone,
-                updatedAt: Date(),
-                cardStyle: .stored
-            )
-            newState.sos = activity.content.state.sos
-            await activity.update(.init(state: newState, staleDate: Date().addingTimeInterval(600)))
+        let newState = GuardianActivityAttributes.ContentState(
+            overallStatus: status,
+            overallStatusText: Self.overallStatusText(status, count: persons.count),
+            persons: Array(persons.prefix(3)),
+            priorityPersonName: priorityName,
+            priorityPersonPhone: priorityPhone,
+            updatedAt: Date(),
+            cardStyle: .stored
+        )
+        updateGuardian { state in
+            let sos = state.sos
+            state = newState
+            state.sos = sos
         }
     }
 
     /// Rider mode: shift, crew nearby, who is coming during an SOS (nil: standard card).
     func updateRider(_ info: RiderCardInfo?) {
-        guard let activity = protectedActivity else { return }
-        Task {
-            var state = activity.content.state
-            guard state.rider != info else { return }
-            state.rider = info
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-        }
+        updateProtected { $0.rider = info }
     }
 
     /// Settings → Lock screen card changed: redraw both cards with the stored style.
     func restyle() {
         let style = LockScreenCardStyle.stored
-        if let activity = protectedActivity {
-            Task {
-                var state = activity.content.state
-                state.cardStyle = style
-                await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-            }
-        }
-        if let activity = guardianActivity {
-            Task {
-                var state = activity.content.state
-                state.cardStyle = style
-                await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-            }
-        }
+        updateProtected { $0.cardStyle = style }
+        updateGuardian { $0.cardStyle = style }
     }
 
     // MARK: - SOS (both roles)
 
     func triggerSOS(localEmergencyNumber: String, startedAt: Date = Date(), bystander: Bool = false, demo: Bool = false) {
         guard !ExploreMode.isActive || demo else { return }
-        if let activity = protectedActivity {
-            Task {
-                var state = activity.content.state
-                state.status = .sosActive
-                state.statusText = WidgetDataStore.localized("la.sos.active")
-                state.emergencyPhone = localEmergencyNumber
-                state.emergencyLabel = localEmergencyNumber
-                state.sos = .init(startedAt: startedAt, bystander: bystander)
-                await activity.update(
-                    .init(state: state, staleDate: Date().addingTimeInterval(600)),
-                    alertConfiguration: .init(
-                        title: "SOS",
-                        body: "SOS",
-                        sound: .default
-                    )
-                )
-            }
+        updateProtected(alert: AlertConfiguration(title: "SOS", body: "SOS", sound: .default)) { state in
+            state.status = .sosActive
+            state.statusText = WidgetDataStore.localized("la.sos.active")
+            state.emergencyPhone = localEmergencyNumber
+            state.emergencyLabel = localEmergencyNumber
+            state.sos = .init(startedAt: startedAt, bystander: bystander)
         }
         // Guardian activity SOS is handled via updateGuardianPersons with alert status
     }
 
     func cancelSOS() {
-        if let activity = protectedActivity {
-            Task {
-                var state = activity.content.state
-                state.sos = nil
-                state.silentSOSSentAt = nil
-                // A countdown still running comes back
-                state.status = state.homeTimerDeadline != nil ? .timerRunning : .normal
-                state.statusText = WidgetDataStore.localized(state.homeTimerDeadline != nil ? "la.home.timer" : "la.normal")
-                await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)))
-            }
+        updateProtected { state in
+            state.sos = nil
+            state.silentSOSSentAt = nil
+            // A countdown still running comes back
+            state.status = state.homeTimerDeadline != nil ? .timerRunning : .normal
+            state.statusText = WidgetDataStore.localized(state.homeTimerDeadline != nil ? "la.home.timer" : "la.normal")
         }
     }
 
@@ -437,6 +401,22 @@ final class GuardianActivityManager {
         if let activity = guardianActivity {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
             guardianActivity = nil
+        }
+    }
+
+    /// Ends every card except the one with `id` (the replacement that is up)
+    private func endActivities(except id: String) {
+        for activity in Activity<ProtectedActivityAttributes>.activities where activity.id != id {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+        for activity in Activity<GuardianActivityAttributes>.activities where activity.id != id {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
+    private func endActivities<A: ActivityAttributes>(of _: A.Type) {
+        for activity in Activity<A>.activities {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
@@ -498,6 +478,58 @@ final class GuardianActivityManager {
         case .needsAttention: return WidgetDataStore.localized("la.needs.attention")
         case .sosAlert: return WidgetDataStore.localized("la.emergency")
         }
+    }
+}
+
+/// One card's changes, applied one after the other, each on top of the last.
+///
+/// Every change used to read the card's state, change it and write it back in a task
+/// of its own. Several at once (back in front: guardians, location, the end of an SOS
+/// a guardian closed…) raced: one that had read the older state wrote it back after
+/// the newer one, and the card said "Sent" for a silent SOS that was over. Here a
+/// change waits for the one before it and starts from what that one wrote — the
+/// card's own `content` may not show it yet. If the card's content is none of the
+/// states we went through (changed from outside, e.g. a push), that wins.
+final class CardUpdates<A: ActivityAttributes> where A.ContentState: Equatable {
+    private let lock = NSLock()
+    private var tail: Task<Void, Never>?
+    /// The card the history is for, and the states it went through by our writes, the
+    /// newest last (only read and written by the queued changes, one at a time)
+    private var cardId: String?
+    private var written: [A.ContentState] = []
+    private static var historyLimit: Int { 16 }
+
+    func enqueue(_ activity: Activity<A>, alert: AlertConfiguration? = nil,
+                 _ change: @escaping (inout A.ContentState) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        let previous = tail
+        tail = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await self.apply(change, to: activity, alert: alert)
+        }
+    }
+
+    private func apply(_ change: (inout A.ContentState) -> Void, to activity: Activity<A>,
+                       alert: AlertConfiguration?) async {
+        guard activity.activityState == .active || activity.activityState == .stale else { return }
+        if cardId != activity.id { cardId = activity.id; written = [] }
+        let current = Self.base(shown: activity.content.state, written: written)
+        var state = current
+        change(&state)
+        guard state != current else { return }
+        if written.last != current { written = [current] }
+        written.append(state)
+        if written.count > Self.historyLimit { written.removeFirst(written.count - Self.historyLimit) }
+        await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(600)),
+                              alertConfiguration: alert)
+    }
+
+    /// The state the next change starts from: the newest one we wrote while the card
+    /// shows one we went through (it may lag behind), else what the card shows.
+    static func base(shown: A.ContentState, written: [A.ContentState]) -> A.ContentState {
+        guard let newest = written.last, written.contains(shown) else { return shown }
+        return newest
     }
 }
 
