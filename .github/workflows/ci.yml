@@ -24,8 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app uses the iOS 27.1 SDK and packages that need Swift 6.2+,
-      # so take the newest Xcode on the runner and fail clearly if it is too old.
+      # Packages need Swift 6.2+ (Xcode 26+). Release builds use Xcode 27; hosted
+      # runners may only have Xcode 26, which skips the iOS 27.1-only fold code
+      # (#if compiler(>=6.4) in FoldSplitView).
       - name: Select Xcode
         run: |
           ls -d /Applications/Xcode*.app
@@ -34,8 +35,8 @@ jobs:
           xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "iOS SDK $SDK"
-          if [ "$(printf '%s\n27.1\n' "$SDK" | sort -V | head -1)" != "27.1" ]; then
-            echo "::error::Needs the iOS 27.1 SDK or newer; newest Xcode here has $SDK"; exit 1
+          if [ "$(printf '%s\n26.0\n' "$SDK" | sort -V | head -1)" != "26.0" ]; then
+            echo "::error::Needs the iOS 26 SDK or newer; newest Xcode here has $SDK"; exit 1
           fi
 
       - name: Pick a simulator

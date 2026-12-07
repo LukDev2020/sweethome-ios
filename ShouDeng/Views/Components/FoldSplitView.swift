@@ -50,6 +50,9 @@ struct FoldSplitLayout: Equatable {
             return (mid - simulated / 2)...(mid + simulated / 2)
         }
         #endif
+        // reservedRegions is in the iOS 27.1 SDK (Xcode 27, Swift 6.4). Release builds use
+        // Xcode 27; the check lets CI machines that only have Xcode 26 still compile.
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             // A vertical fold divides left from right; a horizontal one (tabletop) is not a
             // side-by-side split.
@@ -57,6 +60,7 @@ struct FoldSplitLayout: Equatable {
                 .first { $0.isActive && $0.frame.height > $0.frame.width }
             if let fold { return fold.frame.minX...fold.frame.maxX }
         }
+        #endif
         return nil
     }
 
