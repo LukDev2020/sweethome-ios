@@ -24,6 +24,17 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             FirebaseApp.configure()
             Self.firebaseConfigured = true
 
+            #if DEBUG
+            // Local end-to-end testing against the Firebase emulators: launch with
+            // `-authEmulatorHost 127.0.0.1:9099 -apiBaseURL http://127.0.0.1:5001/<demo-project>/us-central1/api`.
+            // Phone sign-in then uses the Auth emulator (codes come from its REST API).
+            if let host = UserDefaults.standard.string(forKey: "authEmulatorHost"),
+               let colon = host.lastIndex(of: ":"), let port = Int(host[host.index(after: colon)...]) {
+                Auth.auth().useEmulator(withHost: String(host[..<colon]), port: port)
+                Auth.auth().settings?.isAppVerificationDisabledForTesting = true
+            }
+            #endif
+
             #if canImport(FirebaseCrashlytics)
             // Enable Crashlytics (disable debug collection in DEBUG to avoid noise)
             #if DEBUG
