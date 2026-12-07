@@ -123,14 +123,16 @@ struct LockScreenCardStyle: Codable, Hashable {
         }
     }
 
-    static let maxButtons = 4
+    static let maxButtons = 6
 
     var textSize: TextSize = .standard
     var theme: Theme = .graphite
     var accent: Accent = .slate
     var sections: [Section] = [.checkIn, .latest, .actions]
-    /// Card buttons in the person's order (1–4, at least one SOS kind)
-    var buttons: [Action] = [.sos, .silentSOS, .fakeCall, .checkIn]
+    /// Card buttons in the person's order (1–6, at least one SOS kind). One-tap
+    /// recording and video are on the card from the start (before the recording
+    /// consent, tapping them says to open the app and set it up first).
+    var buttons: [Action] = [.sos, .silentSOS, .fakeCall, .checkIn, .record, .video]
     var buttonSize: ButtonSize = .regular
     /// The "Note" row: the person's own words ("Diabetic – sugar in my left pocket")
     var note: String = ""
@@ -138,6 +140,8 @@ struct LockScreenCardStyle: Codable, Hashable {
     var discreet: Bool = false
     /// Off: the card stays on the lock screen but shows nothing in the Dynamic Island
     var dynamicIsland: Bool = true
+    /// 2: saved after Record / Video joined the templates (see the decoder)
+    var buttonsVersion: Int = 2
 
     static let standard = LockScreenCardStyle()
     static let noteLimit = 40
@@ -152,7 +156,7 @@ struct LockScreenCardStyle: Codable, Hashable {
         case .everyday:
             copy.textSize = .standard
             copy.sections = [.checkIn, .latest, .actions]
-            copy.buttons = [.sos, .silentSOS, .fakeCall, .checkIn]
+            copy.buttons = [.sos, .silentSOS, .fakeCall, .checkIn, .record, .video]
         case .bigClear:
             copy.textSize = .large
             copy.sections = [.checkIn, .actions]
@@ -165,7 +169,7 @@ struct LockScreenCardStyle: Codable, Hashable {
         case .walking:
             copy.textSize = .standard
             copy.sections = [.latest, .actions]
-            copy.buttons = [.sos, .silentSOS, .fakeCall, .location]
+            copy.buttons = [.sos, .silentSOS, .fakeCall, .location, .record, .video]
         case .discreet:
             copy.textSize = .standard
             copy.sections = [.checkIn, .actions]
@@ -185,7 +189,7 @@ struct LockScreenCardStyle: Codable, Hashable {
         }
     }
 
-    /// Buttons as drawn: known, no repeats, at most four, and never without an SOS
+    /// Buttons as drawn: known, no repeats, at most six, and never without an SOS
     var visibleButtons: [Action] {
         var out: [Action] = []
         for b in buttons where !out.contains(b) { out.append(b) }
@@ -322,8 +326,12 @@ struct LockScreenCardStyle: Codable, Hashable {
 // in an older card's state) keeps what it had and gets the defaults for the rest.
 extension LockScreenCardStyle {
     enum CodingKeys: String, CodingKey {
-        case textSize, theme, accent, sections, buttons, buttonSize, note, discreet, dynamicIsland
+        case textSize, theme, accent, sections, buttons, buttonSize, note, discreet, dynamicIsland, buttonsVersion
     }
+
+    /// Template buttons before Record / Video were added to them (build 76 and older)
+    static let oldEveryday: [Action] = [.sos, .silentSOS, .fakeCall, .checkIn]
+    static let oldWalking: [Action] = [.sos, .silentSOS, .fakeCall, .location]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -336,6 +344,12 @@ extension LockScreenCardStyle {
             .map { $0.compactMap(Section.init(rawValue:)) } ?? d.sections
         buttons = (try? c.decodeIfPresent([String].self, forKey: .buttons))
             .map { $0.compactMap(Action.init(rawValue:)) } ?? d.buttons
+        // Saved with the old "Everyday" / "Walking" buttons, unchanged: they get the
+        // one-tap Record and Video that those templates now have
+        // (once: a style saved since then keeps what the person chose)
+        let version = (try? c.decodeIfPresent(Int.self, forKey: .buttonsVersion)) ?? 1
+        if version < 2, buttons == Self.oldEveryday || buttons == Self.oldWalking { buttons += [.record, .video] }
+        buttonsVersion = 2
         buttonSize = (try? c.decodeIfPresent(ButtonSize.self, forKey: .buttonSize)) ?? d.buttonSize
         note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? d.note
         discreet = (try? c.decodeIfPresent(Bool.self, forKey: .discreet)) ?? d.discreet

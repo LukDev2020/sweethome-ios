@@ -264,6 +264,10 @@ enum RecordingDeleteCheck {
 // MARK: Settings
 
 struct EmergencyRecordingSettingsView: View {
+    /// One-tap audio and one-tap video are separate pages (Settings has a row for each)
+    enum Kind { case audio, video }
+    var kind: Kind = .audio
+
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var langManager = LanguageManager.shared
     @ObservedObject private var service = EmergencyRecordingService.shared
@@ -282,6 +286,7 @@ struct EmergencyRecordingSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if kind == .audio {
                 Section {
                     recordButton
                     if let error = service.lastError {
@@ -325,7 +330,9 @@ struct EmergencyRecordingSettingsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                }
 
+                if kind == .video {
                 Section {
                     Button {
                         guard !ExploreMode.blocks("camera") else { return }
@@ -357,6 +364,7 @@ struct EmergencyRecordingSettingsView: View {
                 } header: {
                     Text(L("video.title"))
                 }
+                }
 
                 Section {
                     NavigationLink {
@@ -379,7 +387,7 @@ struct EmergencyRecordingSettingsView: View {
                     }
                 }
             }
-            .navigationTitle(L("rec.title"))
+            .navigationTitle(L(kind == .video ? "video.title" : "rec.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

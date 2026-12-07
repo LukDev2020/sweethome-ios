@@ -4,6 +4,8 @@ import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { v4 as uuidv4 } from "uuid";
 import { guardianAccess } from "../services/access";
+import { retentionFields } from "../services/accountData";
+import { syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -78,6 +80,10 @@ router.post("/:sosId/voice-notes", createRateLimiter(RATE_LIMITS.general), async
       type: "voiceNote",
       description: `${senderName}: voice message`,
       detail: text ? text.substring(0, 100) : null,
+      // Who said it: erased with their account (accountData.eraseAccount)
+      senderId: uid,
+      ...syntheticTag(sosData.protectedPersonId),
+      ...(await retentionFields(sosData.protectedPersonId, "checkin", now.toMillis())),
     });
 
     res.status(201).json({

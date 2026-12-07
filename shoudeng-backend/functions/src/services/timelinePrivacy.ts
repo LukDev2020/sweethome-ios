@@ -126,6 +126,16 @@ export function sosEventForSelf<T extends Doc>(sos: T): T {
 }
 
 /**
+ * Whether the person's own copy (data export, their own incident report or claim
+ * materials) lists this SOS at all. One raised by a duress answer ("duressPassword")
+ * never shows on the person's phone — its timeline entry is for the guardians only
+ * (sosTrigger.ts) — so their own copies leave it out too.
+ */
+export function sosShownToSelf(sos: object): boolean {
+  return (sos as { triggerMethod?: unknown }).triggerMethod !== "duressPassword";
+}
+
+/**
  * A safety check about the person, as their own export shows it: a duress answer
  * reads like a real safe-word answer (no SOS id, no outbox state naming "duress").
  */

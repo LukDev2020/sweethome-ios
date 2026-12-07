@@ -1390,6 +1390,10 @@
 "explore.blocked" = "Non lancé dans la démo : %@";
 "explore.feature.call" = "appels et SMS";
 "explore.feature.microphone" = "le micro";
+"explore.feature.camera" = "l'appareil photo";
+"explore.feature.safetyCheck" = "la vérification de sécurité";
+"explore.feature.permissions" = "les demandes d'autorisation";
+"explore.feature.biometrics" = "le verrouillage Face ID / code";
 "explore.feature.bluetooth" = "le Bluetooth";
 "explore.feature.location" = "la localisation";
 "explore.feature.motion" = "les capteurs de mouvement";
@@ -3276,7 +3280,7 @@
 "lsc.template.custom.desc" = "Votre propre carte. Choisissez un modèle ci-dessus pour recommencer.";
 "lsc.buttons" = "Boutons d'urgence";
 "lsc.buttons.add" = "Ajouter un bouton";
-"lsc.buttons.full" = "La carte contient 4 boutons. Retirez-en un pour en ajouter un autre.";
+"lsc.buttons.full" = "La carte contient 6 boutons. Retirez-en un pour en ajouter un autre.";
 "lsc.buttons.hint" = "Jusqu'à 4, de gauche à droite dans cet ordre. SOS ou SOS silencieux reste toujours, pour pouvoir appeler à l'aide.";
 "lsc.button.sos" = "SOS";
 "lsc.button.sos.desc" = "Ouvre l'app pour envoyer un SOS, 5 secondes pour annuler";
@@ -3784,3 +3788,7 @@
 "trial.ended.delete" = "Supprimer le compte";
 "trial.ended.deleteFailed" = "Impossible de supprimer le compte. Réessayez plus tard.";
 "trial.ended.stillNone" = "Aucune offre trouvée pour ce compte.";
+
+/* One-tap recording / video (home, settings) */
+"evidence.audio" = "Enregistrement en un geste";
+"evidence.video" = "Vidéo en un geste";

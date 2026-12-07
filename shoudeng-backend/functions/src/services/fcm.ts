@@ -5,7 +5,7 @@
  */
 import { normalizeLocale } from "./locale";
 import * as admin from "firebase-admin";
-import { sendPushToUser, PushResult } from "./push";
+import { sendPushToUser, PushResult, throwIfPushFailed } from "./push";
 
 const db = admin.firestore();
 
@@ -487,7 +487,7 @@ export async function sendCheckinReminder(
   const locale = await getUserLocale(guardianId);
   const s = getStrings(locale);
 
-  await sendPushToUser(guardianId, {
+  const r = await sendPushToUser(guardianId, {
     notification: {
       title: s.checkinTitle,
       body: s.checkinBody(protectedPersonName),
@@ -500,6 +500,8 @@ export async function sendCheckinReminder(
       action: "checkin_reminder",
     },
   }, "check-in reminder");
+  // Sent from an outbox: a throw is what makes it retry this guardian
+  throwIfPushFailed(r, "check-in reminder");
 }
 
 /**
@@ -515,7 +517,7 @@ export async function sendHeartbeatMissingAlert(
   const locale = await getUserLocale(guardianId);
   const s = getStrings(locale);
 
-  await sendPushToUser(guardianId, {
+  const r = await sendPushToUser(guardianId, {
     notification: {
       title: s.heartbeatTitle,
       body: s.heartbeatBody(protectedPersonName, lastSeenMinutes),
@@ -527,6 +529,8 @@ export async function sendHeartbeatMissingAlert(
       action: "heartbeat_missing",
     },
   }, "heartbeat alert");
+  // Sent from an outbox: a throw is what makes it retry this guardian
+  throwIfPushFailed(r, "heartbeat alert");
 }
 
 /**
@@ -742,23 +746,27 @@ export async function sendCrewResponseNotification(
 /** A shift ran past its planned end with no check-in. */
 export async function sendShiftOverdueNotification(toId: string, riderName: string, minutes: number, riderId: string): Promise<void> {
   const s = getStrings(await getUserLocale(toId));
-  await sendSimple(toId, s.shiftOverdueTitle(riderName), s.shiftOverdueBody(minutes), {
+  const r = await sendSimple(toId, s.shiftOverdueTitle(riderName), s.shiftOverdueBody(minutes), {
     action: "shift_overdue", rider_id: riderId,
   }, { sound: "default", "interruption-level": "time-sensitive" });
+  // Sent from an outbox (crew.ts): a throw is what makes it retry this watcher
+  throwIfPushFailed(r, "shift overdue");
 }
 
 /** "Still OK?" during a night shift (to the rider). */
 export async function sendShiftStillOk(toId: string): Promise<void> {
   const s = getStrings(await getUserLocale(toId));
-  await sendSimple(toId, s.stillOkTitle, s.stillOkBody, { action: "shift_still_ok" },
+  const r = await sendSimple(toId, s.stillOkTitle, s.stillOkBody, { action: "shift_still_ok" },
     { sound: "default", "interruption-level": "time-sensitive" });
+  throwIfPushFailed(r, "still OK");
 }
 
 /** The rider didn't answer "Still OK?" (to the shift's watchers). */
 export async function sendShiftStillOkMissed(toId: string, riderName: string, riderId: string): Promise<void> {
   const s = getStrings(await getUserLocale(toId));
-  await sendSimple(toId, s.stillOkMissedTitle(riderName), s.stillOkMissedBody, { action: "shift_still_ok_missed", rider_id: riderId },
+  const r = await sendSimple(toId, s.stillOkMissedTitle(riderName), s.stillOkMissedBody, { action: "shift_still_ok_missed", rider_id: riderId },
     { sound: "default", "interruption-level": "time-sensitive" });
+  throwIfPushFailed(r, "still OK missed");
 }
 
 /** A rider reported a crash and isn't hurt (watchers, guardians, crew if they chose). */

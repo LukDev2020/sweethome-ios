@@ -8,6 +8,83 @@ import { guardianAccess } from "../services/access";
 const router = Router();
 const db = admin.firestore();
 
+// MARK: - Validation
+
+/** Caps on what a card may hold (it is shown on the lock screen and a public link) */
+export const CARD_LIMITS = { listItems: 50, item: 200, note: 1000, bloodType: 10 } as const;
+/** Share tokens are 32 random bytes in hex (POST /share) */
+const SHARE_TOKEN = /^[a-f0-9]{64}$/;
+
+type CardFields = Record<string, unknown>;
+class CardError extends Error {}
+
+const text = (max: number) => (v: unknown, key: string): string | null => {
+  if (v === null || v === "") return null;
+  if (typeof v !== "string" || v.length > max) throw new CardError(`${key} must be text of at most ${max} characters`);
+  return v;
+};
+const strings = (v: unknown, key: string): string[] => {
+  if (v === null) return [];
+  if (!Array.isArray(v) || v.length > CARD_LIMITS.listItems ||
+      v.some((x) => typeof x !== "string" || x.length > CARD_LIMITS.item)) {
+    throw new CardError(`${key} must be a list of at most ${CARD_LIMITS.listItems} texts of at most ${CARD_LIMITS.item} characters`);
+  }
+  return v;
+};
+/** MedicationItem in the app: { id, name, storageLocation, dosage, isEmergency } — nothing else is kept */
+const medicationItems = (v: unknown, key: string) => {
+  if (v === null) return [];
+  const short = (x: unknown) => typeof x === "string" && x.length <= CARD_LIMITS.item;
+  if (!Array.isArray(v) || v.length > CARD_LIMITS.listItems || v.some((m) => !m || typeof m !== "object" ||
+      !short(m.id) || !short(m.name) || !short(m.storageLocation) || !short(m.dosage) || typeof m.isEmergency !== "boolean")) {
+    throw new CardError(`${key} must be a list of at most ${CARD_LIMITS.listItems} medication items`);
+  }
+  return v.map((m) => ({ id: m.id, name: m.name, storageLocation: m.storageLocation, dosage: m.dosage, isEmergency: m.isEmergency }));
+};
+const measure = (max: number) => (v: unknown, key: string): number | null => {
+  if (v === null || v === 0) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > max) throw new CardError(`${key} must be a number between 0 and ${max}`);
+  return v;
+};
+const flag = (v: unknown, key: string): boolean => {
+  if (v === null) return false;
+  if (typeof v !== "boolean") throw new CardError(`${key} must be true or false`);
+  return v;
+};
+
+const CARD_FIELDS: Record<string, (v: unknown, key: string) => unknown> = {
+  bloodType: text(CARD_LIMITS.bloodType),
+  allergies: strings,
+  medications: strings,
+  medicationItems,
+  conditions: strings,
+  insuranceProvider: text(CARD_LIMITS.item),
+  insurancePolicyNumber: text(CARD_LIMITS.item),
+  emergencyNote: text(CARD_LIMITS.note),
+  organDonor: flag,
+  weight: measure(1000), // kg
+  height: measure(300),  // cm
+};
+
+/** What an absent field is saved as when the owner saves the whole card */
+const CARD_DEFAULTS: CardFields = {
+  bloodType: null, allergies: [], medications: [], medicationItems: [], conditions: [],
+  insuranceProvider: null, insurancePolicyNumber: null, emergencyNote: null, organDonor: false, weight: null, height: null,
+};
+
+/**
+ * The card fields present in the body, checked and normalized (null clears one).
+ * Absent fields are left out; throws CardError for a wrong type or size.
+ */
+export function parseCardFields(body: unknown): CardFields {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const out: CardFields = {};
+  for (const [key, parse] of Object.entries(CARD_FIELDS)) {
+    if (b[key] !== undefined) out[key] = parse(b[key], key);
+  }
+  return out;
+}
+
 /**
  * PUT /v1/medical-card
  * Save medical card info (blood type, allergies, meds, conditions, insurance, emergency contacts).
@@ -15,38 +92,24 @@ const db = admin.firestore();
  */
 router.put("/", authMiddleware, async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const {
-    bloodType,
-    allergies,
-    medications,
-    medicationItems,
-    conditions,
-    insuranceProvider,
-    insurancePolicyNumber,
-    emergencyNote,
-    organDonor,
-    weight,
-    height,
-  } = req.body;
+  let fields: CardFields;
+  try {
+    fields = parseCardFields(req.body);
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message });
+    return;
+  }
 
   try {
+    // The owner's app sends the whole card (a cleared value is left out of the body)
     await db
       .collection("medical_cards")
       .doc(uid)
       .set(
         {
           userId: uid,
-          bloodType: bloodType || null,
-          allergies: allergies || [],
-          medications: medications || [],
-          medicationItems: medicationItems || [],
-          conditions: conditions || [],
-          insuranceProvider: insuranceProvider || null,
-          insurancePolicyNumber: insurancePolicyNumber || null,
-          emergencyNote: emergencyNote || null,
-          organDonor: organDonor ?? false,
-          weight: weight || null,
-          height: height || null,
+          ...CARD_DEFAULTS,
+          ...fields,
           updatedAt: admin.firestore.Timestamp.now(),
         },
         { merge: true }
@@ -98,8 +161,12 @@ router.get("/", authMiddleware, async (req: Request, res: Response) => {
  * Public endpoint: access medical card via share token (no auth).
  * For first responders to see critical info without unlocking the phone.
  */
-router.get("/share/:token", async (req: Request, res: Response) => {
+router.get("/share/:token", createRateLimiter(RATE_LIMITS.medicalShare), async (req: Request, res: Response) => {
   const { token } = req.params;
+  if (!SHARE_TOKEN.test(token)) {
+    res.status(404).json({ error: "Share link not found" });
+    return;
+  }
 
   try {
     const shareDoc = await db
@@ -262,19 +329,13 @@ router.get("/:userId", authMiddleware, async (req: Request, res: Response) => {
 router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
   const guardianId = req.uid!;
   const { userId } = req.params;
-  const {
-    bloodType,
-    allergies,
-    medications,
-    medicationItems,
-    conditions,
-    insuranceProvider,
-    insurancePolicyNumber,
-    emergencyNote,
-    organDonor,
-    weight,
-    height,
-  } = req.body;
+  let fields: CardFields;
+  try {
+    fields = parseCardFields(req.body);
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message });
+    return;
+  }
 
   try {
     // Editing needs the same health permission as reading (lastEditedBy records who)
@@ -289,17 +350,9 @@ router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
       .set(
         {
           userId: userId,
-          bloodType: bloodType || null,
-          allergies: allergies || [],
-          medications: medications || [],
-          medicationItems: medicationItems || [],
-          conditions: conditions || [],
-          insuranceProvider: insuranceProvider || null,
-          insurancePolicyNumber: insurancePolicyNumber || null,
-          emergencyNote: emergencyNote || null,
-          organDonor: organDonor ?? false,
-          weight: weight || null,
-          height: height || null,
+          // Only what the guardian sent (null clears a field): one that an older
+          // app doesn't know about must not be wiped
+          ...fields,
           lastEditedBy: guardianId,
           updatedAt: admin.firestore.Timestamp.now(),
         },

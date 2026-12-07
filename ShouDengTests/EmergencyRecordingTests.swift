@@ -265,9 +265,11 @@ final class EmergencyRecordingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(LockScreenCardStyle.self, from: Data(newer.utf8)).buttons, [.record, .sos])
     }
 
-    func testNoTemplateAddsRecordingWithoutConsent() {
+    func testEverydayAndWalkingOfferOneTapRecording() {
+        // Before consent the lock-screen Record asks to open the app (start() → consentRequested)
         for template in LockScreenCardStyle.Template.allCases {
-            XCTAssertFalse(LockScreenCardStyle.standard.applying(template).buttons.contains(.record), "\(template)")
+            XCTAssertEqual(LockScreenCardStyle.standard.applying(template).buttons.contains(.record),
+                           template == .everyday || template == .walking, "\(template)")
         }
     }
 

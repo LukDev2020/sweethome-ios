@@ -414,3 +414,21 @@ final class AvatarInitialTests: XCTestCase {
     }
 }
 
+
+/// A cleared medical-card value must reach the server as null (a guardian's save keeps missing keys)
+final class MedicalCardEncodingTests: XCTestCase {
+    func testClearedValuesAreSentAsNull() throws {
+        let card = MedicalCardData(allergies: ["peanuts"], organDonor: true)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(card)) as? [String: Any])
+        for key in ["bloodType", "insuranceProvider", "insurancePolicyNumber", "emergencyNote", "weight", "height"] {
+            XCTAssertTrue(json.keys.contains(key), "\(key) is sent")
+            XCTAssertTrue(json[key] is NSNull, "\(key) is null")
+        }
+        XCTAssertEqual(json["allergies"] as? [String], ["peanuts"])
+        // And it still reads back
+        let back = try JSONDecoder().decode(MedicalCardData.self, from: JSONEncoder().encode(card))
+        XCTAssertNil(back.bloodType)
+        XCTAssertEqual(back.allergies, ["peanuts"])
+        XCTAssertTrue(back.organDonor)
+    }
+}

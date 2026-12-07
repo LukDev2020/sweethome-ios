@@ -532,7 +532,8 @@ async function notifyWithoutGuardians(ctx: StepContext): Promise<StepOutcome> {
   // Each delivered text adds one (escalationDelivery.ts)
   await ctx.ref.update({ noGuardians: true, emergencyContactsNotified: already });
   const at = ctx.clock().getTime();
-  // The only way anyone hears of this SOS: counted, never capped
+  // The only way anyone hears of this SOS: outside the monthly allowance (only a
+  // per-day ceiling against abuse, see sendContactSms)
   await forEachTarget(ctx, contacts.map((c) => ({ key: `contact:${c.id}`, id: c.id })), (contactId, key) =>
     queueSosSms({ sosId, key, kind: "contact", hop: 1, contactId, at }));
   console.warn(`[Escalation] SOS ${sosId}: no guardians; texting ${contacts.length} emergency contact(s)`);

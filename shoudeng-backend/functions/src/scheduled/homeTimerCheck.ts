@@ -1,6 +1,6 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
-import { sendPushToUser } from "../services/push";
+import { sendPushToUser, throwIfPushFailed } from "../services/push";
 import { PUSH_SECRETS } from "../config/params";
 import { checkOverdueShifts, checkStillOk } from "../services/crew";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
@@ -106,7 +106,7 @@ function deliverHomeTimer(timerId: string, now: Date) {
         recipients: guardians,
         send: async (guardianId) => {
           const copy = await alertCopyFor(guardianId);
-          await sendPushToUser(guardianId, {
+          const r = await sendPushToUser(guardianId, {
             notification: {
               title: copy.homeTimerOverdueTitle,
               body: copy.homeTimerOverdueBody(nameOr(userName, copy), timer.label || undefined),
@@ -121,6 +121,8 @@ function deliverHomeTimer(timerId: string, now: Date) {
               userId,
             },
           }, "home timer expired");
+          // A throw keeps this guardian in the outbox for a later run
+          throwIfPushFailed(r, "home timer expired");
         },
       };
     },

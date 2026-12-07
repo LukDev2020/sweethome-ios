@@ -1390,6 +1390,10 @@
 "explore.blocked" = "体验模式不会启动：%@";
 "explore.feature.call" = "电话和短信";
 "explore.feature.microphone" = "麦克风";
+"explore.feature.camera" = "相机";
+"explore.feature.safetyCheck" = "安全确认";
+"explore.feature.permissions" = "权限请求";
+"explore.feature.biometrics" = "面容 ID / 密码锁";
 "explore.feature.bluetooth" = "蓝牙";
 "explore.feature.location" = "位置追踪";
 "explore.feature.motion" = "运动传感器";
@@ -3276,7 +3280,7 @@
 "lsc.template.custom.desc" = "这是你自己搭配的卡片。点上面的模板可以重新开始。";
 "lsc.buttons" = "紧急按钮";
 "lsc.buttons.add" = "添加按钮";
-"lsc.buttons.full" = "卡片最多放 4 个按钮，先移除一个再添加。";
+"lsc.buttons.full" = "卡片最多放 6 个按钮，先移除一个再添加。";
 "lsc.buttons.hint" = "最多 4 个，按这个顺序从左到右排列。求助或静默求助至少保留一个，卡片随时都能呼救。";
 "lsc.button.sos" = "求助";
 "lsc.button.sos.desc" = "打开 App 发出求助，5 秒内可以取消";
@@ -3784,3 +3788,7 @@
 "trial.ended.delete" = "删除账号";
 "trial.ended.deleteFailed" = "删除账号失败，请稍后再试。";
 "trial.ended.stillNone" = "还没有找到可用的方案。";
+
+/* One-tap recording / video (home, settings) */
+"evidence.audio" = "一键录音";
+"evidence.video" = "一键录像";

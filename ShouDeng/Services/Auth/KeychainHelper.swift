@@ -145,6 +145,22 @@ final class KeychainHelper {
         }
     }
 
+    /// The safe word and the duress code belong to one account: they answer its safety
+    /// checks, end its SOS and send its silent SOS. They survive sign-out (the same person
+    /// signing back in keeps them), but a different account signing in on this phone
+    /// starts without them. Installs from before this have no owner yet: the first
+    /// account to sign in keeps what is there. Recording keys are left alone.
+    func claimSafetySecrets(for userId: String) {
+        let ownerAccount = "safety_secrets_owner"
+        let owner = read(ownerAccount)
+        if let owner, !owner.isEmpty, owner != userId {
+            delete(SafeCodewordStore.account)
+            delete(SafeCodewordStore.changedAtAccount)
+            delete(Key.duressCode)
+        }
+        if owner != userId { save(ownerAccount, value: userId) }
+    }
+
     /// The account was deleted: remove everything this app keeps in the keychain
     /// on this phone — the session, the duress code, safety settings
     /// (com.shoudeng.prefs) and the end-to-end encryption key (com.shoudeng.e2e),

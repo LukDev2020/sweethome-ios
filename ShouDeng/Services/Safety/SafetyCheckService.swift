@@ -288,6 +288,14 @@ final class SafetyCheckService: ObservableObject {
 
     func attach(_ coordinator: AppCoordinator) { self.coordinator = coordinator }
 
+    /// Signed out: the next account doesn't see (or answer) this one's checks
+    func resetForSignOut() {
+        pending = []
+        sheet = nil
+        answered = []
+        lastRefresh = nil
+    }
+
     private var api: APIClient? {
         guard let coordinator, !coordinator.isDemo, case .loggedIn = coordinator.authState else { return nil }
         return coordinator.apiClient

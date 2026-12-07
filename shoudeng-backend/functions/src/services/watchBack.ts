@@ -53,9 +53,28 @@ async function stateOf(guardianId: string, personId: string): Promise<WatchBackS
   return link.status === "active" ? "active" : link.status === "pending" ? "pending" : "none";
 }
 
+/**
+ * Writes the watch-back link — never over a normal link at that id. A revoked one is
+ * the record that the guardian removed the person (or the person stepped down), which
+ * invite acceptance relies on (routes/invite.ts): overwriting it, and deleting the
+ * watch-back link later, would let a code from before the removal work again.
+ * Coming back after a removal goes through a new invite.
+ */
 async function writeBackLink(guardianId: string, personId: string, status: "pending" | "active", requestedBy: string) {
   const now = admin.firestore.Timestamp.now();
-  await backRef(guardianId, personId).set({
+  const ref = backRef(guardianId, personId);
+  await db().runTransaction(async (tx) => {
+    const existing = (await tx.get(ref)).data();
+    if (existing && existing.watchBack !== true) {
+      throw new WatchBackError(409, "an earlier link between you exists: send a new invite instead");
+    }
+    tx.set(ref, linkData(guardianId, personId, status, requestedBy, now));
+  });
+}
+
+function linkData(guardianId: string, personId: string, status: "pending" | "active", requestedBy: string,
+  now: admin.firestore.Timestamp) {
+  return {
     guardianId: personId,
     protectedPersonId: guardianId,
     status,
@@ -66,7 +85,7 @@ async function writeBackLink(guardianId: string, personId: string, status: "pend
     permissions: DEFAULT_LINK_PERMISSIONS,
     createdAt: now,
     ...(status === "active" && { activatedAt: now }),
-  });
+  };
 }
 
 /** The person being cared for asks to watch back one of their guardians. */

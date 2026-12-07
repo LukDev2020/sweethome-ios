@@ -674,6 +674,29 @@ struct MedicalCardData: Codable {
         height = try container.decodeIfPresent(Double.self, forKey: .height)
     }
 
+    enum CodingKeys: String, CodingKey {
+        case bloodType, allergies, medications, medicationItems, conditions, insuranceProvider,
+             insurancePolicyNumber, emergencyNote, organDonor, weight, height
+    }
+
+    /// A cleared value is sent as null, not left out: a guardian's save only changes the
+    /// fields it sends (one an older app doesn't know stays), so a missing key would keep
+    /// the old blood type, note, weight… instead of clearing it.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(bloodType, forKey: .bloodType)
+        try c.encode(allergies, forKey: .allergies)
+        try c.encode(medications, forKey: .medications)
+        try c.encode(medicationItems, forKey: .medicationItems)
+        try c.encode(conditions, forKey: .conditions)
+        try c.encode(insuranceProvider, forKey: .insuranceProvider)
+        try c.encode(insurancePolicyNumber, forKey: .insurancePolicyNumber)
+        try c.encode(emergencyNote, forKey: .emergencyNote)
+        try c.encode(organDonor, forKey: .organDonor)
+        try c.encode(weight, forKey: .weight)
+        try c.encode(height, forKey: .height)
+    }
+
     /// Emergency medications only (for lock screen display)
     var emergencyMedications: [MedicationItem] {
         medicationItems.filter { $0.isEmergency }

@@ -219,6 +219,12 @@ final class APIClient {
         return try await execute(request)
     }
 
+    /// PUT whose 4xx comes back as APIServerError (code + details), like postReportingCode
+    func putReportingCode<B: Encodable, T: Decodable>(_ path: String, body: B) async throws -> T {
+        let request = try buildRequest(path: path, method: "PUT", body: body)
+        return try await execute(request, reportsErrorCode: true)
+    }
+
     // MARK: - DELETE
 
     func delete<T: Decodable>(_ path: String) async throws -> T {

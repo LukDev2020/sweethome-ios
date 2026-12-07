@@ -1390,6 +1390,10 @@
 "explore.blocked" = "體驗模式不會啟動：%@";
 "explore.feature.call" = "電話和簡訊";
 "explore.feature.microphone" = "麥克風";
+"explore.feature.camera" = "相機";
+"explore.feature.safetyCheck" = "安全確認";
+"explore.feature.permissions" = "權限請求";
+"explore.feature.biometrics" = "Face ID / 密碼鎖";
 "explore.feature.bluetooth" = "藍芽";
 "explore.feature.location" = "位置追蹤";
 "explore.feature.motion" = "運動感測器";
@@ -3276,7 +3280,7 @@
 "lsc.template.custom.desc" = "這是你自己搭配的卡片。點上面的範本可以重新開始。";
 "lsc.buttons" = "緊急按鈕";
 "lsc.buttons.add" = "新增按鈕";
-"lsc.buttons.full" = "卡片最多放 4 個按鈕，先移除一個再新增。";
+"lsc.buttons.full" = "卡片最多放 6 個按鈕，先移除一個再新增。";
 "lsc.buttons.hint" = "最多 4 個，按這個順序從左到右排列。求助或靜默求助至少保留一個，卡片隨時都能呼救。";
 "lsc.button.sos" = "求助";
 "lsc.button.sos.desc" = "打開 App 發出求助，5 秒內可以取消";
@@ -3784,3 +3788,7 @@
 "trial.ended.delete" = "刪除帳號";
 "trial.ended.deleteFailed" = "刪除帳號失敗，請稍後再試。";
 "trial.ended.stillNone" = "還沒有找到可用的方案。";
+
+/* One-tap recording / video (home, settings) */
+"evidence.audio" = "一鍵錄音";
+"evidence.video" = "一鍵錄影";

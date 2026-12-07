@@ -219,6 +219,7 @@ async function escalateFall(docRef: FirebaseFirestore.DocumentReference, now: nu
         longitude: claimed.longitude,
         batteryLevel: claimed.batteryLevel,
         clientSOSId: claimed.clientSOSId,
+        serverRaised: true,
       })).sosEventId;
     await docRef.update({ sosEventId, serverClaimUntil: null });
     return recovering ? "recovered" : "escalated";

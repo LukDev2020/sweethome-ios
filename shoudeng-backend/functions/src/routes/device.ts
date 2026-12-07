@@ -1,15 +1,23 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { isSendableDeviceToken } from "../services/apns";
 import { sendPushToUser, deviceTokenDocId } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
-import { deliverableTo } from "../services/synthetic";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { retentionFields } from "../services/accountData";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+
+/** A tag's id (a UUID or MAC-derived): becomes a document id, so no "/" or dots */
+const TAG_ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const isCoord = (lat: unknown, lng: unknown) =>
+  typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
 /**
  * POST /v1/device/token
@@ -22,7 +30,7 @@ router.use(authMiddleware);
  * same token under other ids (another account, or the old `${uid}_${platform}` id)
  * are deleted.
  */
-router.post("/token", async (req: Request, res: Response) => {
+router.post("/token", createRateLimiter(RATE_LIMITS.deviceToken), async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { token, platform, environment } = req.body;
 
@@ -122,6 +130,14 @@ router.post("/ble-tag", async (req: Request, res: Response) => {
     res.status(400).json({ error: "tagId, name, type, and action are required" });
     return;
   }
+  if (typeof tagId !== "string" || !TAG_ID.test(tagId)) {
+    res.status(400).json({ error: "Invalid tagId" });
+    return;
+  }
+  if (typeof name !== "string" || name.length > 100 || typeof type !== "string" || type.length > 40) {
+    res.status(400).json({ error: "name and type must be short texts" });
+    return;
+  }
 
   try {
     if (action === "paired") {
@@ -153,18 +169,29 @@ router.post("/ble-sightings", async (req: Request, res: Response) => {
     res.status(400).json({ error: "sightings array is required" });
     return;
   }
+  // Each one: { tagId, latitude, longitude, rssi?, timestamp? (ISO 8601) }
+  const rows = [];
+  for (const s of sightings.slice(0, 50)) {
+    const at = s?.timestamp === undefined || s?.timestamp === null ? null : typeof s.timestamp === "string" ? Date.parse(s.timestamp) : NaN;
+    if (!s || typeof s !== "object" || typeof s.tagId !== "string" || !TAG_ID.test(s.tagId) ||
+        !isCoord(s.latitude, s.longitude) || (s.rssi !== undefined && s.rssi !== null && (typeof s.rssi !== "number" || !Number.isFinite(s.rssi))) ||
+        (at !== null && !Number.isFinite(at))) {
+      res.status(400).json({ error: "each sighting needs tagId, latitude, longitude and an ISO 8601 timestamp" });
+      return;
+    }
+    rows.push({
+      tagId: s.tagId,
+      latitude: s.latitude,
+      longitude: s.longitude,
+      rssi: typeof s.rssi === "number" ? s.rssi : null,
+      timestamp: at !== null ? admin.firestore.Timestamp.fromMillis(at) : admin.firestore.Timestamp.now(),
+    });
+  }
 
   try {
     const batch = db.batch();
-    for (const s of sightings.slice(0, 50)) {
-      const ref = db.collection("users").doc(uid).collection("ble_sightings").doc();
-      batch.set(ref, {
-        tagId: s.tagId,
-        latitude: s.latitude,
-        longitude: s.longitude,
-        rssi: s.rssi,
-        timestamp: s.timestamp ? new Date(s.timestamp) : admin.firestore.Timestamp.now(),
-      });
+    for (const row of rows) {
+      batch.set(db.collection("users").doc(uid).collection("ble_sightings").doc(), row);
     }
     await batch.commit();
     res.json({ success: true });
@@ -178,7 +205,7 @@ router.post("/ble-sightings", async (req: Request, res: Response) => {
  * POST /v1/device/ble-separation
  * Notify guardians that a BLE tag went out of range.
  */
-router.post("/ble-separation", async (req: Request, res: Response) => {
+router.post("/ble-separation", createRateLimiter(RATE_LIMITS.bleSeparation), async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tagName, latitude, longitude } = req.body;
 
@@ -195,16 +222,21 @@ router.post("/ble-separation", async (req: Request, res: Response) => {
       .get();
     const tag = String(tagName).slice(0, 60);
 
-    const data: Record<string, string> = {
+    const placeless: Record<string, string> = {
       type: "ble_separation",
       tagName: tag,
       protectedPersonId: uid,
+    };
+    const withPlace: Record<string, string> = {
+      ...placeless,
       ...(latitude ? { latitude: String(latitude) } : {}),
       ...(longitude ? { longitude: String(longitude) } : {}),
     };
     await Promise.all(links.docs.map(async (link) => {
       const guardianId = link.data().guardianId;
       if (!deliverableTo(uid, guardianId, "BLE separation")) return;
+      // Where it happened: only for a guardian the person has not hidden their location from
+      const data = link.data().permissions?.canSeeLocation === false ? placeless : withPlace;
       const copy = await alertCopyFor(guardianId);
       return sendPushToUser(guardianId, {
         notification: {
@@ -225,6 +257,8 @@ router.post("/ble-separation", async (req: Request, res: Response) => {
       latitude: typeof latitude === "number" ? latitude : null,
       longitude: typeof longitude === "number" ? longitude : null,
       timestamp: admin.firestore.Timestamp.now(),
+      ...syntheticTag(uid),
+      ...(await retentionFields(uid, "checkin")),
     });
 
     res.json({ success: true });

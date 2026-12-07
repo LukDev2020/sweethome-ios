@@ -115,3 +115,51 @@ final class KeychainHelperTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.Key.deviceSecret.rawValue, "deviceSecret")
     }
 }
+
+/// The safe word and duress code belong to one account (claimSafetySecrets)
+final class SafetySecretsOwnerTests: XCTestCase {
+    private let keychain = KeychainHelper.shared
+    private let owner = "safety_secrets_owner"
+
+    override func setUp() {
+        super.setUp()
+        clear()
+    }
+
+    override func tearDown() {
+        clear()
+        super.tearDown()
+    }
+
+    private func clear() {
+        keychain.delete(owner)
+        keychain.delete(SafeCodewordStore.account)
+        keychain.delete(SafeCodewordStore.changedAtAccount)
+        keychain.delete(.duressCode)
+        keychain.delete("rec_owner_test")
+    }
+
+    func testSameAccountKeepsThemAnotherAccountStartsWithout() {
+        keychain.save("1234", for: .duressCode)
+        SafeCodewordStore.save("blue tulip")
+        keychain.save("rec_owner_test", value: "recording key")
+
+        // An install from before: the first account to sign in keeps what is there
+        keychain.claimSafetySecrets(for: "alice")
+        XCTAssertEqual(keychain.read(.duressCode), "1234")
+        XCTAssertTrue(SafeCodewordStore.isSet)
+
+        // Alice signs out and back in: still hers
+        keychain.claimSafetySecrets(for: "alice")
+        XCTAssertEqual(keychain.read(.duressCode), "1234")
+        XCTAssertTrue(SafeCodewordStore.isSet)
+
+        // Bob signs in on the same phone: neither the duress code nor the safe word acts for him
+        keychain.claimSafetySecrets(for: "bob")
+        XCTAssertNil(keychain.read(.duressCode))
+        XCTAssertFalse(SafeCodewordStore.isSet)
+        XCTAssertNil(keychain.read(SafeCodewordStore.changedAtAccount))
+        // Recording keys are left alone
+        XCTAssertEqual(keychain.read("rec_owner_test"), "recording key")
+    }
+}

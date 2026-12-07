@@ -124,6 +124,7 @@ async function fireTimer(ref: FirebaseFirestore.DocumentReference, now: number, 
         longitude: claimed.longitude ?? undefined,
         batteryLevel: claimed.batteryLevel ?? undefined,
         clientSOSId: claimed.clientSOSId ?? undefined,
+        serverRaised: true,
       })).sosEventId;
     await ref.update({ sosEventId, serverClaimUntil: null });
     console.warn(`[SafetyTimer] ${claimed.userId}: no check-in by the deadline, server raised SOS ${sosEventId}`);

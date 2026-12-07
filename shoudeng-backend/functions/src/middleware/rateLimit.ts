@@ -89,6 +89,19 @@ export const RATE_LIMITS = {
   // minute is ~150 MB/min. Only for recordings whose kind is video (checked in the route).
   recordingVideoChunk: { name: "recordingVideoChunk", windowMs: 60 * 1000, maxRequests: 300, store: "memory" },
 
+  // Family photo uploads (≤5 MB each, at most 9 per post): bounds storage cost
+  familyUpload: { name: "familyUpload", windowMs: 60 * 60 * 1000, maxRequests: 60 },
+
+  // Medical card share links (public, per caller IP): a token is unguessable, this
+  // only stops floods of guesses or reads
+  medicalShare: { name: "medicalShare", windowMs: 60 * 60 * 1000, maxRequests: 60, store: "memory" },
+
+  // Push tokens: the app registers on launch and when the token changes
+  deviceToken: { name: "deviceToken", windowMs: 60 * 60 * 1000, maxRequests: 30 },
+
+  // Tag-separation alerts (each pushes every guardian)
+  bleSeparation: { name: "bleSeparation", windowMs: 60 * 60 * 1000, maxRequests: 10 },
+
   // Incident reports: heavy (BigQuery + Firestore over up to 7 days), rarely needed
   incidentReport: { name: "incidentReport", windowMs: 60 * 60 * 1000, maxRequests: 10 },
 

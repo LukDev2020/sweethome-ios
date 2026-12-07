@@ -308,14 +308,17 @@ final class EmergencyVideoTests: XCTestCase {
 
     // MARK: Lock-screen card
 
-    func testTheVideoButtonSavesAndNoTemplateAddsIt() throws {
+    func testTheVideoButtonSavesAndEverydayAndWalkingHaveIt() throws {
         var style = LockScreenCardStyle.standard
         style.buttons = [.sos, .video, .record]
         let decoded = try JSONDecoder().decode(LockScreenCardStyle.self, from: JSONEncoder().encode(style))
         XCTAssertEqual(decoded.buttons, [.sos, .video, .record])
         XCTAssertEqual(LockScreenCardStyle.Action.video.icon, "video.circle")
+        // One-tap video is on the everyday and walking cards from the start (before
+        // consent the lock-screen camera says to open the app first: context.ready)
         for template in LockScreenCardStyle.Template.allCases {
-            XCTAssertFalse(LockScreenCardStyle.standard.applying(template).buttons.contains(.video), "\(template)")
+            XCTAssertEqual(LockScreenCardStyle.standard.applying(template).buttons.contains(.video),
+                           template == .everyday || template == .walking, "\(template)")
         }
     }
 

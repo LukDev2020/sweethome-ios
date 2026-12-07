@@ -42,6 +42,7 @@ struct ProtectedSettingsView: View {
     @State private var showDuressCode = false
     @State private var showSilentAlarm = false
     @State private var showEmergencyRecording = false
+    @State private var showEmergencyVideo = false
     @State private var showBLETracker = false
     @State private var showFakeCall = false
     @State private var showDeadManSwitch = false
@@ -133,7 +134,10 @@ struct ProtectedSettingsView: View {
                 SilentAlarmSettingsView().environmentObject(coordinator)
             }
             .sheet(isPresented: $showEmergencyRecording) {
-                EmergencyRecordingSettingsView().environmentObject(coordinator)
+                EmergencyRecordingSettingsView(kind: .audio).environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showEmergencyVideo) {
+                EmergencyRecordingSettingsView(kind: .video).environmentObject(coordinator)
             }
             .sheet(isPresented: $showBLETracker) {
                 BLETrackerSettingsView().environmentObject(coordinator)
@@ -287,6 +291,31 @@ struct ProtectedSettingsView: View {
         SettingsSection(langManager.localized("settings.section.featured")) {
             LockScreenCardFeature()
             SettingsDivider()
+            // One-tap recording and one-tap video: separate rows, near the top
+            Button { showEmergencyRecording = true } label: {
+                let rec = EmergencyRecordingService.shared
+                // Recording goes on during a hidden SOS (evidence), but this row must not
+                // say so (iOS's own microphone dot can't be hidden)
+                let recording = rec.isRecording && !coordinator.isSOSHidden
+                SettingsRow(icon: "record.circle", tint: SettingsTint.sos,
+                            title: langManager.localized("evidence.audio"),
+                            subtitle: langManager.localized("rec.subtitle"),
+                            // Only "Recording" while it runs: on/off here would read as
+                            // one-tap recording being off (it is auto-record during SOS)
+                            value: recording ? langManager.localized("rec.recording") : nil,
+                            valueColor: .red)
+            }
+            .buttonStyle(.settingsRow)
+            .accessibilityIdentifier("settings.emergencyRecording")
+            SettingsDivider()
+            Button { showEmergencyVideo = true } label: {
+                SettingsRow(icon: "video.circle", tint: SettingsTint.sos,
+                            title: langManager.localized("evidence.video"),
+                            subtitle: langManager.localized("video.subtitle"))
+            }
+            .buttonStyle(.settingsRow)
+            .accessibilityIdentifier("settings.emergencyVideo")
+            SettingsDivider()
             Button { showDisguiseMode = true } label: {
                 SettingsRow(icon: "theatermasks.fill", tint: SettingsTint.pro,
                             title: langManager.localized("settings.safetyTools.disguiseMode"),
@@ -350,21 +379,6 @@ struct ProtectedSettingsView: View {
                             valueColor: on ? safe : .secondary)
             }
             .buttonStyle(.settingsRow)
-            SettingsDivider()
-            Button { showEmergencyRecording = true } label: {
-                let rec = EmergencyRecordingService.shared
-                // Recording goes on during a hidden SOS (evidence), but this row must not
-                // say so (iOS's own microphone dot can't be hidden)
-                let recording = rec.isRecording && !coordinator.isSOSHidden
-                SettingsRow(icon: "record.circle", tint: SettingsTint.sos,
-                            title: langManager.localized("rec.title"),
-                            subtitle: langManager.localized("rec.subtitle"),
-                            value: langManager.localized(recording ? "rec.recording"
-                                : rec.autoRecordDuringSOS && rec.hasConsent ? "settings.status.enabled" : "settings.status.disabled"),
-                            valueColor: recording ? .red : rec.autoRecordDuringSOS && rec.hasConsent ? safe : .secondary)
-            }
-            .buttonStyle(.settingsRow)
-            .accessibilityIdentifier("settings.emergencyRecording")
             SettingsDivider()
             SOSFollowUpRow()
             SettingsDivider()

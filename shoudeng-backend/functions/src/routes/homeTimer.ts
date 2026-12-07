@@ -5,6 +5,7 @@ import { getDocsById } from "../services/batchRead";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { retentionFields } from "../services/accountData";
 
 const router = Router();
 const db = admin.firestore();
@@ -58,6 +59,7 @@ router.post("/", async (req: Request, res: Response) => {
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
       ...syntheticTag(uid),
+      ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
 
     res.status(201).json({
@@ -164,6 +166,8 @@ router.post("/dismiss", async (req: Request, res: Response) => {
       type: "homeTimerDismissed",
       description: "Arrived safely",
       detail: null,
+      ...syntheticTag(uid),
+      ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
 
     // Notify guardians that the person arrived safely
@@ -229,6 +233,8 @@ router.post("/expire", async (req: Request, res: Response) => {
       type: "homeTimerExpired",
       description: "回家计时器已超时",
       detail: destination || null,
+      ...syntheticTag(uid),
+      ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
 
     // Notify all guardians
@@ -245,10 +251,13 @@ router.post("/expire", async (req: Request, res: Response) => {
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
       if (!deliverableTo(uid, guardianId, "home timer")) continue;
+      // Where she was going and where she was: only for a guardian she has not hidden
+      // her location from (the others get the alert itself)
+      const seesPlace = linkDoc.data().permissions?.canSeeLocation !== false;
       const copy = await alertCopyFor(guardianId);
       let body = copy.homeTimerOverdueBody(nameOr(userName, copy));
-      if (destination) body += `\n${copy.destinationLine(destination)}`;
-      if (routeNotes) body += `\n${copy.routeLine(routeNotes)}`;
+      if (seesPlace && destination) body += `\n${copy.destinationLine(destination)}`;
+      if (seesPlace && routeNotes) body += `\n${copy.routeLine(routeNotes)}`;
       await sendPushToUser(guardianId, {
         notification: {
           title: copy.homeTimerOverdueTitle,
@@ -257,10 +266,10 @@ router.post("/expire", async (req: Request, res: Response) => {
         data: {
           action: "home_timer_expired",
           protectedPersonId: uid,
-          destination: destination || "",
-          routeNotes: routeNotes || "",
-          lastLatitude: String(timerData.latitude || ""),
-          lastLongitude: String(timerData.longitude || ""),
+          destination: seesPlace ? destination || "" : "",
+          routeNotes: seesPlace ? routeNotes || "" : "",
+          lastLatitude: seesPlace ? String(timerData.latitude || "") : "",
+          lastLongitude: seesPlace ? String(timerData.longitude || "") : "",
         },
       }, "home timer expired");
     }

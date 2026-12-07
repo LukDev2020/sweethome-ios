@@ -5,7 +5,7 @@ import {
   Budget, Stats, DeliverStatus, forEachDue, logStats, startBudget, deliverOutbox, openOutbox,
   guardiansToTell, displayNameOf, millisOf, tsOf,
 } from "./dueAt";
-import { sendPushToUser } from "./push";
+import { sendPushToUser, throwIfPushFailed } from "./push";
 import { Lang, userLang } from "./locale";
 
 // ---------------------------------------------------------------------------
@@ -306,10 +306,8 @@ async function copyFor(uid: string): Promise<CheckCopy> {
 /** Time sensitive: breaks through Focus, never a critical alert (those are for SOS only). */
 const TIME_SENSITIVE = { sound: "default", "interruption-level": "time-sensitive", "relevance-score": 0.9 };
 
-/** A push that reached no phone while the person has phones: worth retrying later. */
-function throwIfFailed(r: { allFailed: boolean; deviceCount?: number }, what: string): void {
-  if (r.allFailed && (r.deviceCount ?? 0) > 0) throw new Error(`${what}: push failed on every device`);
-}
+/** A push that reached no phone while the person has phones (or tokens unread): worth retrying later. */
+const throwIfFailed = throwIfPushFailed;
 
 async function sendRequestPush(personId: string, guardianName: string, checkId: string, windowMinutes: number, dueAtMs: number) {
   const c = await copyFor(personId);
@@ -576,6 +574,7 @@ async function raiseDuressSOS(ref: DocRef, personId: string, body: Record<string
       longitude: body.longitude,
       batteryLevel: body.batteryLevel,
       clientSOSId: typeof body.clientSOSId === "string" && CLIENT_ID_RE.test(body.clientSOSId) ? body.clientSOSId : undefined,
+      serverRaised: true,
     });
     await ref.update({ sosEventId });
     return sosEventId;

@@ -28,6 +28,9 @@ export interface EmergencyContact {
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
+/** Digits only: "+1 (555) 010-0000" and "15550100000" are the same phone. */
+export const phoneKey = (phone: string) => phone.replace(/[^0-9]/g, "");
+
 export function sanitizeContacts(input: unknown): EmergencyContact[] | null {
   if (!Array.isArray(input) || input.length > MAX_CONTACTS) return null;
   const out: EmergencyContact[] = [];
@@ -46,7 +49,15 @@ export function sanitizeContacts(input: unknown): EmergencyContact[] | null {
     if (!contact.id || !contact.name || !/^\+?[0-9 ()-]{3,32}$/.test(contact.phone)) return null;
     out.push(contact);
   }
-  return out;
+  // One entry per phone: an SOS texts every contact, so the same number listed ten
+  // times would be texted ten times (the first entry is kept)
+  const seen = new Set<string>();
+  return out.filter((c) => {
+    const key = phoneKey(c.phone);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 router.get("/", async (req: Request, res: Response) => {

@@ -130,10 +130,12 @@ struct SimpleProtectedHomeView: View {
             statusLine
             if buttonsFirst {
                 checkInTiles
+                EvidenceQuickButtons(size: .large)
                 WhoIsOnlineRow(onInvite: { showInvite = true })
             } else {
                 WhoIsOnlineRow(onInvite: { showInvite = true })
                 checkInTiles
+                EvidenceQuickButtons(size: .large)
             }
             footer
         }
@@ -176,6 +178,7 @@ struct SimpleProtectedHomeView: View {
             statusLine
             VStack(alignment: .leading, spacing: 14) { checkInTiles }
                 .frame(maxHeight: 300)
+            EvidenceQuickButtons(size: .large)
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -588,5 +591,86 @@ struct HomeStylePanel: View {
             .buttonStyle(.settingsRow)
             .accessibilityIdentifier("settings.riderSettings")
         }
+    }
+}
+
+// MARK: - One-tap recording / one-tap video (home screens)
+
+/// Two separate buttons: one-tap audio recording (tap again to stop) and one-tap video
+/// (opens the camera, which records at once). The first time, the recording consent
+/// sheet comes first (EmergencyRecordingConsentHost in RootView presents it, and the
+/// camera after it).
+struct EvidenceQuickButtons: View {
+    enum Size { case regular, large }
+    var size: Size = .regular
+
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var lang = LanguageManager.shared
+    @ObservedObject private var rec = EmergencyRecordingService.shared
+
+    private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
+
+    var body: some View {
+        // Recording goes on during a hidden SOS (evidence), but the home screen must not
+        // say so (whoever is looking at the phone may be the danger)
+        let recording = rec.isRecording && !coordinator.isSOSHidden
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    if recording {
+                        rec.stop()
+                    } else {
+                        Task { await rec.start(trigger: .manual) }
+                    }
+                } label: {
+                    label(icon: recording ? "stop.circle.fill" : "record.circle",
+                          title: lang.localized(recording ? "rec.stop" : "evidence.audio"),
+                          timer: recording ? rec.startedAt : nil, filled: recording)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.evidence.audio")
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    EmergencyVideoService.shared.openCapture()
+                } label: {
+                    label(icon: "video.circle", title: lang.localized("evidence.video"), timer: nil, filled: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.evidence.video")
+            }
+            if let error = rec.lastError, !recording {
+                Text(error)
+                    .font(.scaled(size: 13))
+                    .foregroundStyle(alert)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func label(icon: String, title: String, timer: Date?, filled: Bool) -> some View {
+        let large = size == .large
+        return HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: large ? 26 : 20, weight: .semibold))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.scaled(size: large ? 19 : 16, weight: .bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                if let timer {
+                    Text(timer, style: .timer)
+                        .font(.scaled(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(filled ? .white : alert)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: large ? 64 : 52)
+        .background(RoundedRectangle(cornerRadius: large ? 18 : 14).fill(filled ? alert : alert.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: large ? 18 : 14).stroke(alert.opacity(filled ? 0 : 0.35), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: large ? 18 : 14))
     }
 }

@@ -5,10 +5,11 @@ import * as admin from "firebase-admin";
  * escalation are part of every plan, up to this much per protected person per calendar
  * month (UTC). Beyond it, repeat texts and later call rounds become push reminders.
  * Never blocked: the SOS itself, its push alerts, texts to emergency contacts when
- * nobody else can be reached, and the safety floor — each guardian's first fallback
+ * nobody else can be reached (only a per-day ceiling, below), and the safety floor — each guardian's first fallback
  * text (push failed / no app) and first call of every SOS (see escalation.ts).
  *
- * Usage lives in sos_usage/{personId}_{YYYY-MM}: smsCount, voiceMinutes.
+ * Usage lives in sos_usage/{personId}_{YYYY-MM}: smsCount, voiceMinutes (and the
+ * emergency-contact texts of the last day in sos_usage/{personId}_contacts).
  * A call reserves 1 minute when it is placed; the Twilio status callback settles it to
  * the billed minutes (rounded up, 0 when unanswered) — see settleVoiceCall.
  */
@@ -93,6 +94,56 @@ export async function releaseVoiceMinute(r: VoiceReservation): Promise<void> {
     voiceMinutes: admin.firestore.FieldValue.increment(-1),
     updatedAt: admin.firestore.Timestamp.now(),
   }, { merge: true });
+}
+
+// ---------------------------------------------------------------------------
+// Texts to emergency contacts (no guardians): never under the monthly allowance, but
+// at most CONTACT_SMS_PER_DAY in any 24 h per SOS owner — repeated SOS must not turn
+// the contacts list into a way to flood a number with texts. Pushes and calls to
+// guardians are never capped here.
+// ---------------------------------------------------------------------------
+
+/** 10 contacts × 3 separate emergencies in a day, with room to spare */
+export const CONTACT_SMS_PER_DAY = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface ContactText { at: number; slot: string }
+
+/** sos_usage/{personId}_contacts: the contact texts of the last 24 h (`slot` = one SOS target) */
+const contactTextsRef = (personId: string) => db.collection(USAGE).doc(`${personId}_contacts`);
+
+const recentTexts = (stored: unknown, nowMs: number): ContactText[] =>
+  (Array.isArray(stored) ? stored : []).filter((e): e is ContactText =>
+    !!e && typeof e.at === "number" && typeof e.slot === "string" && e.at > nowMs - DAY_MS);
+
+/**
+ * Take one text from the owner's rolling 24 h allowance for `slot` (an SOS target:
+ * a retry of the same one takes nothing more); false when it is used up.
+ */
+export async function reserveContactSms(personId: string, slot: string, now: Date = new Date()): Promise<boolean> {
+  const nowMs = now.getTime();
+  const ref = contactTextsRef(personId);
+  return db.runTransaction(async (tx) => {
+    const recent = recentTexts((await tx.get(ref)).data()?.contactTexts, nowMs);
+    if (recent.some((e) => e.slot === slot)) return true;
+    if (recent.length >= CONTACT_SMS_PER_DAY) return false;
+    tx.set(ref, {
+      personId,
+      contactTexts: [...recent, { at: nowMs, slot }],
+      updatedAt: admin.firestore.Timestamp.now(),
+    }, { merge: true });
+    return true;
+  });
+}
+
+/** Give back the text of `slot` (it was not sent). */
+export async function releaseContactSms(personId: string, slot: string): Promise<void> {
+  const ref = contactTextsRef(personId);
+  await db.runTransaction(async (tx) => {
+    const stored = (await tx.get(ref)).data()?.contactTexts;
+    if (!Array.isArray(stored) || !stored.some((e) => e?.slot === slot)) return;
+    tx.update(ref, { contactTexts: stored.filter((e) => e?.slot !== slot), updatedAt: admin.firestore.Timestamp.now() });
+  });
 }
 
 /** Billed minutes of a finished call: answered calls round up, others are free. */

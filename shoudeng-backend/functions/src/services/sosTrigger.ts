@@ -51,7 +51,17 @@ export interface SOSTriggerInput {
   lastVehicleExit?: unknown;
   /** Nothing about it shows on the person's phone (lock-screen silent SOS) */
   silent?: boolean;
+  /**
+   * Raised by the server on the person's behalf (a fall nobody answered, the dead-man
+   * timer, a duress answer to a safety check): never joins an SOS a guardian already
+   * acknowledged (see createSOSEvent).
+   */
+  serverRaised?: boolean;
 }
+
+/** A guardian said "I've got it": the escalation stopped, nobody is being alerted. */
+export const isAcknowledgedSOS = (data: admin.firestore.DocumentData): boolean =>
+  data.escalationState === "frozen" || !!data.acknowledgedBy;
 
 export interface SOSTriggerResult {
   sosEventId: string;
@@ -81,7 +91,11 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
       const doc = active.docs[0];
       const data = doc.data();
       const sameTrigger = clientId !== null && Array.isArray(data.clientSOSIds) && data.clientSOSIds.includes(clientId);
-      if (sameTrigger || !isStaleSOS(data, now.toMillis())) {
+      // A new emergency the server detected (a fall, the dead-man timer, duress) about
+      // an SOS a guardian acknowledged but nobody closed: joining it would alert nobody
+      // (its escalation is frozen), so it starts a fresh SOS that alerts everyone again
+      const reAlert = input.serverRaised === true && !sameTrigger && isAcknowledgedSOS(data);
+      if (sameTrigger || (!reAlert && !isStaleSOS(data, now.toMillis()))) {
         // Remember this device-side id too, so a later resolve sent with it maps here
         if (clientId && !sameTrigger) {
           tx.update(doc.ref, { clientSOSIds: admin.firestore.FieldValue.arrayUnion(clientId) });

@@ -695,9 +695,11 @@ final class StoreKitManager: ObservableObject {
 
     @MainActor
     func refreshHousehold() async {
-        guard usesStoreKit, accountId != nil else { return }
+        guard usesStoreKit, let account = accountId else { return }
         do {
             let response: SubscriptionResponse = try await apiClient.get("/v1/payment/subscription")
+            // Signed out / another account signed in while this was on its way: not theirs
+            guard accountId == account else { return }
             applyHousehold(response.household)
             seats = response.seats
             applyTrial(response.trial)
@@ -748,7 +750,8 @@ final class StoreKitManager: ObservableObject {
     func updateSeats(_ config: SeatConfig) async -> Result<Void, SeatsError> {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: Self.pendingSeatsKey) }
         do {
-            let _: SuccessResponse = try await apiClient.put("/v1/payment/seats", body: config)
+            // Reporting the code: SEATS_IN_USE / SEATS_NOT_PAID / NOT_PER_PERSON reach the switch below
+            let _: SuccessResponse = try await apiClient.putReportingCode("/v1/payment/seats", body: config)
             UserDefaults.standard.removeObject(forKey: Self.pendingSeatsKey)
             seats = SeatsInfo(chosen: config, paidFor: config)
             return .success(())
