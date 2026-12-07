@@ -635,10 +635,19 @@ struct TrialGate<Content: View>: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            if store.trialNow(context.date)?.expired == true {
-                TrialEndedView(store: store)
-            } else {
+            let ended = store.trialNow(context.date)?.expired == true
+            // The tabs stay underneath: the SOS screen, guardian alerts and crew/crash
+            // reports are sheets on them, and must still open (and stay open) after the
+            // trial ends. The ended screen covers them and takes the taps.
+            ZStack {
                 content()
+                    .allowsHitTesting(!ended)
+                    .accessibilityHidden(ended)
+                if ended {
+                    TrialEndedView(store: store)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityIdentifier("trial.ended")
+                }
             }
         }
     }

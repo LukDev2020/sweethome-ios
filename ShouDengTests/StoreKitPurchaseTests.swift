@@ -368,3 +368,55 @@ final class FreeTrialTests: XCTestCase {
         XCTAssertEqual(TrialCopy.left(.init(days: 3, endsAt: end, daysLeft: 2, expired: false), lang), "免费试用还剩 2 天")
     }
 }
+
+/// PUT /v1/payment/seats answers with codes the app acts on (it used a PUT that hid them)
+@MainActor
+final class SeatUpdateErrorTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        StubURLProtocol.reset()
+        UserDefaults.standard.removeObject(forKey: StoreKitManager.pendingSeatsKey)
+    }
+
+    override func tearDown() {
+        StubURLProtocol.reset()
+        UserDefaults.standard.removeObject(forKey: StoreKitManager.pendingSeatsKey)
+        super.tearDown()
+    }
+
+    private func store() -> StoreKitManager {
+        StoreKitManager(apiClient: APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(fileURL: nil),
+                                             sessionConfiguration: StubURLProtocol.session()),
+                        observeTransactions: false)
+    }
+
+    func testMorePeopleThanSeatsSaysRemoveSomeoneAndStopsResending() async {
+        StubURLProtocol.handler = { _ in
+            (409, Data(#"{"error":"More people","code":"SEATS_IN_USE","inUseProtected":3,"inUseGuardians":2}"#.utf8))
+        }
+        let result = await store().updateSeats(SeatConfig(protected: 1, guardians: 1, dual: false))
+        XCTAssertEqual(failure(result), .inUse(protected: 3, guardians: 2))
+        XCTAssertNil(UserDefaults.standard.data(forKey: StoreKitManager.pendingSeatsKey), "not sent again on every refresh")
+    }
+
+    func testNotPaidYetKeepsTheSeatsForAfterThePurchase() async {
+        StubURLProtocol.handler = { _ in
+            (402, Data(#"{"error":"Not paid","code":"SEATS_NOT_PAID","productId":"com.shoudeng.app.seats.monthly.699"}"#.utf8))
+        }
+        let result = await store().updateSeats(SeatConfig(protected: 2, guardians: 1, dual: false))
+        XCTAssertEqual(failure(result), .notPaid(productId: "com.shoudeng.app.seats.monthly.699"))
+        XCTAssertNotNil(UserDefaults.standard.data(forKey: StoreKitManager.pendingSeatsKey))
+    }
+
+    func testNoPerPersonPlanIsRefusedForGood() async {
+        StubURLProtocol.handler = { _ in (409, Data(#"{"error":"No per-person plan","code":"NOT_PER_PERSON"}"#.utf8)) }
+        let result = await store().updateSeats(SeatConfig(protected: 1, guardians: 1, dual: false))
+        XCTAssertEqual(failure(result), .failed)
+        XCTAssertNil(UserDefaults.standard.data(forKey: StoreKitManager.pendingSeatsKey))
+    }
+
+    private func failure(_ r: Result<Void, StoreKitManager.SeatsError>) -> StoreKitManager.SeatsError? {
+        if case .failure(let e) = r { return e }
+        return nil
+    }
+}

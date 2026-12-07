@@ -550,6 +550,8 @@ final class AppCoordinator: ObservableObject {
                                  ["role": self.authManager.lastLoginRole ?? self.userRole.rawValue])
                     }
                     defaults.set(userId, forKey: "currentUserId")
+                    // Another account's safe word / duress code must not act for this one
+                    if !self.isDemo { KeychainHelper.shared.claimSafetySecrets(for: userId) }
                     self.heartbeatService.userId = userId
                     #if canImport(FirebaseCrashlytics)
                     Crashlytics.crashlytics().setUserID(userId)
@@ -806,6 +808,18 @@ final class AppCoordinator: ObservableObject {
         syncFingerprints.clearAll()
         foregroundBurstPending = false
         crewETag = nil
+        // Rider state is this account's: the next one isn't on this shift, in this crew,
+        // or using these SOS cancel-window choices
+        crew = nil
+        crewAlerts = []
+        riderShift = nil
+        riderSettings = RiderSettings()
+        riderProfile = nil
+        if !isDemo {
+            UserDefaults.standard.removeObject(forKey: "rider_shift")
+            UserDefaults.standard.removeObject(forKey: RiderSettings.storageKey)
+            Task { @MainActor in SafetyCheckService.shared.resetForSignOut() }
+        }
         sosPushFetch?.cancel()
         sosPushFetch = nil
         lastGuardianLocationReport = nil
