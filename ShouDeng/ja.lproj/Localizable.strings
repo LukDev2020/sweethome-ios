@@ -1390,6 +1390,10 @@
 "explore.blocked" = "デモでは開始されません：%@";
 "explore.feature.call" = "電話とSMS";
 "explore.feature.microphone" = "マイク";
+"explore.feature.camera" = "カメラ";
+"explore.feature.safetyCheck" = "安全確認";
+"explore.feature.permissions" = "アクセス許可のリクエスト";
+"explore.feature.biometrics" = "Face ID / パスコードロック";
 "explore.feature.bluetooth" = "Bluetooth";
 "explore.feature.location" = "位置情報の追跡";
 "explore.feature.motion" = "モーションセンサー";
@@ -3276,7 +3280,7 @@
 "lsc.template.custom.desc" = "自分で組み合わせたカード。上のテンプレートを選ぶとやり直せます。";
 "lsc.buttons" = "緊急ボタン";
 "lsc.buttons.add" = "ボタンを追加";
-"lsc.buttons.full" = "ボタンは4つまで。追加するには1つ外してください。";
+"lsc.buttons.full" = "ボタンは6つまで。追加するには1つ外してください。";
 "lsc.buttons.hint" = "最大4つ、この順に左から並びます。いつでも助けを呼べるよう、SOS かサイレントSOS は必ず1つ残ります。";
 "lsc.button.sos" = "SOS";
 "lsc.button.sos.desc" = "アプリを開いて SOS を送信（5秒以内なら取り消し可）";
@@ -3784,3 +3788,7 @@
 "trial.ended.delete" = "アカウントを削除";
 "trial.ended.deleteFailed" = "アカウントを削除できませんでした。しばらくしてからもう一度お試しください。";
 "trial.ended.stillNone" = "このアカウントで使えるプランはまだありません。";
+
+/* One-tap recording / video (home, settings) */
+"evidence.audio" = "ワンタップ録音";
+"evidence.video" = "ワンタップ録画";

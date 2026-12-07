@@ -93,6 +93,7 @@ struct RiderHomeView: View {
             VStack(alignment: .leading, spacing: 14) {
                 shiftColumn
                 sosBlock
+                EvidenceQuickButtons()
                 handsFreeRow
                 // How to use: always on Home so guides can be watched again
                 TutorialHelpButton(role: .rider, style: .card, tint: RC.safe)
@@ -118,6 +119,7 @@ struct RiderHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     sosBlock
+                    EvidenceQuickButtons()
                     reportColumn
                 }
                 .padding(16)

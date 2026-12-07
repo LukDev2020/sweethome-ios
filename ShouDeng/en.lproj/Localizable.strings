@@ -1390,6 +1390,10 @@
 "explore.blocked" = "Not started in the demo: %@";
 "explore.feature.call" = "phone calls and texts";
 "explore.feature.microphone" = "the microphone";
+"explore.feature.camera" = "the camera";
+"explore.feature.safetyCheck" = "the safety check";
+"explore.feature.permissions" = "permission requests";
+"explore.feature.biometrics" = "Face ID / passcode lock";
 "explore.feature.bluetooth" = "Bluetooth";
 "explore.feature.location" = "location tracking";
 "explore.feature.motion" = "motion sensors";
@@ -3276,7 +3280,7 @@
 "lsc.template.custom.desc" = "Your own card. Pick a template above to start again.";
 "lsc.buttons" = "Emergency buttons";
 "lsc.buttons.add" = "Add a button";
-"lsc.buttons.full" = "The card holds 4 buttons. Remove one to add another.";
+"lsc.buttons.full" = "The card holds 6 buttons. Remove one to add another.";
 "lsc.buttons.hint" = "Up to 4, shown left to right in this order. SOS or Silent SOS always stays, so the card can always call for help.";
 "lsc.button.sos" = "SOS";
 "lsc.button.sos.desc" = "Opens the app to send an SOS, with 5 seconds to cancel";
@@ -3784,3 +3788,7 @@
 "trial.ended.delete" = "Delete Account";
 "trial.ended.deleteFailed" = "Couldn't delete the account. Please try again later.";
 "trial.ended.stillNone" = "No plan found for this account yet.";
+
+/* One-tap recording / video (home, settings) */
+"evidence.audio" = "One-tap recording";
+"evidence.video" = "One-tap video";

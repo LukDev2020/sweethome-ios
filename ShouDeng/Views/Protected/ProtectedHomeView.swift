@@ -289,6 +289,9 @@ struct ProtectedHomeView: View {
                 checkInButton
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
+                EvidenceQuickButtons()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
                 hotlineSection
                 quickActions
                     .padding(.horizontal, 16)
@@ -339,6 +342,9 @@ struct ProtectedHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                     checkInButton
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                    EvidenceQuickButtons()
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                     tripRecordingSection

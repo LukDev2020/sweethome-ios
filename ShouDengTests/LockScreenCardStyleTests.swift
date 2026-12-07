@@ -32,12 +32,12 @@ final class LockScreenCardStyleTests: XCTestCase {
         XCTAssertNil(changed.template)
     }
 
-    func testButtonsAlwaysKeepAnSOSAndNeverPassFour() {
+    func testButtonsAlwaysKeepAnSOSAndNeverPassSix() {
         var style = LockScreenCardStyle.standard
         style.buttons = [.fakeCall, .checkIn]
         XCTAssertEqual(style.visibleButtons, [.sos, .fakeCall, .checkIn])
-        style.buttons = [.fakeCall, .checkIn, .location, .callFamily, .callEmergency]
-        XCTAssertEqual(style.visibleButtons.count, 4)
+        style.buttons = [.fakeCall, .checkIn, .location, .callFamily, .callEmergency, .record, .video]
+        XCTAssertEqual(style.visibleButtons.count, 6)
         XCTAssertEqual(style.visibleButtons.first, .sos)
         style.buttons = [.silentSOS, .silentSOS, .checkIn]
         XCTAssertEqual(style.visibleButtons, [.silentSOS, .checkIn], "silent SOS counts, repeats go")
@@ -61,6 +61,25 @@ final class LockScreenCardStyleTests: XCTestCase {
         XCTAssertEqual(style.buttons, LockScreenCardStyle.standard.buttons)
         XCTAssertTrue(style.dynamicIsland)
         XCTAssertFalse(style.discreet)
+    }
+
+    func testOldEverydayAndWalkingCardsGetRecordAndVideoOnce() throws {
+        let everyday = #"{"buttons":["sos","silentSOS","fakeCall","checkIn"]}"#
+        let a = try JSONDecoder().decode(LockScreenCardStyle.self, from: Data(everyday.utf8))
+        XCTAssertEqual(a.buttons, [.sos, .silentSOS, .fakeCall, .checkIn, .record, .video])
+        XCTAssertEqual(a.template, .everyday)
+        let walking = #"{"buttons":["sos","silentSOS","fakeCall","location"]}"#
+        XCTAssertEqual(try JSONDecoder().decode(LockScreenCardStyle.self, from: Data(walking.utf8)).buttons,
+                       [.sos, .silentSOS, .fakeCall, .location, .record, .video])
+        // A card the person customised is left alone
+        let custom = #"{"buttons":["sos","checkIn","location"]}"#
+        XCTAssertEqual(try JSONDecoder().decode(LockScreenCardStyle.self, from: Data(custom.utf8)).buttons,
+                       [.sos, .checkIn, .location])
+        // Removed them after the upgrade: they stay removed
+        var removed = a
+        removed.buttons = [.sos, .silentSOS, .fakeCall, .checkIn]
+        let again = try JSONDecoder().decode(LockScreenCardStyle.self, from: JSONEncoder().encode(removed))
+        XCTAssertEqual(again.buttons, [.sos, .silentSOS, .fakeCall, .checkIn])
     }
 
     func testUnknownRowsAndButtonsFromANewerVersionAreSkipped() throws {
