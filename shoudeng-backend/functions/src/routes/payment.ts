@@ -55,9 +55,11 @@ router.get(
       const sub = await getSubscription(uid);
       // Plan in effect for the family (own or a household's) and its seats
       let household = null;
+      let householdKnown = true;
       try {
         household = await householdSummary(uid);
       } catch (error) {
+        householdKnown = false;
         console.warn("[Payment] household summary failed:", error);
       }
       // Per person: the seats chosen and what the price level pays for
@@ -67,9 +69,10 @@ router.get(
         seats = { chosen: doc.data()?.seats ?? null, paidFor: seatsPaidFor(doc.data()) };
       }
       // Free trial (services/trial.ts): only on the free plan, by the plan in effect
-      // (a family member's paid plan covers this account too)
+      // (a family member's paid plan covers this account too). When the family's plan
+      // couldn't be read, no trial: never tell someone a family member pays for that it ended.
       let trial = null;
-      if (sub.planId === "free" && (household?.planId ?? "free") === "free") {
+      if (sub.planId === "free" && householdKnown && (household?.planId ?? "free") === "free") {
         try {
           trial = await trialFor(uid, "free");
         } catch (error) {

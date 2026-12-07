@@ -481,6 +481,18 @@ export function hasPaidAccess(
 }
 
 /**
+ * A one-time purchase made with sandbox money (TestFlight, App Review, sandbox testers)
+ * unlocks for SANDBOX_LIFETIME_DAYS, not for ever: the backend is shared with the App
+ * Store build, so a free test purchase must not become a real lifetime plan.
+ */
+export const SANDBOX_LIFETIME_DAYS = 30;
+function sandboxLifetimeOver(lifetime: LifetimePurchase, now: Date): boolean {
+  if (lifetime.environment !== "Sandbox") return false;
+  const bought = toDate(lifetime.purchasedAt);
+  return !bought || now.getTime() - bought.getTime() > SANDBOX_LIFETIME_DAYS * 24 * 3600 * 1000;
+}
+
+/**
  * Plan a subscription doc grants right now: the better of the subscription (if it
  * grants access) and a lifetime purchase (unless refunded/revoked). null = free.
  */
@@ -492,7 +504,8 @@ export function paidPlanOf(
   const candidates: { planId: PlanId; source: "subscription" | "lifetime" }[] = [];
   if (hasPaidAccess(data, now)) candidates.push({ planId: data.planId as PlanId, source: "subscription" });
   const lifetime = data.lifetime as LifetimePurchase | null | undefined;
-  if (lifetime && !lifetime.revokedAt && lifetime.planId in PLANS && lifetime.planId !== "free") {
+  if (lifetime && !lifetime.revokedAt && lifetime.planId in PLANS && lifetime.planId !== "free" &&
+      !sandboxLifetimeOver(lifetime, now)) {
     candidates.push({ planId: lifetime.planId, source: "lifetime" });
   }
   candidates.sort((a, b) => PLAN_RANK[b.planId] - PLAN_RANK[a.planId] ||
@@ -559,6 +572,11 @@ export async function applyTransaction(params: {
    * the transaction but keep the stored auto-renew and pending-plan settings.
    */
   keepRenewalSettings?: boolean;
+  /**
+   * Only REFUND_REVERSED: a refunded/revoked purchase is valid again. Anything else
+   * (the same signed transaction sent again) leaves a refund in place.
+   */
+  reinstate?: boolean;
 }): Promise<{ applied: boolean; planId: PlanId | null }> {
   const { userId, transaction: tx } = params;
   const planId = mapProductToPlan(tx.productId);
@@ -567,15 +585,24 @@ export async function applyTransaction(params: {
   const ref = db.collection("subscriptions").doc(userId);
   const existingSnap = await ref.get();
   const existing = existingSnap.exists ? (existingSnap.data() as SubscriptionDoc) : null;
+  const env = params.environment ?? tx.environment ?? null;
 
   if (isLifetimeProduct(tx.productId)) {
+    const prior = existing?.lifetime ?? null;
+    const samePurchase = !!prior && prior.appleOriginalTransactionId === (tx.originalTransactionId ?? null);
+    if (samePurchase && prior!.revokedAt && !tx.revocationDate && !params.reinstate) {
+      return { applied: false, planId }; // a refunded purchase sent again stays refunded
+    }
+    if (!samePurchase && prior && !prior.revokedAt && prior.environment === "Production" && env === "Sandbox") {
+      return { applied: false, planId }; // a test purchase never replaces a real one
+    }
     // One-time purchase: no expiry; stored next to (never over) the subscription
     const now = admin.firestore.Timestamp.now();
     const lifetime: LifetimePurchase = {
       planId,
       appleOriginalTransactionId: tx.originalTransactionId ?? null,
       appleProductId: tx.productId!,
-      environment: params.environment ?? tx.environment ?? null,
+      environment: env,
       purchasedAt: tx.purchaseDate ? admin.firestore.Timestamp.fromDate(new Date(tx.purchaseDate)) : now,
       revokedAt: tx.revocationDate ? admin.firestore.Timestamp.fromDate(new Date(tx.revocationDate)) : null,
     };
@@ -593,6 +620,14 @@ export async function applyTransaction(params: {
   const appliedPurchase = toDate(existing?.latestPurchaseDate)?.getTime();
   if (sameSubscription && appliedPurchase && tx.purchaseDate && tx.purchaseDate < appliedPurchase) {
     return { applied: false, planId }; // stale (e.g. an old renewal replayed after an upgrade)
+  }
+  if (sameSubscription && existing?.status === "cancelled" && !tx.revocationDate && !params.reinstate &&
+      appliedPurchase && tx.purchaseDate && tx.purchaseDate <= appliedPurchase) {
+    return { applied: false, planId }; // refunded: the same period sent again doesn't undo it
+  }
+  if (!sameSubscription && existing && existing.environment === "Production" && hasPaidAccess(existing) &&
+      env === "Sandbox") {
+    return { applied: false, planId }; // a test subscription never replaces a paid one
   }
 
   const nowMs = Date.now();
@@ -873,6 +908,11 @@ async function applyAppleNotification(payload: DecodedNotification, environment:
   }
   const now = admin.firestore.Timestamp.now();
   const current = (await subRef.get()).data() as SubscriptionDoc | undefined;
+  if (!current) {
+    // Nothing to update (a product this backend doesn't sell): answer 200, or Apple retries for days
+    console.warn(`[Payment] ${notificationType} for tx ${otid}: no subscription (product ${tx.productId}) — ignored`);
+    return { outcome: "ignored", notificationType, userId };
+  }
 
   if (isLifetimeProduct(tx.productId)) {
     if (isOlderThanApplied(current, "lifetimeNotificationSignedDate", signedAt)) {
@@ -892,7 +932,7 @@ async function applyAppleNotification(payload: DecodedNotification, environment:
         });
         break;
       case "REFUND_REVERSED":
-        await applyTransaction({ userId, transaction: { ...tx, revocationDate: undefined }, environment: envName });
+        await applyTransaction({ userId, transaction: { ...tx, revocationDate: undefined }, environment: envName, reinstate: true });
         break;
       default:
         console.log(`[Payment] Lifetime purchase: unhandled notification ${notificationType}`);
@@ -904,6 +944,11 @@ async function applyAppleNotification(payload: DecodedNotification, environment:
   }
 
   const statusOnly = isStatusOnly(notificationType, subtype);
+  if (statusOnly && current.appleOriginalTransactionId && current.appleOriginalTransactionId !== otid) {
+    // e.g. an old TestFlight (sandbox) subscription expiring must not end the paid one on file
+    console.log(`[Payment] ${notificationType} for ${otid}, not the subscription on file — ignored`);
+    return { outcome: "ignored", notificationType, userId };
+  }
   const refundState = REFUND_STATE.has(notificationType);
   const olderThanApplied = isOlderThanApplied(current, "lastNotificationSignedDate", signedAt);
   if ((statusOnly && olderThanApplied) ||
@@ -936,7 +981,7 @@ async function applyAppleNotification(payload: DecodedNotification, environment:
     case "REFUND_REVERSED": // the refunded transaction is valid again
       await applyTransaction({
         userId, transaction: { ...tx, revocationDate: undefined }, environment: envName, renewal,
-        keepRenewalSettings: olderThanApplied,
+        keepRenewalSettings: olderThanApplied, reinstate: true,
       });
       break;
 

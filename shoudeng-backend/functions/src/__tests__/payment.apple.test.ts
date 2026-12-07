@@ -812,3 +812,60 @@ describe("lifetime (one-time) purchases", () => {
     expect(plans.body.find((p: { id: string }) => p.id === "family").soldInApp).toBe(false);
   });
 });
+
+describe("review fixes (2026-12-07)", () => {
+  const aliceTx = (over: Record<string, unknown> = {}) => tx({ appAccountToken: appAccountTokenFor("alice"), ...over });
+  const verify = (t: object) => as("alice").post("/v1/payment/verify-receipt", { signedTransaction: jws(t) });
+  const lt = (over: Record<string, unknown> = {}) => {
+    const t: Record<string, unknown> = { ...aliceTx({ originalTransactionId: "LT9" }), productId: "com.shoudeng.app.family.lifetime", ...over };
+    delete t.expiresDate;
+    return t;
+  };
+
+  test("a refunded lifetime purchase sent again stays refunded; REFUND_REVERSED still restores it", async () => {
+    const original = lt();
+    await verify(original);
+    await webhook(notification("REFUND", { ...original, revocationDate: Date.now() }));
+    await verify(original); // the saved receipt, sent again
+    expect(sub("alice")?.lifetime?.revokedAt).toBeTruthy();
+    expect((await getSubscription("alice")).planId).toBe("free");
+    await webhook(notification("REFUND_REVERSED", original));
+    expect((await getSubscription("alice")).planId).toBe("family");
+  });
+
+  test("a refunded subscription period sent again stays cancelled; a later renewal applies", async () => {
+    const period = aliceTx();
+    await verify(period);
+    await webhook(notification("REFUND", { ...period, revocationDate: Date.now() }));
+    await verify(period);
+    expect(sub("alice")?.status).toBe("cancelled");
+    await webhook(notification("DID_RENEW", aliceTx({ purchaseDate: Date.now(), expiresDate: Date.now() + 30 * DAY })));
+    expect(sub("alice")?.status).toBe("active");
+  });
+
+  test("an old sandbox subscription expiring doesn't end the paid one on file", async () => {
+    await verify(aliceTx({ originalTransactionId: "PROD1" }));
+    const res = await webhook(notification("EXPIRED", aliceTx({ originalTransactionId: "SBX1", environment: "Sandbox" }), { environment: "Sandbox" }));
+    expect(res.body.outcome).toBe("ignored");
+    expect(sub("alice")).toMatchObject({ appleOriginalTransactionId: "PROD1", status: "active" });
+  });
+
+  test("a sandbox subscription never replaces a paid Production one", async () => {
+    await verify(aliceTx({ originalTransactionId: "PROD1" }));
+    await verify(aliceTx({ originalTransactionId: "SBX1", environment: "Sandbox", expiresDate: Date.now() + 300 * DAY }));
+    expect(sub("alice")?.appleOriginalTransactionId).toBe("PROD1");
+  });
+
+  test("a sandbox lifetime purchase unlocks for 30 days, not for ever", async () => {
+    await verify(lt({ environment: "Sandbox", purchaseDate: Date.now() - DAY }));
+    expect((await getSubscription("alice")).planId).toBe("family");
+    seed("subscriptions/alice", { ...sub("alice"), lifetime: { ...sub("alice")!.lifetime, purchasedAt: ts(Date.now() - 31 * DAY) } });
+    expect((await getSubscription("alice")).planId).toBe("free");
+  });
+
+  test("a notification for a product this backend doesn't sell is acknowledged, not retried", async () => {
+    const res = await webhook(notification("DID_RENEW", aliceTx({ productId: "com.shoudeng.app.unknown.monthly" })));
+    expect(res.status).toBe(200);
+    expect(res.body.outcome).toBe("ignored");
+  });
+});
