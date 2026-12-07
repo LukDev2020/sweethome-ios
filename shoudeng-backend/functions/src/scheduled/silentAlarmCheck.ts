@@ -1,6 +1,6 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
-import { sendPushToUser } from "../services/push";
+import { sendPushToUser, throwIfPushFailed } from "../services/push";
 import { PUSH_SECRETS } from "../config/params";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import {
@@ -149,10 +149,12 @@ export function deliverEscalation(userId: string, now: Date) {
         recipients: guardians,
         send: async (guardianId) => {
           const copy = await alertCopyFor(guardianId);
-          await sendPushToUser(guardianId, {
+          const r = await sendPushToUser(guardianId, {
             notification: { title: copy.silentAlarmTitle, body: copy.silentAlarmBody(nameOr(name, copy)) },
             data: { action: "silent_alarm_escalation", protectedPersonId: userId },
           }, "silent alarm escalation");
+          // A throw keeps this guardian in the outbox for a later run
+          throwIfPushFailed(r, "silent alarm escalation");
         },
       };
     },

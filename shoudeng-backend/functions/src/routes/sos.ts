@@ -271,6 +271,16 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       return;
     }
 
+    // After a duress "end" the phone may be in someone else's hands: whatever it sends
+    // next (an end of a new press that joined this SOS, Face ID under coercion) must
+    // not tell the guardians she is safe. It looks done on the phone; only a guardian
+    // can close it.
+    if (isProtected && sosData.duressCancelled === true) {
+      console.warn(`[SOS] ${sosRef.id}: end from the person's phone after a duress end — kept open for the guardians`);
+      res.json({ success: true, sosEventId: sosRef.id });
+      return;
+    }
+
     await sosRef.update({
       escalationState: "resolved",
       escalationNextStep: null,

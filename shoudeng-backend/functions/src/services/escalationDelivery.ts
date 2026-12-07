@@ -28,7 +28,10 @@ import { sendSOSAlert } from "./fcm";
 import { sendSOSSms, sendEmergencyContactSms } from "./sms";
 import { placeVoiceCall, cancelCall, publicLinkBaseUrl } from "./twilio";
 import { TransientSendError } from "./twilioErrors";
-import { reserveSms, recordSms, reserveVoiceMinute, forceVoiceMinute, releaseVoiceMinute } from "./fairUse";
+import {
+  reserveSms, recordSms, reserveVoiceMinute, forceVoiceMinute, releaseVoiceMinute, reserveContactSms, releaseContactSms,
+  CONTACT_SMS_PER_DAY,
+} from "./fairUse";
 import { createShareToken } from "./evidence";
 import { userLang } from "./locale";
 import { getDocsById } from "./batchRead";
@@ -312,7 +315,11 @@ async function afterThrownSend(
   else if (share) await deleteShare(share.token);
 }
 
-/** Text one of the person's own emergency contacts (no guardians): counted, never capped. */
+/**
+ * Text one of the person's own emergency contacts (no guardians): outside the monthly
+ * allowance, but at most CONTACT_SMS_PER_DAY a day per owner (fairUse.ts) — else
+ * repeated SOS could text any number hundreds of times an hour.
+ */
 async function sendContactSms(
   task: SosSmsTask, ownerId: string, person: admin.firestore.DocumentData, personName: string,
   now: Date, len: number, attempt: Attempt, dedupeSince: number | undefined,
@@ -323,15 +330,23 @@ async function sendContactSms(
     await finishTarget(task.sosId, task.key, "failed", { hop: task.hop, targetId, channel: "sms_failed" }, len);
     return;
   }
+  const slot = `${task.sosId}|${task.key}`;
+  if (!(await reserveContactSms(ownerId, slot, now))) {
+    console.warn(`[Escalation] SOS ${task.sosId}: ${targetId} skipped — ${CONTACT_SMS_PER_DAY} contact texts in 24 h`);
+    await finishTarget(task.sosId, task.key, "skipped", { hop: task.hop, targetId, channel: "sms_contact_daily_limit" }, len);
+    return;
+  }
   const share = await createEmergencyShare(ownerId);
   let ok: boolean;
   try {
     ok = await sendEmergencyContactSms(contact.phone, personName, userLang(person), share.url, ownerId,
       { throwOnTransient: !attempt.final, dedupeSince });
   } catch (error) {
+    await releaseContactSms(ownerId, slot).catch((e) => console.warn("[Escalation] contact text not given back:", e));
     await afterThrownSend(task.sosId, task.key, error, share);
     throw error;
   }
+  if (!ok) await releaseContactSms(ownerId, slot).catch((e) => console.warn("[Escalation] contact text not given back:", e));
   if (!ok) await deleteShare(share.token);
   if (ok) await recordSms(ownerId, 1, now);
   await finishTarget(task.sosId, task.key, ok ? "sent" : "failed",
@@ -341,15 +356,24 @@ async function sendContactSms(
 
 /**
  * The person's emergency contacts, with the limits the contacts API enforces (10,
- * phone-shaped) re-applied in case the stored list did not come through the API.
+ * phone-shaped, one entry per phone) re-applied in case the stored list did not come
+ * through the API (or was saved before duplicates were dropped).
  */
 export async function emergencyContactsOf(personId: string): Promise<{ id: string; phone: string }[]> {
   const contactsDoc = await db().collection("emergency_contacts").doc(personId).get();
   const stored: unknown = contactsDoc.exists ? contactsDoc.data()?.contacts : [];
+  const seen = new Set<string>();
   return (Array.isArray(stored) ? stored : [])
     .filter((c): c is { id: string; phone: string } =>
       !!c && typeof c.id === "string" && c.id.length > 0
       && typeof c.phone === "string" && /^\+?[0-9 ()-]{3,32}$/.test(c.phone))
+    // Digits only, as phoneKey in routes/emergencyContacts.ts
+    .filter((c) => {
+      const key = c.phone.replace(/[^0-9]/g, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, MAX_EMERGENCY_CONTACTS);
 }
 

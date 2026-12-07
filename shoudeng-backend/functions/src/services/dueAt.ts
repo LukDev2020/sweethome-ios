@@ -123,9 +123,13 @@ export function nextCheckinRepeatAt(nowMs: number, tz: string | null | undefined
 
 export interface SilentTime { hour: number; minute: number }
 
-/** The first prompt (scheduled time) and the first window close strictly after `afterMs`. */
-export function nextSilentEvents(times: SilentTime[], windowMinutes: number, tz: string | null | undefined, afterMs: number)
-  : { promptAt: number | null; closeAt: number | null } {
+/**
+ * The first prompt (scheduled time) and the first window close strictly after `afterMs`.
+ * `fullWindowsOnly`: only a window that starts after `afterMs` (arming a schedule: a
+ * window already under way was never prompted, so it must not count as a miss).
+ */
+export function nextSilentEvents(times: SilentTime[], windowMinutes: number, tz: string | null | undefined, afterMs: number,
+  fullWindowsOnly = false): { promptAt: number | null; closeAt: number | null } {
   let promptAt: number | null = null;
   let closeAt: number | null = null;
   const today = localDateOf(afterMs, tz);
@@ -136,6 +140,7 @@ export function nextSilentEvents(times: SilentTime[], windowMinutes: number, tz:
       const at = zonedTimeToUtc(date, t.hour, t.minute, tz);
       if (at > afterMs && (promptAt === null || at < promptAt)) promptAt = at;
       const close = at + windowMinutes * MIN;
+      if (fullWindowsOnly && at <= afterMs) continue;
       if (close > afterMs && (closeAt === null || close < closeAt)) closeAt = close;
     }
   }
@@ -148,7 +153,7 @@ export const silentWindowMinutes = (data: Data): number => (typeof data.windowMi
 export function silentAlarmDueFields(data: Data, tz: string | null | undefined, afterMs: number): Data {
   const times: SilentTime[] = Array.isArray(data.times) ? data.times : [];
   if (data.enabled !== true || times.length === 0) return { nextPromptAt: null, nextWindowCloseAt: null };
-  const { promptAt, closeAt } = nextSilentEvents(times, silentWindowMinutes(data), tz, afterMs);
+  const { promptAt, closeAt } = nextSilentEvents(times, silentWindowMinutes(data), tz, afterMs, true);
   return { nextPromptAt: promptAt === null ? null : tsOf(promptAt), nextWindowCloseAt: closeAt === null ? null : tsOf(closeAt) };
 }
 
@@ -261,6 +266,10 @@ export function openOutbox(prefix: string, window: string, nowMs: number, extra:
 
 export const closedOutbox = (prefix: string): Data => ({ [prefix]: null, [`${prefix}Until`]: null });
 
+/** The same outbox (window and opening), not a later one under the same prefix. */
+const sameOutbox = (a: Outbox | null | undefined, b: Outbox): boolean =>
+  !!a && a.window === b.window && millisOf(a.openedAt) === millisOf(b.openedAt);
+
 export interface Delivery {
   recipients: string[];
   send: (to: string) => Promise<unknown>;
@@ -280,6 +289,19 @@ export interface DeliverSpec {
 }
 
 export type DeliverStatus = "sent" | "none" | "held" | "dropped" | "partial" | "gave_up";
+
+/** Longer than any run: a `now` further from the real clock is a test's fixed time */
+const MAX_RUN_DRIFT_MS = 15 * MIN;
+
+/**
+ * When the lease starts: the claim time, not the run's `now` (read when the run
+ * started — a claim made minutes into the run would lease from the past, the lease
+ * would run out mid-send and an overlapping run would send again).
+ */
+function leaseStart(now: number): number {
+  const drift = Date.now() - now;
+  return drift > 0 && drift <= MAX_RUN_DRIFT_MS ? now + drift : now;
+}
 
 /** Take the outbox's lease, send to whoever is left, then close it. */
 export async function deliverOutbox(ref: DocRef, spec: DeliverSpec): Promise<{ status: DeliverStatus; sent: number }> {
@@ -301,7 +323,7 @@ export async function deliverOutbox(ref: DocRef, spec: DeliverSpec): Promise<{ s
       tx.update(ref, closedOutbox(prefix));
       return { status: "gave_up" as const, outbox };
     }
-    tx.update(ref, { [untilField]: tsOf(now + leaseMs), [`${prefix}.attempts`]: (outbox.attempts ?? 0) + 1 });
+    tx.update(ref, { [untilField]: tsOf(leaseStart(now) + leaseMs), [`${prefix}.attempts`]: (outbox.attempts ?? 0) + 1 });
     return { status: "taken" as const, data, outbox };
   });
   if (taken.status === "gave_up") {
@@ -326,7 +348,13 @@ export async function deliverOutbox(ref: DocRef, spec: DeliverSpec): Promise<{ s
       return;
     }
     try {
-      await ref.update({ [`${prefix}.notified`]: admin.firestore.FieldValue.arrayUnion(to) });
+      // Only on the outbox this send was for: it may have been replaced meanwhile (a
+      // safety check's "no response" by "duress"), and this guardian has not been told that
+      await db().runTransaction(async (tx) => {
+        const current = (await tx.get(ref)).data()?.[prefix] as Outbox | null | undefined;
+        if (!sameOutbox(current, outbox)) return;
+        tx.update(ref, { [`${prefix}.notified`]: admin.firestore.FieldValue.arrayUnion(to) });
+      });
     } catch (error) {
       console.warn(`[DueAt] ${ref.path} ${prefix}: could not record ${to} as told:`, error);
     }

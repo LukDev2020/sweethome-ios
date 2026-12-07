@@ -23,6 +23,19 @@ export interface PushResult {
    * builds a PushResult itself (tests, mocks) keeps compiling; sendPushToUser always sets it.
    */
   deviceCount?: number;
+  /** The device tokens could not be read: nothing was tried (worth retrying) */
+  tokenReadFailed?: boolean;
+}
+
+/**
+ * For a sender inside an outbox (services/dueAt.ts), which retries a recipient only
+ * when the send throws: throw when nothing was delivered although it could have been
+ * (every device failed, or the tokens could not be read). A user with no device at
+ * all is not an error: there is nothing to retry.
+ */
+export function throwIfPushFailed(r: PushResult, what: string): void {
+  if (r.tokenReadFailed) throw new Error(`${what}: device tokens could not be read`);
+  if (r.allFailed && (r.deviceCount ?? 0) > 0) throw new Error(`${what}: push failed on every device`);
 }
 
 export interface PushMessage {
@@ -155,7 +168,7 @@ export async function sendPushToUser(userId: string, msg: PushMessage, label = "
     devices = await devicesForUser(userId);
   } catch (error) {
     console.error(`[Push] could not read device tokens of ${userId}:`, error);
-    return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0 };
+    return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0, tokenReadFailed: true };
   }
   if (devices.length === 0) return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0 };
 
