@@ -179,13 +179,13 @@ describe("4. after a duress end, her phone cannot close the SOS", () => {
   const resolveAs = (uid: string, body: Record<string, unknown>) =>
     request(app).post("/v1/sos/resolve").set(auth(uid)).send({ sosEventId: "sos1", ...body });
 
-  it("a new press joins the duress SOS; cancelling it answers success but keeps it open; a guardian can close it", async () => {
+  it("a new press joins the duress SOS; a weak cancel answers success but keeps it open; a guardian can close it", async () => {
     seedFamily();
     await resolveAs("mom", { resolution: "protectedCancelled", endedVia: "duress" });
     const sarahBefore = sentMessages.filter((m) => m.token === "tok-sarah").length;
     const press = await request(app).post("/v1/sos/trigger").set(auth("mom")).send({ protectedPersonId: "mom" });
     expect(press.body.sosEventId).toBe("sos1");
-    const r = await resolveAs("mom", { resolution: "protectedCancelled", endedVia: "passcode" });
+    const r = await resolveAs("mom", { resolution: "protectedCancelled", endedVia: "confirmation" });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ success: true, sosEventId: "sos1" });
     expect(readDoc("sos_events/sos1")).toMatchObject({ resolvedAt: null, duressCancelled: true });

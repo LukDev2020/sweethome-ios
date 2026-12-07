@@ -25,6 +25,9 @@ import { appendLog, logLength } from "../services/escalationStore";
 import { clearActiveSos } from "../services/telemetryState";
 import { GUARDIANS_ONLY, DURESS_ESCALATION_AT_END } from "../services/timelinePrivacy";
 
+/** Ends that prove the owner is holding the phone (Face ID / Touch ID / device passcode) */
+const STRONG_END_METHODS: readonly EndMethod[] = ["biometric", "passcode", "deviceAuth"];
+
 /**
  * SOS routes. This router is mounted at both /v1/sos and /v1 (for the legacy
  * /v1/voice-call path), so auth is applied PER ROUTE — a router-level
@@ -271,12 +274,13 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       return;
     }
 
-    // After a duress "end" the phone may be in someone else's hands: whatever it sends
-    // next (an end of a new press that joined this SOS, Face ID under coercion) must
-    // not tell the guardians she is safe. It looks done on the phone; only a guardian
-    // can close it.
-    if (isProtected && sosData.duressCancelled === true) {
-      console.warn(`[SOS] ${sosRef.id}: end from the person's phone after a duress end — kept open for the guardians`);
+    // After a duress "end" the phone may be in someone else's hands: only Face ID /
+    // passcode on the device (the real owner) can still close it for the guardians.
+    // Any weaker end (typed safe code, confirmation tap, a pre-cancel) looks done on
+    // the phone but stays open; a guardian can always close it.
+    if (isProtected && sosData.duressCancelled === true &&
+        !STRONG_END_METHODS.includes(endedVia as EndMethod)) {
+      console.warn(`[SOS] ${sosRef.id}: weak end (${endedVia ?? "none"}) from the person's phone after a duress end — kept open for the guardians`);
       res.json({ success: true, sosEventId: sosRef.id });
       return;
     }

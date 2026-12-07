@@ -221,9 +221,19 @@ describe("POST /v1/sos/resolve — duress code", () => {
     expect(mom[0].payload.aps["content-available"]).toBe(1);
   });
 
-  it("her phone cannot close it afterwards (Face ID may be coerced too): answered as done, kept open for the guardians", async () => {
+  it.each(["biometric", "passcode", "deviceAuth"])(
+    "the real owner can still end it afterwards with Face ID / passcode (%s)", async (via) => {
     seedSOS({ duressCancelled: true });
-    const r = await resolveAs("mom", { endedVia: "biometric" });
+    const r = await resolveAs("mom", { endedVia: via });
+    expect(r.status).toBe(200);
+    expect(readDoc("sos_events/sos1")!.resolvedAt).toBeTruthy();
+    expect(readDoc("sos_events/sos1")!.endedVia).toBe(via);
+  });
+
+  it.each(["safeCode", "confirmation", "precancel", undefined])(
+    "a weaker end afterwards (%s) is answered as done but kept open for the guardians", async (via) => {
+    seedSOS({ duressCancelled: true });
+    const r = await resolveAs("mom", via ? { endedVia: via } : {});
     expect(r.status).toBe(200);
     expect(r.body.success).toBe(true);
     expect(readDoc("sos_events/sos1")!.resolvedAt).toBeNull();
