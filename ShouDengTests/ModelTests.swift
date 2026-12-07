@@ -78,8 +78,9 @@ final class ModelTests: XCTestCase {
         let methods: [SOSTriggerMethod] = [
             .longPress, .watchQuickAction, .bluetoothButton,
             .duressPassword, .fallDetection, .voiceWakeWord,
+            .audioDistress, .voiceCommand, .widgetTap,
         ]
-        XCTAssertEqual(methods.count, 6)
+        XCTAssertEqual(methods.count, 9)
     }
 
     // MARK: - SOSResolution
@@ -245,7 +246,7 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(perms.canSeeBattery)
         XCTAssertFalse(perms.canSeeHealth)
         XCTAssertFalse(perms.canSeePhoneActivity)
-        XCTAssertTrue(perms.canHearEmergencyAudio)
+        XCTAssertFalse(perms.canHearEmergencyAudio, "no ambient audio feature yet; never on by default")
     }
 
     // MARK: - SafetyStatus
@@ -397,3 +398,19 @@ final class ModelTests: XCTestCase {
         )
     }
 }
+
+final class AvatarInitialTests: XCTestCase {
+    func testChineseNamesShowTheGivenName() {
+        XCTAssertEqual(AvatarInitial.make(for: "陈思雅"), "思雅")
+        XCTAssertEqual(AvatarInitial.make(for: "王芳"), "芳")
+        XCTAssertEqual(AvatarInitial.make(for: "妈"), "妈")
+        XCTAssertEqual(AvatarInitial.make(for: "田中太郎"), "太郎")
+    }
+
+    func testOtherNamesShowTheFirstLetter() {
+        XCTAssertEqual(AvatarInitial.make(for: "sarah Chen"), "S")
+        XCTAssertEqual(AvatarInitial.make(for: "Sarah 陈"), "S")
+        XCTAssertEqual(AvatarInitial.make(for: "  "), "?")
+    }
+}
+

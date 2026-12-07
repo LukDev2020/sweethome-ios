@@ -37,6 +37,7 @@ const express_1 = require("express");
 const admin = __importStar(require("firebase-admin"));
 const crypto = __importStar(require("crypto"));
 const auth_1 = require("../middleware/auth");
+const rateLimit_1 = require("../middleware/rateLimit");
 const router = (0, express_1.Router)();
 const db = admin.firestore();
 /**
@@ -46,7 +47,7 @@ const db = admin.firestore();
  */
 router.put("/", auth_1.authMiddleware, async (req, res) => {
     const uid = req.uid;
-    const { bloodType, allergies, medications, conditions, insuranceProvider, insurancePolicyNumber, emergencyNote, organDonor, weight, height, } = req.body;
+    const { bloodType, allergies, medications, medicationItems, conditions, insuranceProvider, insurancePolicyNumber, emergencyNote, organDonor, weight, height, } = req.body;
     try {
         await db
             .collection("medical_cards")
@@ -56,6 +57,7 @@ router.put("/", auth_1.authMiddleware, async (req, res) => {
             bloodType: bloodType || null,
             allergies: allergies || [],
             medications: medications || [],
+            medicationItems: medicationItems || [],
             conditions: conditions || [],
             insuranceProvider: insuranceProvider || null,
             insurancePolicyNumber: insurancePolicyNumber || null,
@@ -89,6 +91,7 @@ router.get("/", auth_1.authMiddleware, async (req, res) => {
             bloodType: data.bloodType,
             allergies: data.allergies,
             medications: data.medications,
+            medicationItems: data.medicationItems || [],
             conditions: data.conditions,
             insuranceProvider: data.insuranceProvider,
             insurancePolicyNumber: data.insurancePolicyNumber,
@@ -169,7 +172,7 @@ router.get("/share/:token", async (req, res) => {
  * POST /v1/medical-card/share
  * Create a share token for the medical card.
  */
-router.post("/share", auth_1.authMiddleware, async (req, res) => {
+router.post("/share", auth_1.authMiddleware, (0, rateLimit_1.createRateLimiter)(rateLimit_1.RATE_LIMITS.general), async (req, res) => {
     const uid = req.uid;
     try {
         const token = crypto.randomBytes(32).toString("hex");
@@ -184,6 +187,100 @@ router.post("/share", auth_1.authMiddleware, async (req, res) => {
     catch (error) {
         console.error("[MedicalCard] share create error:", error);
         res.status(500).json({ error: "Failed to create share link" });
+    }
+});
+/**
+ * GET /v1/medical-card/:userId
+ * Guardian reads a protected person's medical card.
+ * Verifies guardianship before allowing access.
+ */
+router.get("/:userId", auth_1.authMiddleware, async (req, res) => {
+    const guardianId = req.uid;
+    const { userId } = req.params;
+    try {
+        // Verify guardianship
+        const relSnap = await db
+            .collection("guardian_links")
+            .where("guardianId", "==", guardianId)
+            .where("protectedPersonId", "==", userId)
+            .where("status", "==", "active")
+            .limit(1)
+            .get();
+        if (relSnap.empty) {
+            res.status(403).json({ error: "Not authorized to view this medical card" });
+            return;
+        }
+        const doc = await db.collection("medical_cards").doc(userId).get();
+        if (!doc.exists) {
+            res.json(null);
+            return;
+        }
+        const data = doc.data();
+        res.json({
+            bloodType: data.bloodType,
+            allergies: data.allergies,
+            medications: data.medications,
+            medicationItems: data.medicationItems || [],
+            conditions: data.conditions,
+            insuranceProvider: data.insuranceProvider,
+            insurancePolicyNumber: data.insurancePolicyNumber,
+            emergencyNote: data.emergencyNote,
+            organDonor: data.organDonor,
+            weight: data.weight,
+            height: data.height,
+        });
+    }
+    catch (error) {
+        console.error("[MedicalCard] guardian get error:", error);
+        res.status(500).json({ error: "Failed to get medical card" });
+    }
+});
+/**
+ * PUT /v1/medical-card/:userId
+ * Guardian edits a protected person's medical card.
+ * Verifies guardianship before allowing write.
+ */
+router.put("/:userId", auth_1.authMiddleware, async (req, res) => {
+    const guardianId = req.uid;
+    const { userId } = req.params;
+    const { bloodType, allergies, medications, medicationItems, conditions, insuranceProvider, insurancePolicyNumber, emergencyNote, organDonor, weight, height, } = req.body;
+    try {
+        // Verify guardianship
+        const relSnap = await db
+            .collection("guardian_links")
+            .where("guardianId", "==", guardianId)
+            .where("protectedPersonId", "==", userId)
+            .where("status", "==", "active")
+            .limit(1)
+            .get();
+        if (relSnap.empty) {
+            res.status(403).json({ error: "Not authorized to edit this medical card" });
+            return;
+        }
+        await db
+            .collection("medical_cards")
+            .doc(userId)
+            .set({
+            userId: userId,
+            bloodType: bloodType || null,
+            allergies: allergies || [],
+            medications: medications || [],
+            medicationItems: medicationItems || [],
+            conditions: conditions || [],
+            insuranceProvider: insuranceProvider || null,
+            insurancePolicyNumber: insurancePolicyNumber || null,
+            emergencyNote: emergencyNote || null,
+            organDonor: organDonor ?? false,
+            weight: weight || null,
+            height: height || null,
+            lastEditedBy: guardianId,
+            updatedAt: admin.firestore.Timestamp.now(),
+        }, { merge: true });
+        res.json({ success: true });
+    }
+    catch (error) {
+        console.error("[MedicalCard] guardian save error:", error);
+        res.status(500).json({ error: "Failed to save medical card" });
     }
 });
 exports.default = router;

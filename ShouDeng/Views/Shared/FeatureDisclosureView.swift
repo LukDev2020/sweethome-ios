@@ -15,10 +15,11 @@ import SwiftUI
 
 struct FeatureDisclosureView: View {
     let feature: DisclaimerCopy.FeatureDisclosure
+    var emergencyNumber: String = "112"
     let onAcknowledge: (Bool) -> Void  // true = granted, false = denied
 
     // Design system
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let inkDeep = Color(red: 8/255, green: 15/255, blue: 27/255)
     private let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
 
@@ -44,7 +45,7 @@ struct FeatureDisclosureView: View {
                 .padding(.bottom, 14)
 
             // Body
-            Text(feature.body)
+            Text(feature.body(emergencyNumber: emergencyNumber))
                 .font(.scaled(size: 14))
                 .foregroundStyle(ink.opacity(0.72))
                 .lineSpacing(6)
@@ -62,7 +63,7 @@ struct FeatureDisclosureView: View {
                         ConsentLogger.shared.logFeatureDisclosure(feature, granted: false)
                         onAcknowledge(false)
                     } label: {
-                        Text("暂不开启")
+                        Text(LanguageManager.shared.localized("disclosure.button.notNow"))
                             .font(.scaled(size: 15, weight: .medium))
                             .foregroundStyle(ink.opacity(0.6))
                             .frame(maxWidth: .infinity)
@@ -75,18 +76,20 @@ struct FeatureDisclosureView: View {
                         ConsentLogger.shared.logFeatureDisclosure(feature, granted: true)
                         onAcknowledge(true)
                     } label: {
-                        Text("开启")
+                        Text(LanguageManager.shared.localized("disclosure.button.enable"))
                             .font(.scaled(size: 15, weight: .medium))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(ink)
+                            .background(Color.inkSolid)
                             .clipShape(RoundedRectangle(cornerRadius: 13))
                     }
                 }
             } else {
                 // Single button
-                let buttonText = feature == .sos ? "我明白，发出求助" : "我明白了"
+                // The SOS notice appears when the SOS button is first pressed; this only closes
+                // it ("send SOS" here read as if it sent one). Sending still needs the full hold.
+                let buttonText = LanguageManager.shared.localized("disclosure.button.understood")
                 Button {
                     ConsentLogger.shared.logFeatureDisclosure(feature, granted: true)
                     onAcknowledge(true)
@@ -96,7 +99,7 @@ struct FeatureDisclosureView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(ink)
+                        .background(Color.inkSolid)
                         .clipShape(RoundedRectangle(cornerRadius: 13))
                 }
             }
@@ -118,10 +121,12 @@ struct FeatureDisclosureModifier: ViewModifier {
 
     @AppStorage private var acknowledged: Bool
     @State private var showSheet = false
+    let emergencyNumber: String
 
-    init(feature: DisclaimerCopy.FeatureDisclosure, trigger: Binding<Bool>) {
+    init(feature: DisclaimerCopy.FeatureDisclosure, trigger: Binding<Bool>, emergencyNumber: String) {
         self.feature = feature
         self.trigger = trigger
+        self.emergencyNumber = emergencyNumber
         self._acknowledged = AppStorage(wrappedValue: false, feature.storageKey)
     }
 
@@ -133,10 +138,12 @@ struct FeatureDisclosureModifier: ViewModifier {
                 }
             }
             .sheet(isPresented: $showSheet) {
-                FeatureDisclosureView(feature: feature) { granted in
+                FeatureDisclosureView(feature: feature, emergencyNumber: emergencyNumber) { granted in
                     acknowledged = true
                     showSheet = false
-                    _ = granted
+                    if !granted {
+                        trigger.wrappedValue = false
+                    }
                 }
             }
     }
@@ -146,8 +153,9 @@ extension View {
     /// Attach a feature disclosure sheet that shows on first trigger.
     func featureDisclosure(
         _ feature: DisclaimerCopy.FeatureDisclosure,
-        trigger: Binding<Bool>
+        trigger: Binding<Bool>,
+        emergencyNumber: String = "112"
     ) -> some View {
-        modifier(FeatureDisclosureModifier(feature: feature, trigger: trigger))
+        modifier(FeatureDisclosureModifier(feature: feature, trigger: trigger, emergencyNumber: emergencyNumber))
     }
 }

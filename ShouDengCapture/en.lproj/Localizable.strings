@@ -1,0 +1,10 @@
+/* Lock-screen camera (emergency video) */
+"capture.title" = "Emergency video";
+"capture.note" = "Saved for your family — upload continues after you unlock.";
+"capture.saved" = "Saved. Unlock your phone and open Beaconify: the video is encrypted and uploaded for your family.";
+"capture.open" = "Open Beaconify";
+"capture.setup" = "Turn on emergency recording in Beaconify first (Settings › Emergency recording).";
+"capture.camera" = "Allow camera access in Beaconify first (Settings › Emergency recording › Record video).";
+"capture.failed" = "The camera couldn't start.";
+"capture.start" = "Record";
+"capture.stop" = "Stop";

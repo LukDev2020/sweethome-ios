@@ -10,8 +10,21 @@ struct HotlineCardView: View {
     let hotline: SelectedHotline
     var onTapChange: (() -> Void)?
     var onRemove: (() -> Void)?
+    @ObservedObject private var lang = LanguageManager.shared
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    /// Read live from the single number table: hotlines saved by older builds
+    /// stored the police number (e.g. Japan 110) as "emergency".
+    private var emergencyNumber: String {
+        RegionalEmergencyInfo.forCountry(hotline.countryCode).primaryNumber
+    }
+
+    /// Also read live: a pinned embassy number goes stale when a mission changes it
+    /// (Paris moved its protection line in 2026); the saved one is the fallback.
+    private var embassyNumber: String {
+        ConsulateDirectory.embassyPhone(for: hotline.countryCode) ?? hotline.embassy
+    }
+
+    private let ink = Color.appInk
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
@@ -23,10 +36,10 @@ struct HotlineCardView: View {
                     .font(.scaled(size: 22))
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(hotline.countryName)
+                    Text(RegionalEmergencyInfo.regionName(hotline.countryCode))
                         .font(.scaled(size: 12, weight: .semibold))
                         .foregroundStyle(ink)
-                    Text("紧急号码")
+                    Text(lang.localized("hotline.emergency"))
                         .font(.scaled(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -34,11 +47,11 @@ struct HotlineCardView: View {
                 Spacer()
 
                 // Emergency call button
-                Link(destination: URL(string: "tel:\(hotline.emergency)")!) {
+                Link(destination: URL(string: "tel:\(emergencyNumber.filter(\.isNumber))")!) {
                     HStack(spacing: 4) {
                         Image(systemName: "phone.fill")
                             .font(.scaled(size: 11))
-                        Text(hotline.emergency)
+                        Text(emergencyNumber)
                             .font(.scaled(size: 14, weight: .bold, design: .monospaced))
                     }
                     .foregroundStyle(.white)
@@ -54,7 +67,7 @@ struct HotlineCardView: View {
                 Image(systemName: "building.columns.fill")
                     .font(.scaled(size: 9))
                     .foregroundStyle(safe)
-                Text("使馆领保")
+                Text(lang.localized("hotline.embassy"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
 
@@ -62,7 +75,7 @@ struct HotlineCardView: View {
 
                 if let phone = hotline.selectedPhone, let label = hotline.selectedLabel {
                     // User-selected specific number
-                    Link(destination: URL(string: "tel:\(phone.replacingOccurrences(of: "-", with: ""))")!) {
+                    Link(destination: ConsulateDirectory.telURL(phone) ?? URL(string: "tel:")!) {
                         HStack(spacing: 3) {
                             Text(label)
                                 .font(.scaled(size: 12))
@@ -74,8 +87,8 @@ struct HotlineCardView: View {
                     }
                 } else {
                     // Default embassy number
-                    Link(destination: URL(string: "tel:\(hotline.embassy.replacingOccurrences(of: "-", with: ""))")!) {
-                        Text(hotline.embassy)
+                    Link(destination: ConsulateDirectory.telURL(embassyNumber) ?? URL(string: "tel:")!) {
+                        Text(embassyNumber)
                             .font(.scaled(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(ink)
                     }
@@ -88,12 +101,12 @@ struct HotlineCardView: View {
                 Image(systemName: "globe")
                     .font(.scaled(size: 9))
                     .foregroundStyle(.blue)
-                Text("12308热线")
+                Text(lang.localized("hotline.12308"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Link(destination: URL(string: "tel:+861012308")!) {
-                    Text("+86-10-12308")
+                Link(destination: ConsulateDirectory.telURL(ConsulateDirectory.globalHotline) ?? URL(string: "tel:")!) {
+                    Text(ConsulateDirectory.globalHotline)
                         .font(.scaled(size: 12, weight: .medium, design: .monospaced))
                         .foregroundStyle(ink)
                 }
@@ -107,7 +120,7 @@ struct HotlineCardView: View {
                     Button {
                         onTapChange()
                     } label: {
-                        Text("更换")
+                        Text(lang.localized("hotline.change"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.secondary)
                     }
@@ -116,7 +129,7 @@ struct HotlineCardView: View {
                     Button {
                         onRemove()
                     } label: {
-                        Text("移除")
+                        Text(lang.localized("hotline.remove"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.secondary)
                     }

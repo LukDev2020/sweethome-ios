@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 
 // MARK: - API Endpoints
 //
@@ -30,6 +31,10 @@ struct LocationReportRequest: Codable {
     let timestamp: Date
     let isInSafeZone: Bool?
     let safeZoneName: String?
+    var activityType: String?
+    var encryptedPayload: E2ELocationEncryption.EncryptedPayload?
+    /// The country the phone's geocoder found for this fix (DeviceCountryResolver); travel advisories go by it
+    var countryCode: String? = nil
 }
 
 // MARK: - SOS
@@ -40,6 +45,111 @@ struct SOSTriggerRequest: Codable {
     let latitude: Double?
     let longitude: Double?
     let batteryLevel: Double?
+    /// Device-local SOS id. Lets a resolve queued while offline map to exactly
+    /// this SOS on the server (never to a newer one).
+    var clientSOSId: String? = nil
+    var clientTriggeredAt: Date? = nil
+    /// Automatic trips: where the person last got out (shared with guardians, within 12 h)
+    var lastVehicleExit: SOSVehicleExit? = nil
+    /// Nothing about it shows on this phone (lock-screen silent SOS): the server keeps
+    /// it off the person's own timeline too. Omitted otherwise.
+    var silent: Bool? = nil
+}
+
+/// Server read model of an SOS (GET /v1/sos/active, /v1/guardian/sos/active,
+/// activeSOS on the guardian dashboard). See ContractFixtures/guardian_sos_active.json.
+struct SOSStatus: Codable, Equatable {
+    let sosEventId: String
+    let protectedPersonId: String
+    let personName: String
+    let triggeredAt: Date?
+    let triggerMethod: String?
+    let latitude: Double?
+    let longitude: Double?
+    let batteryLevel: Double?
+    let escalationState: EscalationState
+    let nextStep: String?
+    let nextStepAt: Date?
+    let guardiansNotified: Int
+    /// Which guardians a push or SMS reached (absent from older servers)
+    var notifiedGuardianIds: [String]? = nil
+    let callsPlaced: Int
+    let shareLinkSent: Bool
+    let noGuardians: Bool
+    let emergencyContactsNotified: Int
+    let acknowledgedBy: String?
+    let acknowledgedByName: String?
+    let acknowledgedAt: Date?
+    let elapsedSeconds: Int
+    /// Live position during the SOS (absent from older servers)
+    var locationUpdatedAt: Date? = nil
+    /// Thinned path since the SOS started
+    var trail: [SOSTrailPoint]? = nil
+    /// Where the person said they are heading
+    var route: SOSSharedRoute? = nil
+    /// Automatic trips: where they last got out of a vehicle (absent when not shared)
+    var lastVehicleExit: VehicleExit? = nil
+    /// Rider crews: crew mates alerted, and who answered ("I'm going")
+    var crewNotified: Int? = nil
+    var crewResponses: [CrewResponseEntry]? = nil
+    /// The person "ended" it with the duress code: their phone shows it ended, it isn't
+    var duressCancelled: Bool? = nil
+    /// Failed attempts to end it on their phone
+    var endFailedAttempts: Int? = nil
+}
+
+struct SOSTrailPoint: Codable, Equatable {
+    let latitude: Double
+    let longitude: Double
+    var at: String? = nil
+}
+
+/// Coordinates in map space, as sent in SOSRouteRequest (not WGS-84 in mainland China).
+struct SOSSharedRoute: Codable, Equatable {
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    let mode: String
+    var sharedAt: String? = nil
+}
+
+/// POST /v1/sos/route. The destination is in MapKit map space (GCJ-02 in mainland
+/// China, WGS-84 elsewhere), NOT WGS-84 like every other position we send. Shipped
+/// guardian apps (1.0 build 69 included) draw `latitude`/`longitude` as-is on Apple
+/// Maps, so converting here would move their "heading to" marker ~500 m in China.
+/// Readers must not apply `.onMap` to it. Pinned by ChinaCoordinatesTests.
+struct SOSRouteRequest: Codable {
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    let mode: String
+
+    init(name: String, latitude: Double, longitude: Double, mode: String) {
+        self.name = name
+        self.latitude = latitude
+        self.longitude = longitude
+        self.mode = mode
+    }
+
+    /// From a MapKit result (`MKMapItem.placemark.coordinate`), sent unchanged.
+    init(name: String, mapCoordinate: CLLocationCoordinate2D, mode: String) {
+        self.init(name: name, latitude: mapCoordinate.latitude, longitude: mapCoordinate.longitude, mode: mode)
+    }
+}
+
+struct ActiveSOSResponse: Decodable {
+    let active: Bool
+    let sos: SOSStatus?
+}
+
+struct SOSAcknowledgeRequest: Codable {
+    let sosEventId: String
+}
+
+struct SOSAcknowledgeResponse: Codable {
+    let success: Bool
+    let acknowledgedBy: String
+    let alreadyAcknowledged: Bool
 }
 
 struct SOSTriggerResponse: Codable {
@@ -51,6 +161,9 @@ struct SOSResolveRequest: Codable {
     let sosEventId: String
     let resolvedBy: String
     let resolution: SOSResolution
+    /// The person ending their own SOS: how they proved it was them (SOSEndMethod).
+    /// "duress" does not close it on the server (it keeps going, guardians are alerted).
+    var endedVia: String? = nil
 }
 
 // MARK: - Voice Call
@@ -79,7 +192,13 @@ struct CheckInResponse: Codable {
 // MARK: - Relationships
 
 struct CreateInviteRequest: Codable {
-    let role: String
+    /// What the inviter becomes once the invite is accepted: "protected" (the
+    /// acceptor will guard them) or "guardian" (they will guard the acceptor).
+    let inviterRole: String
+
+    init(inviterRole: UserRole) {
+        self.inviterRole = inviterRole.rawValue
+    }
 }
 
 struct CreateInviteResponse: Codable {
@@ -89,8 +208,28 @@ struct CreateInviteResponse: Codable {
     let status: String
 }
 
+/// GET /v1/invite/preview — shown on the confirmation screen before accepting.
+struct InvitePreviewResponse: Codable, Equatable {
+    let code: String
+    /// nil unless the invite can still be accepted
+    let inviterName: String?
+    let avatarInitial: String?
+    let inviterRole: String
+    let expiresAt: String?
+    /// "pending" | "accepted" | "expired"
+    let status: String
+    let isOwnInvite: Bool?
+
+    /// The side the person accepting ends up on.
+    var acceptorRole: UserRole {
+        inviterRole == UserRole.protected_.rawValue ? .guardian : .protected_
+    }
+}
+
 struct AcceptInviteRequest: Codable {
     let code: String
+    /// Guardian's opt-in to receive SOS alerts as iOS Critical Alerts.
+    var criticalAlertConsent: Bool? = nil
 }
 
 struct AcceptInviteResponse: Codable {
@@ -98,6 +237,8 @@ struct AcceptInviteResponse: Codable {
     let guardianId: String
     let protectedPersonId: String
     let linkId: String
+    /// "guardian" | "protected" (older servers don't send it)
+    var acceptorRole: String? = nil
 }
 
 struct UpdatePermissionsRequest: Codable {
@@ -132,6 +273,15 @@ struct UserProfileResponse: Codable {
     let countryCode: String
     let cityName: String
     let createdAt: Date
+    var dataTransferConsentVersion: String? = nil
+    // Rider onboarding: why they use the app, which home, rider setup (survives a new phone)
+    var useCase: String? = nil
+    var homeStyle: String? = nil
+    var riderProfile: RiderProfileInfo? = nil
+    /// Looked after and looks after family (absent from older servers)
+    var bothRoles: Bool? = nil
+    /// Rides or drives for work on top of family care (absent from older servers)
+    var workRole: Bool? = nil
 }
 
 // MARK: - Protected Person Status (guardian polls this)
@@ -154,6 +304,71 @@ struct ProtectedPersonStatusResponse: Codable {
     var timeZoneId: String?
     var countryCode: String?
     var cityName: String?
+    var activeSOS: SOSStatus?
+    /// For "Call now" (was missing: the button could never dial)
+    var phone: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case personId, displayName, status, latitude, longitude, locationTimestamp, locationAddress
+        case locationAccuracy, batteryLevel, batteryState, lastCheckIn, lastPhoneActivity
+        case protectionLayers, timeZoneId, countryCode, cityName, activeSOS, phone
+    }
+
+    /// Only `personId` is required. A malformed optional field (e.g. a timestamp the
+    /// server failed to normalise) becomes nil instead of failing the whole person.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        personId = try c.decode(String.self, forKey: .personId)
+        displayName = c.lossy(String.self, .displayName) ?? ""
+        status = c.lossy(SafetyStatus.self, .status) ?? .unreachable
+        latitude = c.lossy(Double.self, .latitude)
+        longitude = c.lossy(Double.self, .longitude)
+        locationTimestamp = c.lossy(Date.self, .locationTimestamp)
+        locationAddress = c.lossy(String.self, .locationAddress)
+        locationAccuracy = c.lossy(Double.self, .locationAccuracy)
+        batteryLevel = c.lossy(Double.self, .batteryLevel)
+        batteryState = c.lossy(BatteryState.self, .batteryState) ?? .unknown
+        lastCheckIn = c.lossy(Date.self, .lastCheckIn)
+        lastPhoneActivity = c.lossy(Date.self, .lastPhoneActivity)
+        protectionLayers = c.lossy(Int.self, .protectionLayers) ?? 0
+        timeZoneId = c.lossy(String.self, .timeZoneId)
+        countryCode = c.lossy(String.self, .countryCode)
+        cityName = c.lossy(String.self, .cityName)
+        activeSOS = c.lossy(SOSStatus.self, .activeSOS)
+        phone = c.lossy(String.self, .phone)
+    }
+}
+
+// MARK: - Lossy decoding helpers
+
+extension KeyedDecodingContainer {
+    /// Decodes an optional value, returning nil when it is missing, null or malformed.
+    func lossy<T: Decodable>(_ type: T.Type, _ key: Key) -> T? {
+        (try? decodeIfPresent(type, forKey: key)) ?? nil
+    }
+}
+
+/// Decodes a JSON array element by element, dropping elements that fail to decode
+/// so one bad row can't blank a whole list.
+struct LossyArray<Element: Decodable>: Decodable {
+    let elements: [Element]
+    private(set) var droppedCount = 0
+
+    private struct AnyDecodable: Decodable {}
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var items: [Element] = []
+        while !container.isAtEnd {
+            if let item = try? container.decode(Element.self) {
+                items.append(item)
+            } else {
+                _ = try? container.decode(AnyDecodable.self)
+                droppedCount += 1
+            }
+        }
+        elements = items
+    }
 }
 
 // MARK: - Device Token Registration
@@ -162,6 +377,23 @@ struct DeviceTokenRequest: Codable {
     let token: String
     let platform: String
     let environment: String
+}
+
+/// DELETE /v1/device/token — sign-out: this phone stops getting the account's
+/// pushes. The server removes the token only if it is registered to the caller,
+/// and only registrations older than `signedOutAt`: a DELETE that arrives late can't
+/// wipe the registration of a sign-in that came after it.
+struct DeviceTokenUnregisterRequest: Codable {
+    let token: String
+    /// When the sign-out started (ISO 8601, UTC, milliseconds)
+    let signedOutAt: String
+
+    init(token: String, signedOutAt: Date = Date()) {
+        self.token = token
+        let iso8601 = ISO8601DateFormatter()
+        iso8601.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.signedOutAt = iso8601.string(from: signedOutAt)
+    }
 }
 
 // MARK: - Safe Zone
@@ -191,9 +423,19 @@ struct UpdateDutyScheduleRequest: Codable {
 
 // MARK: - Timeline
 
-struct TimelineResponse: Codable {
+struct TimelineResponse: Decodable {
     let entries: [TimelineEntry]
-    let hasMore: Bool
+    let hasMore: Bool?
+    let nextBefore: Date?
+
+    private enum CodingKeys: String, CodingKey { case entries, hasMore, nextBefore }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try c.decode(LossyArray<TimelineEntry>.self, forKey: .entries).elements
+        hasMore = c.lossy(Bool.self, .hasMore)
+        nextBefore = c.lossy(Date.self, .nextBefore)
+    }
 }
 
 // MARK: - Subscription
@@ -216,7 +458,13 @@ struct DataExportRequest: Codable {
 
 struct CreatePostRequest: Codable {
     let text: String
+    /// https links only (see FamilyFeedSync.remoteMediaURLs).
     let mediaURLs: [String]
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var locationName: String? = nil
+    /// The post's id on this phone; a retried send lands on the same server post.
+    var clientPostId: String? = nil
 }
 
 struct CreatePostResponse: Codable {
@@ -239,9 +487,13 @@ struct MediaUploadResponse: Codable {
 
 struct NotificationPrefsRequest: Codable {
     let sosAlerts: Bool
+    /// Guardian receives SOS as a Critical Alert (sounds even when muted).
+    let sosCriticalAlerts: Bool
     let checkinReminder: Bool
     let checkinOverdue: Bool
     let familyFeed: Bool
+    /// Embassy safety alerts for the country I'm in (travel advisories)
+    var advisoryAlerts: Bool = true
 }
 
 // MARK: - Home Timer
@@ -249,6 +501,21 @@ struct NotificationPrefsRequest: Codable {
 struct HomeTimerRequest: Codable {
     let deadline: Date
     let label: String?
+    let latitude: Double?
+    let longitude: Double?
+    let destination: String?
+    let routeNotes: String?
+}
+
+struct HomeTimerExpireRequest: Codable {
+    let destination: String?
+    let routeNotes: String?
+}
+
+// MARK: - BLE Tracker
+
+struct BLESeparationRequest: Codable {
+    let tagName: String
     let latitude: Double?
     let longitude: Double?
 }
@@ -259,6 +526,16 @@ struct HomeTimerResponse: Codable {
     let label: String
     let status: String
     let createdAt: Date
+}
+
+/// POST /v1/home-timer/extend ("+15 min" on the lock-screen card)
+struct HomeTimerExtendRequest: Codable {
+    let minutes: Int
+}
+
+struct HomeTimerExtendResponse: Codable {
+    let success: Bool
+    let deadline: Date
 }
 
 struct HomeTimerDismissResponse: Codable {
@@ -523,20 +800,7 @@ struct OrgReportSummary: Codable {
     let avgCheckInsPerMember: Int
 }
 
-// MARK: - Insurance (legacy — kept for InsuranceReportView compatibility)
-
-struct InsuranceClaimRequest: Codable {
-    let incidentDate: Date
-    let description: String?
-    let protectedPersonId: String?
-}
-
-struct InsuranceClaimReport: Codable {
-    let reportId: String
-    let personName: String
-    let incidentDate: Date
-    let generatedAt: Date
-}
+// MARK: - Insurance
 
 // New claim material models are in ClaimMaterialModels.swift
 
@@ -560,6 +824,46 @@ struct SelectedHotlineRequest: Codable {
     let embassy: String
     let selectedPhone: String?
     let selectedLabel: String?
+}
+
+// MARK: - Location Batch
+
+struct LocationBatchRequest: Codable {
+    let reports: [LocationReportRequest]
+}
+
+struct LocationBatchResponse: Codable {
+    let success: Bool
+    let processed: Int
+    let errors: Int
+}
+
+// MARK: - Voice Note
+
+struct VoiceNoteRequest: Codable {
+    let transcript: String
+    let duration: Double
+    let keywords: [String]
+    let senderRole: String
+}
+
+struct VoiceNoteResponse: Codable {
+    let noteId: String
+    let createdAt: Date
+}
+
+struct VoiceNoteItem: Codable, Identifiable {
+    let id: String
+    let senderId: String
+    let senderRole: String
+    let transcript: String
+    let duration: Double
+    let keywords: [String]
+    let createdAt: Date
+}
+
+struct VoiceNotesListResponse: Codable {
+    let notes: [VoiceNoteItem]
 }
 
 // MARK: - Empty Body (for POST with no payload)

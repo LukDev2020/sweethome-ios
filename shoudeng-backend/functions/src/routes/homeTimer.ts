@@ -1,6 +1,10 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { getDocsById } from "../services/batchRead";
+import { sendPushToUser } from "../services/push";
+import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -14,7 +18,7 @@ router.use(authMiddleware);
  */
 router.post("/", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { deadline, label, latitude, longitude } = req.body;
+  const { deadline, label, latitude, longitude, destination, routeNotes } = req.body;
 
   if (!deadline) {
     res.status(400).json({ error: "deadline is required (ISO 8601)" });
@@ -37,10 +41,13 @@ router.post("/", async (req: Request, res: Response) => {
       label: label || "回家",
       latitude: latitude || null,
       longitude: longitude || null,
+      destination: destination || null,
+      routeNotes: routeNotes || null,
       status: "active",
       createdAt: now,
       dismissedAt: null,
       escalatedAt: null,
+      ...syntheticTag(uid),
     });
 
     // Add timeline entry
@@ -50,6 +57,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "homeTimerSet",
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({
@@ -91,6 +99,39 @@ router.get("/", async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /v1/home-timer/extend  { minutes }
+ * "+15 min" on the lock-screen card: moves the deadline of the active timer
+ * (from now if it already passed), keeping its destination and notes.
+ */
+router.post("/extend", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const minutes = Number(req.body?.minutes);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
+    res.status(400).json({ error: "minutes must be a whole number from 1 to 120" });
+    return;
+  }
+  try {
+    const timerRef = db.collection("home_timers").doc(uid);
+    const deadline = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(timerRef);
+      if (!snap.exists || snap.data()!.status !== "active") return null;
+      const current: Date = snap.data()!.deadline.toDate();
+      const next = new Date(Math.max(current.getTime(), Date.now()) + minutes * 60_000);
+      tx.update(timerRef, { deadline: admin.firestore.Timestamp.fromDate(next) });
+      return next;
+    });
+    if (!deadline) {
+      res.status(404).json({ error: "No active home timer" });
+      return;
+    }
+    res.json({ success: true, deadline: deadline.toISOString() });
+  } catch (error) {
+    console.error("[HomeTimer] extend error:", error);
+    res.status(500).json({ error: "Failed to extend home timer" });
+  }
+});
+
+/**
  * POST /v1/home-timer/dismiss
  * Dismiss the timer (user arrived safely).
  */
@@ -104,7 +145,10 @@ router.post("/dismiss", async (req: Request, res: Response) => {
     // M1 fix: use transaction to prevent race condition
     await db.runTransaction(async (transaction) => {
       const timerDoc = await transaction.get(timerRef);
-      if (!timerDoc.exists || timerDoc.data()!.status !== "active") {
+      // "escalated" too: after the family was told she's late, "I'm home" must
+      // still reach them
+      const status = timerDoc.data()?.status;
+      if (!timerDoc.exists || (status !== "active" && status !== "escalated")) {
         throw new Error("NO_ACTIVE_TIMER");
       }
       transaction.update(timerRef, {
@@ -118,7 +162,7 @@ router.post("/dismiss", async (req: Request, res: Response) => {
       userId: uid,
       timestamp: now,
       type: "homeTimerDismissed",
-      description: "已安全到达",
+      description: "Arrived safely",
       detail: null,
     });
 
@@ -130,21 +174,19 @@ router.post("/dismiss", async (req: Request, res: Response) => {
       .get();
 
     const userDoc = await db.collection("users").doc(uid).get();
-    const userName = userDoc.exists ? userDoc.data()!.displayName : "被守护者";
+    const userName = userDoc.data()?.displayName;
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
-      const tokens = await getTokensForUser(guardianId);
-      if (tokens.length > 0) {
-        await admin.messaging().sendEachForMulticast({
-          tokens,
-          notification: {
-            title: "已安全到达",
-            body: `${userName}已关闭回家计时器`,
-          },
-          data: { action: "home_timer_dismissed" },
-        });
-      }
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
+      const copy = await alertCopyFor(guardianId);
+      await sendPushToUser(guardianId, {
+        notification: {
+          title: copy.homeTimerDismissedTitle,
+          body: copy.homeTimerDismissedBody(nameOr(userName, copy)),
+        },
+        data: { action: "home_timer_dismissed" },
+      }, "home timer dismissed");
     }
 
     res.json({ success: true });
@@ -155,6 +197,78 @@ router.post("/dismiss", async (req: Request, res: Response) => {
     }
     console.error("[HomeTimer] dismiss error:", error);
     res.status(500).json({ error: "Failed to dismiss timer" });
+  }
+});
+
+/**
+ * POST /v1/home-timer/expire
+ * Client-side escalation: timer expired, notify guardians with trip context.
+ */
+router.post("/expire", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { destination, routeNotes } = req.body;
+
+  try {
+    const timerRef = db.collection("home_timers").doc(uid);
+    const timerDoc = await timerRef.get();
+    if (!timerDoc.exists || timerDoc.data()!.status !== "active") {
+      res.status(404).json({ error: "No active timer" });
+      return;
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    await timerRef.update({
+      status: "expired",
+      escalatedAt: now,
+    });
+
+    // Add timeline entry
+    await db.collection("timeline_entries").add({
+      userId: uid,
+      timestamp: now,
+      type: "homeTimerExpired",
+      description: "回家计时器已超时",
+      detail: destination || null,
+    });
+
+    // Notify all guardians
+    const linksSnapshot = await db
+      .collection("guardian_links")
+      .where("protectedPersonId", "==", uid)
+      .where("status", "==", "active")
+      .get();
+
+    const userDoc = await db.collection("users").doc(uid).get();
+    const userName = userDoc.data()?.displayName;
+    const timerData = timerDoc.data()!;
+
+    for (const linkDoc of linksSnapshot.docs) {
+      const guardianId = linkDoc.data().guardianId;
+      if (!deliverableTo(uid, guardianId, "home timer")) continue;
+      const copy = await alertCopyFor(guardianId);
+      let body = copy.homeTimerOverdueBody(nameOr(userName, copy));
+      if (destination) body += `\n${copy.destinationLine(destination)}`;
+      if (routeNotes) body += `\n${copy.routeLine(routeNotes)}`;
+      await sendPushToUser(guardianId, {
+        notification: {
+          title: copy.homeTimerOverdueTitle,
+          body,
+        },
+        data: {
+          action: "home_timer_expired",
+          protectedPersonId: uid,
+          destination: destination || "",
+          routeNotes: routeNotes || "",
+          lastLatitude: String(timerData.latitude || ""),
+          lastLongitude: String(timerData.longitude || ""),
+        },
+      }, "home timer expired");
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[HomeTimer] expire error:", error);
+    res.status(500).json({ error: "Failed to expire timer" });
   }
 });
 
@@ -172,21 +286,23 @@ router.get("/guardian", async (req: Request, res: Response) => {
       .where("status", "==", "active")
       .get();
 
+    // Every person's timer in one read, then the names of those with one running
+    const personIds = linksSnapshot.docs.map((d) => d.data().protectedPersonId as string);
+    const timerDocs = await getDocsById("home_timers", personIds);
+    const running = [...new Set(personIds)].filter((id) => timerDocs.get(id)?.status === "active");
+    const users = await getDocsById("users", running);
+
     const timers = [];
-    for (const linkDoc of linksSnapshot.docs) {
-      const personId = linkDoc.data().protectedPersonId;
-      const timerDoc = await db.collection("home_timers").doc(personId).get();
-      if (timerDoc.exists && timerDoc.data()!.status === "active") {
-        const data = timerDoc.data()!;
-        const userDoc = await db.collection("users").doc(personId).get();
-        timers.push({
-          userId: personId,
-          displayName: userDoc.exists ? userDoc.data()!.displayName : "未知",
-          deadline: data.deadline.toDate().toISOString(),
-          label: data.label,
-          status: data.status,
-        });
-      }
+    for (const personId of running) {
+      const data = timerDocs.get(personId)!;
+      const user = users.get(personId);
+      timers.push({
+        userId: personId,
+        displayName: user ? user.displayName : "未知",
+        deadline: data.deadline.toDate().toISOString(),
+        label: data.label,
+        status: data.status,
+      });
     }
 
     res.json(timers);
@@ -195,13 +311,5 @@ router.get("/guardian", async (req: Request, res: Response) => {
     res.status(500).json({ error: "Failed to get timers" });
   }
 });
-
-async function getTokensForUser(userId: string): Promise<string[]> {
-  const snapshot = await db
-    .collection("device_tokens")
-    .where("userId", "==", userId)
-    .get();
-  return snapshot.docs.map((doc) => doc.data().token);
-}
 
 export default router;

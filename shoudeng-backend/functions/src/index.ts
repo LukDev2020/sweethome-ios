@@ -1,146 +1,74 @@
 import * as admin from "firebase-admin";
-import * as functions from "firebase-functions";
-import express from "express";
-import cors from "cors";
+import { onRequest, Request } from "firebase-functions/v2/https";
+import type { Response } from "express";
+import { API_SECRETS, API_MAX_INSTANCES } from "./config/params";
 
-// Initialize Firebase Admin SDK
+// Initialize Firebase Admin SDK (before any module calls admin.firestore())
 admin.initializeApp();
 
-// --- Express App ---
-const app = express();
-// iOS-only app: no web origins needed in production.
-// Allow all origins only in emulator for local testing.
-app.use(
-  cors({
-    origin: process.env.FUNCTIONS_EMULATOR === "true" ? true : false,
-  })
-);
-app.use(express.json());
-
-// --- Route Imports ---
-import authRoutes from "./routes/auth";
-import userRoutes from "./routes/user";
-import inviteRoutes from "./routes/invite";
-import guardianRoutes from "./routes/guardian";
-import protectedRoutes from "./routes/protected";
-import telemetryRoutes from "./routes/telemetry";
-import sosRoutes from "./routes/sos";
-import deviceRoutes from "./routes/device";
-import safezoneRoutes from "./routes/safezone";
-import dutyRoutes from "./routes/duty";
-import evidenceRoutes from "./routes/evidence";
-import familyRoutes from "./routes/family";
-import paymentRoutes from "./routes/payment";
-import webhookRoutes from "./routes/webhooks";
-import timelineRoutes from "./routes/timeline";
-import homeTimerRoutes from "./routes/homeTimer";
-import arrivalRoutes from "./routes/arrival";
-import itineraryRoutes from "./routes/itinerary";
-import medicalCardRoutes from "./routes/medicalCard";
-import emergencyTextRoutes from "./routes/emergencyText";
-import organizationRoutes from "./routes/organization";
-import insuranceRoutes from "./routes/insurance";
-import consulateRoutes from "./routes/consulate";
-import { createRateLimiter, RATE_LIMITS } from "./middleware/rateLimit";
-
-// --- Mount Routes ---
-// Phase 1: Auth & Users
-app.use("/v1/auth", createRateLimiter(RATE_LIMITS.auth, (req) => req.ip || "unknown"), authRoutes);
-app.use("/v1/user", userRoutes);
-
-// Phase 2: Relationships & Core Data
-app.use("/v1/invite", inviteRoutes);
-app.use("/v1/guardian", guardianRoutes);
-app.use("/v1/protected", protectedRoutes);
-app.use("/v1/safe-zone", safezoneRoutes);
-app.use("/v1/safe-zones", safezoneRoutes);
-app.use("/v1/duty-schedule", dutyRoutes);
-
-// Phase 2.5: Family Feed
-app.use("/v1/family", familyRoutes);
-
-// Phase 3: Telemetry
-app.use("/v1", telemetryRoutes);
-
-// Phase 4: SOS & Push
-app.use("/v1/sos", sosRoutes);
-app.use("/v1/device", deviceRoutes);
-
-// Mount SOS routes at /v1 as well so /v1/voice-call resolves to sosRoutes' /voice-call handler
-app.use("/v1", sosRoutes);
-
-// Phase 5: Evidence & Analytics
-app.use("/v1/evidence", evidenceRoutes);
-
-// Phase 6: Payment & Webhooks
-app.use("/v1/payment", paymentRoutes);
-app.use("/v1/webhooks", webhookRoutes);
-
-// Phase 5.5: Timeline
-app.use("/v1/timeline", timelineRoutes);
-
-// Diagnostics (crash reports) — uses user route prefix
-app.use("/v1", userRoutes);
-
-// Phase 7: Daily Use (Iteration 1)
-app.use("/v1/home-timer", homeTimerRoutes);
-app.use("/v1/arrival-report", arrivalRoutes);
-app.use("/v1/itinerary", itineraryRoutes);
-
-// Phase 8: Emergency Utility (Iteration 2)
-app.use("/v1/medical-card", medicalCardRoutes);
-app.use("/v1/emergency-text", emergencyTextRoutes);
-
-// Phase 9: Organization / B2B (Iteration 3)
-app.use("/v1/org", organizationRoutes);
-
-// Phase 10: Insurance & Data (Iteration 4)
-app.use("/v1/insurance", insuranceRoutes);
-
-// Phase 11: Consulate Hotline (global embassy data + user selection)
-app.use("/v1/consulate", consulateRoutes);
-
-// --- Voice callback for Twilio ---
-app.post("/v1/voice-callback", async (req, res) => {
-  const { Digits, CallSid } = req.body;
-
-  if (Digits === "1") {
-    // Guardian pressed 1 — acknowledged
-    console.log(`[VoiceCallback] Guardian acknowledged via call ${CallSid}`);
-    res.set("Content-Type", "text/xml");
-    res.send(`<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Say language="zh-CN" voice="alice">
-    已收到。请打开守灯应用查看详情并确认接手。
-  </Say>
-</Response>`);
-  } else if (Digits === "2") {
-    // Replay message
-    res.set("Content-Type", "text/xml");
-    res.send(`<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Redirect>/v1/voice-replay</Redirect>
-</Response>`);
-  } else {
-    res.set("Content-Type", "text/xml");
-    res.send(`<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Say language="zh-CN" voice="alice">无效按键。</Say>
-</Response>`);
+// Local emulator only: its proxy re-binds admin.firestore on every access, and a
+// bound function loses the static helpers (Timestamp, FieldValue…), so every
+// `admin.firestore.Timestamp.now()` threw there. firebase-admin builds that function
+// anew on each access; wrap the builder so each one inherits the helpers through its
+// prototype, which a bound function keeps. Never runs in production.
+if (process.env.FUNCTIONS_EMULATOR === "true") {
+  let owner: object | null = admin;
+  let descriptor: PropertyDescriptor | undefined;
+  while (owner && !(descriptor = Object.getOwnPropertyDescriptor(owner, "firestore"))) owner = Object.getPrototypeOf(owner);
+  const build = descriptor?.get;
+  if (owner && build && descriptor?.configurable) {
+    Object.defineProperty(owner, "firestore", {
+      configurable: true,
+      get(this: unknown) {
+        const fn = build.call(this) as Record<string, unknown>;
+        const holder = Object.create(Object.getPrototypeOf(fn));
+        for (const name of ["Timestamp", "FieldValue", "FieldPath", "GeoPoint", "Filter", "AggregateField"]) {
+          if (fn[name] !== undefined) holder[name] = fn[name];
+        }
+        Object.setPrototypeOf(fn, holder);
+        return fn;
+      },
+    });
   }
-});
+}
 
-// --- Health check ---
-app.get("/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "shoudeng-backend",
-    timestamp: new Date().toISOString(),
-  });
-});
+// The Express app (route modules, App Store and BigQuery clients) is loaded only
+// by the `api` function. Triggers and schedulers — onSOSCreated above all — start
+// without it, which shortens their cold start. (FUNCTION_TARGET is unset while the
+// CLI analyses the code at deploy, so the app still loads then.) Gen 2 sets
+// FUNCTION_TARGET to the export name too.
+type Handler = (req: Request, res: Response) => void;
+let expressApp: Handler | undefined;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const loadApp = (): Handler => (expressApp ??= require("./app").app as Handler);
+const target = process.env.FUNCTION_TARGET ?? process.env.FUNCTION_NAME;
+if (!target || target === "api") loadApp();
 
 // --- Export HTTP function ---
-export const api = functions.https.onRequest(app);
+// Gen 2 (Cloud Run): one instance serves up to 80 requests at once, so ~50× fewer
+// instances (and cold starts) than gen 1's one request per instance. Every module
+// the app loads must therefore be safe for concurrent requests — no per-request
+// state at module level (docs/ops/GEN2-MIGRATION.md, "Concurrency rules").
+// Name stays `api`: shipped apps call https://us-central1-<project>.cloudfunctions.net/api,
+// which also routes to a gen-2 function of the same name.
+// Secrets: Twilio (SOS SMS/voice, webhook signatures) + APNs + Google Maps + Apple /
+// Alipay sign-in. Every function that can reach services/sms or services/twilio must
+// bind TWILIO_SECRETS.
+// Two warm instances: an SOS must not wait for a cold start, and one instance being
+// replaced must not leave none.
+const API_OPTIONS = {
+  region: "us-central1",
+  concurrency: 80,
+  cpu: 1,
+  memory: "1GiB",
+  minInstances: 2,
+  maxInstances: API_MAX_INSTANCES,
+  timeoutSeconds: 60,
+  invoker: "public",
+  secrets: API_SECRETS,
+} as const;
+
+export const api = onRequest(API_OPTIONS, (req, res) => loadApp()(req, res));
 
 // --- Trigger Exports ---
 export { onSOSCreated } from "./triggers/onSOSCreated";
@@ -151,3 +79,15 @@ export { checkCheckinOverdue } from "./scheduled/checkinOverdue";
 export { ttlCleanup } from "./scheduled/ttlCleanup";
 export { computeIntegrityProof } from "./scheduled/integrityProof";
 export { checkHomeTimerExpiry } from "./scheduled/homeTimerCheck";
+export { checkSilentAlarms } from "./scheduled/silentAlarmCheck";
+export { advanceEscalations } from "./scheduled/escalationCheck";
+export { checkSafetyDeadlines } from "./scheduled/safetyChecks";
+// Owner-deleted emergency recordings: erased 24 h after the delete
+export { purgeRecordings } from "./scheduled/recordingsPurge";
+// SOS escalation steps, SOS texts and calls: Cloud Tasks queues (rate-limited to Twilio CPS)
+export { runEscalationStep, sendSosSms, placeSosCall } from "./tasks";
+// Org alert fan-out (the route only writes the alert) and user_telemetry denormalisation
+export { fanOutOrgAlertOnCreate } from "./triggers/orgAlertFanout";
+export { syncTelemetryOnSOSWrite, syncTelemetryOnGuardianLinkWrite, syncTelemetryOnCheckinCreate } from "./triggers/telemetrySync";
+// Travel safety advisories: create trigger + paged fan-out queue
+export { fanOutAdvisoryOnCreate, fanOutAdvisoryPage } from "./triggers/advisoryFanout";

@@ -1,11 +1,58 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { chunk, getDocsById, IN_LIMIT } from "../services/batchRead";
+import { syntheticTag } from "../services/synthetic";
+import { isPartnerRider, orgAlertTargets } from "../services/orgAlerts";
+
+import { partnerCodeFor, previewPartner, joinPartner, riderStats, PartnerError } from "../services/partners";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+
+function partnerFail(res: Response, what: string, e: unknown) {
+  if (e instanceof PartnerError) {
+    res.status(e.status).json({ error: e.message });
+    return;
+  }
+  console.error(`[Org] ${what} failed:`, e);
+  res.status(500).json({ error: `Failed to ${what}` });
+}
+
+// isPartnerRider (services/orgAlerts.ts): riders who joined through a partner link
+// were promised the organization sees totals only; they are left out of everything
+// below that names or contacts members one by one.
+
+const text = (v: unknown, max: number): string | null =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+
+/** Most people one admin request may list (one Firestore batch is 500 writes) */
+const MAX_MEMBERS_PER_REQUEST = 200;
+
+/**
+ * Partner links for riders (services/partners.ts)
+ *   POST /v1/org/partner-code            admin: the org's code (+ link)
+ *   GET  /v1/org/partner/:code           a rider signing up: the org's name
+ *   POST /v1/org/partner/:code/join      { shareStats }: link me (and whether I'm counted)
+ *   GET  /v1/org/riders                  admin: totals over riders who agreed
+ */
+router.post("/partner-code", async (req: Request, res: Response) => {
+  try {
+    const r = await partnerCodeFor(req.uid!);
+    res.json({ ...r, link: `https://omni-webb.web.app/beaconify/start?for=rider&org=${r.code}` });
+  } catch (e) { partnerFail(res, "create the partner code", e); }
+});
+router.get("/partner/:code", async (req: Request, res: Response) => {
+  try { res.json(await previewPartner(req.uid!, req.params.code)); } catch (e) { partnerFail(res, "find the partner", e); }
+});
+router.post("/partner/:code/join", async (req: Request, res: Response) => {
+  try { res.json(await joinPartner(req.uid!, req.params.code, req.body?.shareStats)); } catch (e) { partnerFail(res, "join the partner", e); }
+});
+router.get("/riders", async (req: Request, res: Response) => {
+  try { res.json(await riderStats(req.uid!)); } catch (e) { partnerFail(res, "load rider totals", e); }
+});
 
 /**
  * POST /v1/org
@@ -13,7 +60,10 @@ router.use(authMiddleware);
  */
 router.post("/", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { name, type, contactEmail, contactPhone } = req.body;
+  const name = text(req.body?.name, 100);
+  const type = text(req.body?.type, 40);
+  const contactEmail = text(req.body?.contactEmail, 120);
+  const contactPhone = text(req.body?.contactPhone, 32);
 
   if (!name || !type) {
     res.status(400).json({ error: "name and type are required" });
@@ -25,13 +75,14 @@ router.post("/", async (req: Request, res: Response) => {
     const orgRef = await db.collection("organizations").add({
       name,
       type,
-      contactEmail: contactEmail || null,
-      contactPhone: contactPhone || null,
+      contactEmail,
+      contactPhone,
       adminIds: [uid],
       memberCount: 0,
       activatedCount: 0,
       createdAt: now,
       updatedAt: now,
+      ...syntheticTag(uid),
     });
 
     res.status(201).json({ orgId: orgRef.id, success: true });
@@ -80,16 +131,31 @@ router.get("/dashboard", async (req: Request, res: Response) => {
     const memberDetails = [];
     const cutoff = new Date(Date.now() - 8 * 60 * 60 * 1000);
 
-    for (const memberDoc of membersSnapshot.docs) {
-      const member = memberDoc.data();
+    const members = membersSnapshot.docs.map((d) => d.data()).filter((m) => !isPartnerRider(m));
+    // Every member's profile in one read; then each activated member's last check-in
+    // and push token, all at once (was three reads per member, one member at a time)
+    const users = await getDocsById("users", members.map((m) => m.userId).filter(Boolean));
+    const lookups = await Promise.all(members.map(async (member) => {
+      const user = member.userId ? users.get(member.userId) : undefined;
+      if (!user) return { member, user: undefined, checkinSnapshot: undefined, tokenSnapshot: undefined };
+      const [checkinSnapshot, tokenSnapshot] = await Promise.all([
+        db.collection("checkins")
+          .where("userId", "==", member.userId)
+          .orderBy("timestamp", "desc")
+          .limit(1)
+          .get(),
+        db.collection("device_tokens")
+          .where("userId", "==", member.userId)
+          .limit(1)
+          .get(),
+      ]);
+      return { member, user, checkinSnapshot, tokenSnapshot };
+    }));
+
+    for (const { member, user, checkinSnapshot, tokenSnapshot } of lookups) {
       totalMembers++;
 
-      const userDoc = await db
-        .collection("users")
-        .doc(member.userId)
-        .get();
-
-      if (!userDoc.exists) {
+      if (!user || !checkinSnapshot || !tokenSnapshot) {
         notInstalled++;
         memberDetails.push({
           userId: member.userId,
@@ -101,14 +167,6 @@ router.get("/dashboard", async (req: Request, res: Response) => {
       }
 
       activated++;
-
-      // Check latest check-in
-      const checkinSnapshot = await db
-        .collection("checkins")
-        .where("userId", "==", member.userId)
-        .orderBy("timestamp", "desc")
-        .limit(1)
-        .get();
 
       let lastCheckIn = null;
       let memberStatus = "normal";
@@ -129,11 +187,6 @@ router.get("/dashboard", async (req: Request, res: Response) => {
       }
 
       // Check permissions
-      const tokenSnapshot = await db
-        .collection("device_tokens")
-        .where("userId", "==", member.userId)
-        .limit(1)
-        .get();
       if (tokenSnapshot.empty) {
         permissionsAbnormal++;
         memberStatus = "permissions_abnormal";
@@ -141,11 +194,11 @@ router.get("/dashboard", async (req: Request, res: Response) => {
 
       memberDetails.push({
         userId: member.userId,
-        displayName: userDoc.data()!.displayName,
+        displayName: user.displayName,
         status: memberStatus,
         lastCheckIn,
-        cityName: userDoc.data()!.cityName,
-        countryCode: userDoc.data()!.countryCode,
+        cityName: user.cityName,
+        countryCode: user.countryCode,
       });
     }
 
@@ -177,8 +230,12 @@ router.post("/members", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { orgId, members } = req.body;
 
-  if (!orgId || !members || !Array.isArray(members)) {
+  if (typeof orgId !== "string" || !orgId || !Array.isArray(members)) {
     res.status(400).json({ error: "orgId and members array are required" });
+    return;
+  }
+  if (members.length === 0 || members.length > MAX_MEMBERS_PER_REQUEST) {
+    res.status(400).json({ error: `members must list 1–${MAX_MEMBERS_PER_REQUEST} people` });
     return;
   }
 
@@ -196,15 +253,20 @@ router.post("/members", async (req: Request, res: Response) => {
     const batch = db.batch();
     const now = admin.firestore.Timestamp.now();
 
-    for (const member of members) {
+    // An admin lists people to invite; it never attaches an existing account.
+    // (Attaching by userId would let anyone who creates an organization watch and
+    // message any user without their agreement.)
+    for (const raw of members) {
+      const member = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
       const memberRef = db.collection("org_members").doc();
       batch.set(memberRef, {
         orgId,
-        userId: member.userId || null,
-        displayName: member.displayName || member.name || "",
-        email: member.email || null,
-        phone: member.phone || null,
-        role: member.role || "member",
+        userId: null,
+        status: "invited",
+        displayName: text(member.displayName, 80) ?? text(member.name, 80) ?? "",
+        email: text(member.email, 120),
+        phone: text(member.phone, 32),
+        role: "member",
         addedAt: now,
         addedBy: uid,
       });
@@ -230,9 +292,11 @@ router.post("/members", async (req: Request, res: Response) => {
  */
 router.post("/alert", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { orgId, title, body, countryCode, severity } = req.body;
+  const { orgId, countryCode, severity } = req.body;
+  const title = text(req.body?.title, 120);
+  const body = text(req.body?.body, 1000);
 
-  if (!orgId || !title || !body) {
+  if (typeof orgId !== "string" || !orgId || !title || !body) {
     res
       .status(400)
       .json({ error: "orgId, title, and body are required" });
@@ -252,105 +316,31 @@ router.post("/alert", async (req: Request, res: Response) => {
 
     const now = admin.firestore.Timestamp.now();
 
-    // Log the alert
+    // Write the alert and answer: the pushes and roll-call entries go out from the
+    // org_alerts trigger (services/orgAlerts.ts), page by page, however large the
+    // organisation is. sentCount on the alert counts delivered pushes as they happen;
+    // the answer's sentCount is who the alert goes to ("%d members notified" in the
+    // apps), selected exactly as the fan-out selects them.
+    const code = typeof countryCode === "string" && countryCode ? countryCode : null;
+    const targets = await orgAlertTargets(orgId, uid, code);
     const alertRef = await db.collection("org_alerts").add({
       orgId,
       title,
       body,
-      countryCode: countryCode || null,
+      countryCode: code,
       severity: severity || "warning",
       sentBy: uid,
       sentAt: now,
-      confirmedCount: 0,
-      noResponseCount: 0,
+      sentCount: 0,
+      targetCount: targets.length,
+      fanoutStatus: "pending",
     });
-
-    // Get target members
-    let membersQuery = db
-      .collection("org_members")
-      .where("orgId", "==", orgId);
-
-    const membersSnapshot = await membersQuery.get();
-
-    let sentCount = 0;
-    for (const memberDoc of membersSnapshot.docs) {
-      const member = memberDoc.data();
-      if (!member.userId) continue;
-
-      // Filter by country if specified
-      if (countryCode) {
-        const userDoc = await db
-          .collection("users")
-          .doc(member.userId)
-          .get();
-        if (
-          userDoc.exists &&
-          userDoc.data()!.countryCode !== countryCode
-        ) {
-          continue;
-        }
-      }
-
-      // Send push notification
-      const tokenSnapshot = await db
-        .collection("device_tokens")
-        .where("userId", "==", member.userId)
-        .get();
-
-      const tokens = tokenSnapshot.docs.map((d) => d.data().token);
-      if (tokens.length > 0) {
-        try {
-          await admin.messaging().sendEachForMulticast({
-            tokens,
-            notification: { title, body },
-            apns: {
-              headers: {
-                "apns-priority": severity === "critical" ? "10" : "5",
-              },
-              payload: {
-                aps: {
-                  sound:
-                    severity === "critical"
-                      ? "sos_alert.caf"
-                      : "default",
-                  "interruption-level":
-                    severity === "critical"
-                      ? "critical"
-                      : "active",
-                },
-              },
-            },
-            data: {
-              action: "org_alert",
-              alertId: alertRef.id,
-              orgId,
-            },
-          });
-          sentCount++;
-        } catch {
-          // Continue on individual send failure
-        }
-      }
-
-      // Create a roll call entry for tracking responses
-      await db.collection("org_roll_calls").add({
-        alertId: alertRef.id,
-        orgId,
-        userId: member.userId,
-        displayName: member.displayName,
-        status: "pending",
-        sentAt: now,
-        respondedAt: null,
-      });
-    }
-
-    // Update alert with sent count
-    await alertRef.update({ sentCount });
 
     res.json({
       success: true,
       alertId: alertRef.id,
-      sentCount,
+      sentCount: targets.length,
+      queued: true,
     });
   } catch (error) {
     console.error("[Org] alert error:", error);
@@ -366,7 +356,7 @@ router.post("/roll-call/respond", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { alertId } = req.body;
 
-  if (!alertId) {
+  if (!alertId || typeof alertId !== "string" || alertId.includes("/")) {
     res.status(400).json({ error: "alertId is required" });
     return;
   }
@@ -385,20 +375,22 @@ router.post("/roll-call/respond", async (req: Request, res: Response) => {
     }
 
     const rollCallRef = rollCallSnapshot.docs[0].ref;
-    await rollCallRef.update({
-      status: "confirmed",
-      respondedAt: admin.firestore.Timestamp.now(),
+
+    // Only the member's own entry is written: thousands answering one roll call at
+    // once no longer queue on the alert document. The confirmed total is counted
+    // from the entries (rollCallConfirmedCount, a count() aggregation). A second
+    // tap or a retried request confirms again without changing anything.
+    const counted = await db.runTransaction(async (t) => {
+      const entry = await t.get(rollCallRef);
+      if (entry.data()?.status === "confirmed") return false;
+      t.update(rollCallRef, {
+        status: "confirmed",
+        respondedAt: admin.firestore.Timestamp.now(),
+      });
+      return true;
     });
 
-    // Update alert confirmed count
-    await db
-      .collection("org_alerts")
-      .doc(alertId)
-      .update({
-        confirmedCount: admin.firestore.FieldValue.increment(1),
-      });
-
-    res.json({ success: true });
+    res.json({ success: true, ...(!counted && { alreadyConfirmed: true }) });
   } catch (error) {
     console.error("[Org] roll-call respond error:", error);
     res.status(500).json({ error: "Failed to respond" });
@@ -428,7 +420,8 @@ router.get(
       // Verify caller is an admin of the org that owns this alert
       const alertOrgId = alertDoc.data()!.orgId;
       const orgDoc = await db.collection("organizations").doc(alertOrgId).get();
-      if (!orgDoc.exists || !orgDoc.data()!.adminIds.includes(uid)) {
+      const isAdmin = orgDoc.exists && (orgDoc.data()!.adminIds ?? []).includes(uid);
+      if (!isAdmin) {
         // Also allow if caller is a member of the org
         const memberSnap = await db
           .collection("org_members")
@@ -447,7 +440,9 @@ router.get(
         .where("alertId", "==", alertId)
         .get();
 
-      const entries = rollCallSnapshot.docs.map((d) => {
+      // A member sees only their own answer; the admin sees everyone's
+      const visible = isAdmin ? rollCallSnapshot.docs : rollCallSnapshot.docs.filter((d) => d.data().userId === uid);
+      const entries = visible.map((d) => {
         const data = d.data();
         return {
           userId: data.userId,
@@ -465,13 +460,18 @@ router.get(
       const pending = entries.filter(
         (e) => e.status === "pending"
       ).length;
+      // The admin sees who the alert goes to from the start (targetCount, set when the
+      // alert was written), not 0 / 0 while the roll-call entries are still being made
+      const targetCount = typeof alertDoc.data()!.targetCount === "number" ? alertDoc.data()!.targetCount as number : null;
+      const totalMembers = isAdmin && targetCount !== null ? Math.max(targetCount, entries.length) : entries.length;
 
       res.json({
         alertId,
         title: alertDoc.data()!.title,
-        totalMembers: entries.length,
+        totalMembers,
         confirmed,
-        noResponse: pending,
+        noResponse: isAdmin && targetCount !== null ? Math.max(0, totalMembers - confirmed) : pending,
+        ...(isAdmin && targetCount !== null && { targetCount }),
         entries,
       });
     } catch (error) {
@@ -523,6 +523,7 @@ router.get("/reports", async (req: Request, res: Response) => {
       .get();
 
     const memberIds = membersSnapshot.docs
+      .filter((d) => !isPartnerRider(d.data()))
       .map((d) => d.data().userId)
       .filter(Boolean);
 
@@ -530,16 +531,16 @@ router.get("/reports", async (req: Request, res: Response) => {
     let totalAlerts = 0;
     let totalSOSEvents = 0;
 
-    for (const memberId of memberIds) {
-      const checkins = await db
-        .collection("checkins")
-        .where("userId", "==", memberId)
-        .where("timestamp", ">=", start)
-        .where("timestamp", "<=", end)
-        .count()
-        .get();
-      totalCheckIns += checkins.data().count;
-    }
+    // Counted 30 members per query (an `in` filter), not one query per member
+    const groups = chunk([...new Set(memberIds as string[])], IN_LIMIT);
+    const checkinCounts = await Promise.all(groups.map((part) => db
+      .collection("checkins")
+      .where("userId", "in", part)
+      .where("timestamp", ">=", start)
+      .where("timestamp", "<=", end)
+      .count()
+      .get()));
+    totalCheckIns = checkinCounts.reduce((sum, c) => sum + c.data().count, 0);
 
     // Count org alerts
     const alertsSnapshot = await db
@@ -552,16 +553,14 @@ router.get("/reports", async (req: Request, res: Response) => {
     totalAlerts = alertsSnapshot.data().count;
 
     // Count SOS events for members
-    for (const memberId of memberIds) {
-      const sosSnapshot = await db
-        .collection("sos_events")
-        .where("protectedPersonId", "==", memberId)
-        .where("triggeredAt", ">=", start)
-        .where("triggeredAt", "<=", end)
-        .count()
-        .get();
-      totalSOSEvents += sosSnapshot.data().count;
-    }
+    const sosCounts = await Promise.all(groups.map((part) => db
+      .collection("sos_events")
+      .where("protectedPersonId", "in", part)
+      .where("triggeredAt", ">=", start)
+      .where("triggeredAt", "<=", end)
+      .count()
+      .get()));
+    totalSOSEvents = sosCounts.reduce((sum, c) => sum + c.data().count, 0);
 
     res.json({
       orgId,

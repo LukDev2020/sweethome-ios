@@ -21,15 +21,27 @@ struct DegradationBannerView: View {
     // Design system
     private let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
+
+    /// These warnings are about the phone the app runs on. On a guardian's phone,
+    /// its own location, battery or background refresh don't stop anyone's
+    /// protection (and the guardian wording would wrongly blame the family member's
+    /// phone): a guardian sees only what makes them miss alerts.
+    private static let guardianRelevant: Set<String> = ["notification_disabled", "server_fault"]
+
+    private var shownWarnings: [DisclaimerCopy.Degradation.Warning] {
+        let all = coordinator.deviceHealthMonitor.activeWarnings
+        guard coordinator.userRole == .guardian else { return all }
+        return all.filter { Self.guardianRelevant.contains($0.id) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(coordinator.deviceHealthMonitor.activeWarnings) { warning in
+            ForEach(shownWarnings) { warning in
                 bannerRow(warning)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: coordinator.deviceHealthMonitor.activeWarnings.count)
+        .animation(.easeInOut(duration: 0.3), value: shownWarnings.count)
         .sheet(item: $selectedWarning) { warning in
             warningDetailSheet(warning)
         }
@@ -56,12 +68,12 @@ struct DegradationBannerView: View {
 
                 Spacer()
 
-                Text("详情")
+                Text(LanguageManager.shared.localized("degradation.details"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(ink.opacity(0.45))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 9)
+            .padding(.vertical, 14)
             .background(tintColor.opacity(0.12))
         }
         .buttonStyle(.plain)
@@ -139,16 +151,10 @@ struct DegradationBannerView: View {
         switch action.type {
         case .openSettings:
             if let url = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(url)
+                ExternalURL.open(url)
             }
             selectedWarning = nil
         case .dismiss:
-            selectedWarning = nil
-        case .call:
-            // In production, would open phone dialer for the protected person
-            selectedWarning = nil
-        case .message:
-            // In production, would open messaging
             selectedWarning = nil
         }
     }

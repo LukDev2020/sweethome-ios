@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum FontScaleLevel: String, CaseIterable {
     case standard = "standard"
@@ -16,12 +17,7 @@ enum FontScaleLevel: String, CaseIterable {
     }
 
     var label: String {
-        switch self {
-        case .standard:  return "标准"
-        case .large:     return "大字"
-        case .extraLarge: return "特大"
-        case .huge:      return "超大"
-        }
+        LanguageManager.shared.localized("fontScale.\(rawValue)")
     }
 
     var icon: String {
@@ -34,20 +30,83 @@ enum FontScaleLevel: String, CaseIterable {
     }
 }
 
+/// The app's text size. Until the person picks one in the app ("Text size"), it
+/// follows iOS Settings → Display → Text Size: older people often set large text
+/// there, and the app's own fonts (`Font.scaled`) ignored it.
 final class FontScaleManager: ObservableObject {
     static let shared = FontScaleManager()
+    static let storageKey = "fontScaleLevel"
 
     @Published var level: FontScaleLevel {
         didSet {
-            UserDefaults.standard.set(level.rawValue, forKey: "fontScaleLevel")
+            guard !followingSystem else { return }
+            isChosenInApp = true
+            defaults.set(level.rawValue, forKey: Self.storageKey)
         }
     }
 
+    /// A size was picked in the app; iOS's text size no longer applies
+    private(set) var isChosenInApp: Bool
+
     var scale: CGFloat { level.scale }
 
-    private init() {
-        let saved = UserDefaults.standard.string(forKey: "fontScaleLevel")
-        self.level = saved.flatMap(FontScaleLevel.init(rawValue:)) ?? .standard
+    private let defaults: UserDefaults
+    private let systemCategory: () -> UIContentSizeCategory
+    private var followingSystem = false
+    private var observer: NSObjectProtocol?
+    private let notificationCenter: NotificationCenter
+
+    init(defaults: UserDefaults = .standard,
+         systemCategory: @escaping () -> UIContentSizeCategory = FontScaleManager.currentSystemCategory,
+         notificationCenter: NotificationCenter = .default) {
+        self.defaults = defaults
+        self.systemCategory = systemCategory
+        self.notificationCenter = notificationCenter
+        if let saved = defaults.string(forKey: Self.storageKey).flatMap(FontScaleLevel.init(rawValue:)) {
+            level = saved
+            isChosenInApp = true
+        } else {
+            level = Self.level(for: systemCategory())
+            isChosenInApp = false
+        }
+        observer = notificationCenter.addObserver(forName: UIContentSizeCategory.didChangeNotification,
+                                                  object: nil, queue: .main) { [weak self] _ in
+            self?.systemTextSizeChanged()
+        }
+    }
+
+    deinit {
+        if let observer { notificationCenter.removeObserver(observer) }
+    }
+
+    /// iOS's text size changed while the app runs: follow it unless a size was picked here
+    func systemTextSizeChanged() {
+        guard !isChosenInApp else { return }
+        let next = Self.level(for: systemCategory())
+        guard next != level else { return }
+        followingSystem = true
+        level = next
+        followingSystem = false
+    }
+
+    /// iOS text size → the app's four steps (the app's steps are bigger: body text
+    /// is 17 pt at Large, 21 at XXL, 23 at XXXL, 28+ at the accessibility sizes)
+    static func level(for category: UIContentSizeCategory) -> FontScaleLevel {
+        switch category {
+        case .extraExtraLarge:
+            return .large
+        case .extraExtraExtraLarge, .accessibilityMedium:
+            return .extraLarge
+        case .accessibilityLarge, .accessibilityExtraLarge, .accessibilityExtraExtraLarge,
+             .accessibilityExtraExtraExtraLarge:
+            return .huge
+        default:   // extraSmall … extraLarge, unspecified
+            return .standard
+        }
+    }
+
+    static func currentSystemCategory() -> UIContentSizeCategory {
+        Thread.isMainThread ? UIApplication.shared.preferredContentSizeCategory : .unspecified
     }
 }
 

@@ -2,6 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>API_RELAY_URL</key>
+	<string></string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.shoudeng.deadman.check</string>
+		<string>com.shoudeng.autotrip.catchup</string>
+		<string>com.shoudeng.recording.upload</string>
+		<string>com.shoudeng.recording.upload.refresh</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -17,7 +26,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -26,38 +35,60 @@
 				<string>com.googleusercontent.apps.561070924965-7ggg6418ktbb9bndt30oqpm9fireoq2j</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.shoudeng.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>shoudeng</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>12</string>
+	<string>76</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>alipays</string>
+		<string>alipay</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
 	</dict>
-	<key>NSPrivacyPolicyURL</key>
-	<string>https://shoudeng.app/privacy</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Beaconify connects to your Bluetooth panic button and tracking tags to trigger SOS alerts and detect separation. Bluetooth is used only after you pair a device in Settings.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Beaconify uses the camera when you start an emergency video (from the lock screen or in the app): the video is encrypted and uploaded so you and the guardians you allow can watch it.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>守灯需要访问您的通讯录，以便快速添加紧急联络人信息。</string>
+	<string>Pick someone from your contacts to add as an emergency contact. Only the person you choose (name and phone number) is saved to your account, so you can call or text them from Beaconify in an emergency.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>守灯使用面容ID验证您的身份，保护家庭安全数据的访问。</string>
+	<string>Beaconify uses Face ID to verify your identity and protect access to your family safety data.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>守灯需要始终访问您的位置，以便在紧急情况下向家人报告您的位置，并在您进出安全区时通知守护者。</string>
+	<string>Beaconify shares your location with family members you choose, so they can reach you in an emergency. Location is also used for safe-zone notifications and, if you turn it on, to record your rides, where you got out and places you stayed. Sharing begins only after you accept the in-app consent prompt.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>守灯需要访问您的位置以显示您的当前位置，并在紧急求助时向家人发送位置信息。</string>
+	<string>Beaconify uses your location to show where you are on the map and to send your position to chosen family members during an SOS. Used only after you accept in-app consent.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>仅在触发紧急求助时使用麦克风录制环境音，帮助守护者判断现场情况。录音需当地法律许可，部分地区要求所有在场者同意。</string>
+	<string>Beaconify uses the microphone when you start an emergency recording (from the lock screen, in the app, or with an SOS if you turn that on): the audio is encrypted and uploaded so you and the guardians you allow can listen. If you turn on voice SOS, it also listens for your SOS phrase on your device, and you can record voice notes for your family.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>守灯使用运动传感器检测跌倒等异常情况，在您无法主动求助时自动通知家人。</string>
+	<string>Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>允许在家庭圈中分享照片。您的照片仅对守护关系内的家人可见。</string>
+	<string>Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.</string>
+	<key>NSPrivacyPolicyURL</key>
+	<string>https://omni-webb.web.app/beaconify/privacy</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Voice SOS listens for a phrase such as “help” or “救命” and sends your SOS hands-free. Recognition runs on your device; where your phone can’t do that, voice SOS stays off.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>location</string>
+		<string>audio</string>
+		<string>bluetooth-central</string>
 		<string>fetch</string>
+		<string>location</string>
+		<string>processing</string>
 		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>

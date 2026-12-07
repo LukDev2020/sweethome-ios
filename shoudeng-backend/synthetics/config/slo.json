@@ -1,0 +1,17 @@
+{
+  "_doc": "Thresholds of design §8 (remote-bots.md). latency_ms = per-call SLO recorded on each step (slo_met); page_* = what the alert policies use (WP7).",
+  "health": { "p95_ms": 1500, "availability": 0.999, "page_consecutive_failures": 2 },
+  "auth": { "p95_ms": 3000, "availability": 0.995, "page_consecutive_failures": 3 },
+  "write": { "p95_ms": 2000, "page_p95_ms_1h": 4000 },
+  "guardian_read": { "p95_ms": 3000, "page_p95_ms_1h": 5000 },
+  "live_track_freshness": { "max_ms": 3000, "page_ms_two_runs": 10000 },
+  "trip_discovery": { "max_ms": 3000, "page_ms": 10000 },
+  "trip_distance": { "max_error": 0.03, "page_error": 0.05 },
+  "location_freshness": { "max_ms": 5000, "page_ms": 60000 },
+  "home_timer_overdue": { "max_ms": 120000, "page_ms": 240000 },
+  "sos_trigger_to_guardian": { "max_ms": 3000, "page_ms": 10000 },
+  "sos_push_recorded": { "max_ms": 10000, "page_ms": 30000 },
+  "pushes_after_ack": { "max": 0 },
+  "nearby": { "max_ms": 8000, "page_consecutive_failures": 3 },
+  "runner_heartbeat": { "every_ms": 300000, "dead_man_ms": 900000 }
+}

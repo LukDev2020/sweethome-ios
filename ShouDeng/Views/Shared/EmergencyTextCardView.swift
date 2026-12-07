@@ -8,10 +8,11 @@ import SwiftUI
 
 struct EmergencyTextCardView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.dismiss) private var dismiss
 
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
 
     @State private var selectedLang = "en"
     @State private var customMessage = ""
@@ -21,6 +22,7 @@ struct EmergencyTextCardView: View {
     private let phrases: [(code: String, language: String, flag: String, helpText: String, emergencyNumber: String)] = [
         ("en", "English", "🇺🇸", "I need help. Please call emergency services.", "911"),
         ("zh", "中文", "🇨🇳", "我需要帮助，请拨打急救电话。", "120"),
+        ("zh-Hant", "繁體中文", "🇭🇰", "我需要幫助，請撥打緊急求助電話。", "999"),
         ("ja", "日本語", "🇯🇵", "助けてください。救急車を呼んでください。", "119"),
         ("ko", "한국어", "🇰🇷", "도움이 필요합니다. 응급 서비스에 전화해 주세요.", "119"),
         ("fr", "Français", "🇫🇷", "J'ai besoin d'aide. Appelez les secours s'il vous plaît.", "15"),
@@ -35,12 +37,15 @@ struct EmergencyTextCardView: View {
         ("uk", "Українська", "🇺🇦", "Мені потрібна допомога. Будь ласка, викличте швидку.", "103"),
         ("tr", "Türkçe", "🇹🇷", "Yardıma ihtiyacım var. Lütfen acil servisi arayın.", "112"),
         ("hi", "हिन्दी", "🇮🇳", "मुझे मदद चाहिए। कृपया आपातकालीन सेवाओं को बुलाएं।", "112"),
+        ("fil", "Filipino", "🇵🇭", "Kailangan ko ng tulong. Pakitawagan ang emergency services.", "911"),
         ("ms", "Bahasa Melayu", "🇲🇾", "Saya perlukan bantuan. Sila hubungi perkhidmatan kecemasan.", "999"),
         ("pl", "Polski", "🇵🇱", "Potrzebuję pomocy. Proszę zadzwonić po pogotowie.", "112"),
         ("nl", "Nederlands", "🇳🇱", "Ik heb hulp nodig. Bel alstublieft de hulpdiensten.", "112"),
         ("sv", "Svenska", "🇸🇪", "Jag behöver hjälp. Ring ambulansen tack.", "112"),
     ]
 
+    // The number shown is always the local one for where the person is
+    // (coordinator.localEmergencyNumber), not the one tied to a language.
     private var currentPhrase: (code: String, language: String, flag: String, helpText: String, emergencyNumber: String) {
         phrases.first { $0.code == selectedLang } ?? phrases[0]
     }
@@ -62,7 +67,7 @@ struct EmergencyTextCardView: View {
                                             .font(.scaled(size: 12))
                                     }
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
+                                    .padding(.vertical, 12)
                                     .background(
                                         selectedLang == phrase.code
                                             ? alert.opacity(0.15)
@@ -102,12 +107,12 @@ struct EmergencyTextCardView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "phone.fill")
                                 .foregroundStyle(alert)
-                            Text(currentPhrase.emergencyNumber)
+                            Text(coordinator.localEmergencyNumber)
                                 .font(.scaled(size: 36, weight: .bold, design: .monospaced))
                                 .foregroundStyle(alert)
                         }
 
-                        Text("Emergency Number")
+                        Text(langManager.localized("emergencyCard.emergencyNumber"))
                             .font(.scaled(size: 14))
                             .foregroundStyle(.secondary)
                     }
@@ -123,7 +128,7 @@ struct EmergencyTextCardView: View {
                     Button { showFullScreen = true } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            Text("全屏显示")
+                            Text(langManager.localized("emergencyCard.fullScreen"))
                                 .font(.scaled(size: 14, weight: .medium))
                         }
                         .foregroundStyle(alert)
@@ -134,7 +139,7 @@ struct EmergencyTextCardView: View {
                     }
                     .padding(.horizontal, 16)
 
-                    Text("语言不通时，将屏幕展示给身边的人。\n急救卡信息离线可用，不需要网络。")
+                    Text(langManager.localized("emergencyCard.tip"))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.secondary.opacity(0.7))
                         .multilineTextAlignment(.center)
@@ -143,11 +148,11 @@ struct EmergencyTextCardView: View {
                 .padding(.top, 8)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("多语言急救卡")
+            .navigationTitle(langManager.localized("emergencyCard.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button { dismiss() } label: { Label(langManager.localized("emergencyCard.close"), systemImage: "xmark") }
                 }
             }
             .fullScreenCover(isPresented: $showFullScreen) {
@@ -160,7 +165,7 @@ struct EmergencyTextCardView: View {
 
     private var fullScreenCard: some View {
         ZStack {
-            Color.white.ignoresSafeArea(.all, edges: .all)
+            Color(.systemBackground).ignoresSafeArea(.all, edges: .all)
 
             VStack(spacing: 24) {
                 Spacer()
@@ -179,7 +184,7 @@ struct EmergencyTextCardView: View {
                     Image(systemName: "phone.fill")
                         .foregroundStyle(alert)
                         .font(.scaled(size: 28))
-                    Text(currentPhrase.emergencyNumber)
+                    Text(coordinator.localEmergencyNumber)
                         .font(.scaled(size: 56, weight: .bold, design: .monospaced))
                         .foregroundStyle(alert)
                 }
@@ -187,7 +192,7 @@ struct EmergencyTextCardView: View {
                 Spacer()
 
                 Button { showFullScreen = false } label: {
-                    Text("关闭")
+                    Text(langManager.localized("emergencyCard.close"))
                         .font(.scaled(size: 16))
                         .foregroundStyle(.secondary)
                 }
@@ -212,11 +217,7 @@ struct EmergencyTextCardView: View {
     }
 
     private func loadLocalMedicalInfo() -> MedicalCardData? {
-        // Load from UserDefaults for offline access
-        guard let data = UserDefaults.standard.data(forKey: "medical_card_cache"),
-              let card = try? JSONDecoder().decode(MedicalCardData.self, from: data) else {
-            return nil
-        }
-        return card
+        // On-device copy for offline access
+        MedicalCardCache.load()
     }
 }

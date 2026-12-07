@@ -2,15 +2,24 @@ import SwiftUI
 
 // MARK: - Invite Guardian View
 //
-// Protected person generates an invite code, then shares it with
-// a guardian via system share sheet. Guardian enters the code in
-// their app to establish the link.
+// Generates an invite code and shares it via the system share sheet; the other
+// person enters it in their app to establish the link. The invite carries its
+// direction:
+//  - protected person: "be my guardian" (inviterRole "protected")
+//  - guardian: "let me look out for you" (inviterRole "guardian")
 
 struct InviteGuardianView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.dismiss) var dismiss
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    /// What I become once the invite is accepted. nil: my current role.
+    var inviterRole: UserRole? = nil
+
+    private var direction: UserRole { inviterRole ?? coordinator.userRole }
+    private var invitesGuardian: Bool { direction == .protected_ }
+
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
     @State private var inviteCode: String?
@@ -19,6 +28,15 @@ struct InviteGuardianView: View {
     @State private var errorMessage: String?
 
     var body: some View {
+        if coordinator.isDemo {
+            // The demo creates no invite and texts nobody: the person joins the sample family
+            DemoAddMemberView(defaultRole: invitesGuardian ? .guardian : .protected_)
+        } else {
+            realBody
+        }
+    }
+
+    private var realBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -27,9 +45,9 @@ struct InviteGuardianView: View {
                         Image(systemName: "person.badge.plus")
                             .font(.scaled(size: 36))
                             .foregroundStyle(safe)
-                        Text("邀请守护者")
+                        Text(langManager.localized(invitesGuardian ? "invite.title" : "invite.protect.title"))
                             .font(.scaled(size: 20, weight: .bold))
-                        Text("生成邀请码，发送给你的家人或朋友")
+                        Text(langManager.localized(invitesGuardian ? "invite.subtitle" : "invite.protect.subtitle"))
                             .font(.scaled(size: 13))
                             .foregroundStyle(.secondary)
                     }
@@ -43,7 +61,7 @@ struct InviteGuardianView: View {
                         ShareLink(item: shareText(code: code)) {
                             HStack {
                                 Image(systemName: "square.and.arrow.up")
-                                Text("分享邀请码")
+                                Text(langManager.localized("invite.share"))
                             }
                             .font(.scaled(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -55,7 +73,7 @@ struct InviteGuardianView: View {
 
                         // Expiry note
                         if let expires = expiresAt {
-                            Text("邀请码 24 小时内有效（截止 \(formatExpiry(expires))）")
+                            Text(String(format: langManager.localized("invite.expiryNote"), formatExpiry(expires)))
                                 .font(.scaled(size: 11))
                                 .foregroundStyle(.secondary)
                         }
@@ -74,7 +92,7 @@ struct InviteGuardianView: View {
                                 } else {
                                     Image(systemName: "key.fill")
                                 }
-                                Text("生成邀请码")
+                                Text(langManager.localized("invite.generate"))
                             }
                             .font(.scaled(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -98,11 +116,11 @@ struct InviteGuardianView: View {
                 .padding(.horizontal, 16)
             }
             .background(Color(.systemBackground))
-            .navigationTitle("邀请守护者")
+            .navigationTitle(langManager.localized(invitesGuardian ? "invite.title" : "invite.protect.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button { dismiss() } label: { Label(langManager.localized("invite.done"), systemImage: "checkmark") }
                 }
             }
         }
@@ -112,7 +130,7 @@ struct InviteGuardianView: View {
 
     private func codeCard(_ code: String) -> some View {
         VStack(spacing: 8) {
-            Text("邀请码")
+            Text(langManager.localized("invite.codeLabel"))
                 .font(.scaled(size: 11))
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -131,7 +149,7 @@ struct InviteGuardianView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.on.doc")
-                    Text("复制")
+                    Text(langManager.localized("invite.copy"))
                 }
                 .font(.scaled(size: 12))
                 .foregroundStyle(safe)
@@ -150,12 +168,12 @@ struct InviteGuardianView: View {
 
     private var instructionsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("如何使用")
+            Text(langManager.localized("invite.howToUse"))
                 .font(.scaled(size: 11))
                 .foregroundStyle(.secondary)
-            instructionRow("1", text: "将邀请码发送给你信任的家人或朋友")
-            instructionRow("2", text: "对方在「守灯」App 中输入邀请码")
-            instructionRow("3", text: "关系建立后，你可以随时调整权限或移除")
+            instructionRow("1", text: langManager.localized(invitesGuardian ? "invite.step1" : "invite.protect.step1"))
+            instructionRow("2", text: langManager.localized("invite.step2"))
+            instructionRow("3", text: langManager.localized(invitesGuardian ? "invite.step3" : "invite.protect.step3"))
         }
         .padding(12)
         .background(
@@ -186,7 +204,7 @@ struct InviteGuardianView: View {
         isLoading = true
         errorMessage = nil
         do {
-            let response = try await coordinator.createInviteCode()
+            let response = try await coordinator.createInviteCode(inviterRole: direction)
             await MainActor.run {
                 inviteCode = response.code
                 expiresAt = response.expiresAt
@@ -201,8 +219,8 @@ struct InviteGuardianView: View {
     }
 
     private func shareText(code: String) -> String {
-        let name = coordinator.currentUser?.displayName ?? "我"
-        return "\(name)邀请你成为守灯守护者。请在「守灯」App 中输入邀请码：\(code)（24小时内有效）"
+        let name = coordinator.currentUser?.displayName ?? langManager.localized("invite.me")
+        return String(format: langManager.localized(invitesGuardian ? "invite.shareText" : "invite.protect.shareText"), name, code)
     }
 
     private func formatExpiry(_ isoString: String) -> String {

@@ -1,6 +1,10 @@
--- ShouDeng BigQuery Schema
+-- ShouDeng BigQuery Schema (reference DDL)
 -- Dataset: shoudeng
 -- All tables use date partitioning on timestamp and clustering on user_id
+--
+-- Production is created by tools/bigquery/setup.sh from tools/bigquery/schemas/*.json
+-- (see docs/ops/BIGQUERY.md). Keep the columns here identical — a jest test
+-- (bigquery.schema.test.ts) compares both with what the functions insert.
 
 -- 1. Heartbeat Signals
 -- ~12 writes/hour per user, used for liveness detection
@@ -34,7 +38,8 @@ CREATE TABLE IF NOT EXISTS shoudeng.location_reports (
   is_in_safe_zone BOOL,
   safe_zone_name  STRING,
   row_hash        STRING,
-  ingested_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP()
+  ingested_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP(),
+  activity_type   STRING             -- "stationary" | "walking" | "running" | "cycling" | "driving" | "unknown"; added 2026-11 (migration: docs/ops/BIGQUERY.md)
 )
 PARTITION BY DATE(timestamp)
 CLUSTER BY user_id;

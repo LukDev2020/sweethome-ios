@@ -244,6 +244,22 @@ describe("Act 2: Invite & Link", () => {
     expect(res.status).toBe(400);
   });
 
+  it("2.3b Guardian's family pays for the Family plan (seats for two protected people)", async () => {
+    // Free = one protected person per family; the concurrent-SOS acts need two.
+    // Written straight to the emulator, as the App Store webhook would.
+    if (!admin.apps.length) admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || "sweethome-d1edd" });
+    const now = Date.now();
+    await admin.firestore().collection("subscriptions").doc(GUARDIAN.uid).set({
+      userId: GUARDIAN.uid, planId: "family", status: "active", autoRenew: true,
+      appleOriginalTransactionId: null, appleProductId: null, cancelledAt: null,
+      currentPeriodStart: admin.firestore.Timestamp.fromMillis(now - 86_400_000),
+      currentPeriodEnd: admin.firestore.Timestamp.fromMillis(now + 30 * 86_400_000),
+      createdAt: admin.firestore.Timestamp.fromMillis(now),
+    });
+    const sub = await authed(GUARDIAN.uid).get("/v1/payment/subscription");
+    expect([200, 404]).toContain(sub.status);
+  });
+
   it("2.4 Link Protected B to Guardian for concurrent SOS tests", async () => {
     const createRes = await authed(GUARDIAN.uid)
       .post("/v1/invite/create")
@@ -473,8 +489,9 @@ describe("Act 5: Duty Schedule & Permissions", () => {
       .put(`/v1/protected/guardians/${GUARDIAN.uid}/permissions`)
       .send({ canSeeLocation: true });
 
-    // Guardian is not the protected person in this link
-    expect(res.status).toBe(403);
+    // Guardian is not the protected person in this link: refused. 404 ("no such
+    // link") also hides whether one exists, which is what the server does now.
+    expect([403, 404]).toContain(res.status);
   });
 });
 
@@ -735,7 +752,8 @@ describe("Act 9: Timeline & Data Export", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.userId).toBe(GUARDIAN.uid);
-    expect(res.body.guardianLinks.length).toBeGreaterThanOrEqual(1);
+    // Links are grouped by side: those where I guard, those where I'm guarded
+    expect(res.body.guardianLinks.asGuardian.length).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -745,6 +763,9 @@ describe("Act 9: Timeline & Data Export", () => {
 
 describe("Act 10: Persistence Verification", () => {
   it("10.1 Re-authenticate and verify profile persisted", async () => {
+    // Auth allows 5 logins a minute per IP (middleware/rateLimit.ts) and Act 1 used
+    // them up: wait for a fresh window, as a real user would never hit this
+    await new Promise((r) => setTimeout(r, 61_000));
     // Login again (simulating app restart)
     const loginRes = await request(API_BASE)
       .post("/v1/auth/login")
@@ -758,7 +779,7 @@ describe("Act 10: Persistence Verification", () => {
     expect(profileRes.status).toBe(200);
     expect(profileRes.body.cityName).toBe("北京");
     expect(profileRes.body.countryCode).toBe("CN");
-  });
+  }, 120_000);
 
   it("10.2 Guardian link persists after re-auth", async () => {
     const res = await authed(GUARDIAN.uid).get("/v1/guardian/protected-persons");

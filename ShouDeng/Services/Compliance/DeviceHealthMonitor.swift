@@ -40,13 +40,21 @@ final class DeviceHealthMonitor: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var checkTimer: Timer?
-    private let protectedPersonName: String
+    /// Name used in the guardian-side wording; nil means "your family member" in the
+    /// current language (looked up each time, so a language change is picked up).
+    private let customPersonName: String?
+    private var protectedPersonName: String {
+        customPersonName ?? LanguageManager.shared.localized("push.protectedFallback")
+    }
     private var loggedDegradations: Set<String> = []
 
     // MARK: - Init
 
-    init(protectedPersonName: String = "被守护者") {
-        self.protectedPersonName = protectedPersonName
+    init(protectedPersonName: String? = nil) {
+        self.customPersonName = protectedPersonName
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-screenshot") { return }
+        #endif
         if UserDefaults.standard.bool(forKey: "onboardingComplete") {
             startMonitoring()
         }
@@ -54,6 +62,7 @@ final class DeviceHealthMonitor: ObservableObject {
 
     /// Call after onboarding completes to begin health monitoring.
     func beginMonitoring() {
+        guard !ExploreMode.blocks("deviceHealth") else { return }
         startMonitoring()
     }
 

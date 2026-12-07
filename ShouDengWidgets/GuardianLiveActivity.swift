@@ -6,29 +6,45 @@ import ActivityKit
 /// Shows: each protected person's status, city, battery, and a call button.
 struct GuardianLiveActivity: Widget {
 
+    private func L(_ key: String) -> String { WidgetDataStore.localized(key) }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: GuardianActivityAttributes.self) { context in
-            guardianLockScreenView(context: context)
-                .activityBackgroundTint(SharedColors.ink)
+            GuardianLockScreenCard(state: context.state)
+                .activityBackgroundTint((context.state.cardStyle ?? .stored).theme.background(alert: context.state.sos != nil))
         } dynamicIsland: { context in
-            DynamicIsland {
+            // Settings → Lock screen card → Dynamic Island: "off" draws the island empty
+            let on = (context.state.cardStyle ?? .stored).dynamicIsland
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
+                    if on {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("守灯 · 守护中")
-                            .font(.caption.bold())
-                        Text("\(context.state.persons.count)位家人")
+                        HStack(spacing: 4) {
+                            CardLogo(size: 16)
+                            Text(WidgetDataStore.appName)
+                                .font(.caption.bold())
+                        }
+                        Text("\(context.state.persons.count)\(L("la.persons.count"))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    if on {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text(context.state.overallStatusText)
                             .font(.caption.bold())
                             .foregroundStyle(overallStatusColor(context.state.overallStatus))
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if !on {
+                        Link(destination: URL(string: "shoudeng://open")!) {
+                            Text(L("la.open.app")).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    } else {
                     // Show priority person rows
                     let sorted = prioritySorted(context.state.persons)
                     VStack(spacing: 6) {
@@ -39,6 +55,7 @@ struct GuardianLiveActivity: Widget {
                                     .frame(width: 20, height: 20)
                                     .overlay(
                                         Text(person.initial)
+                                            .lineLimit(1).minimumScaleFactor(0.4)
                                             .font(.system(size: 9).bold())
                                             .foregroundStyle(.white)
                                     )
@@ -57,7 +74,7 @@ struct GuardianLiveActivity: Widget {
                                 HStack(spacing: 4) {
                                     Image(systemName: "phone.fill")
                                         .font(.caption)
-                                    Text("呼叫 \(context.state.priorityPersonName)")
+                                    Text(L("la.call") + context.state.priorityPersonName)
                                         .font(.caption.weight(.semibold))
                                 }
                                 .frame(maxWidth: .infinity)
@@ -68,135 +85,46 @@ struct GuardianLiveActivity: Widget {
                             }
                         }
                     }
+                    }
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(overallStatusColor(context.state.overallStatus))
-                        .frame(width: 8, height: 8)
-                    Text("守灯")
-                        .font(.caption2.bold())
+                if on {
+                    HStack(spacing: 4) {
+                        CardLogo(size: 16)
+                        Text(WidgetDataStore.appName)
+                            .font(.caption2.bold())
+                    }
                 }
             } compactTrailing: {
+                if on {
                 switch context.state.overallStatus {
                 case .allSafe:
-                    Text("\(context.state.persons.count)人安全")
+                    Text("\(context.state.persons.count)\(L("la.people.safe"))")
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.safe)
                 case .needsAttention:
                     let name = context.state.priorityPersonName
-                    Text("⚠\(name)")
+                    Text("\(name)")
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.warning)
                 case .sosAlert:
                     let name = context.state.priorityPersonName
-                    Text("🆘\(name)")
+                    Text("SOS \(name)")
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.alert)
                 }
+                }
             } minimal: {
-                ZStack {
-                    Circle()
-                        .fill(overallStatusColor(context.state.overallStatus).opacity(0.3))
-                    Image(systemName: "shield.checkered")
-                        .font(.caption2)
-                        .foregroundStyle(overallStatusColor(context.state.overallStatus))
-                }
-            }
-        }
-    }
-
-    // MARK: - Lock Screen Banner
-
-    @ViewBuilder
-    private func guardianLockScreenView(context: ActivityViewContext<GuardianActivityAttributes>) -> some View {
-        let sorted = prioritySorted(context.state.persons)
-
-        VStack(spacing: 10) {
-            // Header
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "shield.checkered")
-                        .font(.subheadline)
-                        .foregroundStyle(SharedColors.lamp)
-                    Text("守灯 · \(context.state.persons.count)位家人")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(overallStatusColor(context.state.overallStatus))
-                        .frame(width: 8, height: 8)
-                    Text(context.state.overallStatusText)
-                        .font(.caption)
-                        .foregroundStyle(overallStatusColor(context.state.overallStatus))
-                }
-            }
-
-            // Person rows (max 3)
-            ForEach(Array(sorted.prefix(3))) { person in
-                HStack(spacing: 8) {
-                    // Avatar
+                if on {
                     ZStack {
+                        // Logo inside a ring in the status colour
+                        CardLogo(size: 18)
                         Circle()
-                            .fill(personStatusColor(person.status).opacity(0.3))
-                            .frame(width: 30, height: 30)
-                        Text(person.initial)
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
+                            .strokeBorder(overallStatusColor(context.state.overallStatus), lineWidth: 2)
                     }
-                    // Name + status
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(person.displayName)
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                        HStack(spacing: 4) {
-                            Text(personStatusLabel(person))
-                                .font(.caption2)
-                                .foregroundStyle(personStatusColor(person.status))
-                            Text("·")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.3))
-                            Text(person.cityName)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                    }
-                    Spacer()
-                    // Battery
-                    if let battery = person.batteryLevel {
-                        HStack(spacing: 2) {
-                            Image(systemName: batteryIcon(battery))
-                                .font(.caption2)
-                                .foregroundStyle(battery < 0.2 ? SharedColors.alert : .white.opacity(0.5))
-                            Text("\(Int(battery * 100))%")
-                                .font(.caption2)
-                                .foregroundStyle(battery < 0.2 ? SharedColors.alert : .white.opacity(0.5))
-                        }
-                    }
-                }
-            }
-
-            // CTA: Call priority person
-            if !context.state.priorityPersonPhone.isEmpty,
-               let url = URL(string: "tel:\(context.state.priorityPersonPhone)") {
-                Link(destination: url) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "phone.fill")
-                        Text("呼叫 \(context.state.priorityPersonName)")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(callButtonColor(context.state.overallStatus))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
                 }
             }
         }
-        .padding(16)
     }
 
     // MARK: - Helpers
@@ -220,10 +148,10 @@ struct GuardianLiveActivity: Widget {
 
     private func personStatusLabel(_ person: GuardianActivityAttributes.PersonInfo) -> String {
         switch person.status {
-        case .normal: return "安全"
-        case .overdue: return "未报平安"
-        case .alert: return "紧急求助"
-        case .unreachable: return "离线"
+        case .normal: return L("la.safe")
+        case .overdue: return L("la.overdue")
+        case .alert: return L("la.alert")
+        case .unreachable: return L("la.offline")
         }
     }
 

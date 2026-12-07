@@ -1,23 +1,22 @@
 import SwiftUI
+import ActivityKit
 
 // MARK: - Guardian Settings View
 //
-// Settings for the guardian portal: profile, language, notifications,
-// data, legal, logout, and account deletion.
+// Profile and plan, display and language, the lock screen card; then notifications,
+// family and role, safety tools, organization, account and security, data and
+// privacy, about; log out and delete last. Building blocks: Views/Shared/SettingsKit.swift.
 
 struct GuardianSettingsView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var langManager = LanguageManager.shared
-    @ObservedObject private var fontScaleManager = FontScaleManager.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
     private let pro = Color(red: 107/255, green: 92/255, blue: 165/255)
-    private let creamBg = Color(red: 254/255, green: 252/255, blue: 247/255)
-    private let offWhiteBg = Color(red: 251/255, green: 248/255, blue: 241/255)
     private let paneBorder = Color(red: 1/255, green: 69/255, blue: 129/255).opacity(0.13)
 
     @State private var showProfileEdit = false
@@ -28,15 +27,21 @@ struct GuardianSettingsView: View {
     @State private var showRoleSwitchInfo = false
     @State private var showDeleteError = false
     @State private var showExportSent = false
+    @State private var exportFile: ExportFile?
     @State private var showMedicalCard = false
     @State private var showEmergencyText = false
     @State private var showConsulate = false
+    @State private var showAutoTrips = false
     @State private var showOrgDashboard = false
     @State private var showInsuranceReport = false
+    @State private var showDuressCode = false
+    @State private var showBLETracker = false
+    @State private var showLogoutConfirm = false
 
-    @AppStorage("notif_sos_alerts") private var notifSOS = true
+    @AppStorage(AppCoordinator.sosCriticalAlertsKey) private var notifSOSCritical = true
     @AppStorage("notif_checkin_overdue") private var notifCheckinOverdue = true
-    @AppStorage("notif_family_feed") private var notifFamilyFeed = true
+    /// "Mom is home safe" pushes (the server reads it as checkinReminder)
+    @AppStorage("notif_checkin_reminder") private var notifHomeSafe = true
 
     var body: some View {
         NavigationStack {
@@ -47,59 +52,78 @@ struct GuardianSettingsView: View {
                     settingsCompact
                 }
             }
-            .navigationTitle("设置")
+            .navigationTitle(langManager.localized("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showProfileEdit, onDismiss: {
                 Task {
                     await coordinator.fetchUserProfile()
-                    await coordinator.fetchProtectedPersons()
+                    await coordinator.fetchProtectedPersons(force: true)
                 }
             }) {
                 ProfileEditView()
                     .environmentObject(coordinator)
             }
             .sheet(isPresented: $showPrivacy) {
-                PrivacyPolicyView()
+                PrivacyPolicyView().environmentObject(coordinator)
             }
             .sheet(isPresented: $showAbout) {
-                AboutView()
+                AboutView().environmentObject(coordinator)
             }
-            .alert("确认注销", isPresented: $showDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("永久删除", role: .destructive) {
-                    Task { await deleteAccount() }
-                }
-            } message: {
-                Text("注销账号将永久删除您的所有数据，此操作不可撤销。")
+            .deleteAccountConfirmation(isPresented: $showDeleteConfirm, sos: .current(coordinator)) {
+                Task { await deleteAccount() }
             }
-            .alert("数据导出", isPresented: $showExportAlert) {
-                Button("请求导出") {
+            .alert(langManager.localized("settings.alert.dataExport.title"), isPresented: $showExportAlert) {
+                Button(langManager.localized("settings.action.requestExport")) {
                     Task { await requestDataExport() }
                 }
-                Button("取消", role: .cancel) {}
+                Button(langManager.localized("settings.action.cancel"), role: .cancel) {}
             } message: {
-                Text("确认后，数据将在 24 小时内通过邮件发送给您。")
+                Text(langManager.localized("settings.alert.dataExport.message"))
             }
-            .alert("导出已提交", isPresented: $showExportSent) {
-                Button("确定") {}
-            } message: {
-                Text("导出请求已发送，数据将在 24 小时内通过邮件发送给您。")
+            .sheet(item: $exportFile) { file in
+                ShareSheet(items: [file.url])
             }
-            .alert("操作失败", isPresented: $showDeleteError) {
-                Button("确定") {}
+            .alert(langManager.localized("settings.alert.exportSent.title"), isPresented: $showExportSent) {
+                Button(langManager.localized("settings.action.ok")) {}
             } message: {
-                Text("操作未能完成，请检查网络连接后重试。")
+                Text(langManager.localized("settings.alert.exportSent.message"))
             }
-            .alert("切换角色", isPresented: $showRoleSwitchInfo) {
-                Button("我知道了") {}
+            .alert(langManager.localized("settings.alert.error.title"), isPresented: $showDeleteError) {
+                Button(langManager.localized("settings.action.ok")) {}
             } message: {
-                Text("切换为被守护者后，您将不再收到被守护者的安全信号，且需要至少添加一位守护者才能获得保护。")
+                Text(langManager.localized("settings.alert.error.message"))
+            }
+            .alert(langManager.localized("settings.alert.roleSwitch.title"), isPresented: $showRoleSwitchInfo) {
+                Button(langManager.localized("settings.action.confirm"), role: .destructive) {
+                    Task {
+                        do {
+                            try await coordinator.switchRole(to: .protected_)
+                        } catch {
+                            // Offline or a server error: say so instead of doing nothing
+                            showDeleteError = true
+                        }
+                    }
+                }
+                Button(langManager.localized("settings.action.cancel"), role: .cancel) {}
+            } message: {
+                Text(langManager.localized("guardian.settings.alert.roleSwitch.message"))
             }
             .sheet(isPresented: $showMedicalCard) {
                 MedicalCardView().environmentObject(coordinator)
             }
             .sheet(isPresented: $showEmergencyText) {
                 EmergencyTextCardView().environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showAutoTrips) {
+                NavigationStack {
+                    AutoTripSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button(langManager.localized("common.close")) { showAutoTrips = false }
+                            }
+                        }
+                }
+                .environmentObject(coordinator)
             }
             .sheet(isPresented: $showConsulate) {
                 ConsulateView().environmentObject(coordinator)
@@ -110,122 +134,99 @@ struct GuardianSettingsView: View {
             .sheet(isPresented: $showInsuranceReport) {
                 ClaimMaterialsView().environmentObject(coordinator)
             }
-            .onChange(of: notifSOS) { coordinator.syncNotificationPrefs() }
+            .sheet(isPresented: $showDuressCode) {
+                DuressCodeSettingsView().environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showBLETracker) {
+                BLETrackerSettingsView().environmentObject(coordinator)
+            }
+            .onChange(of: notifSOSCritical) { coordinator.setSOSCriticalAlerts(enabled: notifSOSCritical) }
             .onChange(of: notifCheckinOverdue) { coordinator.syncNotificationPrefs() }
-            .onChange(of: notifFamilyFeed) { coordinator.syncNotificationPrefs() }
+            .onChange(of: notifHomeSafe) { coordinator.syncNotificationPrefs() }
+            .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: false, sos: .current(coordinator)) {
+                coordinator.authManager.logout()
+            }
         }
     }
 
-    // MARK: - Layout Variants
+    // MARK: - Layout
+    //
+    // Top to bottom: who I am and my plan, display and language, the lock screen card;
+    // then notifications, family and role, safety tools, organization, account and
+    // security, data and privacy, about. On iPhone Duo the first part is the left pane.
 
     private var settingsCompact: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                Text("守护者偏好")
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
-                profilePanel
-                emailMissingBanner
-                rolePanel
-                subscriptionPanel
-                safetyToolsPanel
-                organizationPanel
-                securityPanel
-                languagePanel
-                fontSizePanel
-                notificationPanel
-                dataPanel
-                legalPanel
-                #if DEBUG
-                devPanel
-                #endif
-                Spacer().frame(height: 24)
+            VStack(alignment: .leading, spacing: 20) {
+                identityAndLook
+                groups
             }
             .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 96) // clear of the floating SOS button
         }
-        .background(Color(.systemBackground))
+        .background(Color(.systemGroupedBackground))
     }
 
     private var settingsDuoPane: some View {
-        HStack(spacing: 0) {
+        FoldSplitView(dividerColor: paneBorder) {
             ScrollView {
-                VStack(spacing: 12) {
-                    Text("账户")
-                        .font(.scaled(size: 13))
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
-                    profilePanel
-                    emailMissingBanner
-                    rolePanel
-                    subscriptionPanel
-                    Spacer().frame(height: 24)
-                }
-                .padding(.horizontal, 16)
+                identityAndLook
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
             }
-            .frame(width: 445)
-            .background(creamBg)
-
-            Rectangle().fill(paneBorder).frame(width: 1)
-
+            .background(Color(.systemGroupedBackground))
+        } trailing: {
             ScrollView {
-                VStack(spacing: 12) {
-                    Text("工具与安全")
-                        .font(.scaled(size: 13))
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
-                    safetyToolsPanel
-                    organizationPanel
-                    securityPanel
-                    languagePanel
-                    notificationPanel
-                    dataPanel
-                    legalPanel
-                    #if DEBUG
-                    devPanel
-                    #endif
-                    Spacer().frame(height: 24)
-                }
-                .padding(.horizontal, 16)
+                groups
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 96) // clear of the floating SOS button
             }
-            .frame(maxWidth: .infinity)
-            .background(offWhiteBg)
+            .background(Color(.systemGroupedBackground))
         }
     }
 
-    // MARK: - Profile Panel
-
-    private var profilePanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("个人资料")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            Button { showProfileEdit = true } label: {
-                HStack(spacing: 10) {
-                    AvatarView(user: coordinator.currentUser, size: 36)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(coordinator.currentUser?.displayName ?? "未设置")
-                            .font(.scaled(size: 13, weight: .medium))
-                            .foregroundStyle(ink)
-                        Text(coordinator.currentUser?.cityName ?? "")
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.scaled(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
+    /// Profile, plan, display and language, featured
+    private var identityAndLook: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 10) {
+                SettingsProfileHeader { showProfileEdit = true }
+                emailMissingBanner
+                PhoneMissingBanner()
+                SettingsPlanCard()
             }
-            .buttonStyle(.plain)
+            SettingsDisplaySection(tint: pro)
+            SettingsSection(langManager.localized("settings.section.featured")) {
+                LockScreenCardFeature()
+            }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
+    }
+
+    /// One group per job
+    private var groups: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            notificationSection
+            familySection
+            WatchBackPanel(framed: false)
+            toolsSection
+            organizationSection
+            accountSection
+            dataSection
+            aboutSection
+            VStack(spacing: 10) {
+                SettingsDestructiveButton(title: langManager.localized("settings.logout")) { showLogoutConfirm = true }
+                    .settingsCard()
+                SettingsDestructiveButton(title: langManager.localized("settings.delete.account")) { showDeleteConfirm = true }
+                    .settingsCard()
+            }
+            #if DEBUG
+            devPanel
+            #endif
+            #if BETA
+            BetaDeveloperPanel()
+            #endif
+        }
     }
 
     // MARK: - Email Missing Banner
@@ -239,10 +240,10 @@ struct GuardianSettingsView: View {
                         .font(.scaled(size: 14))
                         .foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("添加邮箱以便找回账号")
+                        Text(langManager.localized("settings.email.addTitle"))
                             .font(.scaled(size: 13, weight: .medium))
                             .foregroundStyle(ink)
-                        Text("遇到换手机或号码失效时可通过邮箱找回")
+                        Text(langManager.localized("settings.email.addDesc"))
                             .font(.scaled(size: 11))
                             .foregroundStyle(.secondary)
                     }
@@ -261,384 +262,233 @@ struct GuardianSettingsView: View {
                         )
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.settingsRow)
         }
     }
 
-    // MARK: - Subscription Panel
+    // MARK: - Notifications
 
-    private var subscriptionPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("订阅与账单")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            if let status = coordinator.storeKitManager.subscriptionStatus, status.isActive {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .foregroundStyle(safe)
-                        .font(.scaled(size: 14))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(coordinator.storeKitManager.planDisplayName(for: status.planId))
-                            .font(.scaled(size: 13, weight: .medium))
-                        if let expires = status.expiresDate {
-                            Text("有效期至 \(expires.formatted(.dateTime.year().month().day()))")
-                                .font(.scaled(size: 12))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 2)
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "gift")
-                        .foregroundStyle(.secondary)
-                        .font(.scaled(size: 14))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("免费版")
-                            .font(.scaled(size: 13, weight: .medium))
-                        Text("升级解锁更强守护功能")
-                            .font(.scaled(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 2)
+    private var notificationSection: some View {
+        SettingsSection(langManager.localized("settings.section.notifications")) {
+            SOSNotificationRows()
+                .padding(.vertical, 8)
+            if PushService.criticalAlertsEntitled {
+                SettingsDivider()
+                SettingsToggleRow(icon: "exclamationmark.triangle.fill", tint: SettingsTint.sos,
+                                  title: langManager.localized("settings.notification.sosCritical"),
+                                  subtitle: langManager.localized("settings.notification.sosCritical.footnote"),
+                                  isOn: $notifSOSCritical)
             }
-
-            NavigationLink {
-                GuardianPlanBillingView()
-                    .environmentObject(coordinator)
-            } label: {
-                HStack {
-                    Text(coordinator.storeKitManager.subscriptionStatus?.isActive == true
-                         ? "管理方案与账单" : "查看方案")
-                        .font(.scaled(size: 13))
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.scaled(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-        .task {
-            await coordinator.storeKitManager.refreshSubscriptionStatus()
+            SettingsDivider()
+            SettingsToggleRow(icon: "clock.badge.exclamationmark.fill", tint: SettingsTint.amber,
+                              title: langManager.localized("guardian.settings.notification.checkInOverdue"),
+                              isOn: $notifCheckinOverdue)
+            SettingsDivider()
+            SettingsToggleRow(icon: "house.fill", tint: SettingsTint.safe,
+                              title: langManager.localized("guardian.settings.notification.homeSafe"),
+                              isOn: $notifHomeSafe)
+            SettingsDivider()
+            AdvisoryAlertsToggleRow()
         }
     }
 
-    // MARK: - Safety Tools Panel
+    // MARK: - Family and role
 
-    private var safetyToolsPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("安全工具")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            Button { showMedicalCard = true } label: {
-                fixedRow("紧急医疗卡", value: "编辑 →", isWarning: false)
+    private var familySection: some View {
+        SettingsSection(langManager.localized("settings.section.familyRole")) {
+            SettingsRow(icon: "eye.fill", tint: SettingsTint.pro,
+                        title: langManager.localized("guardian.settings.role.guardian"),
+                        subtitle: langManager.localized("guardian.settings.role.guardianDesc"),
+                        chevron: false)
+            SettingsDivider()
+            // Join family: enter an invite code (any role; the invite decides the direction)
+            Button { coordinator.presentInviteAccept() } label: {
+                SettingsRow(icon: "key.fill", tint: SettingsTint.pro,
+                            title: langManager.localized("settings.joinFamily"),
+                            subtitle: langManager.localized("settings.joinFamily.desc"))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.settingsRow)
+            .accessibilityIdentifier("settings.joinFamily")
+            SettingsDivider()
+            // Looked after and looking after family: the home's side switch
+            BothRolesSettingsRow()
 
-            HStack(spacing: 6) {
-                Image(systemName: "lock.display")
-                    .font(.scaled(size: 11))
-                    .foregroundStyle(.orange)
-                Text("标记急救的药品会显示在锁屏")
-                    .font(.scaled(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Color.orange.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            Button { showEmergencyText = true } label: {
-                fixedRow("多语言急救卡", value: "查看 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-
-            Button { showConsulate = true } label: {
-                fixedRow("领事与紧急电话", value: "查看 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Organization Panel
-
-    private var organizationPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("机构管理")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            Button { showOrgDashboard = true } label: {
-                fixedRow("合规看板", value: "查看 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-
-            Button { showInsuranceReport = true } label: {
-                fixedRow("理赔材料整理", value: "开始 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Security Panel
-
-    private var securityPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("安全")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            if BiometricAuthManager.shared.isAvailable {
-                HStack {
-                    Image(systemName: BiometricAuthManager.shared.biometricIconName)
-                        .font(.scaled(size: 14))
-                        .foregroundStyle(safe)
-                        .frame(width: 20)
-                    Text("\(BiometricAuthManager.shared.biometricName) 登录")
-                        .font(.scaled(size: 13))
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { BiometricAuthManager.shared.isEnabled },
-                        set: { newValue in
-                            if newValue {
-                                try? BiometricAuthManager.shared.enable()
-                            } else {
-                                BiometricAuthManager.shared.disable()
-                            }
-                        }
-                    ))
-                    .labelsHidden()
-                    .tint(safe)
-                }
-                .padding(.vertical, 2)
-            } else {
-                HStack {
-                    Image(systemName: "lock.fill")
-                        .font(.scaled(size: 14))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20)
-                    Text("此设备不支持生物识别登录")
-                        .font(.scaled(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
-            }
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Language Panel
-
-    private var languagePanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("语言")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            HStack {
-                Text("界面语言").font(.scaled(size: 13))
-                Spacer()
-                Picker("", selection: $langManager.current) {
-                    ForEach(AppLanguage.allCases, id: \.self) { lang in
-                        Text(lang.fullName).tag(lang)
-                    }
-                }
-                .pickerStyle(.menu)
-                .tint(safe)
-            }
-            .padding(.vertical, 2)
-            if !langManager.current.isFullySupported {
-                Text("当前仅登录页面支持此语言，主界面将逐步适配")
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary.opacity(0.7))
-            }
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Font Size Panel
-
-    private var fontSizePanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("字体大小")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                ForEach(FontScaleLevel.allCases, id: \.self) { level in
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            fontScaleManager.level = level
-                        }
-                    } label: {
-                        VStack(spacing: 4) {
-                            Text("字")
-                                .font(.system(size: 11 * level.scale, weight: .medium))
-                                .foregroundStyle(fontScaleManager.level == level ? .white : ink)
-                            Text(level.label)
-                                .font(.system(size: 10))
-                                .foregroundStyle(fontScaleManager.level == level ? .white.opacity(0.9) : .secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(fontScaleManager.level == level ? safe : Color(.secondarySystemBackground))
-                        )
-                    }
-                }
-            }
-            Text("调整后所有页面文字大小会立即变化")
-                .font(.scaled(size: 11))
-                .foregroundStyle(.secondary.opacity(0.7))
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Notification Panel
-
-    private var notificationPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("通知偏好")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            toggleRow("紧急求助 (SOS)", isOn: $notifSOS)
-            toggleRow("报平安超时提醒", isOn: $notifCheckinOverdue)
-            toggleRow("家庭圈新动态", isOn: $notifFamilyFeed)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Data Panel
-
-    private var dataPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("数据")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            Button { showExportAlert = true } label: {
-                fixedRow("导出我的全部数据", value: "请求导出 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-            Button { showDeleteConfirm = true } label: {
-                fixedRow("注销账号", value: "永久删除", isWarning: true)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Legal Panel
-
-    private var legalPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("法律与关于")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            Button { showPrivacy = true } label: {
-                fixedRow("隐私政策与服务条款", value: "查看 →", isWarning: false)
-            }
-            .buttonStyle(.plain)
-            Button { showAbout = true } label: {
-                fixedRow("关于守灯", value: "v1.0.0", isWarning: false)
-            }
-            .buttonStyle(.plain)
-            Button { coordinator.authManager.logout() } label: {
-                fixedRow("退出登录", value: "", isWarning: true)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
-    }
-
-    // MARK: - Role Panel
-
-    private var rolePanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("当前角色")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                Image(systemName: "eye.fill")
-                    .font(.scaled(size: 14))
-                    .foregroundStyle(pro)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("守护者")
-                        .font(.scaled(size: 13, weight: .medium))
-                    Text("您正在关注家人的安全状态")
-                        .font(.scaled(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.vertical, 2)
-
+            // Switching roles silently turns off protection for this person, so it is
+            // DEBUG-only until roles phase B (docs/roles/ROLES.md: dual roles + view switcher).
+            #if DEBUG
+            SettingsDivider()
             Button { showRoleSwitchInfo = true } label: {
-                HStack {
-                    Text("申请切换为被守护者")
-                        .font(.scaled(size: 13))
-                    Spacer()
-                    Text("需确认")
-                        .font(.scaled(size: 12))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.scaled(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
+                SettingsRow(icon: "arrow.triangle.2.circlepath", tint: SettingsTint.gray,
+                            title: langManager.localized("guardian.settings.role.switchToProtected"),
+                            value: langManager.localized("guardian.settings.role.needsConfirm"))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.settingsRow)
+            #endif
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-        )
+    }
+
+    // MARK: - Safety tools
+
+    private var toolsSection: some View {
+        SettingsSection(langManager.localized("settings.section.safetyTools")) {
+            Button { showMedicalCard = true } label: {
+                SettingsRow(icon: "cross.case.fill", tint: SettingsTint.blue,
+                            title: langManager.localized("settings.safetyTools.medicalCard"),
+                            subtitle: langManager.localized("guardian.settings.safetyTools.lockscreenHint"),
+                            value: langManager.localized("settings.action.edit"))
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showEmergencyText = true } label: {
+                SettingsRow(icon: "text.bubble.fill", tint: SettingsTint.blue,
+                            title: langManager.localized("settings.safetyTools.emergencyCard"))
+            }
+            .buttonStyle(.settingsRow)
+            if SafetyFeatures.autoTrips {
+                SettingsDivider()
+                // My own phone: rides and where I got out (only me, unless someone watches me back)
+                Button { showAutoTrips = true } label: {
+                    SettingsRow(icon: "car.fill", tint: SettingsTint.blue,
+                                title: langManager.localized("autotrip.settings.mine"),
+                                value: langManager.localized(coordinator.autoTripEngine.settings.enabled ? "autotrip.settings.on" : "autotrip.settings.off"))
+                }
+                .buttonStyle(.settingsRow)
+                .accessibilityIdentifier("guardian.settings.autoTrips")
+            }
+            SettingsDivider()
+            Button { showConsulate = true } label: {
+                SettingsRow(icon: "building.columns.fill", tint: SettingsTint.blue,
+                            title: langManager.localized("settings.safetyTools.consulate"))
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showDuressCode = true } label: {
+                let set = KeychainHelper.shared.read(.duressCode) != nil
+                SettingsRow(icon: "exclamationmark.shield.fill", tint: SettingsTint.sos,
+                            title: langManager.localized("settings.security.duressCode"),
+                            subtitle: langManager.localized("settings.security.duressCodeDesc"),
+                            value: langManager.localized(set ? "settings.status.configured" : "settings.status.notConfigured"),
+                            valueColor: set ? safe : .secondary)
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            // The safe word: answers "Are you safe?" (确认平安) and ends a sent SOS
+            SafeCodewordSettingsRow()
+            SettingsDivider()
+            Button { showBLETracker = true } label: {
+                let count = BLETrackerService.shared.pairedTags.count
+                SettingsRow(icon: "antenna.radiowaves.left.and.right", tint: SettingsTint.blue,
+                            title: langManager.localized("settings.security.bleTracker"),
+                            subtitle: langManager.localized("settings.security.bleTrackerDesc"),
+                            value: String(format: langManager.localized("settings.security.deviceCount"), count),
+                            valueColor: count == 0 ? .secondary : safe)
+            }
+            .buttonStyle(.settingsRow)
+        }
+    }
+
+    // MARK: - Organization
+
+    private var organizationSection: some View {
+        SettingsSection(langManager.localized("guardian.settings.section.organization")) {
+            Button { showOrgDashboard = true } label: {
+                SettingsRow(icon: "building.2.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("guardian.settings.org.complianceDashboard"))
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showInsuranceReport = true } label: {
+                SettingsRow(icon: "doc.text.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.safetyTools.claimMaterials"))
+            }
+            .buttonStyle(.settingsRow)
+        }
+    }
+
+    // MARK: - Account and security
+
+    private var accountSection: some View {
+        SettingsSection(langManager.localized("settings.section.accountSecurity")) {
+            // Phone, Apple, Alipay: the ways into this account
+            SignInMethodsRow(tint: SettingsTint.gray)
+            SettingsDivider()
+            if BiometricAuthManager.shared.isAvailable {
+                SettingsToggleRow(icon: BiometricAuthManager.shared.biometricIconName, tint: SettingsTint.gray,
+                                  title: String(format: langManager.localized("settings.security.biometricLogin"),
+                                                BiometricAuthManager.shared.biometricName),
+                                  isOn: Binding(
+                                      get: { BiometricAuthManager.shared.isEnabled },
+                                      set: { newValue in
+                                          if newValue {
+                                              try? BiometricAuthManager.shared.enable()
+                                          } else {
+                                              BiometricAuthManager.shared.disable()
+                                          }
+                                      }
+                                  ))
+            } else {
+                SettingsRow(icon: "lock.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.security.biometricUnavailable"),
+                            chevron: false, titleColor: .secondary)
+            }
+        }
+    }
+
+    // MARK: - Data and privacy
+
+    private var dataSection: some View {
+        SettingsSection(langManager.localized("settings.section.dataPrivacy")) {
+            NavigationLink {
+                DataLocationView().environmentObject(coordinator)
+            } label: {
+                SettingsRow(icon: "externaldrive.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.data.storageLocation"),
+                            value: langManager.localized(coordinator.needsDataTransferConsent
+                                                         ? "settings.data.storageLocation.pending"
+                                                         : "settings.data.storageLocation.value"),
+                            valueColor: coordinator.needsDataTransferConsent ? alert : .secondary)
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showExportAlert = true } label: {
+                SettingsRow(icon: "square.and.arrow.up.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.data.exportAll"),
+                            value: langManager.localized("settings.action.requestExport"))
+            }
+            .buttonStyle(.settingsRow)
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutSection: some View {
+        SettingsSection(langManager.localized("settings.section.about")) {
+            TutorialHelpButton(role: .guardian, style: .row)
+            SettingsDivider()
+            TipsSettingsPanel()
+            SettingsDivider()
+            Button { showPrivacy = true } label: {
+                SettingsRow(icon: "hand.raised.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.legal.privacyAndTerms"))
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            Button { showAbout = true } label: {
+                SettingsRow(icon: "info.circle.fill", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.legal.about"),
+                            value: AppVersion.display)
+            }
+            .buttonStyle(.settingsRow)
+            SettingsDivider()
+            NavigationLink {
+                DiagnosticsView().environmentObject(coordinator)
+            } label: {
+                SettingsRow(icon: "stethoscope", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.diagnostics.title"),
+                            subtitle: langManager.localized("settings.diagnostics.row.subtitle"))
+            }
+            .buttonStyle(.settingsRow)
+        }
     }
 
     // MARK: - Dev Panel
@@ -646,12 +496,12 @@ struct GuardianSettingsView: View {
     #if DEBUG
     private var devPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("开发者选项")
+            Text(langManager.localized("settings.section.dev"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
 
             HStack {
-                Text("切换角色视图").font(.scaled(size: 13))
+                Text(langManager.localized("settings.dev.switchRole")).font(.scaled(size: 13))
                 Spacer()
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
@@ -661,7 +511,7 @@ struct GuardianSettingsView: View {
                     HStack(spacing: 4) {
                         Image(systemName: coordinator.userRole == .protected_ ? "shield.fill" : "eye.fill")
                             .font(.scaled(size: 10))
-                        Text(coordinator.userRole == .protected_ ? "被守护者" : "守护者")
+                        Text(coordinator.userRole == .protected_ ? langManager.localized("protected.settings.role.protected") : langManager.localized("guardian.settings.role.guardian"))
                             .font(.scaled(size: 12, weight: .medium))
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.scaled(size: 9))
@@ -702,7 +552,7 @@ struct GuardianSettingsView: View {
                 "/v1/user/delete",
                 body: EmptyBody()
             )
-            coordinator.authManager.logout()
+            coordinator.accountWasDeleted()
         } catch {
             showDeleteError = true
         }
@@ -710,35 +560,27 @@ struct GuardianSettingsView: View {
 
     private func requestDataExport() async {
         do {
-            let _: EmptyResponse = try await coordinator.apiClient.post(
-                "/v1/user/export",
-                body: EmptyBody()
-            )
-            showExportSent = true
+            exportFile = ExportFile(url: try await coordinator.exportMyData())
         } catch {
             showDeleteError = true
         }
     }
 
-    private func toggleRow(_ label: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(safe)
-        }
-        .padding(.vertical, 2)
-    }
+}
 
-    private func fixedRow(_ label: String, value: String, isWarning: Bool) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Text(value)
-                .font(.scaled(size: 12))
-                .foregroundStyle(isWarning ? alert : .secondary)
-        }
-        .padding(.vertical, 2)
+// MARK: - Row button style
+
+/// Plain look, but the whole row is tappable — including the Spacer between the
+/// title and the chevron. A contentShape on the Button/NavigationLink itself does
+/// not reach a NavigationLink's label; here it is applied to the label.
+struct SettingsRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
+}
+
+extension ButtonStyle where Self == SettingsRowButtonStyle {
+    static var settingsRow: SettingsRowButtonStyle { SettingsRowButtonStyle() }
 }

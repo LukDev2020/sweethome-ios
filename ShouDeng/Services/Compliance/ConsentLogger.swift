@@ -77,6 +77,16 @@ final class ConsentLogger {
         )
     }
 
+    /// A disclosure screen passed over with Skip: recorded as skipped, not agreed
+    func logOnboardingScreenSkipped(_ screenId: String) {
+        log(
+            userId: currentUserId,
+            item: screenId,
+            copyVersion: DisclaimerCopy.Onboarding.version,
+            action: "skipped"
+        )
+    }
+
     func logFeatureDisclosure(_ feature: DisclaimerCopy.FeatureDisclosure, granted: Bool = true) {
         log(
             userId: currentUserId,
@@ -92,6 +102,21 @@ final class ConsentLogger {
             item: "sos.first_use",
             copyVersion: DisclaimerCopy.FeatureDisclosure.sos.version
         )
+    }
+
+    /// Login screen: "I've read and agree to the Terms of Service and Privacy Policy"
+    func logTermsAccepted() {
+        log(userId: currentUserId, item: DisclaimerCopy.Terms.consentKey, copyVersion: DisclaimerCopy.Terms.version)
+    }
+
+    func logRiderDuty() {
+        log(userId: currentUserId, item: DisclaimerCopy.RiderDuty.consentKey,
+            copyVersion: DisclaimerCopy.RiderDuty.version)
+    }
+
+    func logGuardianDuty() {
+        log(userId: currentUserId, item: DisclaimerCopy.GuardianDuty.consentKey,
+            copyVersion: DisclaimerCopy.GuardianDuty.version)
     }
 
     func logDegradation(_ warningId: String) {
@@ -119,6 +144,30 @@ final class ConsentLogger {
             }
     }
 
+    // MARK: - Upload
+    //
+    // The file on the phone is lost with the phone; every record is also sent to the
+    // server (POST /v1/user/consent) once signed in. Records logged before sign-in
+    // (the first-launch screens) go up with the first account that signs in.
+
+    private let uploadedKey = "consent_log_uploaded_count"
+
+    /// Records not on the server yet, and the count to mark once they are.
+    func pendingUpload() -> (records: [ConsentRecord], total: Int) {
+        let all = allRecords()
+        let done = min(UserDefaults.standard.integer(forKey: uploadedKey), all.count)
+        return (Array(all[done...]), all.count)
+    }
+
+    func markUploaded(upTo total: Int) {
+        UserDefaults.standard.set(total, forKey: uploadedKey)
+    }
+
+    /// Writes still queued must reach the file before it is read for upload.
+    func flush() {
+        queue.sync {}
+    }
+
     // MARK: - Private
 
     private func appendRecord(_ record: ConsentRecord) {
@@ -131,7 +180,12 @@ final class ConsentLogger {
             handle.write(data)
             handle.closeFile()
         } else {
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            // Exclude from device backups to prevent PII leakage
+            var resourceURL = fileURL
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? resourceURL.setResourceValues(values)
         }
     }
 

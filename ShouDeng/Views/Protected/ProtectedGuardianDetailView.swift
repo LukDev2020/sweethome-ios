@@ -10,9 +10,10 @@ import SwiftUI
 
 struct ProtectedGuardianDetailView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     let guardianId: String
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
@@ -20,13 +21,15 @@ struct ProtectedGuardianDetailView: View {
     @State private var shareBattery = true
     @State private var shareHealth = false
     @State private var sharePhoneActivity = false
-    @State private var shareEmergencyAudio = true
+    @State private var shareEmergencyAudio = false
     @State private var locationDisclosureTrigger = false
     @State private var audioDisclosureTrigger = false
     @State private var showRemoveConfirm = false
     @State private var isRemoving = false
     @State private var isSavingPermissions = false
     @State private var permissionSaveError: String?
+    /// This guardian's "Are you safe?" requests reach me (nil: not loaded yet)
+    @State private var safetyChecksAllowed: Bool?
 
     private var guardian: Guardian? {
         coordinator.myGuardians.first { $0.id == guardianId }
@@ -45,26 +48,28 @@ struct ProtectedGuardianDetailView: View {
                     // Emergency auto-enable
                     emergencyPanel
 
+                    safetyCheckPanel(g)
+
                     // Safe revocation
                     revocationPanel
 
-                    Text("延迟生效为胁迫场景准备：被逼当场关闭时，家人仍能在六小时内看到。")
+                    Text(langManager.localized("guardian.detail.delayExplanation"))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.secondary.opacity(0.7))
                         .padding(.top, 8)
                         .padding(.bottom, 24)
                 } else {
                     ContentUnavailableView(
-                        "找不到守护者",
+                        langManager.localized("guardian.detail.notFound"),
                         systemImage: "person.slash",
-                        description: Text("该守护者可能已被移除")
+                        description: Text(langManager.localized("guardian.detail.notFoundDesc"))
                     )
                 }
             }
             .padding(.horizontal, 16)
         }
         .background(Color(.systemBackground))
-        .navigationTitle("守护者详情")
+        .navigationTitle(langManager.localized("guardian.detail.title"))
         .navigationBarTitleDisplayMode(.inline)
         .featureDisclosure(.location, trigger: $locationDisclosureTrigger)
         .featureDisclosure(.emergencyAudio, trigger: $audioDisclosureTrigger)
@@ -72,19 +77,29 @@ struct ProtectedGuardianDetailView: View {
             loadPermissions()
             locationDisclosureTrigger = true
         }
+        .task {
+            if let off = await SafetyCheckService.shared.requestsTurnedOff() { safetyChecksAllowed = !off.contains(guardianId) }
+        }
         .onChange(of: shareEmergencyAudio) { _, newValue in
             if newValue {
                 audioDisclosureTrigger = true
             }
         }
-        .alert("移除守护者", isPresented: $showRemoveConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("确认移除", role: .destructive) {
+        .onChange(of: audioDisclosureTrigger) { _, shown in
+            // "Not now" on the disclosure: the switch goes back off
+            if !shown, shareEmergencyAudio {
+                shareEmergencyAudio = false
+                savePermissions()
+            }
+        }
+        .alert(langManager.localized("guardian.detail.removeTitle"), isPresented: $showRemoveConfirm) {
+            Button(langManager.localized("guardian.detail.cancel"), role: .cancel) {}
+            Button(langManager.localized("guardian.detail.confirmRemove"), role: .destructive) {
                 Task { await removeGuardian() }
             }
         } message: {
             if let g = guardian {
-                Text("确定要移除「\(g.user.displayName)」吗？移除后对方将无法查看你的状态。")
+                Text(String(format: langManager.localized("guardian.detail.removeMessage"), g.user.displayName))
             }
         }
     }
@@ -159,6 +174,7 @@ struct ProtectedGuardianDetailView: View {
                     .fill(Color(.systemGray5))
                     .frame(width: 40, height: 40)
                 Text(g.user.avatarInitial)
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: 14, weight: .medium))
                     .foregroundStyle(ink)
                 if g.isOnDuty {
@@ -173,7 +189,7 @@ struct ProtectedGuardianDetailView: View {
                     Text(g.user.displayName)
                         .font(.scaled(size: 15, weight: .medium))
                     if g.isOnDuty {
-                        Text("值班中")
+                        Text(langManager.localized("guardian.detail.onDuty"))
                             .font(.scaled(size: 11))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -182,7 +198,7 @@ struct ProtectedGuardianDetailView: View {
                             .clipShape(Capsule())
                     }
                 }
-                Text("\(g.user.cityName) · 自 \(linkedSinceText(g.linkedSince)) 起")
+                Text(String(format: langManager.localized("guardian.detail.since"), g.user.cityName, linkedSinceText(g.linkedSince)))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -197,8 +213,9 @@ struct ProtectedGuardianDetailView: View {
 
     private func linkedSinceText(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy 年 M 月"
-        return formatter.string(from: date)
+        formatter.locale = Locale(identifier: langManager.current.rawValue)
+        formatter.dateStyle = .medium
+        return String(format: langManager.localized("guardian.detail.dateFormat"), formatter.string(from: date))
     }
 
     // MARK: - Daily Visible Panel
@@ -206,7 +223,7 @@ struct ProtectedGuardianDetailView: View {
     private var dailyVisiblePanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("日常可见")
+                Text(langManager.localized("guardian.detail.dailyVisible"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -221,10 +238,10 @@ struct ProtectedGuardianDetailView: View {
                         .lineLimit(1)
                 }
             }
-            permissionToggle("我的位置", isOn: $shareLocation)
-            permissionToggle("电量与在线状态", isOn: $shareBattery)
-            permissionToggle("健康与跌倒检测", isOn: $shareHealth)
-            permissionToggle("手机活跃信号", isOn: $sharePhoneActivity)
+            permissionToggle(langManager.localized("guardian.detail.myLocation"), isOn: $shareLocation)
+            permissionToggle(langManager.localized("guardian.detail.batteryStatus"), isOn: $shareBattery)
+            permissionToggle(langManager.localized("guardian.detail.healthFall"), isOn: $shareHealth)
+            permissionToggle(langManager.localized("guardian.detail.phoneActivity"), isOn: $sharePhoneActivity)
         }
         .padding(12)
         .background(
@@ -254,24 +271,18 @@ struct ProtectedGuardianDetailView: View {
 
     private var emergencyPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("紧急时自动开启")
+            Text(langManager.localized("guardian.detail.emergencyAuto"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-            fixedRow("高频位置上报", value: "始终开启", isOk: true)
-            HStack {
-                Text("环境录音").font(.scaled(size: 13))
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { shareEmergencyAudio },
-                    set: { newValue in
-                        shareEmergencyAudio = newValue
-                        savePermissions()
-                    }
-                ))
-                    .labelsHidden()
-                    .tint(safe)
-            }
-            .padding(.vertical, 2)
+            fixedRow(langManager.localized("guardian.detail.highFreqLocation"), value: langManager.localized("guardian.detail.alwaysOn"), isOk: true)
+            // Emergency recordings (lock screen, Settings, auto-record during SOS):
+            // this guardian may list and play them (permissions.canHearEmergencyAudio)
+            permissionToggle(langManager.localized("guardian.detail.emergencyAudio"), isOn: $shareEmergencyAudio)
+                .accessibilityIdentifier("guardian.detail.emergencyAudio")
+            Text(langManager.localized("guardian.detail.emergencyAudioDesc"))
+                .font(.scaled(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(
@@ -280,31 +291,73 @@ struct ProtectedGuardianDetailView: View {
         )
     }
 
+    // MARK: - "Are you safe?" requests from this guardian
+
+    /// A safety check is time sensitive and can't be muted per sender in iOS: the
+    /// person turns one guardian's requests off here (the server answers that guardian
+    /// "turned off by <name>"). Their SOS alerts are not affected.
+    @ViewBuilder
+    private func safetyCheckPanel(_ g: Guardian) -> some View {
+        if let allowed = safetyChecksAllowed {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(String(format: langManager.localized("sfa.requests.toggle"), g.user.displayName))
+                        .font(.scaled(size: 13))
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { allowed },
+                        set: { newValue in
+                            safetyChecksAllowed = newValue
+                            Task {
+                                if !(await SafetyCheckService.shared.setRequests(from: guardianId, allowed: newValue)) {
+                                    safetyChecksAllowed = !newValue
+                                }
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .tint(safe)
+                    .accessibilityIdentifier("guardian.detail.safetyChecks")
+                }
+                Text(langManager.localized("sfa.requests.desc"))
+                    .font(.scaled(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
+            )
+        }
+    }
+
     // MARK: - Revocation Panel
 
     private var revocationPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("安全撤销")
+            Text(langManager.localized("guardian.detail.safeRevocation"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-            fixedRow("关闭共享延迟生效", value: "6 小时后", isOk: false)
+            fixedRow(langManager.localized("guardian.detail.shareDelay"), value: langManager.localized("guardian.detail.sixHoursLater"), isOk: false)
 
             Button {
                 showRemoveConfirm = true
             } label: {
                 HStack {
-                    Text("移除这位守护者").font(.scaled(size: 13))
+                    Text(langManager.localized("guardian.detail.removeGuardian")).font(.scaled(size: 13))
                     Spacer()
                     if isRemoving {
                         ProgressView()
                             .scaleEffect(0.7)
                     } else {
-                        Text("需二次确认")
+                        Text(langManager.localized("guardian.detail.requireConfirm"))
                             .font(.scaled(size: 11.5))
                             .foregroundStyle(alert)
                     }
                 }
                 .padding(.vertical, 2)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }

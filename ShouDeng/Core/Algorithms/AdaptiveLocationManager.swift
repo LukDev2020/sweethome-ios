@@ -77,7 +77,8 @@ final class AdaptiveLocationManager: NSObject {
 
     // MARK: - Properties
 
-    private lazy var locationManager = CLLocationManager()
+    /// Readable for tests (how vehicle mode sets it up); only this class changes it
+    private(set) lazy var locationManager = CLLocationManager()
     private let config: Config
     private(set) var currentMode: LocationMode = .safe
     private var safeZones: [SafeZone] = []
@@ -88,7 +89,15 @@ final class AdaptiveLocationManager: NSObject {
     private let bufferZoneRadius: CLLocationDistance = 2000  // 2km radius
 
     // Reporting
-    private(set) var lastReportedLocation: CLLocation?
+    private var storedLastReportedLocation: CLLocation?
+    private(set) var lastReportedLocation: CLLocation? {
+        get { ExploreMode.isActive ? demoLocation : storedLastReportedLocation }
+        set { storedLastReportedLocation = newValue }
+    }
+
+    /// Explore Mode: the persona's fixed position (Chengdu / Toronto). The demo
+    /// never shows this phone's real location.
+    var demoLocation: CLLocation?
     private var lastReportTime: Date?
 
     // Tracking pause — suppresses location reports (SOS overrides)
@@ -96,6 +105,8 @@ final class AdaptiveLocationManager: NSObject {
 
     /// Best available location: last reported, or iOS cached location
     var bestAvailableLocation: CLLocation? {
+        // Explore Mode must never fall back to the device's real (cached) GPS fix.
+        if ExploreMode.isActive { return demoLocation }
         // Prefer the fresher of lastReportedLocation and CLLocationManager's cache
         if let reported = lastReportedLocation, let cached = locationManager.location {
             return reported.timestamp > cached.timestamp ? reported : cached
@@ -105,6 +116,13 @@ final class AdaptiveLocationManager: NSObject {
 
     /// Request a single fresh location fix (e.g. when home view appears)
     func requestSingleLocation() {
+        guard !ExploreMode.isActive else { return }
+        // The delegate is normally set in start(); the home screen can call
+        // this first (e.g. right after login), and requestLocation() throws
+        // without a delegate.
+        if locationManager.delegate == nil {
+            locationManager.delegate = self
+        }
         locationManager.requestLocation()
     }
 
@@ -130,12 +148,18 @@ final class AdaptiveLocationManager: NSObject {
     // MARK: - Start / Stop
 
     func start() {
+        guard !ExploreMode.isActive else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-screenshot") { return }
+        #endif
+
         // Set delegate here (not in init) to avoid triggering
         // the location authorization dialog before onboarding completes.
         locationManager.delegate = self
 
         let status = locationManager.authorizationStatus
         guard status == .authorizedAlways || status == .authorizedWhenInUse else {
+            Diag.log(.gps, "notStarted", ["permission": Self.permissionName(status)])
             locationManager.requestAlwaysAuthorization()
             return
         }
@@ -148,15 +172,18 @@ final class AdaptiveLocationManager: NSObject {
         // Always monitor significant location changes (survives app termination)
         locationManager.startMonitoringSignificantLocationChanges()
 
-        // Start in safe mode
-        switchMode(.safe)
+        // Start in safe mode (an authorization change during an SOS must not downgrade it)
+        if currentMode != .sos {
+            switchMode(.safe)
+        }
     }
 
     func stop() {
+        Diag.log(.gps, "stopped")
         locationManager.stopUpdatingLocation()
         locationManager.stopMonitoringSignificantLocationChanges()
 
-        for region in locationManager.monitoredRegions {
+        for region in locationManager.monitoredRegions where Self.isOwnRegion(region.identifier) {
             locationManager.stopMonitoring(for: region)
         }
     }
@@ -164,11 +191,140 @@ final class AdaptiveLocationManager: NSObject {
     // MARK: - Mode Switching
 
     func switchMode(_ newMode: LocationMode) {
+        guard !ExploreMode.isActive else { return }
         let oldMode = currentMode
         guard newMode != oldMode else { return }
 
+        configure(for: newMode)
+        Diag.log(.gps, "mode", ["from": "\(oldMode)", "to": "\(newMode)",
+                                "vehicle": isVehicleRide ? "yes" : "no", "trip": isRecordingTrip ? "yes" : "no"])
+
+        currentMode = newMode
+        onModeChange?(oldMode, newMode)
+    }
+
+    // MARK: - Trip recording
+
+    /// While the person records a trip, GPS stays on at ~10 m with a 15 m
+    /// distance filter whatever the mode (SOS keeps its own, stricter setting),
+    /// and every fix goes to `onTripLocation` — not only the de-duplicated reports,
+    /// which can be ten minutes apart.
+    private(set) var isRecordingTrip = false
+    var onTripLocation: ((CLLocation) -> Void)?
+
+    func setTripRecording(_ on: Bool) {
+        guard !ExploreMode.isActive, on != isRecordingTrip else { return }
+        isRecordingTrip = on
+        configure(for: currentMode)
+    }
+
+    // MARK: - Automatic trips (1.1)
+
+    /// In a vehicle (automatic trips): continuous GPS tuned for driving, only for
+    /// the ride. Ranks below SOS and a manual trip; never in low-battery mode.
+    private(set) var isVehicleRide = false
+    /// iOS paused vehicle GPS on its own (the car stopped). Nothing more comes from the
+    /// standard service until the app starts it again — Apple never does.
+    private(set) var isVehicleGPSPaused = false
+    /// Every fix (significant change, vehicle GPS, mode updates)
+    var onAnyFix: ((CLLocation) -> Void)?
+    var onVisit: ((CLVisit) -> Void)?
+    /// iOS paused updates on its own (vehicle mode): the car has stopped
+    var onLocationUpdatesPaused: (() -> Void)?
+    /// Left the fence around the last exit / stay: probably setting off
+    var onDepartureRegionExit: (() -> Void)?
+    static let departureRegionId = "autotrip:departure"
+    static let departureRegionRadius: CLLocationDistance = 150
+    private(set) var departureRegionCenter: CLLocationCoordinate2D?
+    private(set) var isMonitoringVisits = false
+
+    func setVehicleRide(_ on: Bool) {
+        guard !ExploreMode.isActive, on != isVehicleRide else { return }
+        isVehicleRide = on
+        configure(for: currentMode)
+    }
+
+    /// Vehicle GPS back on after an automatic pause, while the ride goes on
+    /// (the engine saw it still under way, or the car moved far enough for a
+    /// significant-change fix)
+    func resumeVehicleRide() {
+        guard !ExploreMode.isActive, isVehicleRide, isVehicleGPSPaused else { return }
+        Diag.log(.gps, "vehicleGPSRestarted")
+        configure(for: currentMode)
+    }
+
+    func setVisitMonitoring(_ on: Bool) {
+        guard !ExploreMode.isActive, on != isMonitoringVisits else { return }
+        if locationManager.delegate == nil { locationManager.delegate = self }
+        isMonitoringVisits = on
+        if on { locationManager.startMonitoringVisits() } else { locationManager.stopMonitoringVisits() }
+    }
+
+    func setDepartureRegion(center: CLLocationCoordinate2D?) {
+        guard !ExploreMode.isActive else { return }
+        if locationManager.delegate == nil { locationManager.delegate = self }
+        for region in locationManager.monitoredRegions where region.identifier == Self.departureRegionId {
+            locationManager.stopMonitoring(for: region)
+        }
+        let hadRegion = departureRegionCenter != nil
+        departureRegionCenter = center
+        if let center, CLLocationCoordinate2DIsValid(center) {
+            let region = CLCircularRegion(center: center, radius: Self.departureRegionRadius,
+                                          identifier: Self.departureRegionId)
+            region.notifyOnEntry = false
+            region.notifyOnExit = true
+            locationManager.startMonitoring(for: region)
+        }
+        // The safe-zone budget changed: rebalance on the next fix
+        if hadRegion != (center != nil) { bufferZoneCenter = nil }
+    }
+
+    /// Vehicle mode may start: no SOS / manual trip, enough battery, not paused
+    var canStartVehicleRide: Bool {
+        Self.vehicleRideAllowed(exploreMode: ExploreMode.isActive, mode: currentMode,
+                                recordingTrip: isRecordingTrip, sharingPaused: isTrackingPaused,
+                                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                authorization: locationManager.authorizationStatus)
+    }
+
+    /// The rule itself, apart from the system state it reads (tested on its own)
+    static func vehicleRideAllowed(exploreMode: Bool, mode: LocationMode, recordingTrip: Bool,
+                                   sharingPaused: Bool, lowPowerMode: Bool,
+                                   authorization: CLAuthorizationStatus) -> Bool {
+        !exploreMode && mode != .sos && mode != .lowBattery && !recordingTrip
+            && !sharingPaused && !lowPowerMode && authorization == .authorizedAlways
+    }
+
+    private func configure(for newMode: LocationMode) {
         // Stop current tracking
         locationManager.stopUpdatingLocation()
+        // Whatever comes next is (re)started below
+        isVehicleGPSPaused = false
+        // Only vehicle mode drives these two
+        locationManager.activityType = .other
+        locationManager.pausesLocationUpdatesAutomatically = false
+
+        if isVehicleRide && !isRecordingTrip && newMode != .sos && newMode != .lowBattery {
+            locationManager.activityType = .automotiveNavigation
+            locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            locationManager.distanceFilter = 20
+            // Lets iOS pause when the car stops (a strong "parked" hint); the
+            // significant-change service stays on to wake us after the pause
+            locationManager.pausesLocationUpdatesAutomatically = true
+            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.startMonitoringSignificantLocationChanges()
+            locationManager.startUpdatingLocation()
+            return
+        }
+
+        if isRecordingTrip && newMode != .sos {
+            locationManager.stopMonitoringSignificantLocationChanges()
+            locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            locationManager.distanceFilter = 15
+            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.startUpdatingLocation()
+            return
+        }
 
         switch newMode {
         case .safe:
@@ -190,23 +346,41 @@ final class AdaptiveLocationManager: NSObject {
         case .sos:
             locationManager.desiredAccuracy = newMode.desiredAccuracy
             locationManager.distanceFilter = newMode.distanceFilter
-            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.showsBackgroundLocationIndicator = !sosIndicatorHidden
             locationManager.startUpdatingLocation()
         }
-
-        currentMode = newMode
-        onModeChange?(oldMode, newMode)
     }
 
-    /// Enter SOS mode — maximum accuracy, maximum frequency
-    func enterSOSMode() {
-        switchMode(.sos)
+    /// The SOS must not show on this phone (silent / duress SOS, or one "ended" with the
+    /// duress code): keep SOS-rate location but no blue location pill in the status bar.
+    private(set) var sosIndicatorHidden = false
+
+    /// Enter SOS mode — maximum accuracy, maximum frequency. `hidden`: no location
+    /// indicator (see `sosIndicatorHidden`).
+    func enterSOSMode(hidden: Bool = false) {
+        sosIndicatorHidden = hidden
+        if currentMode == .sos {
+            locationManager.showsBackgroundLocationIndicator = !hidden
+        } else {
+            switchMode(.sos)
+        }
     }
 
-    /// Exit SOS mode — return to automatic mode selection
+    /// Show or hide the location pill of a running SOS (a duress "end" hides it; a
+    /// visible press during a hidden SOS shows it again)
+    func setSOSIndicatorHidden(_ hidden: Bool) {
+        sosIndicatorHidden = hidden
+        if currentMode == .sos { locationManager.showsBackgroundLocationIndicator = !hidden }
+    }
+
+    /// Exit SOS mode — return to automatic mode selection. (autoSelectMode
+    /// refuses to leave .sos, so this must pick the target mode itself —
+    /// otherwise GPS stays at best accuracy forever after an SOS.)
     func exitSOSMode() {
+        sosIndicatorHidden = false
+        guard currentMode == .sos else { return }
         if let lastLocation = lastReportedLocation {
-            autoSelectMode(for: lastLocation)
+            switchMode(preferredMode(for: lastLocation, current: .unknown) ?? .unknown)
         } else {
             switchMode(.unknown)
         }
@@ -217,34 +391,52 @@ final class AdaptiveLocationManager: NSObject {
     private func autoSelectMode(for location: CLLocation) {
         // Don't downgrade during SOS
         if currentMode == .sos { return }
+        if let mode = preferredMode(for: location, current: currentMode), mode != currentMode {
+            switchMode(mode)
+        }
+    }
 
-        // Check low battery first — overrides other modes except SOS
-        let batteryLevel = Double(UIDevice.current.batteryLevel)
-        if batteryLevel >= 0 && batteryLevel <= config.lowBatteryThreshold
-            && UIDevice.current.batteryState != .charging {
-            if currentMode != .lowBattery {
-                switchMode(.lowBattery)
-            }
-            return
+    /// Mode the location suggests (nil = keep the current one). Never returns .sos.
+    func preferredMode(
+        for location: CLLocation,
+        current: LocationMode,
+        batteryLevel: Double = Double(UIDevice.current.batteryLevel),
+        charging: Bool = UIDevice.current.batteryState == .charging
+    ) -> LocationMode? {
+        // Low battery overrides other modes except SOS
+        if batteryLevel >= 0 && batteryLevel <= config.lowBatteryThreshold && !charging {
+            return .lowBattery
         }
 
         let speed = location.speed
         let inSafeZone = isInAnySafeZone(location: location)
 
         if inSafeZone && speed < config.stationarySpeedThreshold {
-            switchMode(.safe)
+            return .safe
         } else if speed > config.movingSpeedThreshold {
-            switchMode(.moving)
+            return .moving
         } else if !inSafeZone {
-            switchMode(.unknown)
+            return .unknown
         }
+        return current == .sos ? .unknown : nil
     }
 
     // MARK: - Safe Zone Management
 
     func updateSafeZones(_ zones: [SafeZone]) {
         self.safeZones = zones
-        rebalanceGeofences(currentLocation: lastReportedLocation)
+        bufferZoneCenter = nil // force a rebalance with the new set
+        // Without a fix yet, rebalanceGeofences returns early; the first location
+        // update registers the regions (see didUpdateLocations).
+        rebalanceGeofences(currentLocation: lastReportedLocation ?? locationManager.location)
+    }
+
+    /// Geofence regions this manager owns. monitoredRegions is shared by every
+    /// CLLocationManager in the app (BLE beacon regions too) — never touch others.
+    static let safeZoneRegionPrefix = "safezone:"
+    static func regionIdentifier(for zone: SafeZone) -> String { safeZoneRegionPrefix + zone.id }
+    static func isOwnRegion(_ identifier: String) -> Bool {
+        identifier.hasPrefix(safeZoneRegionPrefix) || identifier == "buffer_zone" || identifier == departureRegionId
     }
 
     private func isInAnySafeZone(location: CLLocation) -> Bool {
@@ -260,6 +452,11 @@ final class AdaptiveLocationManager: NSObject {
             let center = CLLocation(latitude: zone.latitude, longitude: zone.longitude)
             return location.distance(from: center) <= (zone.radius + config.safeZoneHysteresisMeters)
         }
+    }
+
+    /// The safe zone a point is in (automatic trips name visits after it)
+    func safeZone(at coordinate: CLLocationCoordinate2D) -> SafeZone? {
+        safeZoneContaining(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
     }
 
     private func safeZoneContaining(location: CLLocation) -> SafeZone? {
@@ -296,12 +493,15 @@ final class AdaptiveLocationManager: NSObject {
         }
 
         // Take the closest N zones
-        let toMonitor = Array(sorted.prefix(config.maxGeofenceRegions))
-        let targetIds = Set(toMonitor.map { $0.id })
+        // An automatic-trips departure fence takes one of iOS's 20 regions
+        let budget = config.maxGeofenceRegions - (departureRegionCenter == nil ? 0 : 1)
+        let toMonitor = Array(sorted.prefix(max(0, budget)))
+        let targetIds = Set(toMonitor.map { Self.regionIdentifier(for: $0) })
 
-        // Remove regions no longer needed
+        // Remove our regions that are no longer needed (leave BLE beacon regions alone)
         for region in locationManager.monitoredRegions {
-            if region.identifier != "buffer_zone" && !targetIds.contains(region.identifier) {
+            let id = region.identifier
+            if id.hasPrefix(Self.safeZoneRegionPrefix) && !targetIds.contains(id) {
                 locationManager.stopMonitoring(for: region)
             }
         }
@@ -309,11 +509,11 @@ final class AdaptiveLocationManager: NSObject {
         let currentlyMonitored = Set(locationManager.monitoredRegions.map { $0.identifier })
 
         // Add new regions
-        for zone in toMonitor where !currentlyMonitored.contains(zone.id) {
+        for zone in toMonitor where !currentlyMonitored.contains(Self.regionIdentifier(for: zone)) {
             let region = CLCircularRegion(
                 center: CLLocationCoordinate2D(latitude: zone.latitude, longitude: zone.longitude),
                 radius: zone.radius,
-                identifier: zone.id
+                identifier: Self.regionIdentifier(for: zone)
             )
             region.notifyOnEntry = true
             region.notifyOnExit = true
@@ -377,7 +577,21 @@ final class AdaptiveLocationManager: NSObject {
         report(location)
     }
 
+    /// Current detected activity type (fed by MotionService via CMMotionActivityManager)
+    var detectedActivityType: Location.ActivityType = .unknown
+
     private func report(_ clLocation: CLLocation) {
+        // Infer activity from speed if motion service hasn't classified yet
+        let activity: Location.ActivityType = {
+            if detectedActivityType != .unknown { return detectedActivityType }
+            let speed = clLocation.speed
+            if speed < 0 { return .unknown }
+            if speed < 0.5 { return .stationary }
+            if speed < 2.0 { return .walking }
+            if speed < 4.0 { return .running }
+            return .driving
+        }()
+
         let location = Location(
             latitude: clLocation.coordinate.latitude,
             longitude: clLocation.coordinate.longitude,
@@ -387,7 +601,8 @@ final class AdaptiveLocationManager: NSObject {
             timestamp: clLocation.timestamp,
             address: nil,
             isInSafeZone: isInAnySafeZone(location: clLocation),
-            safeZoneName: safeZoneContaining(location: clLocation)?.name
+            safeZoneName: safeZoneContaining(location: clLocation)?.name,
+            activityType: activity
         )
 
         lastReportedLocation = clLocation
@@ -407,6 +622,21 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
 
+        // A fix while vehicle GPS is paused can only be a significant change: the car
+        // has moved on (hundreds of metres), so GPS goes back on for the rest of the ride
+        if isVehicleGPSPaused { resumeVehicleRide() }
+
+        if !isTrackingPaused, let onAnyFix {
+            for fix in locations where fix.horizontalAccuracy >= 0 { onAnyFix(fix) }
+        }
+
+        // A recorded trip keeps every reasonably accurate fix (not paused)
+        if isRecordingTrip, !isTrackingPaused {
+            for fix in locations where fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= 65 {
+                onTripLocation?(fix)
+            }
+        }
+
         // Store in history
         locationHistory.append(location)
         if locationHistory.count > historyLimit {
@@ -416,20 +646,35 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
         // Auto mode selection
         autoSelectMode(for: location)
 
+        // Safe zones arrived before the first fix: register their geofences now
+        if !safeZones.isEmpty && monitoredRegionIds.isEmpty {
+            rebalanceGeofences(currentLocation: location)
+        }
+
         // Report with deduplication
         reportIfNeeded(location)
     }
 
+    private func zone(forRegion identifier: String) -> SafeZone? {
+        safeZones.first { Self.regionIdentifier(for: $0) == identifier || $0.id == identifier }
+    }
+
     func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         guard let circularRegion = region as? CLCircularRegion else { return }
-        if let zone = safeZones.first(where: { $0.id == circularRegion.identifier }) {
+        if let zone = zone(forRegion: circularRegion.identifier) {
             onSafeZoneEnter?(zone)
-            switchMode(.safe)
+            // Never downgrade tracking during an SOS
+            if currentMode != .sos { switchMode(.safe) }
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         guard let circularRegion = region as? CLCircularRegion else { return }
+
+        if circularRegion.identifier == Self.departureRegionId {
+            onDepartureRegionExit?()
+            return
+        }
 
         // Buffer zone exit → rebalance geofences
         if circularRegion.identifier == "buffer_zone" {
@@ -439,13 +684,26 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
             return
         }
 
-        if let zone = safeZones.first(where: { $0.id == circularRegion.identifier }) {
+        if let zone = zone(forRegion: circularRegion.identifier) {
             // Use hysteresis — only fire exit if truly outside the buffer
             if let lastLocation = lastReportedLocation, isExitingSafeZone(location: lastLocation) {
                 onSafeZoneExit?(zone)
-                switchMode(.unknown)
+                if currentMode != .sos { switchMode(.unknown) }
             }
         }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        onVisit?(visit)
+    }
+
+    func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
+        if isVehicleRide { isVehicleGPSPaused = true }
+        onLocationUpdatesPaused?()
+    }
+
+    func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager) {
+        isVehicleGPSPaused = false
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -455,8 +713,13 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        if manager.authorizationStatus == .authorizedAlways {
+        Self.logPermissionIfChanged(manager)
+        // Start on When-In-Use too (the user may never grant Always)
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
             start()
+        default:
+            break
         }
     }
 }
@@ -638,5 +901,32 @@ extension AdaptiveLocationManager {
                 )
             }
             .sorted { $0.totalVisits > $1.totalVisits }
+    }
+}
+
+// MARK: - Diagnostics
+
+extension AdaptiveLocationManager {
+    private static var lastLoggedPermission: String?
+
+    /// iOS calls the delegate at every start; only a change (or the first one this launch) is logged
+    static func logPermissionIfChanged(_ manager: CLLocationManager) {
+        let status = permissionName(manager.authorizationStatus)
+        let precise = manager.accuracyAuthorization == .fullAccuracy ? "precise" : "approximate"
+        let key = status + "/" + precise
+        guard key != lastLoggedPermission else { return }
+        lastLoggedPermission = key
+        Diag.log(.permission, "location", ["status": status, "accuracy": precise])
+    }
+
+    static func permissionName(_ status: CLAuthorizationStatus) -> String {
+        switch status {
+        case .authorizedAlways: return "always"
+        case .authorizedWhenInUse: return "whenInUse"
+        case .denied: return "denied"
+        case .restricted: return "restricted"
+        case .notDetermined: return "notAsked"
+        @unknown default: return "unknown"
+        }
     }
 }

@@ -1,20 +1,28 @@
-CFBundleDisplayName = "Vela";
-CFBundleName = "Vela";
+CFBundleDisplayName = "Beaconify";
+CFBundleName = "Beaconify";
 
 /* Localisation — Toujours */
-NSLocationAlwaysAndWhenInUseUsageDescription = "Vela a besoin d'un accès permanent à votre position afin de signaler votre emplacement à votre famille en cas d'urgence et d'avertir les tuteurs lorsque vous entrez ou quittez une zone sécurisée.";
+NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify partage votre position avec les membres de la famille que vous choisissez, afin qu’ils puissent vous joindre en cas d’urgence. La position sert aussi aux notifications de zone sécurisée et, si vous l’activez, à enregistrer vos trajets en véhicule, où vous descendez et les lieux où vous restez. Le partage ne commence qu’après votre acceptation dans l’application.";
 
 /* Localisation — En cours d'utilisation */
-NSLocationWhenInUseUsageDescription = "Vela a besoin de votre position pour afficher votre emplacement actuel et l'envoyer à votre famille lors d'un appel SOS d'urgence.";
+NSLocationWhenInUseUsageDescription = "Beaconify utilise votre position pour afficher ou vous etes sur la carte et pour l'envoyer aux membres de votre famille choisis lors d'un SOS. Utilise uniquement apres votre consentement dans l'application.";
 
 /* Capteurs de mouvement */
-NSMotionUsageDescription = "Vela utilise les capteurs de mouvement pour détecter les chutes et autres anomalies, alertant automatiquement votre famille lorsque vous ne pouvez pas appeler à l'aide.";
+NSMotionUsageDescription = "Beaconify utilise les capteurs de mouvement pour distinguer marche, vélo et véhicule, afin d’enregistrer vos trajets — et, si vous l’activez, où vous descendez d’un véhicule — plus précisément et avec moins de batterie.";
+
+/* Face ID */
+NSFaceIDUsageDescription = "Beaconify utilise Face ID pour verifier votre identite et proteger l'acces a vos donnees de securite familiale.";
 
 /* Microphone */
-NSMicrophoneUsageDescription = "Le microphone est utilisé uniquement lors du déclenchement d'un SOS d'urgence, pour enregistrer l'audio ambiant afin d'aider les tuteurs à évaluer la situation. L'enregistrement nécessite une autorisation légale dans votre juridiction.";
+NSMicrophoneUsageDescription = "Beaconify utilise le micro quand vous lancez un enregistrement d'urgence (depuis l'écran verrouillé, dans l'app, ou avec un SOS si vous l'activez) : le son est chiffré et envoyé pour que vous et les gardiens autorisés puissiez l'écouter. Si vous activez le SOS vocal, l'app écoute aussi votre phrase de SOS sur votre appareil, et vous pouvez enregistrer des messages vocaux pour votre famille.";
 
-/* Photothèque */
-NSPhotoLibraryUsageDescription = "Permet de partager des photos dans le cercle familial. Vos photos ne sont visibles que par les membres de la famille dans une relation de tutelle.";
+/* Caméra */
+NSCameraUsageDescription = "Beaconify utilise la caméra quand vous lancez une vidéo d'urgence (depuis l'écran verrouillé ou dans l'app) : la vidéo est chiffrée et envoyée pour que vous et les gardiens autorisés puissiez la voir.";
+
+/* Phototheque */
+NSPhotoLibraryUsageDescription = "Partagez des photos avec les membres de votre cercle familial. Les photos ne sont visibles que par les personnes dans votre relation de tutelle.";
 
 /* Contacts */
-NSContactsUsageDescription = "Vela a besoin d'accéder à vos contacts pour ajouter rapidement les coordonnées de vos contacts d'urgence.";
+NSContactsUsageDescription = "Choisissez une personne dans vos contacts comme contact d’urgence. Seule la personne choisie (nom et numéro) est enregistrée dans votre compte, pour que vous puissiez l’appeler ou lui écrire depuis Beaconify en cas d’urgence.";
+NSBluetoothAlwaysUsageDescription = "Beaconify se connecte à votre bouton d'alerte et à vos balises Bluetooth pour déclencher un SOS et détecter un objet oublié. Le Bluetooth n'est utilisé qu'après l'appairage d'un appareil dans Réglages.";
+NSSpeechRecognitionUsageDescription = "Le SOS vocal reconnaît une phrase comme « au secours » ou « help » et envoie votre SOS sans les mains. La reconnaissance se fait sur votre appareil ; si votre téléphone ne le permet pas, le SOS vocal reste désactivé.";

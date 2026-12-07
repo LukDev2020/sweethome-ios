@@ -42,6 +42,9 @@ function readiOS(relativePath: string): string {
 const indexSource = readSource("index.ts");
 const triggerSource = readSource("triggers/onSOSCreated.ts");
 const ttlSource = readSource("scheduled/ttlCleanup.ts");
+// Per-plan retention and erasure queries live here (called by ttlCleanup)
+const retentionSource = readSource("services/accountData.ts");
+const planSource = readSource("services/payment.ts");
 const heartbeatCheckSource = readSource("scheduled/heartbeatCheck.ts");
 const checkinOverdueSource = readSource("scheduled/checkinOverdue.ts");
 const homeTimerSource = readSource("scheduled/homeTimerCheck.ts");
@@ -60,12 +63,15 @@ const adaptiveLocationSource = readiOS("ShouDeng/Core/Algorithms/AdaptiveLocatio
 // --- Tests ---
 
 describe("Performance — Cloud Function Resources", () => {
-  it("onSOSCreated uses 300s timeout (escalation chain requires 120s+)", () => {
-    expect(triggerSource).toMatch(/timeoutSeconds:\s*300/);
+  it("onSOSCreated is a 2nd-gen trigger with the 540 s event maximum and no sleeping", () => {
+    expect(triggerSource).toMatch(/onDocumentCreated\(/);
+    expect(triggerSource).toMatch(/timeoutSeconds:\s*540/);
+    // Steps run from Cloud Tasks; the trigger never waits for them
+    expect(triggerSource).not.toMatch(/runEscalationInline|setTimeout/);
   });
 
-  it("onSOSCreated uses 512MB memory", () => {
-    expect(triggerSource).toMatch(/memory:\s*["']512MB["']/);
+  it("onSOSCreated uses 512 MiB memory", () => {
+    expect(triggerSource).toMatch(/memory:\s*["']512MiB["']/);
   });
 
   it("scheduled functions use appropriate resources", () => {
@@ -124,16 +130,16 @@ describe("Performance — Firestore Batch Limits", () => {
   it("TTL cleanup uses batch within 500-doc limit", () => {
     // Firestore batch writes are limited to 500 operations
     expect(ttlSource).toContain("batch");
-    // The rate limit cleanup limits to 500
-    expect(rateLimitSource).toContain("limit(500)");
   });
 
-  it("rate limit cleanup processes in batches of 500", () => {
-    expect(rateLimitSource).toContain("limit(500)");
-    expect(rateLimitSource).toContain("batch.delete");
-    expect(rateLimitSource).toContain("batch.commit()");
+  it("rate limit documents expire through a Firestore TTL policy, not a daily batch", () => {
+    const indexes = JSON.parse(readSource("../../firestore.indexes.json") || "{}");
+    const ttl = (indexes.fieldOverrides ?? []).find((o: any) => o.collectionGroup === "rate_limits" && o.fieldPath === "expiresAt");
+    expect(ttl?.ttl).toBe(true);
+    expect(rateLimitSource).toContain("expiresAt");
   });
 });
+
 
 describe("Performance — Telemetry Input Validation", () => {
   it("heartbeat requires userId and timestamp", () => {
@@ -164,24 +170,29 @@ describe("Performance — Telemetry Input Validation", () => {
 });
 
 describe("Performance — BigQuery Cost Controls", () => {
-  it("TTL cleanup uses parameterized queries (no SQL injection)", () => {
-    expect(ttlSource).toContain("@cutoff");
-    expect(ttlSource).toContain("params");
-    expect(ttlSource).not.toMatch(/\$\{.*\}.*WHERE/); // No template literals in SQL WHERE
+  it("TTL cleanup runs the per-plan retention", () => {
+    expect(ttlSource).toContain("applyBigQueryRetention");
+    expect(ttlSource).toContain("applyFirestoreRetention");
   });
 
-  it("TTL cleanup uses DELETE (not SELECT then delete)", () => {
-    expect(ttlSource).toContain("DELETE FROM");
+  it("retention uses parameterized queries (no SQL injection)", () => {
+    expect(retentionSource).toContain("@cutoff");
+    expect(retentionSource).toContain("params");
+    expect(retentionSource).not.toMatch(/\$\{.*\}.*WHERE/); // No template literals in SQL WHERE
   });
 
-  it("TTL differentiates free (7d) and paid (90d) retention", () => {
-    expect(ttlSource).toMatch(/free:\s*7/);
-    expect(ttlSource).toMatch(/paid:\s*90/);
+  it("retention uses DELETE (not SELECT then delete)", () => {
+    expect(retentionSource).toContain("DELETE FROM");
   });
 
-  it("TTL skips tables with -1 retention (never delete)", () => {
-    expect(ttlSource).toContain("-1");
-    expect(ttlSource).toContain("no TTL");
+  it("free plan keeps 7d location/heartbeat and 30d check-ins; paid keeps 90d+", () => {
+    expect(planSource).toMatch(/ttlDays:\s*\{\s*heartbeat:\s*7,\s*location:\s*7,\s*checkin:\s*30\s*\}/);
+    expect(planSource).toMatch(/ttlDays:\s*\{\s*heartbeat:\s*90,\s*location:\s*90,\s*checkin:\s*-1\s*\}/);
+    expect(retentionSource).toContain("PLANS.free.ttlDays");
+  });
+
+  it("retention skips -1 (never delete)", () => {
+    expect(retentionSource).toContain("!== -1");
   });
 });
 
@@ -245,9 +256,18 @@ describe("Performance — iOS Adaptive Location Intervals", () => {
   });
 });
 
-describe("Performance — FCM Multicast", () => {
-  it("uses sendEachForMulticast (handles up to 500 tokens)", () => {
-    expect(fcmSource).toContain("sendEachForMulticast");
+describe("Performance — APNs push", () => {
+  const pushSource = readSource("services/push.ts");
+  const apnsSource = readSource("services/apns.ts");
+
+  it("sends to all of a user's devices in parallel", () => {
+    expect(pushSource).toContain("Promise.all(devices.map((d) => sendApns(");
+  });
+
+  it("reuses one HTTP/2 connection per APNs host and one JWT for 40 minutes", () => {
+    expect(apnsSource).toContain("http2.connect(origin)");
+    expect(apnsSource).toContain("sessions.get(origin)");
+    expect(apnsSource).toContain("const JWT_REUSE_SECONDS = 40 * 60");
   });
 
   it("logs success and failure counts", () => {
@@ -262,9 +282,9 @@ describe("Performance — Evidence Hold Protection", () => {
     expect(ttlSource).toContain("expiresAt");
   });
 
-  it("TTL cleanup builds hold exclusion clauses", () => {
-    expect(ttlSource).toContain("holdClauses");
-    expect(ttlSource).toContain("NOT (user_id =");
+  it("retention builds hold exclusion clauses", () => {
+    expect(ttlSource).toContain("applyBigQueryRetention(holds)");
+    expect(retentionSource).toContain("NOT (user_id =");
   });
 
   it("TTL cleanup cleans up expired evidence holds", () => {
@@ -285,7 +305,7 @@ describe("Performance — Checkin Dual-Write", () => {
 
   it("heartbeat BigQuery failure is non-fatal", () => {
     // Heartbeats should not fail the request if BigQuery is down
-    expect(telemetrySource).toContain("Queued for retry");
+    expect(telemetrySource).toContain("Heartbeat not stored");
   });
 });
 

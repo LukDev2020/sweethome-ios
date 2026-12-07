@@ -1,0 +1,10 @@
+/* Lock-screen camera (emergency video) */
+"capture.title" = "Vidéo d'urgence";
+"capture.note" = "Enregistrée pour votre famille — l'envoi continue après le déverrouillage.";
+"capture.saved" = "Enregistrée. Déverrouillez et ouvrez Beaconify : la vidéo est chiffrée et envoyée à votre famille.";
+"capture.open" = "Ouvrir Beaconify";
+"capture.setup" = "Activez d'abord l'enregistrement d'urgence dans Beaconify (Réglages › Enregistrement d'urgence).";
+"capture.camera" = "Autorisez d'abord l'accès à la caméra dans Beaconify (Réglages › Enregistrement d'urgence › Filmer).";
+"capture.failed" = "La caméra n'a pas pu démarrer.";
+"capture.start" = "Filmer";
+"capture.stop" = "Arrêter";

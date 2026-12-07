@@ -2,6 +2,8 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
+import { guardianAccess } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -144,8 +146,9 @@ router.get("/share/:token", async (req: Request, res: Response) => {
       allergies: card.allergies,
       medications: card.medications,
       conditions: card.conditions,
+      // No policy number on a public link: a responder needs the insurer, not
+      // the number someone could misuse
       insuranceProvider: card.insuranceProvider,
-      insurancePolicyNumber: card.insurancePolicyNumber,
       emergencyNote: card.emergencyNote,
       organDonor: card.organDonor,
       emergencyContacts: contacts.map(
@@ -166,18 +169,23 @@ router.get("/share/:token", async (req: Request, res: Response) => {
  * POST /v1/medical-card/share
  * Create a share token for the medical card.
  */
-router.post("/share", authMiddleware, async (req: Request, res: Response) => {
+router.post("/share", authMiddleware, createRateLimiter(RATE_LIMITS.general), async (req: Request, res: Response) => {
   const uid = req.uid!;
 
   try {
     const token = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000); // 1 year
 
-    await db.collection("medical_card_shares").doc(token).set({
+    // One live link per person: a new link replaces (revokes) the old ones
+    const old = await db.collection("medical_card_shares").where("userId", "==", uid).get();
+    const batch = db.batch();
+    old.docs.forEach((d) => batch.delete(d.ref));
+    batch.set(db.collection("medical_card_shares").doc(token), {
       userId: uid,
       createdAt: admin.firestore.Timestamp.now(),
       expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
     });
+    await batch.commit();
 
     res.json({ token, expiresAt: expiresAt.toISOString() });
   } catch (error) {
@@ -187,25 +195,35 @@ router.post("/share", authMiddleware, async (req: Request, res: Response) => {
 });
 
 /**
+ * DELETE /v1/medical-card/share
+ * Revoke my medical-card link(s); the public page stops working at once.
+ */
+router.delete("/share", authMiddleware, async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  try {
+    const shares = await db.collection("medical_card_shares").where("userId", "==", uid).get();
+    const batch = db.batch();
+    shares.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    res.json({ success: true, revoked: shares.size });
+  } catch (error) {
+    console.error("[MedicalCard] share revoke error:", error);
+    res.status(500).json({ error: "Failed to revoke the link" });
+  }
+});
+
+/**
  * GET /v1/medical-card/:userId
- * Guardian reads a protected person's medical card.
- * Verifies guardianship before allowing access.
+ * Guardian reads a protected person's medical card: needs an active link with
+ * permissions.canSeeHealth === true (the person's "Health" switch).
  */
 router.get("/:userId", authMiddleware, async (req: Request, res: Response) => {
   const guardianId = req.uid!;
   const { userId } = req.params;
 
   try {
-    // Verify guardianship
-    const relSnap = await db
-      .collection("relationships")
-      .where("guardianId", "==", guardianId)
-      .where("protectedPersonId", "==", userId)
-      .where("status", "==", "active")
-      .limit(1)
-      .get();
-
-    if (relSnap.empty) {
+    // An active guardian the person lets see their health (opt-in, default off)
+    if (!(await guardianAccess(guardianId, userId)).can("health")) {
       res.status(403).json({ error: "Not authorized to view this medical card" });
       return;
     }
@@ -238,8 +256,8 @@ router.get("/:userId", authMiddleware, async (req: Request, res: Response) => {
 
 /**
  * PUT /v1/medical-card/:userId
- * Guardian edits a protected person's medical card.
- * Verifies guardianship before allowing write.
+ * Guardian edits a protected person's medical card: needs canSeeHealth === true,
+ * as reading does.
  */
 router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
   const guardianId = req.uid!;
@@ -259,16 +277,8 @@ router.put("/:userId", authMiddleware, async (req: Request, res: Response) => {
   } = req.body;
 
   try {
-    // Verify guardianship
-    const relSnap = await db
-      .collection("relationships")
-      .where("guardianId", "==", guardianId)
-      .where("protectedPersonId", "==", userId)
-      .where("status", "==", "active")
-      .limit(1)
-      .get();
-
-    if (relSnap.empty) {
+    // Editing needs the same health permission as reading (lastEditedBy records who)
+    if (!(await guardianAccess(guardianId, userId)).can("health")) {
       res.status(403).json({ error: "Not authorized to edit this medical card" });
       return;
     }

@@ -394,6 +394,11 @@ final class EscalationEngine {
         case .duressPassword: methodDesc = "胁迫密码触发"
         case .fallDetection: methodDesc = "跌倒检测触发"
         case .voiceWakeWord: methodDesc = "语音触发"
+        case .audioDistress: methodDesc = "异常声音触发"
+        case .voiceCommand: methodDesc = "语音指令触发"
+        case .widgetTap: methodDesc = "小组件一键触发"
+        case .deadManSwitch: methodDesc = "安全计时器触发"
+        case .crashReport: methodDesc = "骑手报告车祸（受伤）"
         }
         parts.append(methodDesc)
 

@@ -6,42 +6,62 @@ import ActivityKit
 /// Shows: who is guarding you, your status, SOS + check-in buttons.
 struct ProtectedLiveActivity: Widget {
 
+    private func L(_ key: String) -> String { WidgetDataStore.localized(key) }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ProtectedActivityAttributes.self) { context in
-            protectedLockScreenView(context: context)
-                .activityBackgroundTint(SharedColors.ink)
+            ProtectedLockScreenCard(state: context.state, userName: context.attributes.userName)
+                .activityBackgroundTint((context.state.cardStyle ?? .stored).theme
+                    .background(alert: context.state.status == .sosActive && context.state.rider == nil))
         } dynamicIsland: { context in
-            DynamicIsland {
+            // Settings → Lock screen card → Dynamic Island. iOS keeps a running card in
+            // the island, so "off" draws it empty; low-key cards leave out the app name.
+            let style = context.state.cardStyle ?? .stored
+            let on = style.dynamicIsland
+            let named = on && !style.discreet
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
+                    if named {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("守灯守护中")
-                            .font(.caption.bold())
+                        HStack(spacing: 4) {
+                            CardLogo(size: 16)
+                            Text(WidgetDataStore.appName)
+                                .font(.caption.bold())
+                        }
                         let onDuty = context.state.guardians.filter(\.isOnDuty)
                         if !onDuty.isEmpty {
-                            Text("\(onDuty.first!.name)值班中")
+                            Text("\(onDuty.first!.name) \(L("la.on.duty"))")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    if named {
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text("\(context.state.guardians.count)位守护者")
+                        Text("\(context.state.guardians.count)\(L("la.guardians"))")
                             .font(.caption.bold())
                         let online = context.state.guardians.filter(\.isOnline).count
-                        Text("\(online)人在线")
+                        Text("\(online)\(L("la.online"))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if !on {
+                        Link(destination: URL(string: "shoudeng://open")!) {
+                            Text(L("la.open.app")).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    } else {
                     HStack(spacing: 8) {
                         // SOS button
                         Link(destination: URL(string: "shoudeng://sos")!) {
                             HStack(spacing: 4) {
-                                Image(systemName: "sos")
+                                Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.caption)
-                                Text("紧急求助")
+                                Text(L("la.sos.button"))
                                     .font(.caption.weight(.semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -50,12 +70,12 @@ struct ProtectedLiveActivity: Widget {
                             .foregroundStyle(.white)
                             .clipShape(Capsule())
                         }
-                        // Check-in button
-                        Link(destination: URL(string: "shoudeng://checkin")!) {
+                        // Check-in button (acts without opening the app)
+                        Button(intent: LockScreenCheckInIntent()) {
                             HStack(spacing: 4) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption)
-                                Text("报平安")
+                                Text(L("la.checkin.button"))
                                     .font(.caption.weight(.semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -64,180 +84,55 @@ struct ProtectedLiveActivity: Widget {
                             .foregroundStyle(.white)
                             .clipShape(Capsule())
                         }
+                        .buttonStyle(.plain)
+                    }
                     }
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(protectedStatusColor(context.state.status))
-                        .frame(width: 8, height: 8)
-                    Text("守灯")
-                        .font(.caption2.bold())
+                if named {
+                    HStack(spacing: 4) {
+                        CardLogo(size: 16)
+                        Text(WidgetDataStore.appName)
+                            .font(.caption2.bold())
+                    }
+                } else if on {
+                    Circle().fill(protectedStatusColor(context.state.status)).frame(width: 8, height: 8)
                 }
             } compactTrailing: {
+                if on, let rec = context.state.recording {
+                    // Emergency recording: a red dot and the elapsed time
+                    HStack(spacing: 3) {
+                        Circle().fill(SharedColors.alert).frame(width: 7, height: 7)
+                        Text(rec.startedAt, style: .timer)
+                            .font(.caption2.bold())
+                            .monospacedDigit()
+                            .frame(maxWidth: 44)
+                    }
+                } else if named {
                 let onDuty = context.state.guardians.first(where: \.isOnDuty)
                 if let g = onDuty {
-                    Text("\(g.name)值班")
+                    Text("\(g.name) \(L("la.on.duty"))")
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.lamp)
                 } else {
-                    Text("\(context.state.guardians.count)位守护")
+                    Text("\(context.state.guardians.count)\(L("la.guardians"))")
                         .font(.caption2.bold())
                         .foregroundStyle(SharedColors.lamp)
                 }
+                }
             } minimal: {
-                ZStack {
-                    Circle()
-                        .fill(protectedStatusColor(context.state.status).opacity(0.3))
-                    Image(systemName: "shield.checkered")
-                        .font(.caption2)
-                        .foregroundStyle(protectedStatusColor(context.state.status))
+                if named {
+                    ZStack {
+                        // Logo inside a ring in the status colour
+                        CardLogo(size: 18)
+                        Circle()
+                            .strokeBorder(protectedStatusColor(context.state.status), lineWidth: 2)
+                    }
+                } else if on {
+                    Circle().fill(protectedStatusColor(context.state.status)).frame(width: 8, height: 8)
                 }
             }
         }
-    }
-
-    // MARK: - Lock Screen Banner
-
-    @ViewBuilder
-    private func protectedLockScreenView(context: ActivityViewContext<ProtectedActivityAttributes>) -> some View {
-        VStack(spacing: 12) {
-            // Header
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "shield.checkered")
-                        .font(.subheadline)
-                        .foregroundStyle(SharedColors.lamp)
-                    Text("守灯守护中")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(protectedStatusColor(context.state.status))
-                        .frame(width: 8, height: 8)
-                    Text(context.state.statusText)
-                        .font(.caption)
-                        .foregroundStyle(protectedStatusColor(context.state.status))
-                }
-            }
-
-            // Guardian avatars row
-            HStack(spacing: 12) {
-                ForEach(Array(context.state.guardians.prefix(3).enumerated()), id: \.offset) { _, guardian in
-                    VStack(spacing: 4) {
-                        ZStack {
-                            Circle()
-                                .fill(guardian.isOnline ? SharedColors.safe.opacity(0.3) : SharedColors.offline.opacity(0.3))
-                                .frame(width: 36, height: 36)
-                            Text(guardian.initial)
-                                .font(.caption.bold())
-                                .foregroundStyle(.white)
-                            // Online indicator dot
-                            if guardian.isOnline {
-                                Circle()
-                                    .fill(SharedColors.safe)
-                                    .frame(width: 10, height: 10)
-                                    .overlay(Circle().stroke(SharedColors.ink, lineWidth: 2))
-                                    .offset(x: 12, y: 12)
-                            }
-                        }
-                        Text(guardian.name)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.8))
-                        Text(guardian.isOnDuty ? "值班中" : "离线")
-                            .font(.system(size: 9))
-                            .foregroundStyle(guardian.isOnDuty ? SharedColors.safe : .white.opacity(0.4))
-                    }
-                }
-                Spacer()
-                // Last check-in info
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let timer = context.state.homeTimerDeadline {
-                        Text("回家倒计时")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(timer, style: .timer)
-                            .font(.caption.bold().monospacedDigit())
-                            .foregroundStyle(.white)
-                    } else if let lastCI = context.state.lastCheckIn {
-                        Text("上次报平安")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(lastCI, style: .relative)
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                    }
-                }
-            }
-
-            // Emergency medications (if any)
-            if !context.state.emergencyMedications.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("急救药品")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
-                    ForEach(Array(context.state.emergencyMedications.prefix(3).enumerated()), id: \.offset) { _, med in
-                        HStack(spacing: 6) {
-                            Image(systemName: "cross.circle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                            Text(med.name)
-                                .font(.caption.bold())
-                                .foregroundStyle(.white)
-                            if !med.location.isEmpty {
-                                Text(med.location)
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.7))
-                            }
-                            Spacer()
-                            if !med.dosage.isEmpty {
-                                Text(med.dosage)
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-                        }
-                    }
-                }
-                .padding(8)
-                .background(Color.orange.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-
-            // Action buttons
-            HStack(spacing: 8) {
-                Link(destination: URL(string: "shoudeng://sos")!) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sos")
-                            .font(.caption)
-                        Text("紧急求助")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(context.state.status == .sosActive ? .red : SharedColors.lamp)
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                }
-                Link(destination: URL(string: "shoudeng://checkin")!) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                        Text("报平安")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(SharedColors.safe.opacity(0.8))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(16)
     }
 
     // MARK: - Helpers

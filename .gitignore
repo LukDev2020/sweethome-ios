@@ -54,3 +54,15 @@ ui-debug.log
 # Temporary
 *.swp
 *~
+
+# Keys and signing material — never commit
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*-adminsdk*.json
+service-account*.json
+.secret.local
+**/.secret.local
+.firebase/

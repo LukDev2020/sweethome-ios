@@ -1,0 +1,10 @@
+/* Lock-screen camera (emergency video) */
+"capture.title" = "緊急録画";
+"capture.note" = "家族のために保存しました。ロック解除後に送信を続けます。";
+"capture.saved" = "保存しました。ロックを解除して Beaconify を開くと、動画が暗号化されて家族に送信されます。";
+"capture.open" = "Beaconify を開く";
+"capture.setup" = "先に Beaconify で緊急録音・録画をオンにしてください（設定 › 緊急録音）。";
+"capture.camera" = "先に Beaconify でカメラへのアクセスを許可してください（設定 › 緊急録音 › 録画）。";
+"capture.failed" = "カメラを起動できませんでした。";
+"capture.start" = "録画";
+"capture.stop" = "停止";

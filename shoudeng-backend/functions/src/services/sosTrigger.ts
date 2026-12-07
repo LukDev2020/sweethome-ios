@@ -1,0 +1,161 @@
+import * as admin from "firebase-admin";
+import { v4 as uuidv4 } from "uuid";
+import { initialEscalationFields } from "./escalation";
+import { hasOpenContactTexts } from "./escalationStore";
+import { vehicleExitForSOS } from "./autoTrips";
+import { syntheticTag } from "./synthetic";
+import { markActiveSos } from "./telemetryState";
+import { GUARDIANS_ONLY } from "./timelinePrivacy";
+
+// ---------------------------------------------------------------------------
+// Creating an SOS
+// ---------------------------------------------------------------------------
+//
+// One path for every SOS: the phone (POST /v1/sos/trigger) and the server's own
+// fallbacks (a fall nobody answered — safetyEvents.ts). While an SOS is open a new
+// trigger joins it instead of starting a second one, and the device-side ids are
+// remembered, so a phone and the server firing for the same fall end up as one SOS.
+// onSOSCreated starts the escalation to guardians.
+
+export const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
+/** An open SOS older than this no longer absorbs a new press */
+export const SOS_JOIN_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * Whether an open SOS is finished in all but name: its escalation ran out (or
+ * there was nobody to escalate to), or it is older than the join window.
+ * A new trigger then starts a fresh SOS instead of silently joining this one.
+ * An SOS without guardians whose emergency-contact texts are still going out is
+ * not finished: a second press joins it (closing it would cost nothing — the
+ * texts are sent anyway, see escalationDelivery — but texting every contact a
+ * second time for the same emergency helps nobody).
+ */
+export function isStaleSOS(data: admin.firestore.DocumentData, nowMs: number): boolean {
+  if (data.escalationState === "exhausted") return true;
+  if (data.escalationState === "no_guardians" && !hasOpenContactTexts(data)) return true;
+  const at = data.triggeredAt as { toMillis?: () => number } | undefined;
+  const triggeredMs = at && typeof at.toMillis === "function" ? at.toMillis() : nowMs;
+  return nowMs - triggeredMs > SOS_JOIN_WINDOW_MS;
+}
+
+export interface SOSTriggerInput {
+  personId: string;
+  triggerMethod?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+  batteryLevel?: unknown;
+  clientSOSId?: unknown;
+  clientTriggeredAt?: unknown;
+  /** Where the person last got out of a vehicle (automatic trips), sent by the phone */
+  lastVehicleExit?: unknown;
+  /** Nothing about it shows on the person's phone (lock-screen silent SOS) */
+  silent?: boolean;
+}
+
+export interface SOSTriggerResult {
+  sosEventId: string;
+  escalationState: string;
+  /** false when an SOS was already open and this trigger joined it */
+  created: boolean;
+}
+
+export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTriggerResult> {
+  const db = admin.firestore();
+  const { personId, triggerMethod, latitude, longitude, batteryLevel, clientSOSId, clientTriggeredAt } = input;
+  const clientId = typeof clientSOSId === "string" && CLIENT_ID_RE.test(clientSOSId) ? clientSOSId : null;
+  const method = typeof triggerMethod === "string" ? triggerMethod.slice(0, 40) : "longPress";
+  const sosId = uuidv4();
+  const now = admin.firestore.Timestamp.now();
+  // Outside the transaction; never throws (an SOS must not fail because of it)
+  const lastVehicleExit = await vehicleExitForSOS(personId, input.lastVehicleExit, now.toMillis());
+
+  const existing = await db.runTransaction(async (tx) => {
+    const active = await tx.get(
+      db.collection("sos_events")
+        .where("protectedPersonId", "==", personId)
+        .where("resolvedAt", "==", null)
+        .limit(1)
+    );
+    if (!active.empty) {
+      const doc = active.docs[0];
+      const data = doc.data();
+      const sameTrigger = clientId !== null && Array.isArray(data.clientSOSIds) && data.clientSOSIds.includes(clientId);
+      if (sameTrigger || !isStaleSOS(data, now.toMillis())) {
+        // Remember this device-side id too, so a later resolve sent with it maps here
+        if (clientId && !sameTrigger) {
+          tx.update(doc.ref, { clientSOSIds: admin.firestore.FieldValue.arrayUnion(clientId) });
+        }
+        return { sosEventId: doc.id, escalationState: data.escalationState as string };
+      }
+      // An old SOS nobody closed (escalation finished, or a guardian said
+      // "I've got it" long ago): a new press is a new emergency and must alert
+      // everyone again, so close the old one and fall through to a fresh SOS.
+      // Closed by the system (resolvedBy "system"): its emergency-contact texts
+      // still waiting in the queue are sent all the same.
+      tx.update(doc.ref, {
+        resolvedAt: now,
+        resolvedBy: "system",
+        resolution: "timeout",
+        supersededBy: sosId,
+        escalationNextStep: null,
+        escalationNextAt: null,
+        escalationLeaseUntil: null,
+      });
+    }
+    tx.set(db.collection("sos_events").doc(sosId), {
+      protectedPersonId: personId,
+      triggeredAt: now,
+      createdAt: now,
+      triggerMethod: method,
+      latitude: typeof latitude === "number" ? latitude : null,
+      longitude: typeof longitude === "number" ? longitude : null,
+      accuracy: null,
+      batteryLevel: typeof batteryLevel === "number" && batteryLevel >= 0 ? batteryLevel : null,
+      resolvedAt: null,
+      resolvedBy: null,
+      resolution: null,
+      acknowledgedBy: null,
+      clientSOSIds: clientId ? [clientId] : [],
+      clientTriggeredAt: typeof clientTriggeredAt === "string" ? clientTriggeredAt.slice(0, 40) : null,
+      lastVehicleExit,
+      ...initialEscalationFields(now),
+      ...syntheticTag(personId),
+    });
+    return null;
+  });
+
+  // "I've crashed — hurt": the crash report may have reached the server first
+  const linkCrash = async (sosEventId: string) => {
+    if (method !== "crashReport" || !clientId) return;
+    const crash = db.collection("safety_events").doc(`${personId}_${clientId}`);
+    try {
+      const snap = await crash.get();
+      if (snap.exists && !snap.data()?.sosEventId) await crash.update({ sosEventId });
+    } catch (error) {
+      console.warn("[SOS] crash report link failed:", (error as Error).message);
+    }
+  };
+
+  if (existing) {
+    await linkCrash(existing.sosEventId);
+    return { ...existing, created: false };
+  }
+  await linkCrash(sosId);
+  // The next location report follows this SOS at once (the sos_events trigger also
+  // sets it, with a lag). Non-fatal: markActiveSos catches and logs, never throws.
+  await markActiveSos(personId, sosId);
+
+  // Informational, outside the transaction
+  await db.collection("timeline_entries").add({
+    userId: personId,
+    timestamp: now,
+    type: "sosTriggered",
+    description: `SOS triggered (${method})`,
+    detail: null,
+    // A silent / duress SOS shows nothing on the person's phone: neither does its entry
+    ...(input.silent === true || method === "duressPassword" ? { audience: GUARDIANS_ONLY } : {}),
+    ...syntheticTag(personId),
+  });
+  return { sosEventId: sosId, escalationState: "initiated", created: true };
+}

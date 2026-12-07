@@ -1,0 +1,20 @@
+{
+  "name": "shoudeng-loadtest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Load tests for the api function (Artillery). Default target: the local Firebase emulator.",
+  "scripts": {
+    "seed": "node seed.js",
+    "smoke": "node run.js mix --profile smoke",
+    "mix": "node run.js mix",
+    "checkin-spike": "node run.js checkin-spike",
+    "sos-burst": "node run.js sos-burst",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "artillery": "2.0.34"
+  }
+}

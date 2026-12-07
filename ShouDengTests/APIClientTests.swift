@@ -31,16 +31,72 @@ final class APIClientTests: XCTestCase {
         client.setAccessToken(nil)
     }
 
+    // MARK: - Sign-out DELETE (device token)
+
+    /// Sign-out clears the token right after the call: the request must already carry it.
+    func testDeleteWithBodyIsBuiltWithTheTokenOfTheCall() async throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.handler = { _ in (200, Data("{\"success\":true,\"removed\":1}".utf8)) }
+        let client = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(),
+                               sessionConfiguration: StubURLProtocol.session())
+        client.setAccessToken("signed-in")
+
+        let signedOutAt = Date(timeIntervalSince1970: 1_796_000_000.25)
+        let sent = client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123", signedOutAt: signedOutAt))
+        client.setAccessToken(nil)
+        let ok = await sent.value
+
+        XCTAssertTrue(ok)
+        let r = try XCTUnwrap(StubURLProtocol.recorded.first)
+        XCTAssertEqual(r.method, "DELETE")
+        XCTAssertEqual(r.path, "/v1/device/token")
+        XCTAssertEqual(r.authorization, "Bearer signed-in")
+        let json = try JSONSerialization.jsonObject(with: try XCTUnwrap(r.body)) as? [String: Any]
+        XCTAssertEqual(json?["token"] as? String, "abc123")
+        // When the sign-out started, ISO 8601 (the server keeps registrations made after it)
+        let sentAt = try XCTUnwrap(json?["signedOutAt"] as? String)
+        XCTAssertEqual(sentAt, "2026-11-30T00:53:20.250Z")
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        XCTAssertEqual(try XCTUnwrap(parser.date(from: sentAt)).timeIntervalSince1970, signedOutAt.timeIntervalSince1970, accuracy: 0.001)
+    }
+
+    /// A 401 (session already ended) fails quietly: no token refresh, no retry.
+    func testDeleteWithBodyNeverRefreshesOn401() async {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.handler = { _ in (401, Data("{}".utf8)) }
+        let client = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(),
+                               sessionConfiguration: StubURLProtocol.session())
+        client.setAccessToken("expired")
+        var refreshed = false
+        client.onUnauthorized = { refreshed = true; return true }
+
+        let ok = await client.delete("/v1/device/token", body: DeviceTokenUnregisterRequest(token: "abc123")).value
+
+        XCTAssertFalse(ok)
+        XCTAssertFalse(refreshed)
+        XCTAssertEqual(StubURLProtocol.recorded.count, 1)
+    }
+
     // MARK: - Error Descriptions
 
+    /// Messages follow the app's language (they were always Chinese).
     func testAPIErrorDescriptions() {
-        XCTAssertEqual(APIError.invalidURL.errorDescription, "无效的请求地址")
+        let lang = LanguageManager.shared
+        let saved = lang.current
+        defer { lang.choose(saved) }
+        lang.choose(.chinese)
         XCTAssertEqual(APIError.unauthorized.errorDescription, "登录已过期，请重新登录")
-        XCTAssertEqual(APIError.forbidden.errorDescription, "无权执行此操作")
-        XCTAssertEqual(APIError.notFound.errorDescription, "请求的资源不存在")
-        XCTAssertEqual(APIError.rateLimited.errorDescription, "请求过于频繁，请稍后再试")
         XCTAssertEqual(APIError.serverError(500).errorDescription, "服务器错误（500）")
-        XCTAssertEqual(APIError.unknown.errorDescription, "未知错误")
+        lang.choose(.english)
+        XCTAssertEqual(APIError.unauthorized.errorDescription, "Your session expired. Sign in again.")
+        XCTAssertEqual(APIError.serverError(500).errorDescription, "Server error (500)")
+        for error in [APIError.invalidURL, .forbidden, .notFound, .conflict, .rateLimited, .unknown] {
+            let text = error.errorDescription ?? ""
+            XCTAssertFalse(text.isEmpty || text.hasPrefix("api.error."), "\(error): \(text)")
+        }
     }
 
     func testValidationError() {
@@ -51,7 +107,8 @@ final class APIClientTests: XCTestCase {
     func testNetworkError() {
         let underlying = NSError(domain: NSURLErrorDomain, code: -1009)
         let error = APIError.networkError(underlying)
-        XCTAssertEqual(error.errorDescription, "网络连接失败，请检查网络设置")
+        XCTAssertEqual(error.errorDescription, LanguageManager.shared.localized("api.error.network"))
+        XCTAssertFalse(error.errorDescription?.hasPrefix("api.error.") ?? true)
     }
 
     // MARK: - OnUnauthorized Callback

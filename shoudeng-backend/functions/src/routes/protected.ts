@@ -1,11 +1,42 @@
 import { Router, Request, Response } from "express";
+import { endWatchBackWith } from "../services/watchBack";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { DEFAULT_LINK_PERMISSIONS, guardiansOf } from "../services/guardianList";
+import { revokeGuardianShares } from "../services/evidence";
+export { isoToCalendarWeekday } from "../services/guardianList";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+
+/**
+ * After a successful permission update: a guardian who may no longer see the person's
+ * location loses every share link they made or were sent (GET /v1/evidence/share also
+ * re-checks on each open; this removes them). Runs once the update handler has written
+ * the link and before its response goes out, reading the link as stored — so it holds
+ * whatever the handler decided the permissions are.
+ */
+router.put("/guardians/:guardianId/permissions", (req: Request, res: Response, next) => {
+  const send = res.json.bind(res);
+  res.json = ((body?: unknown) => {
+    if (res.statusCode >= 300) return send(body);
+    revokeSharesIfLocationHidden(req.params.guardianId, req.uid!)
+      .catch((err) => console.error("[Protected] share link cleanup failed:", err))
+      .finally(() => send(body));
+    return res;
+  }) as Response["json"];
+  next();
+});
+
+async function revokeSharesIfLocationHidden(guardianId: string, personId: string): Promise<void> {
+  const link = (await db.collection("guardian_links").doc(`${guardianId}_${personId}`).get()).data();
+  if (link?.protectedPersonId !== personId) return;
+  if (link.status !== "active" || link.permissions?.canSeeLocation === false) {
+    await revokeGuardianShares(guardianId, personId);
+  }
+}
 
 /**
  * GET /v1/protected/guardians
@@ -16,79 +47,7 @@ router.get("/guardians", async (req: Request, res: Response) => {
   const uid = req.uid!;
 
   try {
-    // Find all active guardian links where this user is the protected person
-    const linksSnapshot = await db
-      .collection("guardian_links")
-      .where("protectedPersonId", "==", uid)
-      .where("status", "==", "active")
-      .get();
-
-    if (linksSnapshot.empty) {
-      res.json([]);
-      return;
-    }
-
-    const guardians = [];
-
-    for (const linkDoc of linksSnapshot.docs) {
-      const link = linkDoc.data();
-      const guardianId = link.guardianId;
-
-      // Fetch guardian user profile
-      const userDoc = await db.collection("users").doc(guardianId).get();
-      if (!userDoc.exists) continue;
-      const user = userDoc.data()!;
-
-      // Check if guardian is currently on duty
-      const isOnDuty = await checkOnDuty(guardianId, uid);
-
-      // Get duty schedule
-      const scheduleSnapshot = await db
-        .collection("duty_schedules")
-        .where("guardianId", "==", guardianId)
-        .where("protectedPersonId", "==", uid)
-        .where("isActive", "==", true)
-        .get();
-
-      const dutySlots = scheduleSnapshot.docs.map((d) => d.data());
-
-      guardians.push({
-        id: guardianId,
-        user: {
-          id: guardianId,
-          displayName: user.displayName,
-          role: "guardian",
-          avatarInitial: user.avatarInitial,
-          timeZone: user.timeZone,
-          countryCode: user.countryCode,
-          cityName: user.cityName,
-          createdAt: user.createdAt.toDate().toISOString(),
-        },
-        permissions: link.permissions || {
-          canSeeLocation: true,
-          canSeeBattery: true,
-          canSeeHealth: false,
-          canSeePhoneActivity: false,
-          canHearEmergencyAudio: true,
-        },
-        isOnDuty,
-        dutySchedule: dutySlots.length > 0
-          ? {
-              guardianId,
-              slots: dutySlots.map((s) => ({
-                startHour: s.startHour,
-                endHour: s.endHour,
-                dayOfWeek: [s.dayOfWeek],
-                isConfirmed: true,
-              })),
-            }
-          : null,
-        averageResponseTime: 120, // Default 2 minutes, would be computed from history
-        linkedSince: link.createdAt.toDate().toISOString(),
-      });
-    }
-
-    res.json(guardians);
+    res.json(await guardiansOf(uid));
   } catch (error) {
     console.error("[Protected] fetch guardians error:", error);
     res.status(500).json({ error: "Failed to fetch guardians" });
@@ -96,60 +55,24 @@ router.get("/guardians", async (req: Request, res: Response) => {
 });
 
 /**
- * Check if a guardian is currently on duty for a protected person.
- */
-async function checkOnDuty(
-  guardianId: string,
-  protectedPersonId: string
-): Promise<boolean> {
-  const now = new Date();
-  const currentHour = now.getHours();
-  const currentDay = now.getDay() || 7; // Convert 0 (Sunday) to 7
-
-  const snapshot = await admin
-    .firestore()
-    .collection("duty_schedules")
-    .where("guardianId", "==", guardianId)
-    .where("protectedPersonId", "==", protectedPersonId)
-    .where("isActive", "==", true)
-    .where("dayOfWeek", "==", currentDay)
-    .get();
-
-  for (const doc of snapshot.docs) {
-    const schedule = doc.data();
-    if (currentHour >= schedule.startHour && currentHour < schedule.endHour) {
-      return true;
-    }
-  }
-
-  // If no schedule exists, all guardians are considered on duty
-  const anySchedule = await admin
-    .firestore()
-    .collection("duty_schedules")
-    .where("guardianId", "==", guardianId)
-    .where("protectedPersonId", "==", protectedPersonId)
-    .limit(1)
-    .get();
-
-  return anySchedule.empty; // On duty if no schedule configured
-}
-
-/**
  * PUT /v1/protected/guardians/:guardianId/permissions
  * Update the permissions a protected person grants to a specific guardian.
+ * Each switch is a boolean; one left out keeps its current value (or the default
+ * for a new link), so an older app never grants or removes a permission by
+ * omission. Health and emergency audio are only ever on when sent as true.
  */
 router.put(
   "/guardians/:guardianId/permissions",
   async (req: Request, res: Response) => {
     const uid = req.uid!;
     const { guardianId } = req.params;
-    const {
-      canSeeLocation,
-      canSeeBattery,
-      canSeeHealth,
-      canSeePhoneActivity,
-      canHearEmergencyAudio,
-    } = req.body;
+    const fields = Object.keys(DEFAULT_LINK_PERMISSIONS) as (keyof typeof DEFAULT_LINK_PERMISSIONS)[];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const invalid = fields.filter((f) => body[f] !== undefined && typeof body[f] !== "boolean");
+    if (invalid.length > 0) {
+      res.status(400).json({ error: `Permissions must be true or false: ${invalid.join(", ")}` });
+      return;
+    }
 
     try {
       const linkId = `${guardianId}_${uid}`;
@@ -167,14 +90,15 @@ router.put(
         return;
       }
 
+      const current = (linkDoc.data()!.permissions ?? {}) as Record<string, unknown>;
+      const permissions = { ...DEFAULT_LINK_PERMISSIONS };
+      for (const f of fields) {
+        const v = body[f] ?? current[f];
+        if (typeof v === "boolean") permissions[f] = v;
+      }
+
       await linkRef.update({
-        permissions: {
-          canSeeLocation: canSeeLocation ?? true,
-          canSeeBattery: canSeeBattery ?? true,
-          canSeeHealth: canSeeHealth ?? false,
-          canSeePhoneActivity: canSeePhoneActivity ?? false,
-          canHearEmergencyAudio: canHearEmergencyAudio ?? true,
-        },
+        permissions,
         permissionsUpdatedAt: admin.firestore.Timestamp.now(),
       });
 
@@ -217,6 +141,16 @@ router.delete(
         revokedAt: admin.firestore.Timestamp.now(),
         revokedBy: uid,
       });
+      // The link is revoked now: nothing below may turn this into a failure (a retry
+      // would get 404). Their share links go too; if that fails they still die on
+      // their next open (GET /v1/evidence/share re-checks the link) and expire in 48 h.
+      try {
+        await revokeGuardianShares(guardianId, uid);
+      } catch (error) {
+        console.error("[Protected] share link cleanup after removing a guardian failed:", error);
+      }
+      // Watching that guardian back ends with it
+      await endWatchBackWith(guardianId, uid);
 
       res.json({ success: true });
     } catch (error) {

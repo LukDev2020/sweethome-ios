@@ -12,6 +12,9 @@ import StoreKit
 
 struct PostSignupWizardView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var lang = LanguageManager.shared
+    /// People typed in during the demo ("Add a family member"), ready to invite
+    @ObservedObject private var explore = ExploreModeController.shared
     let onComplete: () -> Void
 
     @State private var currentStep = 0
@@ -21,17 +24,17 @@ struct PostSignupWizardView: View {
 
     private let navy = Color(red: 1/255, green: 69/255, blue: 129/255)
     private let cream = Color(red: 252/255, green: 242/255, blue: 218/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
     private var totalSteps: Int {
-        coordinator.userRole == .guardian ? 5 : 4
+        wizardRole == .guardian ? 5 : 4
     }
 
     private var stepTitles: [String] {
-        var titles = ["邮箱", "城市", "安全登录", "邀请"]
-        if coordinator.userRole == .guardian {
-            titles.insert("方案", at: 3)
+        var titles = [lang.localized("wizard.step.email"), lang.localized("wizard.step.city"), lang.localized("wizard.step.security"), lang.localized("wizard.step.invite")]
+        if wizardRole == .guardian {
+            titles.insert(lang.localized("wizard.step.plan"), at: 3)
         }
         return titles
     }
@@ -49,7 +52,7 @@ struct PostSignupWizardView: View {
                 case 0: emailStep
                 case 1: cityStep
                 case 2: biometricStep
-                case 3 where coordinator.userRole == .guardian: paymentStep
+                case 3 where wizardRole == .guardian: paymentStep
                 case 3: inviteStep
                 case 4: inviteStep
                 default: EmptyView()
@@ -67,6 +70,11 @@ struct PostSignupWizardView: View {
             // Pre-fill city from country code
             if let country = coordinator.signupCountry {
                 cityName = defaultCity(for: country.isoCode)
+            }
+            // Came from the demo's "Invite your real family": open at the invite step
+            if !explore.inviteHandoff.isEmpty && currentStep == 0 {
+                lockedRole = coordinator.userRole
+                currentStep = totalSteps - 1
             }
         }
     }
@@ -98,11 +106,11 @@ struct PostSignupWizardView: View {
                 .font(.scaled(size: 48))
                 .foregroundStyle(navy.opacity(0.7))
 
-            Text("添加邮箱")
+            Text(lang.localized("wizard.email.title"))
                 .font(.scaled(size: 22, weight: .bold))
                 .foregroundStyle(ink)
 
-            Text("用于账号找回和重要安全通知。\n我们不会向您发送营销邮件。")
+            Text(lang.localized("wizard.email.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -134,16 +142,16 @@ struct PostSignupWizardView: View {
                 .font(.scaled(size: 48))
                 .foregroundStyle(navy.opacity(0.7))
 
-            Text("确认您的城市")
+            Text(lang.localized("wizard.city.title"))
                 .font(.scaled(size: 22, weight: .bold))
                 .foregroundStyle(ink)
 
-            Text("用于显示本地时间和紧急服务信息。")
+            Text(lang.localized("wizard.city.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            TextField("例：上海、Toronto", text: $cityName)
+            TextField(lang.localized("wizard.city.placeholder"), text: $cityName)
                 .font(.scaled(size: 16))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
@@ -167,11 +175,11 @@ struct PostSignupWizardView: View {
                 .font(.scaled(size: 56))
                 .foregroundStyle(navy.opacity(0.7))
 
-            Text("启用\(biometric.biometricName)登录？")
+            Text(String(format: lang.localized("wizard.biometric.title"), biometric.biometricName))
                 .font(.scaled(size: 22, weight: .bold))
                 .foregroundStyle(ink)
 
-            Text("下次打开守灯时，无需输入验证码即可快速登录。\n您可以随时在设置中关闭此功能。")
+            Text(lang.localized("wizard.biometric.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -183,7 +191,7 @@ struct PostSignupWizardView: View {
                     biometric.hasShownPrompt = true
                     advanceStep()
                 } label: {
-                    Text("启用\(biometric.biometricName)")
+                    Text(String(format: lang.localized("wizard.biometric.enable"), biometric.biometricName))
                         .font(.scaled(size: 15.5, weight: .medium))
                         .foregroundStyle(cream)
                         .frame(maxWidth: .infinity)
@@ -198,7 +206,7 @@ struct PostSignupWizardView: View {
                     biometric.hasShownPrompt = true
                     advanceStep()
                 } label: {
-                    Text("暂不开启")
+                    Text(lang.localized("wizard.biometric.skip"))
                         .font(.scaled(size: 14))
                         .foregroundStyle(.secondary)
                 }
@@ -211,260 +219,199 @@ struct PostSignupWizardView: View {
 
     // MARK: - Step 4: Payment (Guardian only)
 
-    @State private var selectedProductId: String?
-    @State private var purchaseInProgress = false
-    @State private var purchaseSuccess = false
-
     private var paymentStep: some View {
-        let store = coordinator.storeKitManager
+        GuardianPlanPicker(onDone: advanceStep)
+    }
 
-        return VStack(spacing: 16) {
-            Spacer()
+    // MARK: - Step 5: Invite Guidance
+    //
+    // Both roles get both options: create a code (the invite carries my side)
+    // or enter someone else's code (the shared InviteAcceptSheet decides).
 
-            Image(systemName: "shield.checkered")
+    @ViewBuilder
+    private var inviteStep: some View {
+        if explore.inviteHandoff.isEmpty {
+            inviteStepContent
+        } else {
+            ScrollView { inviteStepContent.padding(.top, 8) }
+        }
+    }
+
+    private var inviteStepContent: some View {
+        VStack(spacing: 16) {
+            if explore.inviteHandoff.isEmpty { Spacer() }
+
+            Image(systemName: wizardRole == .guardian ? "person.badge.plus" : "person.2.wave.2")
                 .font(.scaled(size: 48))
-                .foregroundStyle(safe.opacity(0.8))
+                .foregroundStyle(navy.opacity(0.7))
 
-            Text("选择守护方案")
+            Text(lang.localized(wizardRole == .guardian ? "wizard.invite.guardian.title" : "wizard.invite.protected.title"))
                 .font(.scaled(size: 22, weight: .bold))
                 .foregroundStyle(ink)
+                .multilineTextAlignment(.center)
 
-            Text("守灯提供7天免费试用，试用期间享受完整功能。\n试用结束后可继续使用基础版。")
+            Text(lang.localized(wizardRole == .guardian ? "wizard.invite.guardian.subtitle" : "wizard.invite.protected.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(3)
 
-            if purchaseSuccess {
+            if isLinked {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(safe)
-                    Text("订阅成功")
-                        .font(.scaled(size: 15, weight: .medium))
-                        .foregroundStyle(safe)
-                }
-                .padding(.top, 8)
-            } else if store.products.isEmpty {
-                // Products not loaded yet — show static fallback
-                VStack(spacing: 10) {
-                    planCard(title: "单人关注版", price: "¥10/月", description: "守护1位家人", highlight: true)
-                    planCard(title: "家庭版", price: "¥30/月", description: "守护多位家人", highlight: false)
-                }
-                .padding(.horizontal, 8)
-            } else {
-                // Real StoreKit products
-                VStack(spacing: 10) {
-                    ForEach(store.products, id: \.id) { product in
-                        let isSelected = selectedProductId == product.id
-                        Button {
-                            selectedProductId = product.id
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(store.planDisplayName(for: store.planId(for: product)))
-                                        .font(.scaled(size: 15, weight: .medium))
-                                        .foregroundStyle(ink)
-                                    Text(product.description)
-                                        .font(.scaled(size: 12))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(product.displayPrice)
-                                    .font(.scaled(size: 15, weight: .semibold))
-                                    .foregroundStyle(isSelected ? safe : .secondary)
-                                if isSelected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(safe)
-                                        .font(.scaled(size: 16))
-                                }
-                            }
-                            .padding(14)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(isSelected ? safe.opacity(0.08) : Color(.systemGray6))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(isSelected ? safe.opacity(0.3) : Color.clear, lineWidth: 1.5)
-                            )
-                        }
-                    }
-                }
-                .padding(.horizontal, 8)
-
-                if let selectedId = selectedProductId,
-                   let product = store.products.first(where: { $0.id == selectedId }) {
-                    Button {
-                        Task { await purchaseProduct(product) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if purchaseInProgress {
-                                ProgressView()
-                                    .tint(.white)
-                            }
-                            Text("开始免费试用")
-                                .font(.scaled(size: 15, weight: .medium))
-                                .foregroundStyle(cream)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(purchaseInProgress ? safe.opacity(0.5) : safe)
-                        )
-                    }
-                    .disabled(purchaseInProgress)
-                    .padding(.horizontal, 8)
-                }
-            }
-
-            if let error = store.errorMessage {
-                Text(error)
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.red)
-            }
-
-            Text("免费试用7天，随时取消")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.tertiary)
-
-            Spacer()
-        }
-        .task {
-            if store.products.isEmpty {
-                await store.fetchProducts()
-            }
-        }
-    }
-
-    private func purchaseProduct(_ product: Product) async {
-        purchaseInProgress = true
-        let success = await coordinator.storeKitManager.purchase(product)
-        purchaseInProgress = false
-        if success {
-            purchaseSuccess = true
-            // Auto-advance after a short delay
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            advanceStep()
-        }
-    }
-
-    private func planCard(title: String, price: String, description: String, highlight: Bool) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.scaled(size: 15, weight: .medium))
-                    .foregroundStyle(ink)
-                Text(description)
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Text(price)
-                .font(.scaled(size: 15, weight: .semibold))
-                .foregroundStyle(highlight ? safe : .secondary)
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(highlight ? safe.opacity(0.08) : Color(.systemGray6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(highlight ? safe.opacity(0.3) : Color.clear, lineWidth: 1.5)
-        )
-    }
-
-    // MARK: - Step 5: Invite Guidance
-
-    private var inviteStep: some View {
-        VStack(spacing: 16) {
-            Spacer()
-
-            Image(systemName: coordinator.userRole == .guardian ? "person.badge.plus" : "person.2.wave.2")
-                .font(.scaled(size: 48))
-                .foregroundStyle(navy.opacity(0.7))
-
-            if coordinator.userRole == .guardian {
-                Text("添加守护对象")
-                    .font(.scaled(size: 22, weight: .bold))
-                    .foregroundStyle(ink)
-
-                Text("请被守护者在守灯APP中生成邀请码，\n然后在这里输入邀请码来建立守护关系。")
-                    .font(.scaled(size: 14))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-
-                inviteCodeInput
-            } else {
-                Text("邀请守护者")
-                    .font(.scaled(size: 22, weight: .bold))
-                    .foregroundStyle(ink)
-
-                Text("生成邀请码并分享给您的家人，\n他们可以用守灯APP扫码加入守护。")
-                    .font(.scaled(size: 14))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-
-                generateInviteButton
-            }
-
-            Spacer()
-        }
-    }
-
-    @State private var inviteCode = ""
-    @State private var inviteError = ""
-    @State private var inviteSuccess = false
-
-    private var inviteCodeInput: some View {
-        VStack(spacing: 12) {
-            TextField("输入邀请码", text: $inviteCode)
-                .font(.scaled(size: 18, weight: .medium, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(Color(.systemGray6))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 8)
-
-            if inviteSuccess {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(safe)
-                    Text("守护关系已建立")
+                    Text(lang.localized("wizard.invite.linked"))
                         .font(.scaled(size: 14, weight: .medium))
                         .foregroundStyle(safe)
                 }
             }
 
-            if !inviteError.isEmpty {
-                Text(inviteError)
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.red)
+            if !explore.inviteHandoff.isEmpty {
+                demoInvitees
+                enterCodeButton(prominent: false)
+            } else if wizardRole == .guardian {
+                enterCodeButton(prominent: true)
+                generateInviteButton
+            } else {
+                generateInviteButton
+                enterCodeButton(prominent: false)
             }
 
-            Button {
-                Task { await acceptInvite() }
-            } label: {
-                Text("确认邀请码")
-                    .font(.scaled(size: 15, weight: .medium))
-                    .foregroundStyle(cream)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(inviteCode.count >= 6 ? navy : Color(.systemGray4))
-                    )
-            }
-            .disabled(inviteCode.count < 6 || isLoading)
-            .padding(.horizontal, 8)
+            if explore.inviteHandoff.isEmpty { Spacer() }
         }
     }
 
+    // MARK: Names from the demo
+    //
+    // Each person typed in the demo gets their own code, made for their side (a
+    // guardian's invite makes me the protected one, and the other way round), and a
+    // message that greets them by name. Nothing was sent from the demo.
+
+    @State private var demoCodes: [String: String] = [:]
+    @State private var demoLoadingId: String?
+    @State private var demoErrorId: String?
+
+    private var demoInvitees: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(lang.localized("wizard.invite.fromDemo"))
+                .font(.scaled(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ForEach(explore.inviteHandoff) { invitee in
+                demoInviteeRow(invitee)
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func demoInviteeRow(_ invitee: DemoInvitee) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(invitee.name)
+                    .font(.scaled(size: 16, weight: .semibold))
+                    .foregroundStyle(ink)
+                Spacer()
+                Text(lang.localized(invitee.role == .guardian ? "signup.role.guardian" : "signup.role.protected"))
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            if let code = demoCodes[invitee.id] {
+                HStack {
+                    Text(code)
+                        .font(.scaled(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundStyle(navy)
+                    Spacer()
+                    Button {
+                        let av = UIActivityViewController(activityItems: [
+                            String(format: lang.localized("wizard.invite.shareMessage.named"), invitee.name, code)
+                        ], applicationActivities: nil)
+                        AppCoordinator.topViewController()?.present(av, animated: true)
+                    } label: {
+                        Label(String(format: lang.localized("wizard.invite.sendTo"), invitee.name), systemImage: "square.and.arrow.up")
+                            .font(.scaled(size: 14, weight: .medium))
+                            .foregroundStyle(cream)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(navy))
+                    }
+                }
+                Text(lang.localized("wizard.invite.validFor"))
+                    .font(.scaled(size: 11))
+                    .foregroundStyle(.tertiary)
+            } else {
+                Button {
+                    Task { await generateCode(for: invitee) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if demoLoadingId == invitee.id { ProgressView().tint(cream) }
+                        Text(String(format: lang.localized("wizard.invite.forName"), invitee.name))
+                    }
+                    .font(.scaled(size: 14, weight: .medium))
+                    .foregroundStyle(cream)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(navy))
+                }
+                .disabled(demoLoadingId != nil)
+                .accessibilityIdentifier("wizard.invite.forName")
+                if demoErrorId == invitee.id {
+                    Text(lang.localized("wizard.invite.error.generate"))
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).stroke(navy.opacity(0.2), lineWidth: 1))
+    }
+
+    private func generateCode(for invitee: DemoInvitee) async {
+        demoLoadingId = invitee.id
+        demoErrorId = nil
+        do {
+            let response: CreateInviteResponse = try await coordinator.apiClient.post(
+                "/v1/invite/create", body: CreateInviteRequest(inviterRole: invitee.inviterRole))
+            demoCodes[invitee.id] = response.code
+        } catch {
+            demoErrorId = invitee.id
+        }
+        demoLoadingId = nil
+    }
+
+    /// The role the last steps were laid out for. Accepting an invite in the
+    /// wizard can change my role; the step list must not shift under me.
+    @State private var lockedRole: UserRole?
+    private var wizardRole: UserRole { lockedRole ?? coordinator.userRole }
+
+    private var isLinked: Bool {
+        !coordinator.myGuardians.isEmpty || !coordinator.protectedPersons.isEmpty
+    }
+
+    private func enterCodeButton(prominent: Bool) -> some View {
+        Button {
+            coordinator.presentInviteAccept()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "key.fill")
+                Text(lang.localized(prominent ? "wizard.invite.enterCode" : "wizard.invite.haveCode"))
+            }
+            .font(.scaled(size: 15, weight: .medium))
+            .foregroundStyle(prominent ? cream : navy)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(prominent ? navy : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(navy.opacity(prominent ? 0 : 0.35), lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 8)
+        .accessibilityIdentifier("wizard.invite.enterCode")
+    }
+
     @State private var generatedCode: String?
+    @State private var generateError: String?
 
     private var generateInviteButton: some View {
         VStack(spacing: 12) {
@@ -474,22 +421,19 @@ struct PostSignupWizardView: View {
                     .foregroundStyle(navy)
                     .padding(.vertical, 8)
 
-                Text("24小时内有效")
+                Text(lang.localized("wizard.invite.validFor"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.tertiary)
 
                 Button {
                     let av = UIActivityViewController(activityItems: [
-                        "我在用守灯(ShouDeng)守护家人安全，请输入邀请码加入：\(code)"
+                        String(format: lang.localized("wizard.invite.shareMessage"), code)
                     ], applicationActivities: nil)
-                    if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                       let root = scene.windows.first?.rootViewController {
-                        root.present(av, animated: true)
-                    }
+                    AppCoordinator.topViewController()?.present(av, animated: true)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
-                        Text("分享邀请码")
+                        Text(lang.localized("wizard.invite.share"))
                     }
                     .font(.scaled(size: 15, weight: .medium))
                     .foregroundStyle(cream)
@@ -502,21 +446,38 @@ struct PostSignupWizardView: View {
                 }
                 .padding(.horizontal, 8)
             } else {
+                let prominent = wizardRole != .guardian
                 Button {
                     Task { await generateCode() }
                 } label: {
-                    Text("生成邀请码")
-                        .font(.scaled(size: 15, weight: .medium))
-                        .foregroundStyle(cream)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(navy)
-                        )
+                    HStack(spacing: 6) {
+                        if isLoading {
+                            ProgressView()
+                                .tint(prominent ? cream : navy)
+                        }
+                        Text(lang.localized("wizard.invite.generate"))
+                    }
+                    .font(.scaled(size: 15, weight: .medium))
+                    .foregroundStyle(prominent ? cream : navy)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(prominent ? navy : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(navy.opacity(prominent ? 0 : 0.35), lineWidth: 1)
+                    )
                 }
                 .disabled(isLoading)
                 .padding(.horizontal, 8)
+            }
+
+            if let error = generateError {
+                Text(error)
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.red)
             }
         }
     }
@@ -527,7 +488,7 @@ struct PostSignupWizardView: View {
         HStack {
             // Skip / Back
             if currentStep > 0 && currentStep != 2 {
-                Button("上一步") {
+                Button(lang.localized("wizard.nav.back")) {
                     withAnimation { currentStep -= 1 }
                 }
                 .font(.scaled(size: 14))
@@ -540,21 +501,19 @@ struct PostSignupWizardView: View {
             if currentStep == 2 {
                 // Biometric step has its own buttons
                 EmptyView()
-            } else if currentStep == 3 && coordinator.userRole == .guardian {
+            } else if currentStep == 3 && wizardRole == .guardian {
                 // Payment step — skip option (Apple requires non-gated)
-                if !purchaseSuccess {
-                    Button("稍后再说") {
-                        advanceStep()
-                    }
-                    .font(.scaled(size: 14))
-                    .foregroundStyle(.secondary)
+                Button(lang.localized("wizard.nav.later")) {
+                    advanceStep()
                 }
+                .font(.scaled(size: 14))
+                .foregroundStyle(.secondary)
             } else if currentStep == totalSteps - 1 {
                 Button {
                     Task { await finishWizard() }
                 } label: {
                     HStack(spacing: 4) {
-                        Text("开始使用")
+                        Text(lang.localized("wizard.nav.start"))
                         Image(systemName: "arrow.right")
                     }
                     .font(.scaled(size: 15, weight: .medium))
@@ -570,7 +529,7 @@ struct PostSignupWizardView: View {
             } else {
                 HStack(spacing: 16) {
                     if currentStep == 0 && email.isEmpty {
-                        Button("稍后") {
+                        Button(lang.localized("wizard.nav.skip")) {
                             advanceStep()
                         }
                         .font(.scaled(size: 14))
@@ -581,7 +540,7 @@ struct PostSignupWizardView: View {
                         advanceStep()
                     } label: {
                         HStack(spacing: 4) {
-                            Text("下一步")
+                            Text(lang.localized("wizard.nav.next"))
                             Image(systemName: "arrow.right")
                         }
                         .font(.scaled(size: 15, weight: .medium))
@@ -601,34 +560,25 @@ struct PostSignupWizardView: View {
     // MARK: - Actions
 
     private func advanceStep() {
-        withAnimation { currentStep += 1 }
-    }
-
-    private func acceptInvite() async {
-        isLoading = true
-        inviteError = ""
-        do {
-            let _: AcceptInviteResponse = try await coordinator.apiClient.post(
-                "/v1/invite/accept",
-                body: AcceptInviteRequest(code: inviteCode.trimmingCharacters(in: .whitespaces))
-            )
-            inviteSuccess = true
-            await coordinator.fetchProtectedPersons()
-        } catch {
-            inviteError = "邀请码无效或已过期"
+        if currentStep + 1 >= 3, lockedRole == nil {
+            lockedRole = coordinator.userRole
         }
-        isLoading = false
+        withAnimation { currentStep += 1 }
     }
 
     private func generateCode() async {
         isLoading = true
+        generateError = nil
         do {
             let response: CreateInviteResponse = try await coordinator.apiClient.post(
                 "/v1/invite/create",
-                body: CreateInviteRequest(role: "protected")
+                // The invite carries my side: a guardian's code asks the other
+                // person to be protected, a protected person's asks for a guardian.
+                body: CreateInviteRequest(inviterRole: wizardRole)
             )
             generatedCode = response.code
         } catch {
+            generateError = lang.localized("wizard.invite.error.generate")
             #if DEBUG
             print("[Wizard] Failed to generate invite: \(error)")
             #endif
@@ -664,6 +614,7 @@ struct PostSignupWizardView: View {
         }
 
         isLoading = false
+        explore.clearInviteHandoff()
         onComplete()
     }
 
@@ -676,5 +627,21 @@ struct PostSignupWizardView: View {
             "GB": "London", "AU": "Sydney", "DE": "Berlin", "FR": "Paris",
         ]
         return map[countryCode] ?? ""
+    }
+}
+
+// MARK: - Guardian plan picker
+//
+// The setup's plan step (sign-up wizard and the setup after sign-up): the per-person
+// paywall (SeatPaywallView, docs/pricing/SEATS.md).
+
+struct GuardianPlanPicker: View {
+    /// Bought: the setup moves on
+    let onDone: () -> Void
+    /// Off where the screen already has a title (the setup after sign-up)
+    var showsHeader = true
+
+    var body: some View {
+        SeatPaywallView(mode: .new, showsHeader: showsHeader, onDone: onDone)
     }
 }

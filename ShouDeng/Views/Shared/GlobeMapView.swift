@@ -1,11 +1,12 @@
 import SwiftUI
+import MapKit
+import Combine   // Timer.publish
 
-// MARK: - Interactive Globe (Canvas)
+// MARK: - Interactive Globe (Apple Maps)
 //
-// Orthographic globe projection — a direct port of the HTML design's
-// JavaScript canvas globe. Draws a rotating dark sphere with grid lines,
-// great-circle connection arcs between family members, and glowing dots
-// at each person's location.
+// Apple's satellite globe (MapKit imagery, realistic elevation): drag to spin,
+// pinch to zoom in on a city. Family members are glowing dots, each linked to
+// the hub by a great-circle arc. Labels are one per place (see labelGroups).
 
 struct GlobeMapView: View {
 
@@ -15,6 +16,8 @@ struct GlobeMapView: View {
         let longitude: Double
         let color: Color
         let isMe: Bool
+
+        var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
     }
 
     struct Link {
@@ -24,184 +27,245 @@ struct GlobeMapView: View {
 
     let pins: [Pin]
     var links: [Link] = []
+    /// Where the globe faces when there are no pins.
     var initialLongitude: Double = -40
+    /// Shows an "Open map" button (full-screen map: search, nearby places, routes)
+    var onExpand: (() -> Void)?
 
-    private let tilt: Double = 20
-    private let speed: Double = 6
+    /// Far enough out that the whole Earth shows as a globe
+    static let globeDistance: CLLocationDistance = 26_000_000
+
+    @State private var position: MapCameraPosition
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Slow spin, like the old drawn globe; stops for good once the user touches it
+    @State private var spinning = true
+    @State private var centerLongitude: Double = 0
+    private let spinTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    init(pins: [Pin], links: [Link] = [], initialLongitude: Double = -40, onExpand: (() -> Void)? = nil) {
+        self.pins = pins
+        self.links = links
+        self.initialLongitude = initialLongitude
+        self.onExpand = onExpand
+        _position = State(initialValue: Self.globeCamera(pins: pins, fallbackLongitude: initialLongitude))
+        _centerLongitude = State(initialValue: Self.globeCenter(pins: pins, fallbackLongitude: initialLongitude).longitude)
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: false)) { timeline in
-            Canvas { ctx, size in
-                draw(ctx: &ctx, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
+        globeMap
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(globeAccessibilityLabel)
+            .overlay(alignment: .topTrailing) {
+                if let onExpand {
+                    Button(action: onExpand) {
+                        Self.openMapLabel
+                            .foregroundStyle(.white)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
+                    }
+                    .padding(10)
+                    .accessibilityHint(LanguageManager.shared.localized("globe.openMap.hint"))
+                }
+            }
+    }
+
+    /// The "Open map" button's content (text size follows the app's setting)
+    private static var openMapLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "map.fill")
+            Text(LanguageManager.shared.localized("globe.openMap"))
+        }
+        .font(.scaled(size: 12, weight: .semibold))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+    }
+
+    /// The width the "Open map" button takes in the top-trailing corner. A caller's
+    /// title row over the globe ends with this, so at large text the title wraps
+    /// instead of running under the button.
+    static var expandButtonSpace: some View {
+        openMapLabel
+            .padding(.leading, 8)
+            .hidden()
+            .accessibilityHidden(true)
+    }
+
+    private var globeMap: some View {
+        Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
+            ForEach(Array(links.enumerated()), id: \.offset) { _, link in
+                if link.from < pins.count, link.to < pins.count {
+                    MapPolyline(coordinates: [pins[link.from].coordinate, pins[link.to].coordinate],
+                                contourStyle: .geodesic)
+                        .stroke(Self.lamp.opacity(0.85),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [5, 4]))
+                }
+            }
+            ForEach(Array(Self.labelGroups(pins).enumerated()), id: \.offset) { _, group in
+                let members = group.pinIndices.map { pins[$0] }
+                let isMe = members.contains(where: \.isMe)
+                let color = (members.first(where: \.isMe) ?? members[0]).color
+                Annotation(group.label, coordinate: .init(latitude: group.latitude, longitude: group.longitude)) {
+                    GlowDot(color: color, isMe: isMe)
+                }
+            }
+        }
+        .mapStyle(.imagery(elevation: .realistic))
+        .mapControls { }
+        .background(Color.black)
+        .simultaneousGesture(DragGesture(minimumDistance: 2).onChanged { _ in spinning = false })
+        .simultaneousGesture(MagnifyGesture().onChanged { _ in spinning = false })
+        .onReceive(spinTimer) { _ in
+            guard spinning, !reduceMotion else { return }
+            centerLongitude = Self.spunLongitude(centerLongitude)
+            let lat = Self.globeCenter(pins: pins, fallbackLongitude: initialLongitude).latitude
+            withAnimation(.linear(duration: 1)) {
+                position = .camera(MapCamera(centerCoordinate: .init(latitude: lat, longitude: centerLongitude),
+                                             distance: Self.globeDistance, heading: 0, pitch: 0))
+            }
+        }
+        // Family moved / joined: face the globe toward them again
+        .onChange(of: pinsKey) { _, _ in
+            let center = Self.globeCenter(pins: pins, fallbackLongitude: initialLongitude)
+            centerLongitude = center.longitude
+            withAnimation(.easeInOut(duration: 0.8)) {
+                position = Self.globeCamera(pins: pins, fallbackLongitude: initialLongitude)
             }
         }
     }
 
-    // MARK: - Rendering
+    /// Changes when someone is added, removed or moves more than ~100 km
+    private var pinsKey: String {
+        pins.map { "\(Int($0.latitude))/\(Int($0.longitude))" }.joined(separator: ",")
+    }
 
-    private func draw(ctx: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let cx = size.width / 2
-        let cy = size.height / 2
-        let R = min(size.width, size.height) * 0.42
-        let RAD = Double.pi / 180
-        let phi = tilt * RAD
-        let lam = (initialLongitude + time * speed) * RAD
+    /// The camera over the middle of everyone (3-D mean of their positions),
+    /// pulled back to show the whole globe.
+    static func globeCamera(pins: [Pin], fallbackLongitude: Double) -> MapCameraPosition {
+        .camera(MapCamera(centerCoordinate: globeCenter(pins: pins, fallbackLongitude: fallbackLongitude),
+                          distance: globeDistance, heading: 0, pitch: 0))
+    }
 
-        // Orthographic projection (matches HTML proj() function)
-        func proj(_ lo: Double, _ la: Double) -> (x: Double, y: Double, z: Double) {
-            let l = lo * RAD + lam
-            let p = la * RAD
-            let cp = cos(p), sp = sin(p), cl = cos(l), sl = sin(l)
-            return (
-                x: cx + R * cp * sl,
-                y: cy - R * (cos(phi) * sp - sin(phi) * cp * cl),
-                z: sin(phi) * sp + cos(phi) * cp * cl
+    /// One second of spin: 2.5° east, always inside -180…180. MapKit throws (and the
+    /// app aborts) for a camera longitude past 180, e.g. 179.04 + 2.5.
+    static func spunLongitude(_ longitude: Double, step: Double = 2.5) -> Double {
+        normalizedLongitude(longitude + step)
+    }
+
+    static func normalizedLongitude(_ longitude: Double) -> Double {
+        guard longitude.isFinite else { return 0 }
+        var l = longitude.truncatingRemainder(dividingBy: 360)
+        if l > 180 { l -= 360 }
+        if l < -180 { l += 360 }
+        return l
+    }
+
+    static func globeCenter(pins: [Pin], fallbackLongitude: Double) -> CLLocationCoordinate2D {
+        let rad = Double.pi / 180
+        // A bad coordinate from the server must not reach MapKit (it throws)
+        let pins = pins.filter { CLLocationCoordinate2DIsValid($0.coordinate) }
+        var x = 0.0, y = 0.0, z = 0.0
+        for p in pins {
+            let la = p.latitude * rad, lo = p.longitude * rad
+            x += cos(la) * cos(lo); y += cos(la) * sin(lo); z += sin(la)
+        }
+        let len = sqrt(x * x + y * y + z * z)
+        // Nobody, or people on opposite sides of the Earth: fall back to "me" / the default view
+        guard len > 0.3 else {
+            if let me = pins.first(where: \.isMe) ?? pins.first {
+                return .init(latitude: max(-30, min(30, me.latitude)), longitude: normalizedLongitude(me.longitude))
+            }
+            return .init(latitude: 20, longitude: normalizedLongitude(fallbackLongitude))
+        }
+        // MapKit pulls a camera over high latitudes in to ~11 000 km (the globe no longer fits): stay near the tropics
+        return .init(latitude: max(-30, min(30, asin(z / len) / rad)), longitude: normalizedLongitude(atan2(y, x) / rad))
+    }
+
+    private var globeAccessibilityLabel: String {
+        let lm = LanguageManager.shared
+        if pins.isEmpty { return lm.localized("globe.a11y.empty") }
+        let names = Self.labelGroups(pins).map(\.label).joined(separator: "; ")
+        return String(format: lm.localized("globe.a11y.members"), pins.count, names)
+    }
+
+    // MARK: - Label grouping
+
+    /// One label per place: people closer than `mergeKm` share a single dot label
+    /// ("Xiulan Chen, Jianguo Chen · Chengdu") instead of drawing overlapping text.
+    struct LabelGroup: Equatable {
+        let label: String
+        let latitude: Double
+        let longitude: Double
+        let pinIndices: [Int]
+    }
+
+    static let mergeKm: Double = 40
+
+    static func labelGroups(_ pins: [Pin]) -> [LabelGroup] {
+        var groups: [[Int]] = []
+        for (i, pin) in pins.enumerated() {
+            if let g = groups.firstIndex(where: { group in
+                group.contains { distanceKm(pins[$0], pin) < mergeKm }
+            }) {
+                groups[g].append(i)
+            } else {
+                groups.append([i])
+            }
+        }
+        return groups.map { idx in
+            let members = idx.map { pins[$0] }
+            return LabelGroup(
+                label: mergedLabel(members.map(\.label)),
+                latitude: members[0].latitude,
+                longitude: members[0].longitude,
+                pinIndices: idx
             )
         }
+    }
 
-        // --- Globe body ---
-        let globe = CGRect(x: cx - R, y: cy - R, width: R * 2, height: R * 2)
-        ctx.fill(Path(ellipseIn: globe), with: .color(Color(red: 44/255, green: 70/255, blue: 112/255).opacity(0.2)))
-        ctx.stroke(Path(ellipseIn: globe), with: .color(.white.opacity(0.22)), lineWidth: 0.8)
-
-        // --- Grid lines ---
-        let gridColor: GraphicsContext.Shading = .color(.white.opacity(0.09))
-        for i in stride(from: -180, to: 180, by: 24) {
-            var p = Path(); var on = false
-            for j in stride(from: -90, through: 90, by: 4) {
-                let pt = proj(Double(i), Double(j))
-                if pt.z > 0 { if !on { p.move(to: CGPoint(x: pt.x, y: pt.y)); on = true } else { p.addLine(to: CGPoint(x: pt.x, y: pt.y)) } } else { on = false }
-            }
-            ctx.stroke(p, with: gridColor, lineWidth: 0.5)
+    /// "A · City" + "B · City" → "A, B · City"; 3+ names → "A +2 · City".
+    static func mergedLabel(_ labels: [String]) -> String {
+        guard labels.count > 1 else { return labels.first ?? "" }
+        let parts = labels.map { $0.components(separatedBy: " · ") }
+        let names = parts.map { $0[0] }
+        let suffixes = Set(parts.map { $0.count > 1 ? $0.dropFirst().joined(separator: " · ") : "" })
+        let who = names.count > 2 ? "\(names[0]) +\(names.count - 1)" : names.joined(separator: ", ")
+        if suffixes.count == 1, let suffix = suffixes.first, !suffix.isEmpty {
+            return "\(who) · \(suffix)"
         }
-        for i in stride(from: -60, through: 60, by: 24) {
-            var p = Path(); var on = false
-            for j in stride(from: -180, through: 180, by: 4) {
-                let pt = proj(Double(j), Double(i))
-                if pt.z > 0 { if !on { p.move(to: CGPoint(x: pt.x, y: pt.y)); on = true } else { p.addLine(to: CGPoint(x: pt.x, y: pt.y)) } } else { on = false }
-            }
-            ctx.stroke(p, with: gridColor, lineWidth: 0.5)
-        }
+        return who
+    }
 
-        // --- Connection arcs (great circles via SLERP) ---
-        func vec(_ lo: Double, _ la: Double) -> (Double, Double, Double) {
-            let a = lo * RAD, b = la * RAD, cb = cos(b)
-            return (cb * cos(a), cb * sin(a), sin(b))
-        }
-        func ll(_ v: (Double, Double, Double)) -> (Double, Double) {
-            (atan2(v.1, v.0) / RAD, asin(max(-1, min(1, v.2))) / RAD)
-        }
-        func slerp(_ aPin: Pin, _ bPin: Pin, _ t: Double) -> (Double, Double) {
-            let u = vec(aPin.longitude, aPin.latitude)
-            let v = vec(bPin.longitude, bPin.latitude)
-            let d = max(-1.0, min(1.0, u.0*v.0 + u.1*v.1 + u.2*v.2))
-            let omega = acos(d)
-            if omega < 1e-6 { return ll(u) }
-            let so = sin(omega)
-            let s1 = sin((1-t)*omega)/so, s2 = sin(t*omega)/so
-            return ll((u.0*s1+v.0*s2, u.1*s1+v.1*s2, u.2*s1+v.2*s2))
-        }
+    private static func distanceKm(_ a: Pin, _ b: Pin) -> Double {
+        let rad = Double.pi / 180
+        let dLat = (b.latitude - a.latitude) * rad
+        let dLon = (b.longitude - a.longitude) * rad
+        let h = sin(dLat / 2) * sin(dLat / 2)
+            + cos(a.latitude * rad) * cos(b.latitude * rad) * sin(dLon / 2) * sin(dLon / 2)
+        return 6371 * 2 * atan2(sqrt(h), sqrt(1 - h))
+    }
+}
 
-        let lampArc = Color(red: 232/255, green: 163/255, blue: 61/255).opacity(0.4)
-        let proArc  = Color(red: 107/255, green: 92/255, blue: 165/255).opacity(0.45)
+// MARK: - Dot
 
-        for link in links {
-            guard link.from < pins.count, link.to < pins.count else { continue }
-            let a = pins[link.from], b = pins[link.to]
-            var p = Path(); var on = false
-            for step in stride(from: 0.0, through: 1.0, by: 0.025) {
-                let (lo, la) = slerp(a, b, step)
-                let pt = proj(lo, la)
-                if pt.z > 0 { if !on { p.move(to: CGPoint(x: pt.x, y: pt.y)); on = true } else { p.addLine(to: CGPoint(x: pt.x, y: pt.y)) } } else { on = false }
-            }
-            let isHub = a.label.contains("响应") || b.label.contains("响应")
-            ctx.stroke(p, with: .color(isHub ? proArc : lampArc), lineWidth: 1)
-        }
+private struct GlowDot: View {
+    let color: Color
+    let isMe: Bool
 
-        // --- Dots and labels ---
-        for pin in pins {
-            let pt = proj(pin.longitude, pin.latitude)
-            guard pt.z > 0 else { continue }
-
-            let alpha = min(1.0, 0.4 + pt.z)
-
-            // Outer glow
-            let glowR: CGFloat = pin.isMe ? 12 : 8
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: pt.x - glowR, y: pt.y - glowR, width: glowR * 2, height: glowR * 2)),
-                with: .color(pin.color.opacity(0.18 * alpha))
-            )
-
-            // Inner glow
-            let innerR: CGFloat = pin.isMe ? 7 : 5
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: pt.x - innerR, y: pt.y - innerR, width: innerR * 2, height: innerR * 2)),
-                with: .color(pin.color.opacity(0.35 * alpha))
-            )
-
-            // Core dot
-            let coreR: CGFloat = pin.isMe ? 4.5 : 3
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: pt.x - coreR, y: pt.y - coreR, width: coreR * 2, height: coreR * 2)),
-                with: .color(pin.color.opacity(alpha))
-            )
-
-            // City label (only when facing forward enough)
-            if pt.z > 0.4 {
-                let resolved = ctx.resolve(
-                    Text(pin.label)
-                        .font(.scaled(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.8 * alpha))
-                )
-                ctx.draw(resolved, at: CGPoint(x: pt.x, y: pt.y - glowR - 5), anchor: .bottom)
-            }
+    var body: some View {
+        let core: CGFloat = isMe ? 11 : 8
+        ZStack {
+            Circle().fill(color.opacity(0.22)).frame(width: core * 2.6, height: core * 2.6)
+            Circle().fill(color.opacity(0.4)).frame(width: core * 1.6, height: core * 1.6)
+            Circle().fill(color).frame(width: core, height: core)
+                .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: isMe ? 1.5 : 1))
         }
     }
 }
 
-// MARK: - Pin Presets
+// MARK: - Colours
 
 extension GlobeMapView {
-
-    private static let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
-    private static let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-    private static let pro  = Color(red: 107/255, green: 92/255, blue: 165/255)
-
-    /// Protected Person portal (A1) — "me" is 小雨 in Kyiv
-    static let protectedPersonPins: [Pin] = [
-        Pin(label: "我 · 基辅",   latitude: 50.45,  longitude: 30.52,  color: lamp, isMe: true),
-        Pin(label: "妈妈",        latitude: 43.65,  longitude: -79.38, color: safe, isMe: false),
-        Pin(label: "姑姑",        latitude: -33.87, longitude: 151.21, color: safe, isMe: false),
-        Pin(label: "爸爸",        latitude: 44.15,  longitude: -79.88, color: safe, isMe: false),
-        Pin(label: "响应中心",     latitude: 25.20,  longitude: 55.27,  color: pro,  isMe: false),
-        Pin(label: "响应中心",     latitude: 50.11,  longitude: 8.68,   color: pro,  isMe: false),
-    ]
-
-    static let protectedPersonLinks: [Link] = [
-        Link(from: 1, to: 0), // 妈妈 → 我
-        Link(from: 2, to: 0), // 姑姑 → 我
-        Link(from: 3, to: 0), // 爸爸 → 我
-        Link(from: 4, to: 0), // 响应中心 Dubai → 我
-        Link(from: 5, to: 0), // 响应中心 Frankfurt → 我
-    ]
-
-    /// Guardian portal (B1) — "me" is 妈妈 in Toronto
-    static let guardianPins: [Pin] = [
-        Pin(label: "小雨 · 基辅",  latitude: 50.45,  longitude: 30.52,  color: lamp, isMe: false),
-        Pin(label: "奶奶 · 上海",  latitude: 31.23,  longitude: 121.47, color: lamp, isMe: false),
-        Pin(label: "弟弟 · 伦敦",  latitude: 51.50,  longitude: -0.12,  color: lamp, isMe: false),
-        Pin(label: "你 · 多伦多",  latitude: 43.65,  longitude: -79.38, color: safe, isMe: true),
-        Pin(label: "姑姑 · 悉尼",  latitude: -33.87, longitude: 151.21, color: safe, isMe: false),
-        Pin(label: "响应中心",     latitude: 25.20,  longitude: 55.27,  color: pro,  isMe: false),
-        Pin(label: "响应中心",     latitude: 1.35,   longitude: 103.82, color: pro,  isMe: false),
-    ]
-
-    static let guardianLinks: [Link] = [
-        Link(from: 3, to: 0), // 你 → 小雨
-        Link(from: 3, to: 1), // 你 → 奶奶
-        Link(from: 3, to: 2), // 你 → 弟弟
-        Link(from: 4, to: 0), // 姑姑 → 小雨
-        Link(from: 5, to: 0), // 响应中心 → 小雨
-        Link(from: 6, to: 1), // 响应中心 → 奶奶
-    ]
+    static let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
 }

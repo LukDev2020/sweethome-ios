@@ -3,11 +3,14 @@
     "apps": [],
     "details": [
       {
-        "appID": "TEAM_ID.com.shoudeng.app",
+        "appID": "B98QT5LTWZ.com.shoudeng.app",
         "paths": [
           "/invite/*",
           "/evidence/*",
-          "/sos/*"
+          "/sos/*",
+          "/crew/*",
+          "/start",
+          "/start/*"
         ]
       }
     ]

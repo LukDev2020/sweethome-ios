@@ -109,4 +109,60 @@ describe("authMiddleware", () => {
     expect(req.uid).toBe("emulator-uid-456");
     expect(next).toHaveBeenCalled();
   });
+
+  it("returns 401 for an access token without a uid", async () => {
+    const token = jwt.sign({ type: "access" }, TEST_JWT_SECRET, { expiresIn: "1h" });
+    const res = buildRes();
+    await authMiddleware(buildReq({ authorization: `Bearer ${token}` }), res, next);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 in emulator mode when the token carries no uid", async () => {
+    process.env.FUNCTIONS_EMULATOR = "true";
+    const payload = Buffer.from(JSON.stringify({ name: "x" })).toString("base64");
+    const res = buildRes();
+    await authMiddleware(buildReq({ authorization: `Bearer h.${payload}.s` }), res, next);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("accepts only HS256: an unsigned (alg none) or HS512 token is refused", async () => {
+    const unsigned = jwt.sign({ uid: "user-123", type: "access" }, "", { algorithm: "none" } as jwt.SignOptions);
+    const hs512 = jwt.sign({ uid: "user-123", type: "access" }, TEST_JWT_SECRET, { algorithm: "HS512" });
+    for (const token of [unsigned, hs512]) {
+      const req = buildReq({ authorization: `Bearer ${token}` });
+      const res = buildRes();
+      await authMiddleware(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(req.uid).toBeUndefined();
+    }
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("logs an expired token as one line, without the token or a stack trace", async () => {
+    const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+    const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const expired = jwt.sign({ uid: "user-123", type: "access", exp: Math.floor(Date.now() / 1000) - 60 }, TEST_JWT_SECRET);
+      const res = buildRes();
+      await authMiddleware(buildReq({ authorization: `Bearer ${expired}` }), res, next);
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(info.mock.calls[0]).toEqual(["[Auth] Access token expired"]);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+
+      await authMiddleware(buildReq({ authorization: "Bearer not-a-jwt" }), buildRes(), next);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]).toHaveLength(1);
+      expect(String(warn.mock.calls[0][0])).not.toContain("not-a-jwt");
+      expect(String(warn.mock.calls[0][0])).not.toContain("\n    at ");
+    } finally {
+      info.mockRestore();
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
 });

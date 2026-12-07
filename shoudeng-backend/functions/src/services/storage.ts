@@ -1,24 +1,36 @@
 import * as admin from "firebase-admin";
-import { v4 as uuidv4 } from "uuid";
 
-const storage = admin.storage();
-const BUCKET_NAME = "shoudeng-evidence"; // Configure via firebase config
+// Looked up on use: importing this module (account erasure does) needs no Storage set-up
+const storage = () => admin.storage();
+
+/**
+ * Evidence files live under evidence/{protectedPersonId}/, so erasing an account can
+ * delete every bundle about that person (whoever generated it) by prefix.
+ * Files written before this layout (evidence/{bundleId}.json) expire after 90 days.
+ */
+export const EVIDENCE_PREFIX = "evidence/";
+
+/** Storage path of a bundle; ids are checked so a crafted id can't climb out of the folder. */
+export function evidencePath(protectedPersonId: string, bundleId: string, ext: "json" | "gpx"): string {
+  const safe = /^[A-Za-z0-9_-]{1,128}$/;
+  if (!safe.test(protectedPersonId) || !safe.test(bundleId)) throw new Error("invalid evidence path");
+  return `${EVIDENCE_PREFIX}${protectedPersonId}/${bundleId}.${ext}`;
+}
 
 /**
  * Upload evidence bundle JSON to Cloud Storage.
- * Returns a signed download URL valid for 7 days.
+ * Returns a signed download URL valid for 48 hours.
  */
 export async function uploadEvidenceBundle(
+  protectedPersonId: string,
   bundleId: string,
   data: Record<string, unknown>,
   format: "json" | "gpx"
 ): Promise<string> {
-  const bucket = storage.bucket();
+  const bucket = storage().bucket();
   const ext = format === "gpx" ? "gpx" : "json";
   const contentType = format === "gpx" ? "application/gpx+xml" : "application/json";
-  const filePath = `evidence/${bundleId}.${ext}`;
-
-  const file = bucket.file(filePath);
+  const file = bucket.file(evidencePath(protectedPersonId, bundleId, ext));
   const content =
     format === "json" ? JSON.stringify(data, null, 2) : String(data);
 
@@ -32,75 +44,10 @@ export async function uploadEvidenceBundle(
     },
   });
 
-  // Generate signed URL valid for 7 days
+  // Privacy policy: links to someone's location data live at most 48 hours
   const [url] = await file.getSignedUrl({
     action: "read",
-    expires: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  });
-
-  return url;
-}
-
-/**
- * Upload a PDF evidence report to Cloud Storage.
- * Takes raw PDF buffer and returns a signed download URL.
- */
-export async function uploadEvidencePdf(
-  bundleId: string,
-  pdfBuffer: Buffer,
-  personName: string
-): Promise<string> {
-  const bucket = storage.bucket();
-  const filePath = `evidence/${bundleId}_${personName}.pdf`;
-
-  const file = bucket.file(filePath);
-
-  await file.save(pdfBuffer, {
-    contentType: "application/pdf",
-    metadata: {
-      metadata: {
-        bundleId,
-        personName,
-        generatedAt: new Date().toISOString(),
-      },
-    },
-  });
-
-  const [url] = await file.getSignedUrl({
-    action: "read",
-    expires: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  });
-
-  return url;
-}
-
-/**
- * Upload a GPX track file to Cloud Storage.
- */
-export async function uploadGpxTrack(
-  bundleId: string,
-  gpxContent: string,
-  personName: string
-): Promise<string> {
-  const bucket = storage.bucket();
-  const filePath = `evidence/${bundleId}_${personName}_track.gpx`;
-
-  const file = bucket.file(filePath);
-
-  await file.save(gpxContent, {
-    contentType: "application/gpx+xml",
-    metadata: {
-      metadata: {
-        bundleId,
-        personName,
-        generatedAt: new Date().toISOString(),
-      },
-    },
-  });
-
-  const [url] = await file.getSignedUrl({
-    action: "read",
-    expires: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    expires: Date.now() + 48 * 60 * 60 * 1000,
   });
 
   return url;
@@ -111,15 +58,16 @@ export async function uploadGpxTrack(
  * Called by TTL cleanup scheduled function.
  */
 export async function cleanupExpiredEvidence(olderThanDays: number): Promise<number> {
-  const bucket = storage.bucket();
+  const bucket = storage().bucket();
   const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
 
-  const [files] = await bucket.getFiles({ prefix: "evidence/" });
+  const [files] = await bucket.getFiles({ prefix: EVIDENCE_PREFIX });
   let deleted = 0;
 
   for (const file of files) {
-    const metadata = await file.getMetadata();
-    const created = new Date(metadata[0].timeCreated as string);
+    // The listing already carries the metadata; fetch it only if missing
+    const listed = file.metadata?.timeCreated as string | undefined;
+    const created = new Date(listed ?? ((await file.getMetadata())[0].timeCreated as string));
     if (created < cutoff) {
       await file.delete();
       deleted++;

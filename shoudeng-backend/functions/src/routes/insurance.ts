@@ -2,6 +2,9 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { authMiddleware } from "../middleware/auth";
+import { requireFeature } from "../middleware/subscription";
+import { withoutPlaces } from "../services/timelinePrivacy";
+import { guardianAccess } from "../services/access";
 
 const router = Router();
 const db = admin.firestore();
@@ -12,22 +15,43 @@ const DISCLAIMER =
 router.use(authMiddleware);
 
 /**
+ * Whose records the caller may export: their own, or (with protectedPersonId) a
+ * person they actively guard — e.g. a guardian preparing claim materials after
+ * that person's SOS. `withLocation` is false when the person hid their location
+ * from this guardian; `withHealth` (the medical card) only when the person lets
+ * this guardian see their health. null = not allowed.
+ */
+async function exportSubject(
+  uid: string, protectedPersonId: unknown
+): Promise<{ targetId: string; withLocation: boolean; withHealth: boolean } | null> {
+  if (protectedPersonId === undefined || protectedPersonId === null || protectedPersonId === "" || protectedPersonId === uid) {
+    return { targetId: uid, withLocation: true, withHealth: true };
+  }
+  if (typeof protectedPersonId !== "string" || protectedPersonId.includes("/") || protectedPersonId.length > 128) {
+    return null;
+  }
+  const access = await guardianAccess(uid, protectedPersonId);
+  if (!access.active) return null;
+  return { targetId: protectedPersonId, withLocation: access.can("location"), withHealth: access.can("health") };
+}
+
+/**
  * POST /v1/insurance/claim-materials
  * Export user device records around an incident — reference only.
- * User controls what to include. Vela does NOT certify or guarantee anything.
+ * Body `protectedPersonId` (optional): export the records of a person the caller
+ * actively guards instead of the caller's own.
+ * Requires: export_pdf feature (single+ plan)
  */
-router.post("/claim-materials", async (req: Request, res: Response) => {
+router.post("/claim-materials", requireFeature("export_pdf"), async (req: Request, res: Response) => {
   const uid = req.uid!;
   const {
     incidentDate,
     windowHours = 24,
-    description,
     insuranceType,
-    policyNumber,
+    protectedPersonId,
     includeSOS = true,
     includeCheckIns = true,
     includeTimeline = true,
-    includeLocation = true,
     includeMedicalCard = true,
   } = req.body;
 
@@ -35,9 +59,25 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     res.status(400).json({ error: "incidentDate is required" });
     return;
   }
+  const incidentTime = new Date(incidentDate);
+  if (!Number.isFinite(incidentTime.getTime())) {
+    res.status(400).json({ error: "incidentDate must be a date (ISO 8601)" });
+    return;
+  }
+  if (typeof windowHours !== "number" || !Number.isFinite(windowHours) || windowHours <= 0 || windowHours > 24 * 7) {
+    res.status(400).json({ error: "windowHours must be between 0 and 168" });
+    return;
+  }
 
   try {
-    const incidentTime = new Date(incidentDate);
+    const subject = await exportSubject(uid, protectedPersonId);
+    if (!subject) {
+      res.status(403).json({ error: "Not authorized" });
+      return;
+    }
+    const { targetId, withLocation, withHealth } = subject;
+    const includeLocation = withLocation && req.body.includeLocation !== false;
+
     const halfWindow = windowHours * 60 * 60 * 1000;
     const windowStart = new Date(incidentTime.getTime() - halfWindow);
     const windowEnd = new Date(incidentTime.getTime() + halfWindow);
@@ -50,7 +90,7 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     if (includeSOS) {
       const sosSnap = await db
         .collection("sos_events")
-        .where("protectedPersonId", "==", uid)
+        .where("protectedPersonId", "==", targetId)
         .where("triggeredAt", ">=", startTs)
         .where("triggeredAt", "<=", endTs)
         .get();
@@ -71,7 +111,7 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     if (includeCheckIns) {
       const ciSnap = await db
         .collection("checkins")
-        .where("userId", "==", uid)
+        .where("userId", "==", targetId)
         .where("timestamp", ">=", startTs)
         .where("timestamp", "<=", endTs)
         .orderBy("timestamp", "asc")
@@ -92,25 +132,32 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     if (includeTimeline) {
       const tlSnap = await db
         .collection("timeline_entries")
-        .where("userId", "==", uid)
+        .where("userId", "==", targetId)
         .where("timestamp", ">=", startTs)
         .where("timestamp", "<=", endTs)
         .orderBy("timestamp", "asc")
         .get();
       timeline = tlSnap.docs.map((d) => {
         const data = d.data();
+        const entry = {
+          type: typeof data.type === "string" ? data.type : "",
+          description: typeof data.description === "string" ? data.description : "",
+          detail: null as unknown,
+        };
+        const shown = includeLocation ? entry : withoutPlaces(entry);
         return {
           timestamp: data.timestamp.toDate().toISOString(),
-          type: data.type || null,
-          description: data.description || null,
+          type: shown.type || null,
+          description: shown.description || null,
         };
       });
     }
 
-    // Medical card snapshot (user-controlled)
+    // Medical card snapshot (user-controlled; for a guardian only with the person's
+    // health permission, otherwise left out like an unticked box)
     let medicalSnapshot = null;
-    if (includeMedicalCard) {
-      const medDoc = await db.collection("medical_cards").doc(uid).get();
+    if (includeMedicalCard && withHealth) {
+      const medDoc = await db.collection("medical_cards").doc(targetId).get();
       if (medDoc.exists) {
         const md = medDoc.data()!;
         medicalSnapshot = {
@@ -124,7 +171,7 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     }
 
     // Get user name
-    const userDoc = await db.collection("users").doc(uid).get();
+    const userDoc = await db.collection("users").doc(targetId).get();
     const userName = userDoc.exists ? userDoc.data()!.displayName : "Unknown";
 
     const now = new Date();
@@ -163,6 +210,7 @@ router.post("/claim-materials", async (req: Request, res: Response) => {
     await db.collection("claim_material_exports").add({
       exportId,
       userId: uid,
+      ...(targetId !== uid && { protectedPersonId: targetId }),
       incidentDate: admin.firestore.Timestamp.fromDate(incidentTime),
       exportedAt: admin.firestore.Timestamp.now(),
       insuranceType: insuranceType || null,
@@ -222,24 +270,25 @@ router.post("/claim-report", async (req: Request, res: Response) => {
   }
 
   try {
-    const targetId = protectedPersonId || uid;
+    const targetId = typeof protectedPersonId === "string" && protectedPersonId ? protectedPersonId : uid;
 
-    // Verify access
+    // The person, or an active guardian still allowed to see their location;
+    // the medical card only with the person's health permission
+    let withHealth = true;
     if (targetId !== uid) {
-      const linkSnapshot = await db
-        .collection("guardian_links")
-        .where("guardianId", "==", uid)
-        .where("protectedPersonId", "==", targetId)
-        .where("status", "==", "active")
-        .limit(1)
-        .get();
-      if (linkSnapshot.empty) {
+      const access = await guardianAccess(uid, targetId);
+      if (!access.can("location")) {
         res.status(403).json({ error: "Not authorized" });
         return;
       }
+      withHealth = access.can("health");
     }
 
     const incidentTime = new Date(incidentDate);
+    if (!Number.isFinite(incidentTime.getTime())) {
+      res.status(400).json({ error: "incidentDate must be a date (ISO 8601)" });
+      return;
+    }
     const windowStart = new Date(incidentTime.getTime() - 24 * 60 * 60 * 1000);
     const windowEnd = new Date(incidentTime.getTime() + 24 * 60 * 60 * 1000);
 
@@ -313,12 +362,11 @@ router.post("/claim-report", async (req: Request, res: Response) => {
       ? userDoc.data()!.displayName
       : "Unknown";
 
-    // Get medical card if exists
-    const medicalDoc = await db
-      .collection("medical_cards")
-      .doc(targetId)
-      .get();
-    const medicalCard = medicalDoc.exists
+    // Get medical card if exists (and the caller may see it)
+    const medicalDoc = withHealth
+      ? await db.collection("medical_cards").doc(targetId).get()
+      : null;
+    const medicalCard = medicalDoc?.exists
       ? {
           bloodType: medicalDoc.data()!.bloodType,
           allergies: medicalDoc.data()!.allergies,
@@ -327,7 +375,8 @@ router.post("/claim-report", async (req: Request, res: Response) => {
       : null;
 
     const now = new Date();
-    const reportId = `RPT-${targetId.substring(0, 6)}-${now.getTime()}`;
+    // Not derived from the uid: anyone signed in can look a report id up
+    const reportId = `RPT-${crypto.randomBytes(4).toString("hex").toUpperCase()}-${now.getTime()}`;
 
     // Save report record
     await db.collection("insurance_reports").add({
@@ -389,7 +438,6 @@ router.get("/verify/:reportId", async (req: Request, res: Response) => {
     const data = snapshot.docs[0].data();
     res.json({
       reportId: data.reportId,
-      protectedPersonId: data.protectedPersonId,
       incidentDate: data.incidentDate.toDate().toISOString(),
       generatedAt: data.generatedAt.toDate().toISOString(),
       verified: true,

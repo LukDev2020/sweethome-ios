@@ -9,6 +9,9 @@ import SwiftUI
 struct BiometricGateView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var biometric = BiometricAuthManager.shared
+    @ObservedObject private var lang = LanguageManager.shared
+    /// Why "log out and use a code" is refused right now (an SOS is on)
+    @State private var blocked: SignOutSOSBlock?
 
     private let navy = Color(red: 1/255, green: 69/255, blue: 129/255)
     private let blue = Color(red: 61/255, green: 154/255, blue: 192/255)
@@ -42,7 +45,7 @@ struct BiometricGateView: View {
                             .frame(width: 80, height: 80)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                        Text("守灯")
+                        Text(LanguageManager.shared.current.brandName)
                             .font(.scaled(size: 29, weight: .black, design: .serif))
                             .foregroundStyle(navy)
                             .tracking(1.5)
@@ -58,7 +61,7 @@ struct BiometricGateView: View {
                             .font(.scaled(size: 44))
                             .foregroundStyle(navy.opacity(0.7))
 
-                        Text("轻触以\(biometric.biometricName)解锁")
+                        Text(String(format: lang.localized("biometric.gate.unlock"), biometric.biometricName))
                             .font(.scaled(size: 14))
                             .foregroundStyle(ink2)
                     }
@@ -67,15 +70,21 @@ struct BiometricGateView: View {
 
                 Spacer()
 
-                // Fallback — logout and use OTP login
+                // Fallback — logout and use OTP login. Not while an SOS is on: signing
+                // out would stop its live location, and whoever holds the phone could use
+                // it to get round "ending an SOS needs Face ID / passcode". The button is
+                // always there (it disappearing would give a hidden SOS away); during an
+                // SOS it explains instead — a hidden one with a network-failure message.
                 Button {
+                    let block = SignOutSOSBlock.current(coordinator)
+                    guard block == .none else { blocked = block; return }
                     biometric.disable()
                     coordinator.authManager.logout()
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.right.square")
                             .font(.scaled(size: 14))
-                        Text("使用验证码登录")
+                        Text(lang.localized("biometric.gate.otp"))
                             .font(.scaled(size: 14, weight: .medium))
                     }
                     .foregroundStyle(navy.opacity(0.6))
@@ -87,10 +96,17 @@ struct BiometricGateView: View {
                     )
                 }
                 .padding(.bottom, 48)
+                .accessibilityIdentifier("biometric.gate.otp")
             }
         }
         .task {
             await attemptBiometric()
+        }
+        .alert(lang.localized("settings.logout.blocked.title"),
+               isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } })) {
+            Button(lang.localized("settings.action.ok"), role: .cancel) {}
+        } message: {
+            Text(lang.localized(blocked == .active ? "settings.logout.blocked.sos" : "settings.logout.blocked.network"))
         }
     }
 
@@ -101,6 +117,8 @@ struct BiometricGateView: View {
         case .success:
             break // isUnlocked is now true, RootView reacts
         case .biometricsChanged:
+            // Not during an SOS (it would stop its live location); the gate stays up
+            guard coordinator.activeSOSEvent == nil else { break }
             coordinator.authManager.logout()
         case .cancelled, .failed:
             break // User can tap to retry or use fallback

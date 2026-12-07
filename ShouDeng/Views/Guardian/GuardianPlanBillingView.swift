@@ -3,45 +3,83 @@ import StoreKit
 
 // MARK: - Plan & Billing
 //
-// Subscription page aligned with pricing doc:
-//   - Free / 单人关注版 (single) ¥10/月 / 家庭版 (family) ¥30/月 / 企业版 (ultimate) ¥128/月
+// From build 63 what is sold is per person (SeatPaywallView, docs/pricing/SEATS.md):
+// this page shows it to everyone who doesn't own a Single / Family / organisation plan
+// (subscription or lifetime). Those who do keep the page below — their plan, its
+// renewal, restore — with a way to switch to per person.
+//
+// The old plan page:
+//   - Free / 单人关注版 (single) / 家庭版 (family); 机构 / 社区版 (ultimate) is contact-us only
+//   - SOS with SMS fallback and voice escalation is free on every plan (fair use)
 //   - Plan IDs match StoreKitManager and backend PLANS
-//   - Monthly / Yearly toggle (yearly saves ~20%)
-//   - Payment methods: Apple Pay, Credit Card, Alipay, WeChat Pay, PayPal
+//   - Prices, periods, trials and the yearly saving all come from the App Store
+//     products (never hardcoded); while they load / if they fail: spinner / Retry
+//   - Monthly / Yearly / Lifetime (one-time purchase) toggle; buying lifetime while a
+//     subscription renews → hint + Manage Subscriptions (Apple doesn't cancel it)
+//   - Paid through the App Store (in-app purchase) only
+//   - Yearly shown first; each card carries a price anchor (per month, lifetime) worked
+//     out from the App Store prices; renewal reminder 5 days before an auto-renewal
+//   - Per-product auto-renewal terms + Terms of Use (EULA) and Privacy Policy links
 //   - Feature comparison table
 //   - Only guardians pay
 
 struct GuardianPlanBillingView: View {
     @EnvironmentObject var coordinator: AppCoordinator
-    @State private var billingCycle: BillingCycle = .monthly
-    @State private var selectedPlan: PlanTier = .single
-    @State private var selectedPayment: PaymentMethod = .applePay
-    @State private var showRestoreAlert = false
-    @State private var showPaymentSheet = false
+    @ObservedObject private var langManager = LanguageManager.shared
+    /// Yearly first: it is what most families choose, and its card points to lifetime
+    @State private var billingCycle: BillingCycle = {
+        #if DEBUG
+        // App Store screenshots (StoreShotsHostTests) pick the tab to show
+        if let raw = UserDefaults.standard.string(forKey: "plansShotCycle"), let c = BillingCycle(rawValue: raw) { return c }
+        #endif
+        return .yearly
+    }()
+    @State private var selectedPlan: PlanTier = .family
+    @State private var restoreResult: StoreKitManager.RestoreResult?
     @State private var showPaymentSuccess = false
+    @State private var showPrivacyPolicy = false
+    @State private var showCancelSubscriptionHint = false
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let accent = Color(red: 107/255, green: 92/255, blue: 165/255)
     private let warm = Color(red: 232/255, green: 165/255, blue: 72/255)
 
     enum BillingCycle: String, CaseIterable {
-        case monthly = "月付"
-        case yearly = "年付"
+        case monthly, yearly, lifetime
     }
 
     enum PlanTier: String {
-        case single, family, ultimate
+        case single, family
+    }
+
+    /// Owns a plan from before per-person pricing (Single, Family, organisation)
+    private var ownsOldPlan: Bool {
+        let store = coordinator.storeKitManager
+        let old: Set<String> = ["single", "family", "ultimate"]
+        return old.contains(store.purchasedPlanId ?? "") || old.contains(store.lifetimePlanId ?? "")
     }
 
     var body: some View {
+        if ownsOldPlan {
+            oldPlanPage
+        } else {
+            SeatPaywallView(mode: coordinator.storeKitManager.purchasedPlanId == "seats" ? .manage : .new,
+                            coveredBy: coordinator.storeKitManager.coveredByName)
+                .task { await coordinator.storeKitManager.refreshSubscriptionStatus() }
+        }
+    }
+
+    /// Single / Family / organisation: their plan as before, and per person to switch to
+    private var oldPlanPage: some View {
         ScrollView {
             VStack(spacing: 20) {
+                switchToSeats
                 heroSection
+                renewalReminder
                 currentPlanBanner
                 billingToggle
                 planCards
-                paymentMethodSection
                 featureComparison
                 enterpriseCTA
                 footerSection
@@ -50,24 +88,80 @@ struct GuardianPlanBillingView: View {
             .padding(.bottom, 32)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("选择方案")
+        .navigationTitle(langManager.localized("guardian.billing.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await coordinator.storeKitManager.fetchProducts()
             await coordinator.storeKitManager.refreshSubscriptionStatus()
         }
-        .alert("恢复购买", isPresented: $showRestoreAlert) {
-            Button("确定") {}
+        .alert(langManager.localized("guardian.billing.restore.purchase"), isPresented: Binding(
+            get: { restoreResult != nil }, set: { if !$0 { restoreResult = nil } }
+        )) {
+            Button(langManager.localized("guardian.billing.ok")) {}
         } message: {
-            Text(coordinator.storeKitManager.purchasedPlanId != nil
-                 ? "已恢复您的订阅"
-                 : "未找到可恢复的订阅")
+            Text(restoreMessage)
         }
-        .alert("订阅成功", isPresented: $showPaymentSuccess) {
-            Button("确定") {}
+        .sheet(isPresented: $showPrivacyPolicy) {
+            PrivacyPolicyView().environmentObject(coordinator)
+        }
+        .alert(langManager.localized("guardian.billing.subscribe.success.title"), isPresented: $showPaymentSuccess) {
+            Button(langManager.localized("guardian.billing.ok")) {}
         } message: {
-            Text("您已成功订阅，守护功能已全面开启！")
+            Text(langManager.localized("guardian.billing.subscribe.success.message"))
         }
+        .alert(langManager.localized("store.lifetime.purchased.title"), isPresented: $showCancelSubscriptionHint) {
+            Button(langManager.localized("guardian.billing.manage.subscription")) {
+                Task { await coordinator.storeKitManager.showManageSubscriptions() }
+            }
+            Button(langManager.localized("store.later"), role: .cancel) {}
+        } message: {
+            Text(langManager.localized("store.lifetime.cancelSubscriptionHint"))
+        }
+    }
+
+    private var restoreMessage: String {
+        switch restoreResult {
+        case .restored:
+            return langManager.localized("guardian.billing.restore.success")
+        case .ownedByOtherAccount:
+            return langManager.localized("store.error.ownedByOtherAccount")
+        case .failed where coordinator.storeKitManager.purchasedPlanId != nil:
+            return langManager.localized("guardian.billing.restore.success")
+        case .failed:
+            return coordinator.storeKitManager.errorMessage ?? langManager.localized("guardian.billing.restore.none")
+        case .nothingToRestore, .none:
+            return langManager.localized("guardian.billing.restore.none")
+        }
+    }
+
+    /// Switch to per person: buying a seat level replaces the old subscription (same
+    /// App Store subscription group); a lifetime purchase stays as it is.
+    private var switchToSeats: some View {
+        NavigationLink {
+            SeatPaywallView(mode: .new)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "person.2.badge.plus")
+                    .font(.scaled(size: 18))
+                    .foregroundStyle(safe)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(langManager.localized("seats.switch.title"))
+                        .font(.scaled(size: 14, weight: .semibold))
+                        .foregroundStyle(ink)
+                    Text(langManager.localized("seats.switch.desc"))
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.scaled(size: 12)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemGroupedBackground)))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .accessibilityIdentifier("billing.switchToSeats")
     }
 
     // MARK: - Hero
@@ -79,13 +173,23 @@ struct GuardianPlanBillingView: View {
                 .foregroundStyle(accent)
                 .padding(.top, 12)
 
-            Text("守护，不止一种方式")
+            Text(langManager.localized("guardian.billing.hero.title"))
                 .font(.scaled(size: 22, weight: .bold))
                 .foregroundStyle(ink)
 
-            Text("仅守护者需要付费 · 按家庭计费")
+            Text(langManager.localized("guardian.billing.hero.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
+
+            // Safety floor: never behind the paywall
+            // Texts and calls only while they are switched on (Twilio); else the per-person line
+            Label(langManager.localized(DisclaimerCopy.EscalationChannels.phoneEnabled
+                                        ? "guardian.billing.safetyFloor" : "seats.safetyFloor"),
+                  systemImage: "sos.circle.fill")
+                .font(.scaled(size: 12))
+                .foregroundStyle(safe)
+                .multilineTextAlignment(.center)
+                .padding(.top, 4)
         }
         .padding(.bottom, 4)
     }
@@ -94,17 +198,48 @@ struct GuardianPlanBillingView: View {
 
     @ViewBuilder
     private var currentPlanBanner: some View {
+        if let payer = coordinator.storeKitManager.coveredByName {
+            HStack(spacing: 10) {
+                Image(systemName: "house.fill")
+                    .font(.scaled(size: 18))
+                    .foregroundStyle(safe)
+                Text(String(format: langManager.localized("household.coveredBy.banner"), payer,
+                            coordinator.storeKitManager.planDisplayName(for: coordinator.storeKitManager.activePlanId)))
+                    .font(.scaled(size: 14, weight: .semibold))
+                    .foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(14)
+            .background(safe.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        if let lifetime = coordinator.storeKitManager.lifetimePlanId {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.scaled(size: 18))
+                    .foregroundStyle(safe)
+                Text(String(format: langManager.localized("store.lifetime.current"),
+                            coordinator.storeKitManager.planDisplayName(for: lifetime)))
+                    .font(.scaled(size: 14, weight: .semibold))
+                    .foregroundStyle(ink)
+                Spacer()
+            }
+            .padding(14)
+            .background(safe.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
         if let status = coordinator.storeKitManager.subscriptionStatus, status.isActive {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.scaled(size: 18))
                     .foregroundStyle(safe)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("当前方案：\(coordinator.storeKitManager.planDisplayName(for: status.planId))")
+                    Text(String(format: langManager.localized("guardian.billing.current.plan"), coordinator.storeKitManager.planDisplayName(for: status.planId)))
                         .font(.scaled(size: 14, weight: .semibold))
                         .foregroundStyle(ink)
                     if let expires = status.expiresDate {
-                        Text("有效期至 \(expires.formatted(.dateTime.year().month().day()))")
+                        Text(String(format: langManager.localized("guardian.billing.valid.until"), expires.formatted(.dateTime.year().month().day())))
                             .font(.scaled(size: 13))
                             .foregroundStyle(.secondary)
                     }
@@ -130,10 +265,12 @@ struct GuardianPlanBillingView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { billingCycle = cycle }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(cycle.rawValue)
+                        Text(cycleTitle(cycle))
                             .font(.scaled(size: 14, weight: .medium))
-                        if cycle == .yearly {
-                            Text("省20%")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        if cycle == .yearly, let percent = coordinator.storeKitManager.yearlySavingsPercent {
+                            Text(String(format: langManager.localized("store.save.percent"), percent))
                                 .font(.scaled(size: 12, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
@@ -160,40 +297,178 @@ struct GuardianPlanBillingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
+    private func cycleTitle(_ cycle: BillingCycle) -> String {
+        switch cycle {
+        case .monthly: return langManager.localized("guardian.billing.monthly")
+        case .yearly: return langManager.localized("guardian.billing.yearly")
+        case .lifetime: return langManager.localized("store.cycle.lifetime")
+        }
+    }
+
+    private var periodLabel: String {
+        switch billingCycle {
+        case .monthly: return langManager.localized("guardian.billing.per.month")
+        case .yearly: return langManager.localized("guardian.billing.per.year")
+        case .lifetime: return langManager.localized("store.period.oneTime")
+        }
+    }
+
+    private func product(forPlan plan: String) -> Product? {
+        let p = coordinator.storeKitManager.products(forPlan: plan)
+        switch billingCycle {
+        case .monthly: return p.monthly
+        case .yearly: return p.yearly
+        case .lifetime: return p.lifetime
+        }
+    }
+
+    /// "Current" for the cycle shown: a lifetime card is current when lifetime access to
+    /// this plan (or a better one) is owned; a subscription card when the plan is in effect.
+    private func isCurrent(_ plan: String) -> Bool {
+        let store = coordinator.storeKitManager
+        if billingCycle == .lifetime {
+            guard let owned = store.lifetimePlanId else { return false }
+            return StoreKitManager.betterPlan(owned, plan) == owned
+        }
+        return store.activePlanId == plan
+    }
+
     // MARK: - Plan Cards
 
+    /// App Store screenshots of the Essential plan (StoreShotsHostTests); always false in release
+    private static var essentialFirst: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "plansShotEssentialFirst")
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder
     private var planCards: some View {
-        VStack(spacing: 12) {
-            singlePlanCard
-            familyPlanCard
-            ultimatePlanCard
+        let store = coordinator.storeKitManager
+        if ExploreMode.isActive {
+            // The demo never talks to the App Store, so prices would spin forever
+            Label(langManager.localized("store.demo.noPurchase"), systemImage: "sparkles")
+                .font(.scaled(size: 14))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+        } else if store.products.isEmpty {
+            ProductsUnavailableView(
+                isLoading: store.isLoadingProducts || !store.productsLoadFailed,
+                accent: accent,
+                onRetry: { Task { await store.fetchProducts() } }
+            )
+        } else {
+            VStack(spacing: 12) {
+                if billingCycle == .lifetime, store.hasRenewingSubscription {
+                    Label(langManager.localized("store.lifetime.subscriptionNote"), systemImage: "info.circle")
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if Self.essentialFirst {
+                    singlePlanCard
+                    familyPlanCard
+                } else {
+                    familyPlanCard
+                    singlePlanCard
+                }
+                if billingCycle == .lifetime {
+                    Text(langManager.localized("store.lifetime.footnote"))
+                        .font(.scaled(size: 11))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    /// The price comparison under each card, worked out from the App Store prices:
+    /// yearly → per month + lifetime; lifetime → years of yearly, per month over 5 years.
+    private func anchorText(forPlan plan: String) -> String? {
+        let p = coordinator.storeKitManager.products(forPlan: plan)
+        guard let yearly = p.yearly, let lifetime = p.lifetime, yearly.price > 0 else { return nil }
+        let style = lifetime.priceFormatStyle
+        let years = String(format: "%.1f", NSDecimalNumber(decimal: lifetime.price / yearly.price).doubleValue)
+        switch billingCycle {
+        case .monthly:
+            return String(format: langManager.localized("store.anchor.monthly"), lifetime.displayPrice, years)
+        case .yearly:
+            return String(format: langManager.localized("store.anchor.yearly"),
+                          (yearly.price / 12).formatted(yearly.priceFormatStyle), lifetime.displayPrice)
+        case .lifetime:
+            let perMonth = (lifetime.price / 60).formatted(style)
+            if plan == "family" {
+                return String(format: langManager.localized("store.anchor.lifetime.family"),
+                              years, perMonth, (lifetime.price / 600).formatted(style))
+            }
+            return String(format: langManager.localized("store.anchor.lifetime"), years, perMonth)
+        }
+    }
+
+    // MARK: - Renewal reminder (5 days before an auto-renewal)
+
+    @ViewBuilder
+    private var renewalReminder: some View {
+        let store = coordinator.storeKitManager
+        if store.hasRenewingSubscription,
+           let status = store.subscriptionStatus,
+           let renews = status.expiresDate,
+           renews.timeIntervalSinceNow < StoreKitManager.renewalReminderLead,
+           let product = store.products.first(where: { $0.id == status.productId }) {
+            Button {
+                Task { await store.showManageSubscriptions() }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "bell.fill")
+                        .font(.scaled(size: 14))
+                    Text(String(format: langManager.localized("store.renewal.reminder"),
+                                store.planDisplayName(for: status.planId),
+                                renews.formatted(.dateTime.month().day()),
+                                product.displayPrice))
+                        .font(.scaled(size: 13))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color(red: 99/255, green: 56/255, blue: 6/255))
+                .padding(12)
+                .background(warm.opacity(0.18))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
         }
     }
 
     private var singlePlanCard: some View {
-        let single = coordinator.storeKitManager.products(forPlan: "single")
-        let product = billingCycle == .monthly ? single.monthly : single.yearly
-        let isCurrent = coordinator.storeKitManager.purchasedPlanId == "single"
+        let product = product(forPlan: "single")
+        let isCurrent = isCurrent("single")
 
         return PlanCardView(
-            planName: "单人关注版",
-            subtitle: "守护你最重要的人",
+            planName: langManager.localized("guardian.billing.plan.single"),
+            headline: nil,
+            subtitle: langManager.localized("guardian.billing.plan.single.subtitle"),
             icon: "person.fill.checkmark",
             iconColor: safe,
-            price: product?.displayPrice ?? (billingCycle == .monthly ? "¥10" : "¥96"),
-            usdPrice: billingCycle == .monthly ? "$1.49" : "$14.99",
-            period: billingCycle == .monthly ? "/月" : "/年",
+            product: product,
+            pricing: product.map { coordinator.storeKitManager.pricing(for: $0) },
+            period: periodLabel,
             isCurrent: isCurrent,
             isSelected: selectedPlan == .single && !isCurrent,
             isPopular: false,
             accentColor: safe,
+            anchor: anchorText(forPlan: "single"),
             benefits: [
-                ("person.fill.checkmark", "守护 1 位家人"),
-                ("person.2", "最多 3 位守护者"),
-                ("clock.arrow.circlepath", "90 天守护时间线"),
-                ("calendar.badge.clock", "值班排班表"),
-                ("phone.arrow.up.right", "SOS 语音呼叫升级"),
-                ("doc.richtext", "事件报告 PDF 导出"),
+                ("person.2.fill", langManager.localized("billing.benefit.essential.people")),
+                ("clock.arrow.circlepath", langManager.localized("guardian.billing.benefit.90d.timeline")),
+                ("calendar.badge.clock", langManager.localized("guardian.billing.benefit.duty")),
+                ("doc.richtext", langManager.localized("guardian.billing.benefit.pdf")),
             ],
             onSelect: { selectedPlan = .single },
             onSubscribe: { subscribeToPlan("single", product: product) },
@@ -202,32 +477,30 @@ struct GuardianPlanBillingView: View {
     }
 
     private var familyPlanCard: some View {
-        let family = coordinator.storeKitManager.products(forPlan: "family")
-        let product = billingCycle == .monthly ? family.monthly : family.yearly
-        let isCurrent = coordinator.storeKitManager.purchasedPlanId == "family"
+        let product = product(forPlan: "family")
+        let isCurrent = isCurrent("family")
 
         return PlanCardView(
-            planName: "家庭版",
-            subtitle: "全家人的安全网",
+            planName: langManager.localized("guardian.billing.plan.family"),
+            headline: langManager.localized("billing.family.headline"),
+            subtitle: langManager.localized("billing.family.pitch"),
             icon: "house.fill",
             iconColor: accent,
-            price: product?.displayPrice ?? (billingCycle == .monthly ? "¥30" : "¥288"),
-            usdPrice: billingCycle == .monthly ? "$4.99" : "$49.99",
-            period: billingCycle == .monthly ? "/月" : "/年",
+            product: product,
+            pricing: product.map { coordinator.storeKitManager.pricing(for: $0) },
+            period: periodLabel,
             isCurrent: isCurrent,
             isSelected: selectedPlan == .family && !isCurrent,
             isPopular: true,
             accentColor: accent,
+            anchor: anchorText(forPlan: "family"),
             benefits: [
-                ("person.3.fill", "守护最多 4 位家人"),
-                ("person.fill.badge.plus", "无限守护者"),
-                ("clock.arrow.circlepath", "180 天守护时间线"),
-                ("calendar.badge.clock", "值班排班表"),
-                ("phone.arrow.up.right", "SOS 语音呼叫升级"),
-                ("message.fill", "短信回退通知"),
-                ("doc.richtext", "事件报告 PDF 导出"),
-                ("chart.bar.fill", "家庭安全仪表板"),
-                ("map.fill", "位置轨迹 GPX 导出"),
+                ("person.3.fill", langManager.localized("billing.benefit.family.people")),
+                ("clock.arrow.circlepath", langManager.localized("guardian.billing.benefit.180d.timeline")),
+                ("calendar.badge.clock", langManager.localized("guardian.billing.benefit.duty")),
+                ("doc.richtext", langManager.localized("guardian.billing.benefit.pdf")),
+                ("chart.bar.fill", langManager.localized("guardian.billing.benefit.dashboard")),
+                ("map.fill", langManager.localized("guardian.billing.benefit.gpx")),
             ],
             onSelect: { selectedPlan = .family },
             onSubscribe: { subscribeToPlan("family", product: product) },
@@ -235,153 +508,23 @@ struct GuardianPlanBillingView: View {
         )
     }
 
-    private var ultimatePlanCard: some View {
-        let ultimate = coordinator.storeKitManager.products(forPlan: "ultimate")
-        let product = billingCycle == .monthly ? ultimate.monthly : ultimate.yearly
-        let isCurrent = coordinator.storeKitManager.purchasedPlanId == "ultimate"
-
-        return PlanCardView(
-            planName: "企业版",
-            subtitle: "无限守护，全面覆盖",
-            icon: "building.2.fill",
-            iconColor: warm,
-            price: product?.displayPrice ?? (billingCycle == .monthly ? "¥128" : "¥1,228"),
-            usdPrice: billingCycle == .monthly ? "$19.99" : "$199.99",
-            period: billingCycle == .monthly ? "/月" : "/年",
-            isCurrent: isCurrent,
-            isSelected: selectedPlan == .ultimate && !isCurrent,
-            isPopular: false,
-            accentColor: warm,
-            benefits: [
-                ("person.3.fill", "无限被守护者"),
-                ("person.fill.badge.plus", "无限守护者"),
-                ("clock.arrow.circlepath", "365 天守护时间线"),
-                ("calendar.badge.clock", "值班排班表"),
-                ("phone.arrow.up.right", "SOS 语音呼叫升级"),
-                ("message.fill", "短信回退通知"),
-                ("doc.richtext", "事件报告 PDF 导出"),
-                ("chart.bar.fill", "家庭安全仪表板"),
-                ("map.fill", "位置轨迹 GPX 导出"),
-                ("headphones", "专属客服经理"),
-            ],
-            onSelect: { selectedPlan = .ultimate },
-            onSubscribe: { subscribeToPlan("ultimate", product: product) },
-            isLoading: coordinator.storeKitManager.isLoading
-        )
-    }
-
     private func subscribeToPlan(_ planId: String, product: Product?) {
-        if selectedPayment == .applePay || selectedPayment == .creditCard {
-            // Use StoreKit IAP for Apple Pay (App Store billing)
-            guard let product else { return }
-            Task {
-                let success = await coordinator.storeKitManager.purchase(product)
-                if success {
-                    await coordinator.fetchSubscription()
+        guard let product else {
+            Task { await coordinator.storeKitManager.fetchProducts() }
+            return
+        }
+        Task {
+            let store = coordinator.storeKitManager
+            let hadRenewingSubscription = store.hasRenewingSubscription
+            let success = await store.purchase(product)
+            if success {
+                await coordinator.fetchSubscription()
+                // Apple doesn't cancel a running subscription when lifetime access is bought
+                if StoreKitManager.isLifetime(product.id), hadRenewingSubscription || store.hasRenewingSubscription {
+                    showCancelSubscriptionHint = true
+                } else {
                     showPaymentSuccess = true
                 }
-            }
-        } else {
-            // Use PaymentMethodManager for Alipay / WeChat Pay / PayPal
-            Task {
-                let cycle = billingCycle == .monthly ? "monthly" : "yearly"
-                let success = await coordinator.paymentMethodManager.createPayment(
-                    planId: planId,
-                    billingCycle: cycle
-                )
-                if success {
-                    await coordinator.fetchSubscription()
-                    showPaymentSuccess = true
-                }
-            }
-        }
-    }
-
-    // MARK: - Payment Method Section
-
-    private var paymentMethodSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("支付方式")
-                .font(.scaled(size: 13, weight: .semibold))
-                .foregroundStyle(ink)
-
-            VStack(spacing: 0) {
-                // App Store requires StoreKit IAP for digital subscriptions (Guideline 3.1.1)
-                // External payment methods (Alipay/WeChat/PayPal) removed for submission
-                paymentMethodRow(.applePay)
-            }
-            .background(Color(.systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    private func paymentMethodRow(_ method: PaymentMethod) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                selectedPayment = method
-                coordinator.paymentMethodManager.selectedMethod = method
-            }
-        } label: {
-            HStack(spacing: 12) {
-                paymentIcon(method)
-                    .frame(width: 28, height: 28)
-
-                Text(method.displayName)
-                    .font(.scaled(size: 14))
-                    .foregroundStyle(ink)
-
-                Spacer()
-
-                Image(systemName: selectedPayment == method
-                      ? "checkmark.circle.fill"
-                      : "circle")
-                    .font(.scaled(size: 18))
-                    .foregroundStyle(selectedPayment == method ? accent : Color(.systemGray4))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func paymentIcon(_ method: PaymentMethod) -> some View {
-        switch method {
-        case .applePay:
-            Image(systemName: "apple.logo")
-                .font(.scaled(size: 18))
-                .foregroundStyle(ink)
-        case .creditCard:
-            Image(systemName: "creditcard.fill")
-                .font(.scaled(size: 16))
-                .foregroundStyle(.blue)
-        case .alipay:
-            ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(red: 0.02, green: 0.55, blue: 0.95))
-                    .frame(width: 28, height: 28)
-                Text("支")
-                    .font(.scaled(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-        case .wechatPay:
-            ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(red: 0.07, green: 0.73, blue: 0.31))
-                    .frame(width: 28, height: 28)
-                Image(systemName: "message.fill")
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.white)
-            }
-        case .paypal:
-            ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(red: 0.0, green: 0.19, blue: 0.56))
-                    .frame(width: 28, height: 28)
-                Text("P")
-                    .font(.scaled(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
             }
         }
     }
@@ -390,7 +533,7 @@ struct GuardianPlanBillingView: View {
 
     private var featureComparison: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("方案对比")
+            Text(langManager.localized("guardian.billing.comparison"))
                 .font(.scaled(size: 13, weight: .semibold))
                 .foregroundStyle(ink)
                 .padding(.horizontal, 12)
@@ -399,50 +542,56 @@ struct GuardianPlanBillingView: View {
 
             // Header row
             HStack(spacing: 0) {
-                Text("功能")
+                Text(langManager.localized("guardian.billing.feature"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("免费")
+                Text(langManager.localized("guardian.billing.free"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .frame(width: 40)
-                Text("单人")
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
+                Text(langManager.localized("guardian.billing.single"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(safe)
-                    .frame(width: 40)
-                Text("家庭")
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
+                Text(langManager.localized("guardian.billing.family"))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(accent)
-                    .frame(width: 40)
-                Text("企业")
-                    .font(.scaled(size: 12, weight: .medium))
-                    .foregroundStyle(warm)
-                    .frame(width: 40)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.planColumnWidth)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
 
             Divider().padding(.horizontal, 12)
 
-            comparisonRow("守护者", free: "1", single: "3", family: "∞", ultimate: "∞")
-            comparisonRow("被守护者", free: "1", single: "1", family: "4", ultimate: "∞")
-            comparisonRow("时间线", free: "24h", single: "90天", family: "180天", ultimate: "365天")
-            comparisonRow("SOS 求助", free: true, single: true, family: true, ultimate: true)
-            comparisonRow("报平安", free: true, single: true, family: true, ultimate: true)
-            comparisonRow("值班排班", free: false, single: true, family: true, ultimate: true)
-            comparisonRow("语音升级", free: false, single: true, family: true, ultimate: true)
-            comparisonRow("短信回退", free: false, single: false, family: true, ultimate: true)
-            comparisonRow("PDF 导出", free: false, single: true, family: true, ultimate: true)
-            comparisonRow("GPX 导出", free: false, single: false, family: true, ultimate: true)
-            comparisonRow("仪表板", free: false, single: false, family: true, ultimate: true)
-            comparisonRow("优先客服", free: false, single: false, family: false, ultimate: true)
+            comparisonRow(langManager.localized("guardian.billing.row.guardians"), free: "1", single: "2", family: "4")
+            comparisonRow(langManager.localized("guardian.billing.row.protected"), free: "1", single: "2", family: "6")
+            comparisonRow(langManager.localized("guardian.billing.row.timeline"), free: langManager.localized("guardian.billing.7days"), single: langManager.localized("guardian.billing.90days"), family: langManager.localized("guardian.billing.180days"))
+            comparisonRow(langManager.localized("guardian.billing.row.sos"), free: true, single: true, family: true)
+            comparisonRow(langManager.localized("guardian.billing.row.checkin"), free: true, single: true, family: true)
+            comparisonRow(langManager.localized("guardian.billing.row.duty"), free: false, single: true, family: true)
+            // Safety floor: SMS fallback and voice escalation on every plan (fair use),
+            // listed only while texts and calls are switched on
+            if DisclaimerCopy.EscalationChannels.phoneEnabled {
+                comparisonRow(langManager.localized("guardian.billing.row.voice"), free: true, single: true, family: true)
+                comparisonRow(langManager.localized("guardian.billing.row.sms"), free: true, single: true, family: true)
+            }
+            comparisonRow(langManager.localized("guardian.billing.row.pdf"), free: false, single: true, family: true)
+            comparisonRow(langManager.localized("guardian.billing.row.gpx"), free: false, single: false, family: true)
+            comparisonRow(langManager.localized("guardian.billing.row.dashboard"), free: false, single: false, family: true)
         }
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
-    private func comparisonRow(_ feature: String, free: String, single: String, family: String, ultimate: String) -> some View {
+    /// Plan columns: wide enough for "Essentiel" / "90 days" on one line; longer
+    /// labels and larger text sizes shrink instead of breaking mid-word
+    static let planColumnWidth: CGFloat = 60
+
+    private func comparisonRow(_ feature: String, free: String, single: String, family: String) -> some View {
         HStack(spacing: 0) {
             Text(feature)
                 .font(.scaled(size: 12))
@@ -451,34 +600,32 @@ struct GuardianPlanBillingView: View {
             Text(free)
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
             Text(single)
                 .font(.scaled(size: 12, weight: .medium))
                 .foregroundStyle(safe)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
             Text(family)
                 .font(.scaled(size: 12, weight: .medium))
                 .foregroundStyle(accent)
-                .frame(width: 40)
-            Text(ultimate)
-                .font(.scaled(size: 12, weight: .medium))
-                .foregroundStyle(warm)
-                .frame(width: 40)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: Self.planColumnWidth)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
     }
 
-    private func comparisonRow(_ feature: String, free: Bool, single: Bool, family: Bool, ultimate: Bool) -> some View {
+    private func comparisonRow(_ feature: String, free: Bool, single: Bool, family: Bool) -> some View {
         HStack(spacing: 0) {
             Text(feature)
                 .font(.scaled(size: 12))
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            checkmark(free, color: .secondary).frame(width: 40)
-            checkmark(single, color: safe).frame(width: 40)
-            checkmark(family, color: accent).frame(width: 40)
-            checkmark(ultimate, color: warm).frame(width: 40)
+            checkmark(free, color: .secondary).frame(width: Self.planColumnWidth)
+            checkmark(single, color: safe).frame(width: Self.planColumnWidth)
+            checkmark(family, color: accent).frame(width: Self.planColumnWidth)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -493,36 +640,34 @@ struct GuardianPlanBillingView: View {
     // MARK: - Enterprise CTA
 
     private var enterpriseCTA: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "questionmark.circle")
-                    .font(.scaled(size: 16))
-                    .foregroundStyle(ink.opacity(0.6))
-                Text("需要定制方案？")
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(langManager.localized("guardian.billing.custom.plan"))
                     .font(.scaled(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
+                Text(langManager.localized("guardian.billing.custom.description"))
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("超大型组织、特殊需求或批量折扣，请联系我们获取专属报价")
-                .font(.scaled(size: 13))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
             Button {
-                if let url = URL(string: "mailto:support@shoudeng.app?subject=定制方案咨询") {
-                    UIApplication.shared.open(url)
+                if let url = URL(string: "mailto:omniwebb2024@gmail.com?subject=Organization%20plan") {
+                    ExternalURL.open(url)
                 }
             } label: {
-                Text("联系我们")
-                    .font(.scaled(size: 14, weight: .medium))
+                Text(langManager.localized("guardian.billing.contact.us"))
+                    .font(.scaled(size: 13, weight: .medium))
                     .foregroundStyle(accent)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
                             .stroke(accent.opacity(0.4), lineWidth: 1)
                     )
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity)
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -540,24 +685,17 @@ struct GuardianPlanBillingView: View {
                     .multilineTextAlignment(.center)
             }
 
-            if let error = coordinator.paymentMethodManager.errorMessage {
-                Text(error)
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            }
-
             // Manage subscription (for existing subscribers)
             if coordinator.storeKitManager.subscriptionStatus?.isActive == true {
                 Button {
                     if let url = URL(string: "https://apps.apple.com/account/subscriptions") {
-                        UIApplication.shared.open(url)
+                        ExternalURL.open(url)
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "gear")
                             .font(.scaled(size: 12))
-                        Text("管理订阅")
+                        Text(langManager.localized("guardian.billing.manage.subscription"))
                             .font(.scaled(size: 13))
                     }
                     .foregroundStyle(accent)
@@ -567,46 +705,120 @@ struct GuardianPlanBillingView: View {
             // Restore
             Button {
                 Task {
-                    await coordinator.storeKitManager.restorePurchases()
-                    showRestoreAlert = true
+                    restoreResult = await coordinator.storeKitManager.restorePurchases()
+                    await coordinator.fetchSubscription()
                 }
             } label: {
-                Text("恢复购买")
+                Text(langManager.localized("guardian.billing.restore.purchase"))
                     .font(.scaled(size: 13))
                     .foregroundStyle(.secondary)
             }
             .disabled(coordinator.storeKitManager.isLoading)
 
-            // Legal
-            Text("通过 Apple Pay 订阅将通过您的 Apple ID 账户扣款。其他支付方式通过第三方支付平台处理。除非在当前订阅期结束前至少 24 小时关闭自动续订，否则订阅将自动续订。")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
+            // Legal (per-product renewal terms are on each card)
+            SubscriptionLegalLinks(accent: accent) { showPrivacyPolicy = true }
         }
+    }
+}
+
+// MARK: - Products unavailable (loading / failed)
+
+/// Shown instead of plan cards until the App Store products load. Never shows a price.
+struct ProductsUnavailableView: View {
+    @ObservedObject private var langManager = LanguageManager.shared
+    let isLoading: Bool
+    let accent: Color
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if isLoading {
+                ProgressView()
+                Text(langManager.localized("store.loading.plans"))
+                    .font(.scaled(size: 14))
+                    .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.scaled(size: 28))
+                    .foregroundStyle(.secondary)
+                Text(langManager.localized("store.error.loadPlans"))
+                    .font(.scaled(size: 14))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(action: onRetry) {
+                    Text(langManager.localized("store.retry"))
+                        .font(.scaled(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 10)
+                        .background(accent)
+                        .clipShape(Capsule())
+                }
+                .accessibilityIdentifier("store.retry")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .background(Color(.systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - Terms of Use / Privacy Policy links
+
+/// Required on every paywall (App Store guideline 3.1.2): Terms of Use (Apple's standard
+/// EULA — the app has no custom one) and the Privacy Policy (in-app).
+struct SubscriptionLegalLinks: View {
+    @ObservedObject private var langManager = LanguageManager.shared
+    static let termsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    let accent: Color
+    let onPrivacyPolicy: () -> Void
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Button {
+                ExternalURL.open(Self.termsOfUseURL)
+            } label: {
+                Text(langManager.localized("store.link.terms"))
+                    .underline()
+            }
+            Text("·").foregroundStyle(.tertiary)
+            Button(action: onPrivacyPolicy) {
+                Text(langManager.localized("store.link.privacy"))
+                    .underline()
+            }
+        }
+        .font(.scaled(size: 12))
+        .foregroundStyle(accent)
+        .frame(maxWidth: .infinity)
     }
 }
 
 // MARK: - Plan Card Component
 
 private struct PlanCardView: View {
+    @ObservedObject var langManager = LanguageManager.shared
     let planName: String
+    /// Family: "Peace of mind for your parents"
+    let headline: String?
     let subtitle: String
     let icon: String
     let iconColor: Color
-    let price: String
-    let usdPrice: String
+    let product: Product?
+    let pricing: SubscriptionPricing?
     let period: String
     let isCurrent: Bool
     let isSelected: Bool
     let isPopular: Bool
     let accentColor: Color
+    /// "Works out to $4.17 a month · lifetime $129.99 saves more over time"
+    let anchor: String?
     let benefits: [(icon: String, text: String)]
     let onSelect: () -> Void
     let onSubscribe: () -> Void
     let isLoading: Bool
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
 
     var body: some View {
         Button(action: { if !isCurrent { onSelect() } }) {
@@ -622,13 +834,20 @@ private struct PlanCardView: View {
                                 .font(.scaled(size: 17, weight: .bold))
                                 .foregroundStyle(ink)
                         }
+                        if let headline {
+                            Text(headline)
+                                .font(.scaled(size: 15, weight: .semibold))
+                                .foregroundStyle(ink)
+                                .padding(.top, 2)
+                        }
                         Text(subtitle)
                             .font(.scaled(size: 13))
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     if isPopular {
-                        Text("推荐")
+                        Text(langManager.localized("guardian.billing.recommended"))
                             .font(.scaled(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)
@@ -638,18 +857,31 @@ private struct PlanCardView: View {
                     }
                 }
 
-                // Price
+                // Price (from the App Store product)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(price)
+                    Text(product?.displayPrice ?? "—")
                         .font(.scaled(size: 28, weight: .bold, design: .rounded))
                         .foregroundStyle(ink)
                     Text(period)
                         .font(.scaled(size: 13))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(usdPrice + period)
-                        .font(.scaled(size: 13))
-                        .foregroundStyle(.tertiary)
+                    if let intro = pricing?.introSummary() {
+                        Text(intro)
+                            .font(.scaled(size: 12, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(accentColor.opacity(0.1))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                if let anchor {
+                    Text(anchor)
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 // Divider
@@ -679,7 +911,7 @@ private struct PlanCardView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.scaled(size: 13))
-                            Text("当前方案")
+                            Text(langManager.localized("guardian.billing.current"))
                                 .font(.scaled(size: 14, weight: .semibold))
                         }
                         .foregroundStyle(accentColor)
@@ -696,8 +928,9 @@ private struct PlanCardView: View {
                                 ProgressView()
                                     .tint(.white)
                             } else {
-                                Text("立即订阅")
+                                Text(pricing?.subscribeButtonTitle() ?? langManager.localized("guardian.billing.subscribe.now"))
                                     .font(.scaled(size: 15, weight: .semibold))
+                                    .multilineTextAlignment(.center)
                             }
                             Spacer()
                         }
@@ -706,7 +939,14 @@ private struct PlanCardView: View {
                         .background(accentColor)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .disabled(isLoading)
+                    .disabled(isLoading || product == nil)
+
+                    if let pricing {
+                        Text(pricing.legalText(planName: planName))
+                            .font(.scaled(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .padding(16)

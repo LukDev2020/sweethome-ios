@@ -9,17 +9,19 @@ import ContactsUI
 
 struct EmergencyContactsView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
 
     let personName: String
     let countryCode: String  // ISO 3166-1 alpha-2 (e.g. "UA", "CN", "CA")
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
     @AppStorage("custom_emergency_contacts") private var customContactsData: Data = Data()
     @State private var showAddContact = false
     @State private var customContacts: [LocalEmergencyContact] = []
+    @State private var contactToDelete: LocalEmergencyContact?
 
     var body: some View {
         ScrollView {
@@ -29,9 +31,9 @@ struct EmergencyContactsView: View {
                     Image(systemName: "phone.arrow.up.right.fill")
                         .font(.scaled(size: 28))
                         .foregroundStyle(alert)
-                    Text("紧急救援电话")
+                    Text(langManager.localized("emergency.contacts.title"))
                         .font(.scaled(size: 18, weight: .bold))
-                    Text("\(personName)所在地区: \(regionInfo.regionName)")
+                    Text(String(format: langManager.localized("emergency.contacts.regionInfo"), personName, regionInfo.regionName))
                         .font(.scaled(size: 13))
                         .foregroundStyle(.secondary)
                 }
@@ -44,7 +46,7 @@ struct EmergencyContactsView: View {
                 localContactsPanel
 
                 // Tip
-                Text("紧急情况下，优先拨打当地急救电话。自定义联络人可提前录入邻居、社区工作人员、当地医院等信息。")
+                Text(langManager.localized("emergency.contacts.tip"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
@@ -54,19 +56,22 @@ struct EmergencyContactsView: View {
             .padding(.horizontal, 16)
         }
         .background(Color(.systemBackground))
-        .navigationTitle("紧急电话")
+        .navigationTitle(langManager.localized("emergency.contacts.navTitle"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showAddContact = true
                 } label: {
-                    Image(systemName: "plus")
+                    Label(LanguageManager.shared.localized("emergency.contacts.add"), systemImage: "plus")
                 }
             }
         }
         .sheet(isPresented: $showAddContact) {
             AddEmergencyContactView(contacts: $customContacts, countryCode: countryCode)
+        }
+        .confirmDeletingContact($contactToDelete) { contact in
+            customContacts.removeAll { $0.id == contact.id }
         }
         .onAppear {
             loadCustomContacts()
@@ -90,11 +95,11 @@ struct EmergencyContactsView: View {
     private var regionalNumbersPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("当地紧急号码")
+                Text(langManager.localized("emergency.contacts.localNumbers"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("区号: \(regionInfo.areaCode)")
+                Text(String(format: langManager.localized("emergency.contacts.areaCode"), regionInfo.areaCode))
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(ink)
             }
@@ -108,6 +113,7 @@ struct EmergencyContactsView: View {
                     note: number.note
                 )
             }
+            RegionalUnverifiedNote(info: regionInfo)
         }
         .padding(12)
         .background(
@@ -155,7 +161,7 @@ struct EmergencyContactsView: View {
     private var localContactsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("自定义紧急联络人")
+                Text(langManager.localized("emergency.contacts.customContacts"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -165,7 +171,7 @@ struct EmergencyContactsView: View {
                     HStack(spacing: 2) {
                         Image(systemName: "plus.circle")
                             .font(.scaled(size: 12))
-                        Text("添加")
+                        Text(langManager.localized("emergency.contacts.add"))
                             .font(.scaled(size: 12))
                     }
                     .foregroundStyle(safe)
@@ -179,10 +185,10 @@ struct EmergencyContactsView: View {
                         Image(systemName: "person.crop.circle.badge.plus")
                             .font(.scaled(size: 24))
                             .foregroundStyle(.tertiary)
-                        Text("暂无自定义联络人")
+                        Text(langManager.localized("emergency.contacts.noContacts"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.tertiary)
-                        Text("可以录入邻居、社区、当地医院等")
+                        Text(langManager.localized("emergency.contacts.noContactsHint"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.quaternary)
                     }
@@ -208,7 +214,8 @@ struct EmergencyContactsView: View {
                 Circle()
                     .fill(safe.opacity(0.12))
                     .frame(width: 32, height: 32)
-                Text(String(contact.name.prefix(1)))
+                Text(AvatarInitial.make(for: contact.name))
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: 13, weight: .medium))
                     .foregroundStyle(safe)
             }
@@ -249,11 +256,13 @@ struct EmergencyContactsView: View {
             }
         }
         .padding(.vertical, 4)
-        .swipeActions(edge: .trailing) {
+        .contentShape(Rectangle())
+        // Not in a List, so swipe actions never fired: long-press, then confirm
+        .contextMenu {
             Button(role: .destructive) {
-                customContacts.remove(at: index)
+                contactToDelete = contact
             } label: {
-                Label("删除", systemImage: "trash")
+                Label(langManager.localized("emergency.contacts.delete"), systemImage: "trash")
             }
         }
     }
@@ -263,7 +272,7 @@ struct EmergencyContactsView: View {
     private func callNumber(_ number: String) {
         let cleaned = number.replacingOccurrences(of: " ", with: "")
         if let url = URL(string: "tel://\(cleaned)") {
-            UIApplication.shared.open(url)
+            ExternalURL.open(url)
         }
     }
 
@@ -290,13 +299,26 @@ struct AddEmergencyContactView: View {
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
     @State private var name = ""
+
+    /// +country form, so the SOS text (Twilio) can reach it from anywhere
+    private var internationalPhone: String? { CountryCode.e164(phone, isoCode: countryCode) }
     @State private var relationship = ""
     @State private var phone = ""
     @State private var email = ""
     @State private var address = ""
     @State private var showContactPicker = false
 
-    private let relationshipOptions = ["邻居", "社区工作人员", "当地医院", "朋友", "房东", "同事", "其他"]
+    private var relationshipOptions: [String] {
+        [
+            LanguageManager.shared.localized("emergency.contacts.rel.neighbor"),
+            LanguageManager.shared.localized("emergency.contacts.rel.community"),
+            LanguageManager.shared.localized("emergency.contacts.rel.hospital"),
+            LanguageManager.shared.localized("emergency.contacts.rel.friend"),
+            LanguageManager.shared.localized("emergency.contacts.rel.landlord"),
+            LanguageManager.shared.localized("emergency.contacts.rel.colleague"),
+            LanguageManager.shared.localized("emergency.contacts.rel.other"),
+        ]
+    }
 
     var body: some View {
         NavigationStack {
@@ -309,7 +331,7 @@ struct AddEmergencyContactView: View {
                         HStack {
                             Image(systemName: "person.crop.circle.badge.plus")
                                 .font(.scaled(size: 18))
-                            Text("从通讯录选择")
+                            Text(LanguageManager.shared.localized("emergency.contacts.fromContacts"))
                                 .font(.scaled(size: 14, weight: .medium))
                         }
                         .foregroundStyle(safe)
@@ -318,47 +340,57 @@ struct AddEmergencyContactView: View {
                     }
                 }
 
-                Section("基本信息") {
-                    TextField("姓名", text: $name)
-                    Picker("关系", selection: $relationship) {
-                        Text("请选择").tag("")
+                Section(LanguageManager.shared.localized("emergency.contacts.basicInfo")) {
+                    TextField(LanguageManager.shared.localized("emergency.contacts.name"), text: $name)
+                    Picker(LanguageManager.shared.localized("emergency.contacts.relationship"), selection: $relationship) {
+                        Text(LanguageManager.shared.localized("emergency.contacts.selectRelation")).tag("")
                         ForEach(relationshipOptions, id: \.self) { option in
                             Text(option).tag(option)
                         }
                     }
                 }
-                Section("联系方式") {
-                    TextField("电话 (含区号)", text: $phone)
+                Section {
+                    TextField(LanguageManager.shared.localized("emergency.contacts.phone"), text: $phone)
                         .keyboardType(.phonePad)
-                    TextField("电子邮件 (可选)", text: $email)
+                    TextField(LanguageManager.shared.localized("emergency.contacts.email"), text: $email)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
+                } header: {
+                    Text(LanguageManager.shared.localized("emergency.contacts.contactInfo"))
+                } footer: {
+                    // SOS texts go to this number when nobody else can be reached
+                    if !phone.isEmpty, internationalPhone == nil {
+                        Text(LanguageManager.shared.localized("emergency.contacts.phoneInvalid"))
+                            .foregroundStyle(.red)
+                    }
                 }
-                Section("地址 (可选)") {
-                    TextField("详细地址", text: $address)
+                Section(LanguageManager.shared.localized("emergency.contacts.addressSection")) {
+                    TextField(LanguageManager.shared.localized("emergency.contacts.address"), text: $address)
                 }
             }
-            .navigationTitle("添加紧急联络人")
+            .navigationTitle(LanguageManager.shared.localized("emergency.contacts.addTitle"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
+                    Button { dismiss() } label: { Label(LanguageManager.shared.localized("emergency.contacts.cancel"), systemImage: "xmark") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
+                    Button {
                         let contact = LocalEmergencyContact(
                             id: UUID().uuidString,
                             name: name,
-                            relationship: relationship.isEmpty ? "其他" : relationship,
-                            phone: phone,
+                            relationship: relationship.isEmpty ? LanguageManager.shared.localized("emergency.contacts.rel.other") : relationship,
+                            phone: internationalPhone ?? phone,
                             email: email,
                             address: address,
                             countryCode: countryCode
                         )
                         contacts.append(contact)
                         dismiss()
+                    } label: {
+                        Label(LanguageManager.shared.localized("emergency.contacts.save"), systemImage: "checkmark")
                     }
-                    .disabled(name.isEmpty || phone.isEmpty)
+                    .disabled(name.isEmpty || internationalPhone == nil)
                     .font(.scaled(size: 14, weight: .medium))
                     .foregroundStyle(safe)
                 }
@@ -416,6 +448,25 @@ struct ContactPicker: UIViewControllerRepresentable {
     }
 }
 
+// MARK: - Delete confirmation
+
+extension View {
+    /// Asks before an emergency contact is deleted (one tap used to remove it for good).
+    func confirmDeletingContact(_ pending: Binding<LocalEmergencyContact?>,
+                                onDelete: @escaping (LocalEmergencyContact) -> Void) -> some View {
+        let lm = LanguageManager.shared
+        return alert(String(format: lm.localized("emergencyContact.delete.title"), pending.wrappedValue?.name ?? ""),
+                     isPresented: Binding(get: { pending.wrappedValue != nil },
+                                          set: { if !$0 { pending.wrappedValue = nil } }),
+                     presenting: pending.wrappedValue) { contact in
+            Button(lm.localized("emergencyContact.delete.confirm"), role: .destructive) { onDelete(contact) }
+            Button(lm.localized("emergencyContact.delete.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(lm.localized("emergencyContact.delete.message"))
+        }
+    }
+}
+
 // MARK: - Data Models
 
 struct LocalEmergencyContact: Codable, Identifiable, Equatable {
@@ -434,138 +485,92 @@ struct EmergencyNumber {
     let icon: String
     let color: Color
     let note: String?
+    /// Which service ("police", "ambulance", "all", …)
+    var key: String? = nil
+}
+
+/// "Not confirmed on an official page — check locally": shown under a country's
+/// emergency numbers where official sources disagree (RegionalEmergencyInfo.verified
+/// false), on every screen that lists them (same note as ConsulateView's missions).
+struct RegionalUnverifiedNote: View {
+    let info: RegionalEmergencyInfo
+    @ObservedObject private var lm = LanguageManager.shared
+
+    var body: some View {
+        if !info.verified {
+            Label(lm.localized("consulate.unverified"), systemImage: "exclamationmark.triangle.fill")
+                .font(.scaled(size: 11))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("emergency.unverified")
+        }
+    }
 }
 
 struct RegionalEmergencyInfo {
     let regionName: String
     let areaCode: String
+    /// The first number is the one the app tells people to call in an SOS
+    /// (ambulance first where ambulance and police differ).
     let numbers: [EmergencyNumber]
+    /// False where official sources disagree (e.g. Iraq): the UI says so.
+    var verified: Bool = true
+
+    /// The number shown on SOS screens and the hotline card.
+    var primaryNumber: String { numbers.first?.number ?? "112" }
+
+    /// "If you're in danger / threatened": the police where they have their own
+    /// number (China 110, Japan 110, France 17…), else the one emergency number.
+    var policeNumber: String {
+        numbers.first { $0.key == "police" || $0.key == "ambulancePolice" }?.number ?? primaryNumber
+    }
+
+    /// Markets the app is offered in (App Store availability) and places family members
+    /// often are first, then every other country in the consulate directory.
+    /// Unknown regions fall back to 112 (works from most mobiles).
+    static let supportedRegions: [String] = {
+        let first = ["US", "CA", "HK", "MO", "TW", "SG", "AU", "NZ", "MY", "TH", "PH", "JP",
+                     "CN", "GB", "FR", "DE", "KR", "UA"]
+        return first + ConsulateDirectory.localEmergency.keys.filter { !first.contains($0) }.sorted()
+    }()
+
+    private static let all = "staroflife.fill", amb = "cross.case.fill", pol = "shield.fill",
+                       fire = "flame.fill", line = "phone.fill"
+
+    /// Icon and colour per service; numbers themselves live in ConsulateDirectory
+    /// (generated from docs/data/emergency-numbers.json, with sources).
+    private static func n(_ key: String, _ number: String) -> EmergencyNumber {
+        let style: (String, Color)
+        switch key {
+        case "all", "ambulancePolice", "european", "international": style = (all, .red)
+        case "ambulance", "ambulanceFire": style = (amb, .red)
+        case "police", "policeNonEmergency": style = (pol, .blue)
+        case "fire": style = (fire, .orange)
+        case "touristPolice": style = (pol, .teal)
+        case "coastGuard": style = (line, .teal)
+        case "traffic": style = ("car.fill", .gray)
+        case "poison": style = ("cross.vial.fill", .purple)
+        case "healthLine": style = (line, .blue)
+        case "airRescue": style = ("airplane", .red)
+        default: style = (line, .gray)
+        }
+        return EmergencyNumber(label: LanguageManager.shared.localized("emergency.svc.\(key)"), number: number,
+                               icon: style.0, color: style.1, note: nil, key: key)
+    }
+
+    /// Country name in the app's language (e.g. 香港 / Hong Kong / Hong Kong).
+    static func regionName(_ code: String) -> String {
+        Locale(identifier: LanguageManager.shared.current.rawValue).localizedString(forRegionCode: code) ?? code
+    }
 
     static func forCountry(_ code: String) -> RegionalEmergencyInfo {
-        switch code.uppercased() {
-        case "CN":
-            return RegionalEmergencyInfo(
-                regionName: "中国",
-                areaCode: "+86",
-                numbers: [
-                    EmergencyNumber(label: "急救中心", number: "120", icon: "cross.case.fill", color: .red, note: "急救/医疗"),
-                    EmergencyNumber(label: "报警", number: "110", icon: "shield.fill", color: .blue, note: "公安"),
-                    EmergencyNumber(label: "火警", number: "119", icon: "flame.fill", color: .orange, note: "消防"),
-                    EmergencyNumber(label: "交通事故", number: "122", icon: "car.fill", color: .gray, note: "交警"),
-                ]
-            )
-        case "US":
-            return RegionalEmergencyInfo(
-                regionName: "美国",
-                areaCode: "+1",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "911", icon: "staroflife.fill", color: .red, note: "Police / Fire / Ambulance"),
-                    EmergencyNumber(label: "Poison Control", number: "1-800-222-1222", icon: "cross.vial.fill", color: .purple, note: nil),
-                ]
-            )
-        case "CA":
-            return RegionalEmergencyInfo(
-                regionName: "加拿大",
-                areaCode: "+1",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "911", icon: "staroflife.fill", color: .red, note: "Police / Fire / Ambulance"),
-                    EmergencyNumber(label: "Poison Control", number: "1-844-764-7669", icon: "cross.vial.fill", color: .purple, note: nil),
-                ]
-            )
-        case "GB", "UK":
-            return RegionalEmergencyInfo(
-                regionName: "英国",
-                areaCode: "+44",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "999", icon: "staroflife.fill", color: .red, note: "Police / Fire / Ambulance"),
-                    EmergencyNumber(label: "Non-emergency", number: "111", icon: "phone.fill", color: .blue, note: "NHS helpline"),
-                ]
-            )
-        case "UA":
-            return RegionalEmergencyInfo(
-                regionName: "乌克兰",
-                areaCode: "+380",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "112", icon: "staroflife.fill", color: .red, note: "通用紧急号码"),
-                    EmergencyNumber(label: "Ambulance", number: "103", icon: "cross.case.fill", color: .red, note: "急救"),
-                    EmergencyNumber(label: "Police", number: "102", icon: "shield.fill", color: .blue, note: "警察"),
-                    EmergencyNumber(label: "Fire", number: "101", icon: "flame.fill", color: .orange, note: "消防"),
-                ]
-            )
-        case "AU":
-            return RegionalEmergencyInfo(
-                regionName: "澳大利亚",
-                areaCode: "+61",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "000", icon: "staroflife.fill", color: .red, note: "Police / Fire / Ambulance"),
-                    EmergencyNumber(label: "Police Assistance", number: "131 444", icon: "shield.fill", color: .blue, note: "非紧急"),
-                ]
-            )
-        case "JP":
-            return RegionalEmergencyInfo(
-                regionName: "日本",
-                areaCode: "+81",
-                numbers: [
-                    EmergencyNumber(label: "救急", number: "119", icon: "cross.case.fill", color: .red, note: "急救/消防"),
-                    EmergencyNumber(label: "警察", number: "110", icon: "shield.fill", color: .blue, note: "警察"),
-                ]
-            )
-        case "KR":
-            return RegionalEmergencyInfo(
-                regionName: "韩国",
-                areaCode: "+82",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "119", icon: "cross.case.fill", color: .red, note: "急救/消防"),
-                    EmergencyNumber(label: "Police", number: "112", icon: "shield.fill", color: .blue, note: "警察"),
-                ]
-            )
-        case "TW":
-            return RegionalEmergencyInfo(
-                regionName: "台湾",
-                areaCode: "+886",
-                numbers: [
-                    EmergencyNumber(label: "急救/消防", number: "119", icon: "cross.case.fill", color: .red, note: nil),
-                    EmergencyNumber(label: "报警", number: "110", icon: "shield.fill", color: .blue, note: nil),
-                ]
-            )
-        case "SG":
-            return RegionalEmergencyInfo(
-                regionName: "新加坡",
-                areaCode: "+65",
-                numbers: [
-                    EmergencyNumber(label: "Police", number: "999", icon: "shield.fill", color: .blue, note: nil),
-                    EmergencyNumber(label: "Ambulance/Fire", number: "995", icon: "cross.case.fill", color: .red, note: nil),
-                ]
-            )
-        case "FR":
-            return RegionalEmergencyInfo(
-                regionName: "法国",
-                areaCode: "+33",
-                numbers: [
-                    EmergencyNumber(label: "SAMU", number: "15", icon: "cross.case.fill", color: .red, note: "急救"),
-                    EmergencyNumber(label: "Police", number: "17", icon: "shield.fill", color: .blue, note: nil),
-                    EmergencyNumber(label: "Pompiers", number: "18", icon: "flame.fill", color: .orange, note: "消防"),
-                    EmergencyNumber(label: "European", number: "112", icon: "staroflife.fill", color: .red, note: "通用"),
-                ]
-            )
-        case "DE":
-            return RegionalEmergencyInfo(
-                regionName: "德国",
-                areaCode: "+49",
-                numbers: [
-                    EmergencyNumber(label: "Notruf", number: "112", icon: "staroflife.fill", color: .red, note: "急救/消防"),
-                    EmergencyNumber(label: "Polizei", number: "110", icon: "shield.fill", color: .blue, note: "警察"),
-                ]
-            )
-        default:
-            // EU default or unknown
-            return RegionalEmergencyInfo(
-                regionName: code.uppercased(),
-                areaCode: "+\(code)",
-                numbers: [
-                    EmergencyNumber(label: "Emergency", number: "112", icon: "staroflife.fill", color: .red, note: "International emergency number"),
-                ]
-            )
+        let c = code.uppercased() == "UK" ? "GB" : code.uppercased()
+        guard let table = ConsulateDirectory.localEmergency[c] else {
+            return RegionalEmergencyInfo(regionName: regionName(c), areaCode: "",
+                                         numbers: [n("international", "112")])
         }
+        return RegionalEmergencyInfo(regionName: regionName(c), areaCode: table.dial,
+                                     numbers: table.lines.map { n($0.key, $0.number) },
+                                     verified: table.verified)
     }
 }

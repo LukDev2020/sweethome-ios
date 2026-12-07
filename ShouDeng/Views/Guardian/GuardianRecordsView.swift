@@ -3,21 +3,22 @@ import SwiftUI
 // MARK: - Guardian Records, Schedule & Contacts
 //
 // Combined view with segmented control:
-//   - Timeline: activity log from all protected persons
-//   - Duty Schedule: 24-hour coverage track + shifts
-//   - Contacts: manage guardian circle members + emergency contacts
+//   - Timeline: my own events plus those of everyone I look after (GET /v1/timeline?personId=)
+//   - Duty Schedule: 24-hour coverage track + shifts (GET /v1/guardian/circle)
+//   - Contacts: the guardian circle + emergency contacts
 
 struct GuardianRecordsView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
     private let pro = Color(red: 107/255, green: 92/255, blue: 165/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
-    private let creamBg = Color(red: 254/255, green: 252/255, blue: 247/255)
-    private let offWhiteBg = Color(red: 251/255, green: 248/255, blue: 241/255)
+    private let creamBg = Color.paper(254, 252, 247)
+    private let offWhiteBg = Color.paper(251, 248, 241, elevated: true)
     private let paneBorder = Color(red: 1/255, green: 69/255, blue: 129/255).opacity(0.13)
 
     @State private var selectedTab: RecordTab = .timeline
@@ -27,15 +28,27 @@ struct GuardianRecordsView: View {
     // Contacts tab state
     @State private var showInviteSheet = false
     @State private var showAddEmergency = false
-    @State private var editingMember: GuardianMember? = nil
     @State private var guardianMembers: [GuardianMember] = []
+    /// Who looks after the first person I guard, and when (Schedule tab)
+    @State private var scheduleCircle: [Guardian] = []
+    /// Events of the people I look after (their SOS, check-ins…), with their name
+    @State private var personEntries: [TimelineEntry] = []
     @AppStorage("local_emergency_contacts_v2") private var emergencyData: Data = Data()
     @State private var localEmergencyContacts: [LocalEmergencyContact] = []
+    @State private var contactToDelete: LocalEmergencyContact?
 
     private var scheduleSubtitle: String {
-        let name = coordinator.protectedPersons.first?.user.displayName ?? "被守护者"
+        let name = coordinator.protectedPersons.first?.user.displayName ?? langManager.localized("guardian.records.protected.person")
         let city = coordinator.protectedPersons.first?.user.cityName ?? ""
-        return "\(name)的一天\(city.isEmpty ? "" : " · \(city)时间")"
+        let dayText = String(format: langManager.localized("guardian.records.person.day"), name)
+        return city.isEmpty ? dayText : "\(dayText) · \(String(format: langManager.localized("guardian.records.city.time"), city))"
+    }
+
+    /// My own entries and those of the people I look after, newest first.
+    private var records: [TimelineEntry] {
+        let mine = coordinator.timeline
+        let ids = Set(mine.map(\.id))
+        return (mine + personEntries.filter { !ids.contains($0.id) }).sorted { $0.timestamp > $1.timestamp }
     }
 
     enum RecordTab: String, CaseIterable {
@@ -53,15 +66,19 @@ struct GuardianRecordsView: View {
                     recordsCompact
                 }
             }
-            .navigationTitle("记录")
+            .navigationTitle(langManager.localized("guardian.records.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(sizeClass == .regular ? .hidden : .visible, for: .navigationBar)
             .onAppear {
                 loadEmergencyContacts()
                 loadGuardianMembers()
+                Task { await loadFromServer() }
             }
+            .onChange(of: coordinator.protectedPersons.map(\.id)) { Task { await loadFromServer() } }
+            // An SOS started or ended: it belongs in the timeline now
+            .onChange(of: coordinator.guardianSOS.keys.sorted()) { Task { await loadPersonEntries() } }
             .sheet(isPresented: $showInviteSheet) {
-                InviteGuardianSheet(members: $guardianMembers)
+                InviteGuardianSheet()
                     .environmentObject(coordinator)
             }
             .sheet(isPresented: $showAddEmergency) {
@@ -70,9 +87,8 @@ struct GuardianRecordsView: View {
                     countryCode: coordinator.currentUser?.countryCode ?? "CN"
                 )
             }
-            .sheet(item: $editingMember) { member in
-                EditGuardianMemberSheet(member: member, members: $guardianMembers)
-                    .environmentObject(coordinator)
+            .confirmDeletingContact($contactToDelete) { contact in
+                localEmergencyContacts.removeAll { $0.id == contact.id }
             }
             .onChange(of: localEmergencyContacts) { saveEmergencyContacts() }
         }
@@ -82,12 +98,8 @@ struct GuardianRecordsView: View {
 
     private var recordsCompact: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $selectedTab) {
-                ForEach(RecordTab.allCases, id: \.self) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
+            ReadableSegmentedTabs(selection: $selectedTab,
+                                   options: RecordTab.allCases.map { ($0, langManager.localized("guardian.records.tab.\($0)")) })
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
@@ -108,20 +120,16 @@ struct GuardianRecordsView: View {
     // MARK: - Duo Pane Layout
 
     private var recordsDuoPane: some View {
-        HStack(spacing: 0) {
+        FoldSplitView(dividerColor: paneBorder) {
             // Left: header + picker + stats
             ScrollView {
                 VStack(spacing: 12) {
-                    Text("记录")
+                    Text(langManager.localized("guardian.records.title"))
                         .font(.scaled(size: 20, weight: .bold))
                         .padding(.top, 8)
 
-                    Picker("", selection: $selectedTab) {
-                        ForEach(RecordTab.allCases, id: \.self) { tab in
-                            Text(tab.rawValue).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    ReadableSegmentedTabs(selection: $selectedTab,
+                                           options: RecordTab.allCases.map { ($0, langManager.localized("guardian.records.tab.\($0)")) })
 
                     // Stats for current tab
                     switch selectedTab {
@@ -141,11 +149,8 @@ struct GuardianRecordsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
-            .frame(width: 445)
             .background(creamBg)
-
-            Rectangle().fill(paneBorder).frame(width: 1)
-
+        } trailing: {
             // Right: content for selected tab
             ScrollView {
                 switch selectedTab {
@@ -170,7 +175,6 @@ struct GuardianRecordsView: View {
                     .padding(.bottom, 24)
                 }
             }
-            .frame(maxWidth: .infinity)
             .background(offWhiteBg)
         }
     }
@@ -179,13 +183,13 @@ struct GuardianRecordsView: View {
 
     private var timelineStatBadges: some View {
         HStack(spacing: 16) {
-            statBadge(value: "\(coordinator.timeline.count)", label: "事件", color: ink)
+            statBadge(value: "\(records.count)", label: langManager.localized("guardian.records.events"), color: ink)
             statBadge(
-                value: "\(coordinator.timeline.filter { $0.type == .checkIn }.count)",
-                label: "报平安", color: safe
+                value: "\(records.filter { $0.type == .checkIn }.count)",
+                label: langManager.localized("guardian.records.checkins"), color: safe
             )
             statBadge(
-                value: "\(coordinator.timeline.filter { $0.type == .sosTriggered }.count)",
+                value: "\(records.filter { $0.type == .sosTriggered }.count)",
                 label: "SOS", color: alert
             )
         }
@@ -195,15 +199,15 @@ struct GuardianRecordsView: View {
         HStack(spacing: 16) {
             statBadge(
                 value: "\(guardianMembers.filter { $0.status == .active }.count)",
-                label: "守护者", color: safe
+                label: langManager.localized("guardian.records.guardians"), color: safe
             )
             statBadge(
                 value: "\(guardianMembers.filter { $0.status == .pending }.count)",
-                label: "待接受", color: lamp
+                label: langManager.localized("guardian.records.pending"), color: lamp
             )
             statBadge(
                 value: "\(localEmergencyContacts.count)",
-                label: "紧急联络", color: alert
+                label: langManager.localized("guardian.records.emergency"), color: alert
             )
         }
     }
@@ -212,17 +216,17 @@ struct GuardianRecordsView: View {
     private var timelineListAndExport: some View {
         VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                if coordinator.timeline.isEmpty {
+                if records.isEmpty {
                     HStack {
                         Spacer()
                         VStack(spacing: 8) {
                             Image(systemName: "clock")
                                 .font(.scaled(size: 28))
                                 .foregroundStyle(.tertiary)
-                            Text("暂无记录")
+                            Text(langManager.localized("guardian.records.empty"))
                                 .font(.scaled(size: 14, weight: .medium))
                                 .foregroundStyle(.secondary)
-                            Text("守护活动将在此显示")
+                            Text(langManager.localized("guardian.records.empty.subtitle"))
                                 .font(.scaled(size: 13))
                                 .foregroundStyle(.tertiary)
                         }
@@ -230,7 +234,7 @@ struct GuardianRecordsView: View {
                         Spacer()
                     }
                 } else {
-                    ForEach(coordinator.timeline.prefix(30)) { entry in
+                    ForEach(records.prefix(30)) { entry in
                         timelineRow(
                             icon: iconForType(entry.type),
                             iconColor: colorForType(entry.type),
@@ -248,20 +252,12 @@ struct GuardianRecordsView: View {
             )
             .padding(.horizontal, 16)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("导出")
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
-                exportRow("带时间戳的 PDF", value: "需升级")
-                exportRow("位置轨迹 GPX", value: "需升级")
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            // Emergency Yellow Pages
+            sectionHeader(langManager.localized("coverage_emergency", fallback: "Emergency Yellow Pages"))
+                .padding(.horizontal, 16)
+            EmergencyYellowPagesView(country: coordinator.emergencyCountryCode)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
         }
         .padding(.top, 8)
     }
@@ -272,31 +268,37 @@ struct GuardianRecordsView: View {
         VStack(spacing: 12) {
             // Summary
             HStack(spacing: 16) {
-                statBadge(value: "\(coordinator.timeline.count)", label: "事件", color: ink)
+                statBadge(value: "\(records.count)", label: langManager.localized("guardian.records.events"), color: ink)
                 statBadge(
-                    value: "\(coordinator.timeline.filter { $0.type == .checkIn }.count)",
-                    label: "报平安", color: safe
+                    value: "\(records.filter { $0.type == .checkIn }.count)",
+                    label: langManager.localized("guardian.records.checkins"), color: safe
                 )
                 statBadge(
-                    value: "\(coordinator.timeline.filter { $0.type == .sosTriggered }.count)",
+                    value: "\(records.filter { $0.type == .sosTriggered }.count)",
                     label: "SOS", color: alert
                 )
             }
             .padding(.horizontal, 16)
 
+            if !coordinator.protectedPersons.isEmpty {
+                IncidentReportButton()
+                    .environmentObject(coordinator)
+                    .padding(.horizontal, 16)
+            }
+
             // Timeline list
             VStack(alignment: .leading, spacing: 0) {
-                if coordinator.timeline.isEmpty {
+                if records.isEmpty {
                     HStack {
                         Spacer()
                         VStack(spacing: 8) {
                             Image(systemName: "clock")
                                 .font(.scaled(size: 28))
                                 .foregroundStyle(.tertiary)
-                            Text("暂无记录")
+                            Text(langManager.localized("guardian.records.empty"))
                                 .font(.scaled(size: 14, weight: .medium))
                                 .foregroundStyle(.secondary)
-                            Text("守护活动将在此显示")
+                            Text(langManager.localized("guardian.records.empty.subtitle"))
                                 .font(.scaled(size: 13))
                                 .foregroundStyle(.tertiary)
                         }
@@ -304,7 +306,7 @@ struct GuardianRecordsView: View {
                         Spacer()
                     }
                 } else {
-                    ForEach(coordinator.timeline.prefix(30)) { entry in
+                    ForEach(records.prefix(30)) { entry in
                         timelineRow(
                             icon: iconForType(entry.type),
                             iconColor: colorForType(entry.type),
@@ -322,23 +324,26 @@ struct GuardianRecordsView: View {
             )
             .padding(.horizontal, 16)
 
-            // Export
-            VStack(alignment: .leading, spacing: 8) {
-                Text("导出")
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
-                exportRow("带时间戳的 PDF", value: "需升级")
-                exportRow("位置轨迹 GPX", value: "需升级")
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.separator).opacity(0.3), lineWidth: 1)
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            // Emergency Yellow Pages
+            sectionHeader(langManager.localized("coverage_emergency", fallback: "Emergency Yellow Pages"))
+                .padding(.horizontal, 16)
+            EmergencyYellowPagesView(country: coordinator.emergencyCountryCode)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
         }
         .padding(.top, 4)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 13, weight: .bold))
+                .textCase(.uppercase)
+                .tracking(0.8)
+                .foregroundColor(ink.opacity(0.55))
+            Rectangle().fill(ink.opacity(0.06)).frame(height: 1)
+        }
+        .padding(.top, 12)
     }
 
     private func statBadge(value: String, label: String, color: Color) -> some View {
@@ -405,24 +410,30 @@ struct GuardianRecordsView: View {
         case .itineraryAdded: return "airplane"
         case .trackingPaused: return "location.slash"
         case .trackingResumed: return "location.fill"
+        case .bleSeparation: return "sensor.tag.radiowaves.forward"
+        case .silentAlarmConfirmed: return "checkmark.circle.fill"
+        case .silentAlarmMissed, .silentAlarmEscalated: return "bell.badge.fill"
+        case .voiceNote: return "waveform"
+        case .crashReported: return "car.side.rear.and.collision.and.car.side.front"
+        case .other: return "circle.fill"
         }
     }
 
     private func colorForType(_ type: TimelineEntryType) -> Color {
         switch type {
         case .checkIn, .sosResolved, .enteredSafeZone: return safe
-        case .sosTriggered, .fallDetected: return alert
-        case .missedCheckIn, .batteryLow, .leftSafeZone: return lamp
+        case .sosTriggered, .fallDetected, .silentAlarmEscalated, .crashReported: return alert
+        case .missedCheckIn, .batteryLow, .leftSafeZone, .bleSeparation, .silentAlarmMissed: return lamp
         default: return .secondary
         }
     }
 
     private func formatDate(_ date: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "今天" }
-        if cal.isDateInYesterday(date) { return "昨天" }
+        if cal.isDateInToday(date) { return langManager.localized("guardian.records.today") }
+        if cal.isDateInYesterday(date) { return langManager.localized("guardian.records.yesterday") }
         let days = cal.dateComponents([.day], from: date, to: Date()).day ?? 0
-        return "\(days)天前"
+        return String(format: langManager.localized("guardian.records.days.ago"), days)
     }
 
     private func formatTime(_ date: Date) -> String {
@@ -431,49 +442,64 @@ struct GuardianRecordsView: View {
         return formatter.string(from: date)
     }
 
-    private func exportRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Text(value)
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
-    }
-
     // MARK: - Schedule Content
 
     private var scheduleContent: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 2) {
-                Text(scheduleSubtitle)
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.secondary)
-            }
+        Group {
+            if coordinator.storeKitManager.canAccessFeature("duty_schedule") {
+                VStack(spacing: 12) {
+                    VStack(spacing: 2) {
+                        Text(scheduleSubtitle)
+                            .font(.scaled(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
 
-            coverageTrack
-            todayShiftsPanel
-            gapHandlingPanel
-            upsellCard
+                    coverageTrack
+                    todayShiftsPanel
+                    gapHandlingPanel
+                    upsellCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            } else {
+                SubscriptionGateView(
+                    feature: "duty_schedule",
+                    featureName: langManager.localized("guardian.records.duty.schedule"),
+                    onDismiss: { selectedTab = .timeline }
+                )
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 24)
     }
 
     // MARK: - 24h Coverage Track
 
+    /// Today's coverage of the first person I look after, from everyone's duty hours
+    /// (a guardian without set hours counts for their usual waking hours).
+    private var coverage: DutyScheduler.DayCoverage? {
+        guard let person = coordinator.protectedPersons.first, !scheduleCircle.isEmpty else { return nil }
+        return coordinator.dutyScheduler.buildDayCoverage(protectedPerson: person, guardians: scheduleCircle)
+    }
+
     private var coverageTrack: some View {
         VStack(spacing: 5) {
-            GeometryReader { geo in
-                let w = geo.size.width
-                ZStack {
-                    Rectangle().fill(pro.opacity(0.15))
-                    Text("尚未设置排班")
-                        .font(.scaled(size: 12, weight: .medium))
-                        .foregroundStyle(pro)
+            Group {
+                if let coverage {
+                    HStack(spacing: 1) {
+                        ForEach(coverage.slots, id: \.hour) { slot in
+                            Rectangle().fill(slotColor(slot))
+                        }
+                    }
+                    .background(ink.opacity(0.08))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(format: langManager.localized("guardian.records.coverage"), coverage.totalCoveredHours))
+                } else {
+                    ZStack {
+                        Rectangle().fill(pro.opacity(0.15))
+                        Text(langManager.localized("guardian.records.no.schedule"))
+                            .font(.scaled(size: 12, weight: .medium))
+                            .foregroundStyle(pro)
+                    }
                 }
-                .frame(width: w)
             }
             .frame(height: 36)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -490,22 +516,50 @@ struct GuardianRecordsView: View {
                     if hour != "24" { Spacer() }
                 }
             }
+            .accessibilityHidden(true)
+
+            if let coverage {
+                Text(String(format: langManager.localized("guardian.records.coverage"), coverage.totalCoveredHours))
+                    .font(.scaled(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
         }
+    }
+
+    private func slotColor(_ slot: DutyScheduler.CoverageSlot) -> Color {
+        if slot.isGap { return lamp.opacity(0.35) }
+        return slot.coveredBy.contains { $0.isConfirmed } ? safe : safe.opacity(0.45)
     }
 
     private var todayShiftsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("今日班次")
+            Text(langManager.localized("guardian.records.today.shifts"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Text("暂无班次安排")
-                    .font(.scaled(size: 13))
-                    .foregroundStyle(.tertiary)
-                Spacer()
+            if let coverage {
+                ForEach(scheduleCircle, id: \.id) { guardian in
+                    let hours = coverage.slots.filter { $0.coveredBy.contains { $0.guardianId == guardian.id } }.map(\.hour)
+                    shiftRow(guardian.user.displayName + (guardian.id == coordinator.currentUser?.id ? " (\(langManager.localized("guardian.records.me")))" : ""),
+                             value: hours.isEmpty ? langManager.localized("guardian.records.shift.none") : Self.hourRanges(hours),
+                             note: guardian.dutySchedule == nil ? langManager.localized("guardian.records.shift.awake") : nil,
+                             isOk: !hours.isEmpty)
+                }
+                ForEach(coverage.gaps, id: \.startHour) { gap in
+                    shiftRow(langManager.localized("guardian.records.shift.gap"),
+                             value: Self.hourRanges(Array(gap.startHour..<gap.endHour)), note: nil, isOk: false)
+                }
+            } else {
+                HStack {
+                    Spacer()
+                    Text(langManager.localized("guardian.records.no.shifts"))
+                        .font(.scaled(size: 13))
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                }
+                .padding(.vertical, 8)
             }
-            .padding(.vertical, 8)
         }
         .padding(12)
         .background(
@@ -514,24 +568,40 @@ struct GuardianRecordsView: View {
         )
     }
 
-    private func shiftRow(_ label: String, value: String, isOk: Bool) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
+    /// [8, 9, 10, 20, 21] → "08:00–11:00, 20:00–22:00"
+    static func hourRanges(_ hours: [Int]) -> String {
+        var ranges: [(Int, Int)] = []
+        for h in hours.sorted() {
+            if let last = ranges.last, last.1 == h { ranges[ranges.count - 1].1 = h + 1 } else { ranges.append((h, h + 1)) }
+        }
+        return ranges.map { String(format: "%02d:00–%02d:00", $0.0, $0.1) }.joined(separator: ", ")
+    }
+
+    private func shiftRow(_ label: String, value: String, note: String?, isOk: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.scaled(size: 13))
+                if let note {
+                    Text(note).font(.scaled(size: 11)).foregroundStyle(.tertiary)
+                }
+            }
             Spacer()
             Text(value)
                 .font(.scaled(size: 12))
-                .foregroundStyle(isOk ? safe : .primary)
+                .multilineTextAlignment(.trailing)
+                .foregroundStyle(isOk ? safe : lamp)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 
     private var gapHandlingPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("缺口处理")
+            Text(langManager.localized("guardian.records.gap.handling"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
-            toggleRow("无人时段转响应中心", isOn: $routeToCenter)
-            toggleRow("交接前提醒", isOn: $handoffReminder)
+            toggleRow(langManager.localized("guardian.records.route.to.center"), isOn: $routeToCenter)
+            toggleRow(langManager.localized("guardian.records.handoff.reminder"), isOn: $handoffReminder)
         }
         .padding(12)
         .background(
@@ -553,14 +623,14 @@ struct GuardianRecordsView: View {
 
     private var upsellCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("凌晨两点到六点三地家人都在睡。这四小时目前由专员补上——订阅的价值就是这块空缺。")
+            Text(langManager.localized("guardian.records.upsell.text"))
                 .font(.scaled(size: 13))
                 .foregroundStyle(.secondary)
             NavigationLink {
                 GuardianPlanBillingView()
                     .environmentObject(coordinator)
             } label: {
-                Text("查看响应中心记录")
+                Text(langManager.localized("guardian.records.view.center.log"))
                     .font(.scaled(size: 13, weight: .medium))
                     .foregroundStyle(pro)
             }
@@ -580,15 +650,15 @@ struct GuardianRecordsView: View {
             HStack(spacing: 16) {
                 statBadge(
                     value: "\(guardianMembers.filter { $0.status == .active }.count)",
-                    label: "守护者", color: safe
+                    label: langManager.localized("guardian.records.guardians"), color: safe
                 )
                 statBadge(
                     value: "\(guardianMembers.filter { $0.status == .pending }.count)",
-                    label: "待接受", color: lamp
+                    label: langManager.localized("guardian.records.pending"), color: lamp
                 )
                 statBadge(
                     value: "\(localEmergencyContacts.count)",
-                    label: "紧急联络", color: alert
+                    label: langManager.localized("guardian.records.emergency"), color: alert
                 )
             }
             .padding(.horizontal, 16)
@@ -612,7 +682,7 @@ struct GuardianRecordsView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header
             HStack {
-                Text("守护圈成员")
+                Text(langManager.localized("guardian.records.circle.members"))
                     .font(.scaled(size: 13, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer()
@@ -622,7 +692,7 @@ struct GuardianRecordsView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "person.badge.plus")
                             .font(.scaled(size: 12))
-                        Text("邀请")
+                        Text(langManager.localized("guardian.records.invite"))
                             .font(.scaled(size: 12, weight: .medium))
                     }
                     .foregroundStyle(safe)
@@ -653,7 +723,8 @@ struct GuardianRecordsView: View {
                 Circle()
                     .fill(statusColor(member.status).opacity(0.12))
                     .frame(width: 36, height: 36)
-                Text(String(member.name.prefix(1)))
+                Text(AvatarInitial.make(for: member.name))
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: 14, weight: .medium))
                     .foregroundStyle(statusColor(member.status))
             }
@@ -665,7 +736,7 @@ struct GuardianRecordsView: View {
                         .font(.scaled(size: 13, weight: .medium))
                         .foregroundStyle(ink)
                     if member.isMe {
-                        Text("(我)")
+                        Text(langManager.localized("guardian.records.me"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.secondary)
                     }
@@ -698,43 +769,9 @@ struct GuardianRecordsView: View {
                 .frame(height: 1),
             alignment: .bottom
         )
-        .contentShape(Rectangle())
-        .contextMenu {
-            if !member.isMe {
-                Button {
-                    editingMember = member
-                } label: {
-                    Label("编辑角色", systemImage: "pencil")
-                }
-                if member.status == .pending {
-                    Button {
-                        resendInvite(member)
-                    } label: {
-                        Label("重发邀请", systemImage: "arrow.clockwise")
-                    }
-                }
-                Button(role: .destructive) {
-                    removeMember(member)
-                } label: {
-                    Label("移除", systemImage: "person.badge.minus")
-                }
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !member.isMe {
-                Button(role: .destructive) {
-                    removeMember(member)
-                } label: {
-                    Label("移除", systemImage: "trash")
-                }
-                Button {
-                    editingMember = member
-                } label: {
-                    Label("编辑", systemImage: "pencil")
-                }
-                .tint(safe)
-            }
-        }
+        // Guardians can't change or remove each other (only the person can), so
+        // co-guardian rows have no actions: they failed silently before.
+        .accessibilityElement(children: .combine)
     }
 
     private func statusColor(_ status: GuardianMember.Status) -> Color {
@@ -761,7 +798,7 @@ struct GuardianRecordsView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header
             HStack {
-                Text("紧急联络人")
+                Text(langManager.localized("guardian.records.emergency.contacts"))
                     .font(.scaled(size: 13, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer()
@@ -771,7 +808,7 @@ struct GuardianRecordsView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "plus.circle")
                             .font(.scaled(size: 12))
-                        Text("添加")
+                        Text(langManager.localized("guardian.records.add"))
                             .font(.scaled(size: 12, weight: .medium))
                     }
                     .foregroundStyle(safe)
@@ -789,10 +826,10 @@ struct GuardianRecordsView: View {
                         Image(systemName: "person.crop.circle.badge.plus")
                             .font(.scaled(size: 24))
                             .foregroundStyle(.tertiary)
-                        Text("暂无紧急联络人")
+                        Text(langManager.localized("guardian.records.no.emergency"))
                             .font(.scaled(size: 13))
                             .foregroundStyle(.tertiary)
-                        Text("录入邻居、社区、当地医院、大使馆等")
+                        Text(langManager.localized("guardian.records.emergency.hint"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.quaternary)
                     }
@@ -820,7 +857,8 @@ struct GuardianRecordsView: View {
                 Circle()
                     .fill(alert.opacity(0.1))
                     .frame(width: 32, height: 32)
-                Text(String(contact.name.prefix(1)))
+                Text(AvatarInitial.make(for: contact.name))
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: 12, weight: .medium))
                     .foregroundStyle(alert)
             }
@@ -849,7 +887,7 @@ struct GuardianRecordsView: View {
                 Button {
                     let cleaned = contact.phone.replacingOccurrences(of: " ", with: "")
                     if let url = URL(string: "tel://\(cleaned)") {
-                        UIApplication.shared.open(url)
+                        ExternalURL.open(url)
                     }
                 } label: {
                     Image(systemName: "phone.fill")
@@ -869,11 +907,13 @@ struct GuardianRecordsView: View {
                 .frame(height: 1),
             alignment: .bottom
         )
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .contentShape(Rectangle())
+        // Not in a List, so swipe actions never fired: long-press, then confirm
+        .contextMenu {
             Button(role: .destructive) {
-                localEmergencyContacts.remove(at: index)
+                contactToDelete = contact
             } label: {
-                Label("删除", systemImage: "trash")
+                Label(langManager.localized("guardian.records.delete"), systemImage: "trash")
             }
         }
     }
@@ -888,9 +928,9 @@ struct GuardianRecordsView: View {
                 Image(systemName: "link.badge.plus")
                     .font(.scaled(size: 16))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("邀请新守护者加入")
+                    Text(langManager.localized("guardian.records.invite.new"))
                         .font(.scaled(size: 14, weight: .medium))
-                    Text("通过短信、微信或链接邀请家人加入守护圈")
+                    Text(langManager.localized("guardian.records.invite.subtitle"))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -913,60 +953,56 @@ struct GuardianRecordsView: View {
 
     // MARK: - Actions
 
-    private func removeMember(_ member: GuardianMember) {
-        guardianMembers.removeAll { $0.id == member.id }
-        Task {
-            do {
-                let _: EmptyResponse = try await coordinator.apiClient.delete(
-                    "/v1/protected/guardians/\(member.id)"
-                )
-            } catch {
-                #if DEBUG
-                print("[GuardianRecords] Remove member failed: \(error)")
-                #endif
-            }
-        }
-    }
-
-    private func resendInvite(_ member: GuardianMember) {
-        Task {
-            do {
-                let _: EmptyResponse = try await coordinator.apiClient.post(
-                    "/v1/invite/create",
-                    body: ["role": "guardian"]
-                )
-            } catch {
-                #if DEBUG
-                print("[GuardianRecords] Resend invite failed: \(error)")
-                #endif
-            }
-        }
-    }
-
     private func loadGuardianMembers() {
-        // If we already have members loaded (e.g. from invite), keep them
-        guard guardianMembers.isEmpty else { return }
+        // Me first, until the circle arrives from the server
+        guard guardianMembers.isEmpty, let user = coordinator.currentUser else { return }
+        guardianMembers = [member(id: user.id, name: user.displayName, city: user.cityName, since: user.createdAt)]
+    }
 
-        // Build from real data: current user + any known guardians
-        var members: [GuardianMember] = []
+    private func member(id: String, name: String, city: String, since: Date) -> GuardianMember {
+        let isMe = id == coordinator.currentUser?.id
+        return GuardianMember(
+            id: id,
+            name: isMe && name.isEmpty ? langManager.localized("guardian.records.me.name") : name,
+            city: city, phone: "", role: .primary, status: .active, isMe: isMe, joinedAt: since)
+    }
 
-        // Add self (the current guardian user)
-        if let user = coordinator.currentUser {
-            members.append(GuardianMember(
-                id: user.id,
-                name: user.displayName.isEmpty ? "我" : user.displayName,
-                city: user.cityName,
-                phone: "",
-                role: .primary,
-                status: .active,
-                isMe: true,
-                joinedAt: user.createdAt
-            ))
+    private func loadFromServer() async {
+        await loadCircle()
+        await loadPersonEntries()
+    }
+
+    /// Everyone who looks after the people I look after (each once, me first).
+    private func loadCircle() async {
+        var circles: [[Guardian]] = []
+        for person in coordinator.protectedPersons {
+            circles.append(await coordinator.fetchGuardianCircle(personId: person.id))
         }
+        scheduleCircle = circles.first ?? []
+        var seen = Set<String>()
+        var members: [GuardianMember] = []
+        if let user = coordinator.currentUser {
+            members.append(member(id: user.id, name: user.displayName, city: user.cityName, since: user.createdAt))
+            seen.insert(user.id)
+        }
+        for guardian in circles.flatMap({ $0 }) where seen.insert(guardian.id).inserted {
+            members.append(member(id: guardian.id, name: guardian.user.displayName,
+                                  city: guardian.user.cityName, since: guardian.linkedSince))
+        }
+        if !members.isEmpty { guardianMembers = members }
+    }
 
-        // No demo fallback — show only real linked members
-
-        guardianMembers = members
+    /// Each person's own events (an SOS, a check-in…), named so it's clear whose they are.
+    private func loadPersonEntries() async {
+        var entries: [TimelineEntry] = []
+        for person in coordinator.protectedPersons {
+            let name = person.user.displayName
+            entries += await coordinator.fetchTimeline(of: person.id, limit: 30).map {
+                TimelineEntry(id: $0.id, timestamp: $0.timestamp, type: $0.type,
+                              description: name.isEmpty ? $0.description : "\(name) · \($0.description)", detail: $0.detail)
+            }
+        }
+        personEntries = entries
     }
 
     private func loadEmergencyContacts() {
@@ -999,7 +1035,8 @@ struct GuardianMember: Identifiable {
         case backup = "备用守护者"
         case observer = "观察者"
 
-        var label: String { rawValue }
+        /// rawValue is what the backend stores; label is for display.
+        var label: String { LanguageManager.shared.localized("member.role.\(self)") }
     }
 
     enum Status: String {
@@ -1007,37 +1044,43 @@ struct GuardianMember: Identifiable {
         case pending = "待接受"
         case declined = "已拒绝"
 
-        var label: String { rawValue }
+        var label: String { LanguageManager.shared.localized("member.status.\(self)") }
     }
-
-    static let demoData: [GuardianMember] = [
-        GuardianMember(id: "me", name: "妈妈", city: "多伦多", phone: "+1 416-xxx-xxxx", role: .primary, status: .active, isMe: true, joinedAt: Date().addingTimeInterval(-90 * 86400)),
-        GuardianMember(id: "dad", name: "爸爸", city: "多伦多", phone: "+1 416-xxx-xxxx", role: .primary, status: .active, isMe: false, joinedAt: Date().addingTimeInterval(-90 * 86400)),
-        GuardianMember(id: "aunt", name: "姑姑", city: "悉尼", phone: "+61 4xx-xxx-xxx", role: .backup, status: .active, isMe: false, joinedAt: Date().addingTimeInterval(-60 * 86400)),
-        GuardianMember(id: "uncle", name: "叔叔", city: "北京", phone: "+86 138-xxxx-xxxx", role: .observer, status: .pending, isMe: false, joinedAt: Date()),
-    ]
 }
 
 // MARK: - Invite Guardian Sheet
+//
+// The invite carries my side. A guardian invites someone to be looked after
+// (inviterRole "guardian"): the person who accepts becomes protected and sees what
+// they are agreeing to first. Someone looked after (or a rider) invites family to
+// look after them (inviterRole "protected"). Inviting another guardian to share the
+// care of someone (primary / backup / observer) is a later phase.
 
 struct InviteGuardianSheet: View {
-    @Binding var members: [GuardianMember]
     @EnvironmentObject var coordinator: AppCoordinator
     @Environment(\.dismiss) var dismiss
+    /// .guardian: "look out for someone"; .protected_: "ask family to look after me"
+    let inviterRole: UserRole
+    private var asksForGuardian: Bool { inviterRole == .protected_ }
+
+    init(inviterRole: UserRole = .guardian) {
+        self.inviterRole = inviterRole
+    }
 
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
 
-    @State private var inviteName = ""
     @State private var invitePhone = ""
-    @State private var inviteRole: GuardianMember.Role = .backup
     @State private var inviteMethod: InviteMethod = .sms
     @State private var showCopied = false
+    @State private var inviteError: String?
 
     enum InviteMethod: String, CaseIterable {
         case sms = "短信"
         case wechat = "微信"
         case link = "复制链接"
+
+        var label: String { LanguageManager.shared.localized("invite.method.\(self)") }
 
         var icon: String {
             switch self {
@@ -1048,33 +1091,39 @@ struct InviteGuardianSheet: View {
         }
     }
 
+    /// Per person, every seat for people looked after taken: the next one needs a seat
+    private var seatsFull: Bool {
+        let store = coordinator.storeKitManager
+        guard inviterRole == .guardian, store.purchasedPlanId == "seats",
+              let h = store.household, h.payerId == store.accountId, h.maxProtected >= 0 else { return false }
+        return h.protected >= h.maxProtected
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("被邀请人") {
-                    TextField("姓名", text: $inviteName)
-                    TextField("手机号 (含区号)", text: $invitePhone)
+                if seatsFull {
+                    Section {
+                        NavigationLink {
+                            SeatPaywallView(mode: .manage, addProtected: 1)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(LanguageManager.shared.localized("seats.full.title"))
+                                    .font(.scaled(size: 14, weight: .semibold))
+                                Text(LanguageManager.shared.localized("seats.full.desc"))
+                                    .font(.scaled(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("invite.addSeat")
+                    }
+                }
+                Section(LanguageManager.shared.localized("invite.sheet.invitee")) {
+                    TextField(LanguageManager.shared.localized("invite.sheet.phone"), text: $invitePhone)
                         .keyboardType(.phonePad)
                 }
 
-                Section("角色") {
-                    Picker("分配角色", selection: $inviteRole) {
-                        ForEach(GuardianMember.Role.allCases, id: \.self) { role in
-                            Text(role.label).tag(role)
-                        }
-                    }
-                    .pickerStyle(.menu)
-
-                    // Role descriptions
-                    VStack(alignment: .leading, spacing: 6) {
-                        roleDescription("主要守护者", desc: "可查看位置、接收 SOS、参与值班")
-                        roleDescription("备用守护者", desc: "在主要守护者无法响应时接替")
-                        roleDescription("观察者", desc: "仅接收通知，不参与值班排班")
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("发送方式") {
+                Section(LanguageManager.shared.localized("invite.sheet.method")) {
                     ForEach(InviteMethod.allCases, id: \.self) { method in
                         Button {
                             inviteMethod = method
@@ -1085,12 +1134,12 @@ struct InviteGuardianSheet: View {
                                     .font(.scaled(size: 15))
                                     .foregroundStyle(safe)
                                     .frame(width: 24)
-                                Text(method.rawValue)
+                                Text(method.label)
                                     .font(.scaled(size: 14))
                                     .foregroundStyle(ink)
                                 Spacer()
                                 if method == .link && showCopied {
-                                    Text("已复制")
+                                    Text(LanguageManager.shared.localized("invite.sheet.copied"))
                                         .font(.scaled(size: 12))
                                         .foregroundStyle(safe)
                                 } else {
@@ -1100,69 +1149,50 @@ struct InviteGuardianSheet: View {
                                 }
                             }
                         }
-                        .disabled(inviteName.isEmpty)
                     }
                 }
 
                 Section {
-                    Text("邀请链接 24 小时内有效。对方接受后将自动加入守护圈。")
+                    Text(LanguageManager.shared.localized(asksForGuardian ? "invite.sheet.footer" : "invite.sheet.protectFooter"))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.tertiary)
                 }
             }
-            .navigationTitle("邀请守护者")
+            .navigationTitle(LanguageManager.shared.localized(asksForGuardian ? "invite.sheet.title" : "invite.sheet.protectTitle"))
             .navigationBarTitleDisplayMode(.inline)
+            .alert(LanguageManager.shared.localized("invite.sheet.errorTitle"), isPresented: Binding(
+                get: { inviteError != nil },
+                set: { if !$0 { inviteError = nil } }
+            )) {
+                Button(LanguageManager.shared.localized("invite.sheet.ok"), role: .cancel) {}
+            } message: {
+                Text(inviteError ?? "")
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
+                    Button { dismiss() } label: { Label(LanguageManager.shared.localized("invite.sheet.cancel"), systemImage: "xmark") }
                 }
-            }
-        }
-    }
-
-    private func roleDescription(_ title: String, desc: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Circle()
-                .fill(safe.opacity(0.3))
-                .frame(width: 5, height: 5)
-                .padding(.top, 5)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.scaled(size: 12, weight: .medium))
-                Text(desc)
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.secondary)
             }
         }
     }
 
     private func sendInvite(via method: InviteMethod) {
         Task {
-            // Create invite on server
+            // Create invite on server. A code that only exists locally can never
+            // be accepted, so on failure tell the user instead of sharing it.
             let inviteCode: String
             do {
-                let response: CreateInviteResponse = try await coordinator.apiClient.post(
-                    "/v1/invite/create",
-                    body: ["role": "guardian"]
-                )
+                let response: CreateInviteResponse = try await coordinator.createInviteCode(inviterRole: inviterRole)
                 inviteCode = response.code
             } catch {
-                inviteCode = String(format: "%06d", Int.random(in: 100000...999999))
+                inviteError = LanguageManager.shared.localized("invite.sheet.errorBody")
+                return
             }
 
-            let newMember = GuardianMember(
-                id: UUID().uuidString,
-                name: inviteName,
-                city: "",
-                phone: invitePhone,
-                role: inviteRole,
-                status: .pending,
-                isMe: false,
-                joinedAt: Date()
-            )
-            members.append(newMember)
-
-            let inviteLink = "https://shoudeng.app/invite?code=\(inviteCode)"
+            // The invitee will be someone I protect (or who looks after me), not a
+            // member of a guardian team, so they are not added to `members`.
+            let shareKey = asksForGuardian ? "invite.sheet.shareText" : "invite.sheet.protectShareText"
+            let inviteLink = "\(DeepLinkRouter.webBase)/invite?code=\(inviteCode)"
 
             switch method {
             case .link:
@@ -1172,119 +1202,23 @@ struct InviteGuardianSheet: View {
                     showCopied = false
                 }
             case .sms:
-                let encoded = inviteLink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? inviteLink
-                if let url = URL(string: "sms:&body=\(encoded)") {
-                    await UIApplication.shared.open(url)
+                let message = String(format: LanguageManager.shared.localized(shareKey), inviteLink)
+                let encoded = message.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? inviteLink
+                // The phone number (optional) becomes the message recipient
+                let recipient = invitePhone.filter { $0.isNumber || $0 == "+" }
+                if let url = URL(string: "sms:\(recipient)&body=\(encoded)") {
+                    ExternalURL.open(url)
                 }
                 dismiss()
             case .wechat:
                 // Use system share sheet as fallback
                 let activityVC = UIActivityViewController(
-                    activityItems: ["加入守灯守护圈：\(inviteLink)"],
+                    activityItems: [String(format: LanguageManager.shared.localized(shareKey), inviteLink)],
                     applicationActivities: nil
                 )
-                if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                   let root = scene.windows.first?.rootViewController {
-                    root.present(activityVC, animated: true)
-                }
+                AppCoordinator.topViewController()?.present(activityVC, animated: true)
                 dismiss()
             }
-        }
-    }
-}
-
-// MARK: - Edit Guardian Member Sheet
-
-struct EditGuardianMemberSheet: View {
-    let member: GuardianMember
-    @Binding var members: [GuardianMember]
-    @EnvironmentObject var coordinator: AppCoordinator
-    @Environment(\.dismiss) var dismiss
-
-    private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-
-    @State private var selectedRole: GuardianMember.Role = .backup
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("成员信息") {
-                    HStack {
-                        Text("姓名")
-                        Spacer()
-                        Text(member.name)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("城市")
-                        Spacer()
-                        Text(member.city.isEmpty ? "未知" : member.city)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("电话")
-                        Spacer()
-                        Text(member.phone)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("状态")
-                        Spacer()
-                        Text(member.status.label)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("角色设置") {
-                    Picker("角色", selection: $selectedRole) {
-                        ForEach(GuardianMember.Role.allCases, id: \.self) { role in
-                            Text(role.label).tag(role)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-
-                if member.status == .active {
-                    Section("加入时间") {
-                        HStack {
-                            Text("加入于")
-                            Spacer()
-                            Text(member.joinedAt, style: .date)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("编辑成员")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
-                        if let idx = members.firstIndex(where: { $0.id == member.id }) {
-                            members[idx].role = selectedRole
-                        }
-                        Task {
-                            do {
-                                let _: EmptyResponse = try await coordinator.apiClient.put(
-                                    "/v1/protected/guardians/\(member.id)/permissions",
-                                    body: ["role": selectedRole.rawValue]
-                                )
-                            } catch {
-                                #if DEBUG
-                                print("[EditMember] Update role failed: \(error)")
-                                #endif
-                            }
-                        }
-                        dismiss()
-                    }
-                    .font(.scaled(size: 14, weight: .medium))
-                    .foregroundStyle(safe)
-                }
-            }
-            .onAppear { selectedRole = member.role }
         }
     }
 }

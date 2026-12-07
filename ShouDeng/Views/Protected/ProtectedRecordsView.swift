@@ -7,17 +7,21 @@ import SwiftUI
 //   Tab 1 "紧急联系人": regional emergency numbers + custom contact cards
 
 struct ProtectedRecordsView: View {
+    /// Free-tier check-in retention (ttlCleanup.ts `checkins.free`).
+    static let retentionDays = 30
+
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
     private let pro = Color(red: 107/255, green: 92/255, blue: 165/255)
     private let border: Color = Color(red: 0.7, green: 0.7, blue: 0.72)
     private let divider: Color = Color(red: 0.85, green: 0.85, blue: 0.86)
-    private let creamBg = Color(red: 254/255, green: 252/255, blue: 247/255)
-    private let offWhiteBg = Color(red: 251/255, green: 248/255, blue: 241/255)
+    private let creamBg = Color.paper(254, 252, 247)
+    private let offWhiteBg = Color.paper(251, 248, 241, elevated: true)
     private let paneBorder = Color(red: 1/255, green: 69/255, blue: 129/255).opacity(0.13)
 
     @State private var selectedTab = 0
@@ -38,7 +42,7 @@ struct ProtectedRecordsView: View {
                 recordsCompact
             }
         }
-        .navigationTitle("我的记录")
+        .navigationTitle(langManager.localized("protected.records.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(sizeClass == .regular ? .hidden : .visible, for: .navigationBar)
         .sheet(isPresented: $showAddContact) {
@@ -52,11 +56,9 @@ struct ProtectedRecordsView: View {
 
     private var recordsCompact: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $selectedTab) {
-                Text("时间线").tag(0)
-                Text("紧急联系人").tag(1)
-            }
-            .pickerStyle(.segmented)
+            ReadableSegmentedTabs(selection: $selectedTab,
+                                  options: [(0, langManager.localized("protected.records.timeline")),
+                                            (1, langManager.localized("protected.records.emergencyContacts"))])
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
@@ -72,31 +74,29 @@ struct ProtectedRecordsView: View {
     // MARK: - Duo Pane Layout (both tabs visible)
 
     private var recordsDuoPane: some View {
-        HStack(spacing: 0) {
+        FoldSplitView(dividerColor: paneBorder) {
             // Left: timeline
             ScrollView {
                 VStack(spacing: 12) {
                     VStack(spacing: 2) {
-                        Text("我的记录")
+                        Text(langManager.localized("protected.records.title"))
                             .font(.scaled(size: 20, weight: .bold))
-                        Text("90 天可查 · 专业版永久保存")
+                        Text(String(format: langManager.localized("protected.records.retention"), Self.retentionDays))
                             .font(.scaled(size: 13))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.top, 8)
 
                     timelineSection
-                    exportPanel
+                    IncidentReportButton(personId: coordinator.currentUser?.id)
+                        .environmentObject(coordinator)
                     upsellCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
-            .frame(width: 445)
             .background(creamBg)
-
-            Rectangle().fill(paneBorder).frame(width: 1)
-
+        } trailing: {
             // Right: emergency contacts
             ScrollView {
                 VStack(spacing: 14) {
@@ -109,7 +109,7 @@ struct ProtectedRecordsView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "plus.circle.fill")
                                 .font(.scaled(size: 16))
-                            Text("添加紧急联络人")
+                            Text(langManager.localized("protected.records.addContact"))
                                 .font(.scaled(size: 13, weight: .medium))
                         }
                         .foregroundStyle(safe)
@@ -119,16 +119,29 @@ struct ProtectedRecordsView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
-                    Text("紧急情况下，优先拨打当地急救电话。自定义联络人可提前录入邻居、社区、当地医院等信息。")
+                    Text(langManager.localized("protected.records.emergencyTip"))
                         .font(.scaled(size: 12))
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 24)
+
+                    if !DisclaimerCopy.EscalationChannels.phoneEnabled {
+
+                        // SMS is off: contacts without the app are not alerted — say so
+
+                        Label(langManager.localized("protected.records.contactsNoSMS"), systemImage: "exclamationmark.triangle")
+
+                            .font(.scaled(size: 12))
+
+                            .foregroundStyle(.orange)
+
+                            .fixedSize(horizontal: false, vertical: true)
+
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
             }
-            .frame(maxWidth: .infinity)
             .background(offWhiteBg)
         }
     }
@@ -139,16 +152,29 @@ struct ProtectedRecordsView: View {
         ScrollView {
             VStack(spacing: 12) {
                 VStack(spacing: 2) {
-                    Text("我的记录")
+                    Text(langManager.localized("protected.records.title"))
                         .font(.scaled(size: 20, weight: .bold))
-                    Text("90 天可查 · 专业版永久保存")
+                    Text(String(format: langManager.localized("protected.records.retention"), Self.retentionDays))
                         .font(.scaled(size: 13))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 8)
 
                 timelineSection
-                exportPanel
+
+                IncidentReportButton(personId: coordinator.currentUser?.id)
+                    .environmentObject(coordinator)
+
+                // Emergency Yellow Pages
+                Text(langManager.localized("yp_title", fallback: "Emergency Yellow Pages"))
+                    .font(.system(size: 13, weight: .bold))
+                    .textCase(.uppercase)
+                    .tracking(0.8)
+                    .foregroundColor(ink.opacity(0.55))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 16)
+                EmergencyYellowPagesView(country: coordinator.emergencyCountryCode)
+
                 upsellCard
             }
             .padding(.horizontal, 16)
@@ -173,7 +199,7 @@ struct ProtectedRecordsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "plus.circle.fill")
                             .font(.scaled(size: 16))
-                        Text("添加紧急联络人")
+                        Text(langManager.localized("protected.records.addContact"))
                             .font(.scaled(size: 13, weight: .medium))
                     }
                     .foregroundStyle(safe)
@@ -184,11 +210,18 @@ struct ProtectedRecordsView: View {
                 }
 
                 // Tip
-                Text("紧急情况下，优先拨打当地急救电话。自定义联络人可提前录入邻居、社区、当地医院等信息。")
+                Text(langManager.localized("protected.records.emergencyTip"))
                     .font(.scaled(size: 12))
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 24)
+                if !DisclaimerCopy.EscalationChannels.phoneEnabled {
+                    // SMS is off: contacts without the app are not alerted — say so
+                    Label(langManager.localized("protected.records.contactsNoSMS"), systemImage: "exclamationmark.triangle")
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -205,7 +238,7 @@ struct ProtectedRecordsView: View {
                 Image(systemName: "phone.arrow.up.right.fill")
                     .font(.scaled(size: 13))
                     .foregroundStyle(alert)
-                Text("当地紧急服务")
+                Text(langManager.localized("protected.records.localEmergency"))
                     .font(.scaled(size: 13, weight: .semibold))
                 Spacer()
                 Text("\(info.regionName) \(info.areaCode)")
@@ -249,6 +282,11 @@ struct ProtectedRecordsView: View {
                     alignment: .bottom
                 )
             }
+            if !info.verified {
+                RegionalUnverifiedNote(info: info)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
@@ -277,10 +315,10 @@ struct ProtectedRecordsView: View {
                         Image(systemName: "clock")
                             .font(.scaled(size: 28))
                             .foregroundStyle(.tertiary)
-                        Text("暂无记录")
+                        Text(langManager.localized("protected.records.noRecords"))
                             .font(.scaled(size: 14, weight: .medium))
                             .foregroundStyle(.secondary)
-                        Text("你的活动记录将在此显示")
+                        Text(langManager.localized("protected.records.noRecordsHint"))
                             .font(.scaled(size: 13))
                             .foregroundStyle(.tertiary)
                     }
@@ -306,10 +344,10 @@ struct ProtectedRecordsView: View {
 
     private func formatDate(_ date: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "今天" }
-        if cal.isDateInYesterday(date) { return "昨天" }
+        if cal.isDateInToday(date) { return langManager.localized("protected.records.today") }
+        if cal.isDateInYesterday(date) { return langManager.localized("protected.records.yesterday") }
         let days = cal.dateComponents([.day], from: date, to: Date()).day ?? 0
-        return "\(days)天前"
+        return String(format: langManager.localized("protected.records.daysAgo"), days)
     }
 
     private func formatTime(_ date: Date) -> String {
@@ -320,10 +358,14 @@ struct ProtectedRecordsView: View {
 
     private func timelineRow(date: String, event: String, isBlurred: Bool) -> some View {
         HStack(alignment: .top) {
+            // One line: "Yesterday" wrapped in the old 50 pt monospaced column
             Text(date)
-                .font(.scaled(size: 12, weight: .medium, design: .monospaced))
+                .font(.scaled(size: 12, weight: .medium))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 50, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 76, alignment: .trailing)
             Text(event)
                 .font(.scaled(size: 12.5))
                 .lineLimit(2)
@@ -340,50 +382,22 @@ struct ProtectedRecordsView: View {
         )
     }
 
-    // MARK: - Export Panel
-
-    private var exportPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("导出")
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            exportRow("带时间戳的 PDF", value: "需升级")
-            exportRow("位置轨迹 GPX", value: "需升级")
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(border, lineWidth: 1)
-        )
-    }
-
-    private func exportRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Text(value)
-                .font(.scaled(size: 11.5))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
-    }
-
     // MARK: - Upsell
 
     private var upsellCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("免费版仅保留 24 小时。升级后可查看 90 天完整时间线并导出——向警方、保险或律师说明情况时用得上。")
+            Text(langManager.localized("protected.records.upsellText"))
                 .font(.scaled(size: 13))
                 .foregroundStyle(.secondary)
             Button { showUpgradeHint = true } label: {
-                Text("升级查看全部记录")
+                Text(langManager.localized("protected.records.upgradeButton"))
                     .font(.scaled(size: 13, weight: .medium))
                     .foregroundStyle(pro)
             }
-            .alert("如何升级？", isPresented: $showUpgradeHint) {
-                Button("好的") {}
+            .alert(langManager.localized("protected.records.howToUpgrade"), isPresented: $showUpgradeHint) {
+                Button(langManager.localized("protected.records.ok")) {}
             } message: {
-                Text("请联系您的守护者升级订阅方案，升级后您将自动解锁完整时间线。")
+                Text(langManager.localized("protected.records.upgradeMessage"))
             }
         }
         .padding(12)
@@ -398,7 +412,7 @@ struct ProtectedRecordsView: View {
     private func callNumber(_ number: String) {
         let cleaned = number.replacingOccurrences(of: " ", with: "")
         if let url = URL(string: "tel://\(cleaned)") {
-            UIApplication.shared.open(url)
+            ExternalURL.open(url)
         }
     }
 
@@ -422,7 +436,7 @@ private struct EmergencyContactCardRow: View {
     let onDelete: () -> Void
     let onCall: () -> Void
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
 
     var body: some View {
@@ -440,7 +454,8 @@ private struct EmergencyContactCardRow: View {
             // Avatar
             ZStack {
                 Circle().fill(safe.opacity(0.12)).frame(width: 38, height: 38)
-                Text(String(contact.name.prefix(1)))
+                Text(AvatarInitial.make(for: contact.name))
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: 15, weight: .semibold))
                     .foregroundStyle(safe)
             }
@@ -517,7 +532,7 @@ private struct EmergencyContactCardRow: View {
             Button(role: .destructive, action: onDelete) {
                 HStack(spacing: 3) {
                     Image(systemName: "trash").font(.scaled(size: 10))
-                    Text("删除").font(.scaled(size: 12))
+                    Text(LanguageManager.shared.localized("protected.records.delete")).font(.scaled(size: 12))
                 }
                 .foregroundStyle(.red.opacity(0.6))
             }
@@ -532,6 +547,7 @@ private struct EmergencyContactCardRow: View {
 private struct CustomContactsPanel: View {
     @Binding var contacts: [LocalEmergencyContact]
     let onCall: (String) -> Void
+    @State private var contactToDelete: LocalEmergencyContact?
 
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let borderColor: Color = Color(red: 0.7, green: 0.7, blue: 0.72)
@@ -553,10 +569,10 @@ private struct CustomContactsPanel: View {
             Image(systemName: "person.2.fill")
                 .font(.scaled(size: 12))
                 .foregroundStyle(safe)
-            Text("自定义紧急联络人")
+            Text(LanguageManager.shared.localized("protected.records.customContacts"))
                 .font(.scaled(size: 13, weight: .semibold))
             Spacer()
-            Text("\(contacts.count) 人")
+            Text(LanguageManager.shared.localized("records.peopleCount", count: contacts.count))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
         }
@@ -578,10 +594,10 @@ private struct CustomContactsPanel: View {
             Image(systemName: "person.crop.circle.badge.plus")
                 .font(.scaled(size: 28))
                 .foregroundStyle(.tertiary)
-            Text("暂无紧急联络人")
+            Text(LanguageManager.shared.localized("protected.records.noContacts"))
                 .font(.scaled(size: 13))
                 .foregroundStyle(.secondary)
-            Text("录入邻居、社区工作人员、当地医院等")
+            Text(LanguageManager.shared.localized("protected.records.contactsHint"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.tertiary)
         }
@@ -595,14 +611,13 @@ private struct CustomContactsPanel: View {
             ForEach(items) { contact in
                 EmergencyContactCardRow(
                     contact: contact,
-                    onDelete: {
-                        withAnimation {
-                            contacts.removeAll { $0.id == contact.id }
-                        }
-                    },
+                    onDelete: { contactToDelete = contact },
                     onCall: { onCall(contact.phone) }
                 )
             }
+        }
+        .confirmDeletingContact($contactToDelete) { contact in
+            withAnimation { contacts.removeAll { $0.id == contact.id } }
         }
     }
 }

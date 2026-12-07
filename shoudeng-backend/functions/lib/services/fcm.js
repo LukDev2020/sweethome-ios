@@ -40,6 +40,43 @@ exports.sendSilentPush = sendSilentPush;
 exports.sendSOSResolvedNotification = sendSOSResolvedNotification;
 const admin = __importStar(require("firebase-admin"));
 const db = admin.firestore();
+// Per-locale notification strings
+const fcmStrings = {
+    zh: {
+        sosTitle: "紧急求助",
+        sosBody: (name, loc) => `${name}正在求助${loc ? "，位于" + loc : ""}`,
+        checkinTitle: "报平安提醒",
+        checkinBody: (name) => `${name}今天还没有报平安`,
+        heartbeatTitle: "设备离线提醒",
+        heartbeatBody: (name, mins) => `${name}的手机已 ${mins} 分钟未上报信号`,
+        resolvedTitle: "守护者已接手",
+        resolvedBody: (name) => `${name}已确认并接手处理`,
+    },
+    en: {
+        sosTitle: "Emergency SOS",
+        sosBody: (name, loc) => `${name} is calling for help${loc ? " near " + loc : ""}`,
+        checkinTitle: "Check-in Reminder",
+        checkinBody: (name) => `${name} hasn't checked in today`,
+        heartbeatTitle: "Device Offline",
+        heartbeatBody: (name, mins) => `${name}'s phone has been offline for ${mins} minutes`,
+        resolvedTitle: "Guardian Responded",
+        resolvedBody: (name) => `${name} has acknowledged and taken over`,
+    },
+    fr: {
+        sosTitle: "SOS Urgence",
+        sosBody: (name, loc) => `${name} demande de l'aide${loc ? " près de " + loc : ""}`,
+        checkinTitle: "Rappel de signal",
+        checkinBody: (name) => `${name} n'a pas donné signe de vie aujourd'hui`,
+        heartbeatTitle: "Appareil hors ligne",
+        heartbeatBody: (name, mins) => `Le téléphone de ${name} est hors ligne depuis ${mins} minutes`,
+        resolvedTitle: "Gardien a répondu",
+        resolvedBody: (name) => `${name} a confirmé et pris en charge`,
+    },
+};
+function getStrings(locale) {
+    const lang = (locale || "zh").substring(0, 2);
+    return fcmStrings[lang] || fcmStrings.zh;
+}
 /**
  * Get all device tokens for a user.
  */
@@ -49,6 +86,13 @@ async function getTokensForUser(userId) {
         .where("userId", "==", userId)
         .get();
     return snapshot.docs.map((doc) => doc.data().token);
+}
+/**
+ * Get user's preferred locale (defaults to "zh").
+ */
+async function getUserLocale(userId) {
+    const userDoc = await db.collection("users").doc(userId).get();
+    return userDoc.exists ? userDoc.data()?.locale || "zh" : "zh";
 }
 /**
  * Check if a user has a specific notification type enabled.
@@ -63,20 +107,19 @@ async function isNotifEnabled(userId, prefKey) {
         return true;
     return prefs[prefKey] === true;
 }
-/**
- * Send SOS critical alert to a guardian.
- */
 async function sendSOSAlert(guardianId, protectedPersonName, sosEventId, locationDescription) {
     const tokens = await getTokensForUser(guardianId);
     if (tokens.length === 0) {
         console.warn(`[FCM] No tokens for guardian ${guardianId}`);
-        return;
+        return { successCount: 0, failureCount: 0, allFailed: true };
     }
+    const locale = await getUserLocale(guardianId);
+    const s = getStrings(locale);
     const message = {
         tokens,
         notification: {
-            title: "紧急求助",
-            body: `${protectedPersonName}正在求助${locationDescription ? "，位于" + locationDescription : ""}`,
+            title: s.sosTitle,
+            body: s.sosBody(protectedPersonName, locationDescription),
         },
         apns: {
             headers: {
@@ -89,8 +132,8 @@ async function sendSOSAlert(guardianId, protectedPersonName, sosEventId, locatio
                     "interruption-level": "critical",
                     "relevance-score": 1.0,
                     alert: {
-                        title: "紧急求助",
-                        body: `${protectedPersonName}正在求助`,
+                        title: s.sosTitle,
+                        body: s.sosBody(protectedPersonName),
                     },
                 },
             },
@@ -104,9 +147,35 @@ async function sendSOSAlert(guardianId, protectedPersonName, sosEventId, locatio
     try {
         const response = await admin.messaging().sendEachForMulticast(message);
         console.log(`[FCM] SOS alert sent to ${guardianId}: ${response.successCount} success, ${response.failureCount} failure`);
+        // Clean up invalid tokens (unregistered, invalid argument)
+        const invalidTokenErrors = ["messaging/registration-token-not-registered", "messaging/invalid-argument"];
+        const tokensToRemove = [];
+        response.responses.forEach((resp, idx) => {
+            if (resp.error && invalidTokenErrors.includes(resp.error.code)) {
+                tokensToRemove.push(tokens[idx]);
+            }
+        });
+        if (tokensToRemove.length > 0) {
+            const batch = db.batch();
+            for (const badToken of tokensToRemove) {
+                const snap = await db.collection("device_tokens")
+                    .where("token", "==", badToken)
+                    .limit(1)
+                    .get();
+                snap.docs.forEach((doc) => batch.delete(doc.ref));
+            }
+            await batch.commit();
+            console.log(`[FCM] Cleaned up ${tokensToRemove.length} invalid tokens for ${guardianId}`);
+        }
+        return {
+            successCount: response.successCount,
+            failureCount: response.failureCount,
+            allFailed: response.successCount === 0,
+        };
     }
     catch (error) {
         console.error(`[FCM] Failed to send SOS alert to ${guardianId}:`, error);
+        return { successCount: 0, failureCount: tokens.length, allFailed: true };
     }
 }
 /**
@@ -118,11 +187,13 @@ async function sendCheckinReminder(guardianId, protectedPersonName) {
     const tokens = await getTokensForUser(guardianId);
     if (tokens.length === 0)
         return;
+    const locale = await getUserLocale(guardianId);
+    const s = getStrings(locale);
     const message = {
         tokens,
         notification: {
-            title: "报平安提醒",
-            body: `${protectedPersonName}今天还没有报平安`,
+            title: s.checkinTitle,
+            body: s.checkinBody(protectedPersonName),
         },
         apns: {
             payload: {
@@ -152,11 +223,13 @@ async function sendHeartbeatMissingAlert(guardianId, protectedPersonName, lastSe
     const tokens = await getTokensForUser(guardianId);
     if (tokens.length === 0)
         return;
+    const locale = await getUserLocale(guardianId);
+    const s = getStrings(locale);
     const message = {
         tokens,
         notification: {
-            title: "设备离线提醒",
-            body: `${protectedPersonName}的手机已 ${lastSeenMinutes} 分钟未上报信号`,
+            title: s.heartbeatTitle,
+            body: s.heartbeatBody(protectedPersonName, lastSeenMinutes),
         },
         apns: {
             payload: {
@@ -214,11 +287,13 @@ async function sendSOSResolvedNotification(protectedPersonId, resolvedByName) {
     const tokens = await getTokensForUser(protectedPersonId);
     if (tokens.length === 0)
         return;
+    const locale = await getUserLocale(protectedPersonId);
+    const s = getStrings(locale);
     const message = {
         tokens,
         notification: {
-            title: "守护者已接手",
-            body: `${resolvedByName}已确认并接手处理`,
+            title: s.resolvedTitle,
+            body: s.resolvedBody(resolvedByName),
         },
         data: {
             action: "sos_resolved",

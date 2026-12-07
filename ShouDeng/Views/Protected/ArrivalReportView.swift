@@ -11,15 +11,30 @@ struct ArrivalReportView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
 
     @State private var placeName = ""
     @State private var isSending = false
     @State private var didSend = false
+    @State private var sendFailed = false
 
-    private let quickPlaces = ["宿舍", "学校", "公司", "医院", "机场", "酒店", "朋友家"]
+    @ObservedObject private var lang = LanguageManager.shared
+
+    private var quickPlaces: [String] {
+        ["dorm", "school", "work", "hospital", "airport", "hotel", "friend"]
+            .map { lang.localized("arrival.place.\($0)") }
+    }
 
     var body: some View {
+        content
+            .alert(lang.localized("arrival.notSent.title"), isPresented: $sendFailed) {
+                Button(lang.localized("settings.action.ok")) {}
+            } message: {
+                Text(lang.localized("arrival.notSent.body"))
+            }
+    }
+
+    private var content: some View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
@@ -34,11 +49,11 @@ struct ArrivalReportView: View {
             }
             .padding(.horizontal, 16)
             .background(Color(.systemBackground))
-            .navigationTitle("到达报告")
+            .navigationTitle(LanguageManager.shared.localized("home.arrivalReport"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button { dismiss() } label: { Label(lang.localized("arrival.close"), systemImage: "xmark") }
                 }
             }
         }
@@ -52,11 +67,11 @@ struct ArrivalReportView: View {
                 .font(.scaled(size: 48))
                 .foregroundStyle(safe)
 
-            Text("报告到达")
+            Text(lang.localized("arrival.heading"))
                 .font(.scaled(size: 20, weight: .semibold))
                 .foregroundStyle(ink)
 
-            Text("一键告知守护者你已安全到达")
+            Text(lang.localized("arrival.subtitle"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
 
@@ -82,7 +97,7 @@ struct ArrivalReportView: View {
                 .padding(.horizontal, 4)
             }
 
-            TextField("或输入地点名称", text: $placeName)
+            TextField(lang.localized("arrival.placeholder"), text: $placeName)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: .infinity)
 
@@ -95,7 +110,7 @@ struct ArrivalReportView: View {
                     } else {
                         Image(systemName: "checkmark.circle.fill")
                     }
-                    Text("我到了")
+                    Text(lang.localized("arrival.send"))
                         .font(.scaled(size: 16, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -117,17 +132,17 @@ struct ArrivalReportView: View {
                 .font(.scaled(size: 56))
                 .foregroundStyle(safe)
 
-            Text("已通知守护者")
+            Text(lang.localized("arrival.sent"))
                 .font(.scaled(size: 20, weight: .semibold))
                 .foregroundStyle(ink)
 
             if !placeName.isEmpty {
-                Text("你已安全到达「\(placeName)」")
+                Text(String(format: lang.localized("arrival.sentAt"), placeName))
                     .font(.scaled(size: 14))
                     .foregroundStyle(.secondary)
             }
 
-            Button("完成") { dismiss() }
+            Button(lang.localized("arrival.done")) { dismiss() }
                 .font(.scaled(size: 15, weight: .medium))
                 .foregroundStyle(safe)
                 .padding(.top, 8)
@@ -151,14 +166,14 @@ struct ArrivalReportView: View {
                 )
             )
         } catch {
-            #if DEBUG
-            print("[ArrivalReport] send error (using local fallback): \(error)")
-            #endif
+            // Never show "Sent" when the family got nothing
+            await MainActor.run { sendFailed = true }
+            return
         }
-        // Always confirm locally so the UI responds even without backend
         coordinator.addTimelineEntry(
             type: .arrivalReport,
-            description: "已安全到达\(placeName.isEmpty ? "" : "「\(placeName)」")"
+            description: placeName.isEmpty ? lang.localized("arrival.timeline")
+                : String(format: lang.localized("arrival.timelineAt"), placeName)
         )
         await MainActor.run { didSend = true }
     }

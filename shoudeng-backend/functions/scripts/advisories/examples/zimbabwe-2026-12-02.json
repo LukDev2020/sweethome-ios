@@ -1,0 +1,19 @@
+{
+  "countries": ["ZW"],
+  "severity": "warning",
+  "title": {
+    "zh-Hans": "驻津巴布韦使馆：近期多起针对中国企业和公民的武装抢劫",
+    "zh-Hant": "駐辛巴威使館：近期多起針對中國企業和公民的武裝搶劫",
+    "en": "Chinese Embassy in Zimbabwe: armed robberies targeting Chinese businesses and citizens"
+  },
+  "body": {
+    "zh-Hans": "使馆通报：近期企业驻地、经营场所和矿区遭武装抢劫，中国公民所乘车辆被砸抢，有人员受伤；节日期间盗抢易发。遇险时保持冷静、不与劫匪对抗，脱险后报警并通报使馆；加强驻地安防，勿存放大量现金；减少夜间出行、结伴出行、锁好车门；不参与非正规换汇。报警：995（固话）、112（Econet）、114（NetOne）。",
+    "zh-Hant": "使館通報：近期企業駐地、經營場所和礦區遭武裝搶劫，中國公民所乘車輛被砸搶，有人員受傷；節日期間盜搶易發。遇險時保持冷靜、不與劫匪對抗，脫險後報警並通報使館；加強駐地安防，勿存放大量現金；減少夜間出行、結伴出行、鎖好車門；不參與非正規換匯。報警：995（固話）、112（Econet）、114（NetOne）。",
+    "en": "The embassy reports armed robberies at company compounds, business premises and mining sites, and attacks on vehicles carrying Chinese nationals, some causing injuries; crime tends to rise over the holidays. If robbed, stay calm and do not resist, then report to police and the embassy. Strengthen site security and keep little cash on hand, limit night travel, travel in company with doors locked, and avoid informal currency exchange. Police: 995 (landline), 112 (Econet), 114 (NetOne)."
+  },
+  "sourceUrl": "https://zw.china-embassy.gov.cn/xwdt/202612/t20261202_12072023.htm",
+  "sourceName": "中华人民共和国驻津巴布韦共和国大使馆 / Embassy of the PRC in Zimbabwe",
+  "sourceRef": "zw.china-embassy.gov.cn/t20261202_12072023",
+  "issuedAt": "2026-12-02T12:00:00+02:00",
+  "expiresAt": "2027-01-31T23:59:00+02:00"
+}

@@ -1,6 +1,12 @@
 import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
+import { sendPushToUser } from "../services/push";
+import { alertCopyFor, nameOr } from "../services/pushCopy";
+import { getDocsById } from "../services/batchRead";
+import { deliverableTo } from "../services/synthetic";
+import { noteCheckIn } from "../services/telemetryState";
+import { retentionFields } from "../services/accountData";
 
 const router = Router();
 const db = admin.firestore();
@@ -19,6 +25,7 @@ router.post("/", async (req: Request, res: Response) => {
   try {
     const now = admin.firestore.Timestamp.now();
     const reportId = `${uid}_${Date.now()}`;
+    const keep = await retentionFields(uid, "checkin", now.toMillis());
 
     await db.collection("arrival_reports").doc(reportId).set({
       userId: uid,
@@ -26,6 +33,7 @@ router.post("/", async (req: Request, res: Response) => {
       longitude: longitude || null,
       placeName: placeName || null,
       timestamp: now,
+      ...keep,
     });
 
     // Also counts as a check-in
@@ -35,7 +43,9 @@ router.post("/", async (req: Request, res: Response) => {
       latitude: latitude || null,
       longitude: longitude || null,
       note: `到达报告：${placeName || "当前位置"}`,
+      ...keep,
     });
+    await noteCheckIn(uid, now.toDate());
 
     // Add timeline entry
     await db.collection("timeline_entries").add({
@@ -44,11 +54,12 @@ router.post("/", async (req: Request, res: Response) => {
       type: "arrivalReport",
       description: `已安全到达${placeName ? "「" + placeName + "」" : ""}`,
       detail: null,
+      ...keep,
     });
 
     // Notify all guardians
     const userDoc = await db.collection("users").doc(uid).get();
-    const userName = userDoc.exists ? userDoc.data()!.displayName : "被守护者";
+    const userName = userDoc.data()?.displayName;
 
     const linksSnapshot = await db
       .collection("guardian_links")
@@ -58,20 +69,18 @@ router.post("/", async (req: Request, res: Response) => {
 
     for (const linkDoc of linksSnapshot.docs) {
       const guardianId = linkDoc.data().guardianId;
-      const tokens = await getTokensForUser(guardianId);
-      if (tokens.length > 0) {
-        await admin.messaging().sendEachForMulticast({
-          tokens,
-          notification: {
-            title: "到达报告",
-            body: `${userName}已安全到达${placeName ? "「" + placeName + "」" : ""}`,
-          },
-          data: {
-            action: "arrival_report",
-            reportId,
-          },
-        });
-      }
+      if (!deliverableTo(uid, guardianId, "arrival report")) continue;
+      const copy = await alertCopyFor(guardianId);
+      await sendPushToUser(guardianId, {
+        notification: {
+          title: copy.arrivalTitle,
+          body: copy.arrivalBody(nameOr(userName, copy), placeName || undefined),
+        },
+        data: {
+          action: "arrival_report",
+          reportId,
+        },
+      }, "arrival report");
     }
 
     res.status(201).json({ success: true, reportId });
@@ -99,6 +108,10 @@ router.get("/recent", async (req: Request, res: Response) => {
     const personIds = linksSnapshot.docs.map(
       (d) => d.data().protectedPersonId
     );
+    // People who hid their location from this guardian: the arrival, not the place
+    const hidesLocation = new Set(linksSnapshot.docs
+      .filter((d) => d.data().permissions?.canSeeLocation === false)
+      .map((d) => d.data().protectedPersonId));
 
     if (personIds.length === 0) {
       res.json([]);
@@ -110,20 +123,23 @@ router.get("/recent", async (req: Request, res: Response) => {
       new Date(Date.now() - 24 * 60 * 60 * 1000)
     );
 
-    const reports = [];
-    for (const personId of personIds) {
-      const snapshot = await db
+    // Everyone's reports and names at once, not one person after another
+    const [snapshots, users] = await Promise.all([
+      Promise.all(personIds.map((personId) => db
         .collection("arrival_reports")
         .where("userId", "==", personId)
         .where("timestamp", ">=", cutoff)
         .orderBy("timestamp", "desc")
         .limit(10)
-        .get();
+        .get())),
+      getDocsById("users", personIds),
+    ]);
 
-      const userDoc = await db.collection("users").doc(personId).get();
-      const displayName = userDoc.exists
-        ? userDoc.data()!.displayName
-        : "未知";
+    const reports = [];
+    for (const [i, personId] of personIds.entries()) {
+      const snapshot = snapshots[i];
+      const displayName = users.get(personId)?.displayName ?? "";
+      const hide = hidesLocation.has(personId);
 
       for (const doc of snapshot.docs) {
         const data = doc.data();
@@ -131,9 +147,9 @@ router.get("/recent", async (req: Request, res: Response) => {
           id: doc.id,
           userId: personId,
           displayName,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          placeName: data.placeName,
+          latitude: hide ? null : data.latitude,
+          longitude: hide ? null : data.longitude,
+          placeName: hide ? null : data.placeName,
           timestamp: data.timestamp.toDate().toISOString(),
         });
       }
@@ -149,13 +165,5 @@ router.get("/recent", async (req: Request, res: Response) => {
     res.status(500).json({ error: "Failed to fetch recent reports" });
   }
 });
-
-async function getTokensForUser(userId: string): Promise<string[]> {
-  const snapshot = await db
-    .collection("device_tokens")
-    .where("userId", "==", userId)
-    .get();
-  return snapshot.docs.map((doc) => doc.data().token);
-}
 
 export default router;

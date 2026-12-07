@@ -30,6 +30,13 @@ function readSource(relativePath: string): string {
 
 const authSource = readSource("routes/auth.ts");
 const twilioSource = readSource("services/twilio.ts");
+// getEmergencyNumber reads the generated table (docs/data/emergency-numbers.json)
+const directorySource = readSource("data/consularDirectory.ts");
+/** First (SOS) number in a country's emergency lines. */
+function sosNumber(code: string): string | undefined {
+  const m = directorySource.match(new RegExp(`\\n  ${code}: \\{[^]*?lines: \\[\\{ key: "[^"]+", number: "([^"]+)"`));
+  return m?.[1];
+}
 const smsSource = readSource("services/sms.ts");
 const fcmSource = readSource("services/fcm.ts");
 const geocodingSource = readSource("services/geocoding.ts");
@@ -105,34 +112,26 @@ describe("Cross-Border — Timezone Chain", () => {
 });
 
 describe("Cross-Border — Twilio Voice for China", () => {
-  it("getTwimlLanguage maps CN to zh-CN", () => {
-    expect(twilioSource).toContain('CN: "zh-CN"');
-  });
-
-  it("getTwimlLanguage defaults to zh-CN for unknown countries", () => {
-    // Default: return map[countryCode] || "zh-CN"
-    expect(twilioSource).toMatch(/\|\|\s*"zh-CN"/);
+  it("TwiML language follows the GUARDIAN's app language (they receive the call)", () => {
+    expect(twilioSource).toContain('zh: "cmn-CN"');
+    expect(twilioSource).toContain('en: "en-US"');
+    expect(twilioSource).toContain('fr: "fr-FR"');
+    expect(twilioSource).toContain("userLang(guardian)");
   });
 
   it("TwiML script includes Chinese text for voice call", () => {
     expect(twilioSource).toContain("守灯紧急通知");
   });
 
-  it("FINDING F-003: TwiML language is based on protected person, not guardian", () => {
-    // The voice call language should ideally be based on the guardian's locale
-    // (they're the one receiving the call), but currently uses protected person's country
-    expect(twilioSource).toContain("protectedId");
-    expect(twilioSource).toContain("protectedUser?.countryCode");
+  it("emergency numbers include CN (120, ambulance first — same as the iOS table)", () => {
+    expect(twilioSource).toContain("DIRECTORY[code]?.emergency.lines[0]?.number");
+    expect(sosNumber("CN")).toBe("120");
   });
 
-  it("emergency numbers include CN (110)", () => {
-    expect(twilioSource).toContain('CN: "110"');
-  });
-
-  it("emergency numbers include US (911), GB (999), JP (110)", () => {
-    expect(twilioSource).toContain('US: "911"');
-    expect(twilioSource).toContain('GB: "999"');
-    expect(twilioSource).toContain('JP: "110"');
+  it("emergency numbers include US (911), GB (999), JP (119)", () => {
+    expect(sosNumber("US")).toBe("911");
+    expect(sosNumber("GB")).toBe("999");
+    expect(sosNumber("JP")).toBe("119");
   });
 
   it("international emergency fallback is 112", () => {
@@ -154,37 +153,45 @@ describe("Cross-Border — SMS Delivery for +86", () => {
     expect(smsSource).not.toMatch(/provider.*select|smsProvider|gateway/i);
   });
 
-  it("FINDING F-002: SMS templates are Chinese-only (no locale routing)", () => {
+  it("FIXED F-002: SMS templates have locale routing", () => {
     expect(smsSource).toContain("守灯紧急通知");
     expect(smsSource).toContain("守灯提醒");
     expect(smsSource).toContain("守灯");
-    // No locale parameter or language selection
-    expect(smsSource).not.toMatch(/locale|language|i18n|getLocale/i);
+    // Locale routing has been added
+    expect(smsSource).toMatch(/locale|getLocale/i);
   });
 });
 
-describe("Cross-Border — FCM/APNs Pathway", () => {
-  it("FCM uses APNs headers for iOS delivery", () => {
-    expect(fcmSource).toContain("apns-priority");
-    expect(fcmSource).toContain("apns-push-type");
+describe("Cross-Border — APNs Pathway", () => {
+  const apnsSource = readSource("services/apns.ts");
+
+  it("push goes straight to Apple (APNs is reachable from mainland China; FCM isn't)", () => {
+    expect(apnsSource).toContain('production: "https://api.push.apple.com"');
+    expect(apnsSource).toContain("apns-priority");
+    expect(apnsSource).toContain("apns-push-type");
+    expect(fcmSource).not.toContain("messaging()");
   });
 
-  it("FCM sends content-available for background push (heartbeat wake)", () => {
+  it("sends content-available for background push (heartbeat wake)", () => {
     expect(fcmSource).toContain('"content-available"');
     expect(fcmSource).toContain("heartbeat_wake");
   });
 
-  it("FINDING F-001: All FCM notification bodies are Chinese-only", () => {
+  it("FIXED F-001: FCM notification bodies have locale routing", () => {
     expect(fcmSource).toContain("紧急求助");
     expect(fcmSource).toContain("报平安提醒");
     expect(fcmSource).toContain("设备离线提醒");
-    expect(fcmSource).toContain("守护者已接手");
-    // No locale routing
-    expect(fcmSource).not.toMatch(/locale|language|i18n|getLocale|userLocale/i);
+    expect(fcmSource).toContain("求助已结束");
+    // Locale routing has been added
+    expect(fcmSource).toMatch(/locale|getLocale|userLocale/i);
   });
 
-  it("SOS alert uses critical interruption level", () => {
-    expect(fcmSource).toContain('"interruption-level": "critical"');
+  it("SOS alert is critical only behind the entitlement flag AND the guardian's opt-in", () => {
+    expect(fcmSource).toContain("CRITICAL_ALERTS_ENABLED");
+    expect(fcmSource).toContain('prefEnabled(user, "sosCriticalAlerts")');
+    expect(fcmSource).toContain("criticalAlertsEnabled() && guardianOptedIn");
+    expect(fcmSource).toContain('"interruption-level": critical ? "critical" : "time-sensitive"');
+    expect(fcmSource).toContain("{ critical: true, name: \"sos_alert.caf\", volume: 1.0 }");
   });
 });
 

@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const admin = __importStar(require("firebase-admin"));
 const auth_1 = require("../middleware/auth");
+const rateLimit_1 = require("../middleware/rateLimit");
 const router = (0, express_1.Router)();
 const db = admin.firestore();
 // All user routes require authentication
@@ -58,10 +59,12 @@ router.get("/me", async (req, res) => {
             displayName: data.displayName,
             role: data.role,
             avatarInitial: data.avatarInitial,
+            email: data.email || null,
             timeZone: data.timeZone,
             countryCode: data.countryCode,
             cityName: data.cityName,
             createdAt: data.createdAt.toDate().toISOString(),
+            publicKey: data.publicKey || null,
         });
     }
     catch (error) {
@@ -75,7 +78,7 @@ router.get("/me", async (req, res) => {
  */
 router.put("/me", async (req, res) => {
     const uid = req.uid;
-    const { displayName, timeZone, cityName, countryCode } = req.body;
+    const { displayName, email, timeZone, cityName, countryCode, publicKey } = req.body;
     const updates = {
         updatedAt: admin.firestore.Timestamp.now(),
     };
@@ -86,6 +89,13 @@ router.put("/me", async (req, res) => {
         }
         updates.displayName = displayName;
         updates.avatarInitial = displayName.charAt(0);
+    }
+    if (email !== undefined) {
+        if (typeof email !== "string" || email.length > 200 || (email.length > 0 && !email.includes("@"))) {
+            res.status(400).json({ error: "Invalid email format" });
+            return;
+        }
+        updates.email = email;
     }
     if (timeZone !== undefined)
         updates.timeZone = timeZone;
@@ -102,6 +112,13 @@ router.put("/me", async (req, res) => {
             return;
         }
         updates.countryCode = countryCode;
+    }
+    if (publicKey !== undefined) {
+        if (typeof publicKey !== "string" || publicKey.length > 200) {
+            res.status(400).json({ error: "publicKey must be a base64 string of 200 characters or less" });
+            return;
+        }
+        updates.publicKey = publicKey;
     }
     try {
         await db.collection("users").doc(uid).update(updates);
@@ -145,7 +162,7 @@ router.put("/notification-preferences", async (req, res) => {
  * Delete user account and all associated data (GDPR right to erasure).
  * This is irreversible.
  */
-router.post("/delete", async (req, res) => {
+router.post("/delete", (0, rateLimit_1.createRateLimiter)(rateLimit_1.RATE_LIMITS.auth), async (req, res) => {
     const uid = req.uid;
     try {
         // Helper: delete all docs from a query, respecting Firestore batch limit (500)

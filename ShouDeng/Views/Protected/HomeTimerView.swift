@@ -8,23 +8,37 @@ import Combine
 
 struct HomeTimerView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.dismiss) private var dismiss
 
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
     @State private var selectedTime = Date().addingTimeInterval(3600)
-    @State private var label = "回家"
+    @State private var label = ""
+    @State private var destination = ""
+    @State private var routeNotes = ""
     @State private var isActive = false
     @State private var activeDeadline: Date?
     @State private var activeLabel: String?
     @State private var tick = Date()
     @State private var isLoading = false
+    @State private var hasEscalated = false
+    @State private var startFailed = false
 
     nonisolated(unsafe) private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        content
+            .alert(langManager.localized("homeTimer.notStarted.title"), isPresented: $startFailed) {
+                Button(langManager.localized("settings.action.ok")) {}
+            } message: {
+                Text(langManager.localized("homeTimer.notStarted.body"))
+            }
+    }
+
+    private var content: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 if isActive, let deadline = activeDeadline {
@@ -34,44 +48,64 @@ struct HomeTimerView: View {
                 }
             }
             .background(Color(.systemBackground))
-            .navigationTitle("回家计时器")
+            .navigationTitle(langManager.localized("homeTimer.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button { dismiss() } label: { Label(langManager.localized("homeTimer.close"), systemImage: "xmark") }
                 }
             }
-            .onReceive(timer) { tick = $0 }
+            .onReceive(timer) { newTick in
+                tick = newTick
+                checkTimerExpiry()
+            }
             .task { await loadActiveTimer() }
+            // The home-screen and lock-screen timer widgets show this countdown
+            .onChange(of: isActive) { _, active in
+                coordinator.setHomeTimerForWidget(deadline: active ? activeDeadline : nil, label: activeLabel)
+            }
+            .onChange(of: activeDeadline) { _, deadline in
+                coordinator.setHomeTimerForWidget(deadline: isActive ? deadline : nil, label: activeLabel)
+            }
         }
     }
 
     // MARK: - Setup View
 
+    // Scrolls: the fixed-height layout squeezed (and cut off) the description,
+    // most of all with larger text.
     private var setupView: some View {
+        ScrollView {
         VStack(spacing: 24) {
-            Spacer()
-
             Image(systemName: "house.fill")
                 .font(.scaled(size: 48))
                 .foregroundStyle(safe.opacity(0.6))
 
-            Text("设置回家时间")
+            Text(langManager.localized("homeTimer.setup"))
                 .font(.scaled(size: 20, weight: .semibold))
                 .foregroundStyle(ink)
 
-            Text("如果到时间还没有关闭计时器，\n系统会自动通知你的守护者。")
+            Text(langManager.localized("homeTimer.setupDesc"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: 12) {
-                TextField("标签", text: $label)
+                TextField(langManager.localized("homeTimer.label"), text: $label)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity)
+
+                TextField(langManager.localized("homeTimer.destination"), text: $destination)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity)
+
+                TextField(langManager.localized("homeTimer.routeNotes"), text: $routeNotes)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: .infinity)
 
                 DatePicker(
-                    "预计时间",
+                    langManager.localized("homeTimer.estimatedTime"),
                     selection: $selectedTime,
                     in: Date()...,
                     displayedComponents: [.hourAndMinute]
@@ -90,7 +124,7 @@ struct HomeTimerView: View {
                         ProgressView()
                             .tint(.white)
                     }
-                    Text("开始计时")
+                    Text(langManager.localized("homeTimer.start"))
                         .font(.scaled(size: 16, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -102,14 +136,15 @@ struct HomeTimerView: View {
             .disabled(isLoading)
             .padding(.horizontal, 32)
 
-            Spacer()
-
-            Text("常用场景：夜间回家、独自出门、见陌生人")
+            Text(langManager.localized("homeTimer.commonScenarios"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary.opacity(0.6))
                 .padding(.bottom, 16)
         }
         .padding(.horizontal, 16)
+        .padding(.top, 24)
+        }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     // MARK: - Active Timer View
@@ -140,14 +175,14 @@ struct HomeTimerView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.scaled(size: 32))
                             .foregroundStyle(alert)
-                        Text("已超时")
+                        Text(langManager.localized("homeTimer.expired"))
                             .font(.scaled(size: 16, weight: .bold))
                             .foregroundStyle(alert)
                     } else {
                         Text(String(format: "%02d:%02d:%02d", hours, minutes, seconds))
                             .font(.scaled(size: 36, weight: .bold, design: .monospaced))
                             .foregroundStyle(ink)
-                        Text("剩余时间")
+                        Text(langManager.localized("homeTimer.remaining"))
                             .font(.scaled(size: 12))
                             .foregroundStyle(.secondary)
                     }
@@ -158,7 +193,7 @@ struct HomeTimerView: View {
                 .font(.scaled(size: 18, weight: .medium))
                 .foregroundStyle(ink)
 
-            Text("到达后请关闭计时器")
+            Text(langManager.localized("homeTimer.dismissHint"))
                 .font(.scaled(size: 14))
                 .foregroundStyle(.secondary)
 
@@ -167,7 +202,7 @@ struct HomeTimerView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
-                    Text("我到了，关闭计时")
+                    Text(langManager.localized("homeTimer.arrived"))
                         .font(.scaled(size: 16, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -179,6 +214,33 @@ struct HomeTimerView: View {
             .padding(.horizontal, 32)
 
             Spacer()
+        }
+    }
+
+    // MARK: - Expiry Check
+
+    private func checkTimerExpiry() {
+        guard isActive, let deadline = activeDeadline, !hasEscalated else { return }
+        let remaining = deadline.timeIntervalSince(tick)
+        if remaining <= 0 {
+            hasEscalated = true
+            // Auto-escalate: notify guardians via server
+            Task {
+                do {
+                    let _: SuccessResponse = try await coordinator.apiClient.post(
+                        "/v1/home-timer/expire",
+                        body: HomeTimerExpireRequest(
+                            destination: destination.isEmpty ? nil : destination,
+                            routeNotes: routeNotes.isEmpty ? nil : routeNotes
+                        )
+                    )
+                } catch {
+                    #if DEBUG
+                    print("[HomeTimer] expire escalation error: \(error)")
+                    #endif
+                }
+            }
+            coordinator.addTimelineEntry(type: .homeTimerExpired, description: langManager.localized("homeTimer.expiredNotify"))
         }
     }
 
@@ -196,21 +258,23 @@ struct HomeTimerView: View {
                     deadline: selectedTime,
                     label: label,
                     latitude: lastLocation?.coordinate.latitude,
-                    longitude: lastLocation?.coordinate.longitude
+                    longitude: lastLocation?.coordinate.longitude,
+                    destination: destination.isEmpty ? nil : destination,
+                    routeNotes: routeNotes.isEmpty ? nil : routeNotes
                 )
             )
         } catch {
-            #if DEBUG
-            print("[HomeTimer] start error (using local fallback): \(error)")
-            #endif
+            // Without the server's copy nobody would be alerted when it runs out:
+            // say so instead of showing a countdown that protects nobody
+            await MainActor.run { startFailed = true }
+            return
         }
-        // Always activate locally so timer works even without backend
         await MainActor.run {
             activeDeadline = selectedTime
             activeLabel = label
             isActive = true
         }
-        coordinator.addTimelineEntry(type: .homeTimerSet, description: "设置了回家计时：\(label)")
+        coordinator.addTimelineEntry(type: .homeTimerSet, description: String(format: langManager.localized("homeTimer.setEntry"), label))
     }
 
     private func dismissTimer() async {
@@ -230,7 +294,7 @@ struct HomeTimerView: View {
             activeDeadline = nil
             activeLabel = nil
         }
-        coordinator.addTimelineEntry(type: .homeTimerDismissed, description: "已安全到达")
+        coordinator.addTimelineEntry(type: .homeTimerDismissed, description: langManager.localized("homeTimer.safeArrival"))
         dismiss()
     }
 

@@ -11,7 +11,10 @@ enum DisclaimerCopy {
     // MARK: - Onboarding (3 screens)
 
     enum Onboarding {
-        static let version = "v1.1"
+        /// Bump when the wording changes: everyone sees the screens again (RootView).
+        /// v2.0: matches the app — sharing stops immediately (there is no 6-hour delay),
+        /// lists everything family can see, warns that detection can miss or misfire.
+        static let version = "v2.0"
 
         struct Screen {
             let id: String
@@ -26,31 +29,37 @@ enum DisclaimerCopy {
         static func screens(for language: AppLanguage) -> [Screen] {
             switch language {
             case .chinese: return screensZh
+            case .traditionalChinese:
+                let lm = LanguageManager.shared
+                return screensZh.map { Screen(id: $0.id, icon: $0.icon, title: lm.zh($0.title),
+                                              body: lm.zh($0.body), buttonTitle: lm.zh($0.buttonTitle)) }
             case .english: return screensEn
             case .french: return screensFr
+            case .japanese: return screensJa
             }
         }
 
+        // Shown before sign-in, so written for both the person looked after and family.
         private static let screensZh: [Screen] = [
             Screen(
                 id: "onboard.not_emergency",
                 icon: "exclamationmark.triangle",
                 title: "守灯不是紧急服务",
-                body: "遇到危险时，请优先拨打当地紧急号码。\n\n守灯的作用是通知你的家人和联系人，无法替代警方、消防或急救。我们会尽力送达通知，但无法保证网络、设备或对方一定能及时响应。",
+                body: "遇到危险时，请先拨打当地紧急号码。\n\n守灯只负责通知你选定的家人，无法替代警察、消防或急救。通知可能延迟或失败——例如手机关机、没有信号或关闭了通知——我们也无法保证有人及时回应。",
                 buttonTitle: "我明白了"
             ),
             Screen(
                 id: "onboard.scope",
-                icon: "eye.slash",
-                title: "我们只看安全需要的",
-                body: "家人可以看到你的位置、电量和是否在线。\n\n他们看不到你的聊天记录、相册、通话记录，也看不到任何其他应用的内容。\n\n这些内容我们同样不会收集。",
+                icon: "eye",
+                title: "家人能看到什么",
+                body: "被守护的人与自己选定的家人分享：位置（SOS 期间还有行动路线）、电量、报平安记录，以及在家庭动态里发的内容。\n\n聊天记录、相册、通话记录和其他应用的内容永远看不到——守灯也无法访问这些。",
                 buttonTitle: "继续"
             ),
             Screen(
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "控制权在你手里",
-                body: "你随时可以关闭任何一项共享。\n\n关闭后延迟 6 小时生效——这是为了防止在胁迫下被要求当场关闭。如果你处于安全环境，6 小时后共享将彻底停止。",
+                body: "共享可以随时暂停（最长 4 小时），家人也可以随时移除，立即生效。\n\n语音求助是可选功能，可能没听清或误触发，也不是医疗器械。",
                 buttonTitle: "开始使用"
             ),
         ]
@@ -59,23 +68,47 @@ enum DisclaimerCopy {
             Screen(
                 id: "onboard.not_emergency",
                 icon: "exclamationmark.triangle",
-                title: "Vela Is Not an Emergency Service",
-                body: "In an emergency, always call your local emergency number first.\n\nVela notifies your family and contacts — it cannot replace police, fire, or medical services. We do our best to deliver notifications, but cannot guarantee network, device, or recipient availability.",
+                title: "Beaconify Is Not an Emergency Service",
+                body: "In danger, always call your local emergency number first.\n\nBeaconify alerts the family members you choose; it cannot replace police, fire or ambulance. Alerts can be late or fail — for example if a phone is off, has no signal or has notifications turned off — and we can't guarantee that anyone responds.",
                 buttonTitle: "I Understand"
             ),
             Screen(
                 id: "onboard.scope",
-                icon: "eye.slash",
-                title: "We Only See What Safety Requires",
-                body: "Your family can see your location, battery level, and online status.\n\nThey cannot see your messages, photos, call history, or any other app content.\n\nWe do not collect that information either.",
+                icon: "eye",
+                title: "What Family Members Can See",
+                body: "The person being looked after shares with the family members they choose: their location (and their path during an SOS), battery, check-ins, and what they post in the family circle.\n\nNever their messages, photo library, calls or other apps — Beaconify can't access those.",
                 buttonTitle: "Continue"
             ),
             Screen(
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "You Are in Control",
-                body: "You can turn off any sharing at any time.\n\nChanges take effect after a 6-hour delay — this prevents someone from forcing you to disable sharing on the spot. If you are safe, sharing will fully stop after 6 hours.",
+                body: "Sharing can be paused for up to 4 hours, and a family member can be removed at any time — it takes effect right away.\n\nVoice SOS is optional. It can miss a command or go off by mistake, and it is not a medical device.",
                 buttonTitle: "Get Started"
+            ),
+        ]
+
+        private static let screensJa: [Screen] = [
+            Screen(
+                id: "onboard.not_emergency",
+                icon: "exclamationmark.triangle",
+                title: "Beaconify は緊急通報サービスではありません",
+                body: "危険なときは、まず現地の緊急番号（日本では救急・消防 119、警察 110）に電話してください。\n\nBeaconify はあなたが選んだ家族に知らせるアプリで、警察・消防・救急の代わりにはなりません。電源が切れている、圏外、通知がオフなどの理由で通知が遅れたり届かなかったりすることがあり、誰かが必ず応答するとは保証できません。",
+                buttonTitle: "わかりました"
+            ),
+            Screen(
+                id: "onboard.scope",
+                icon: "eye",
+                title: "家族に見えるもの",
+                body: "見守られる人は、自分で選んだ家族と次の情報を共有します：位置（SOS 中は移動ルートも）、バッテリー残量、安否報告、家族の共有スペースへの投稿。\n\nメッセージ、写真ライブラリ、通話履歴、その他のアプリの内容は見えません。Beaconify もそれらにはアクセスできません。",
+                buttonTitle: "次へ"
+            ),
+            Screen(
+                id: "onboard.control",
+                icon: "hand.raised",
+                title: "決めるのはあなたです",
+                body: "共有はいつでも一時停止（最長 4 時間）でき、家族はいつでも外せます。どちらもすぐに反映されます。\n\n音声SOSは任意の機能です。聞き取れなかったり誤作動したりすることがあり、医療機器ではありません。",
+                buttonTitle: "はじめる"
             ),
         ]
 
@@ -83,25 +116,57 @@ enum DisclaimerCopy {
             Screen(
                 id: "onboard.not_emergency",
                 icon: "exclamationmark.triangle",
-                title: "Vela n'est pas un service d'urgence",
-                body: "En cas de danger, appelez d'abord le numéro d'urgence local.\n\nVela prévient votre famille et vos contacts — il ne remplace ni la police, ni les pompiers, ni les secours. Nous faisons de notre mieux pour transmettre les notifications, mais ne pouvons garantir la disponibilité du réseau, de l'appareil ou du destinataire.",
+                title: "Beaconify n'est pas un service d'urgence",
+                body: "En cas de danger, appelez toujours d'abord le numéro d'urgence local.\n\nBeaconify prévient les proches que vous choisissez ; il ne remplace ni la police, ni les pompiers, ni les secours. Une alerte peut arriver en retard ou échouer — téléphone éteint, sans réseau ou notifications désactivées, par exemple — et nous ne pouvons pas garantir que quelqu'un réponde.",
                 buttonTitle: "Je comprends"
             ),
             Screen(
                 id: "onboard.scope",
-                icon: "eye.slash",
-                title: "Nous ne voyons que le nécessaire",
-                body: "Votre famille peut voir votre position, le niveau de batterie et votre statut en ligne.\n\nElle ne peut pas voir vos messages, photos, historique d'appels, ni le contenu d'aucune autre application.\n\nNous ne collectons pas non plus ces informations.",
+                icon: "eye",
+                title: "Ce que voient les proches",
+                body: "La personne sur qui on veille partage avec les proches qu'elle choisit : sa position (et son trajet pendant un SOS), sa batterie, ses signes de vie et ce qu'elle publie dans le cercle familial.\n\nJamais ses messages, sa photothèque, ses appels ni ses autres applications — Beaconify n'y a pas accès.",
                 buttonTitle: "Continuer"
             ),
             Screen(
                 id: "onboard.control",
                 icon: "hand.raised",
                 title: "Vous gardez le contrôle",
-                body: "Vous pouvez désactiver tout partage à tout moment.\n\nLes changements prennent effet après un délai de 6 heures — cela empêche quiconque de vous forcer à désactiver le partage sur-le-champ. Si vous êtes en sécurité, le partage cessera complètement après 6 heures.",
+                body: "Le partage peut être mis en pause (jusqu'à 4 heures) et un proche retiré à tout moment, avec effet immédiat.\n\nLe SOS vocal est facultatif. Il peut manquer une commande ou se déclencher par erreur, et ce n'est pas un dispositif médical.",
                 buttonTitle: "Commencer"
             ),
         ]
+    }
+
+    // MARK: - Guardian responsibilities (after sign-in, guardian role)
+
+    /// One screen a guardian confirms once per version (texts in Localizable "duty.*").
+    enum GuardianDuty {
+        static let version = "v1.0"
+        static let consentKey = "guardian.duty"
+    }
+
+    /// Riders, once before their first shift: crew mates are volunteers, not responders;
+    /// call the emergency number first (strings rider.duty.*)
+    enum RiderDuty {
+        static let version = "v1.0"
+        static let consentKey = "rider.duty"
+    }
+
+    // MARK: - Terms of Service / Privacy Policy acceptance (login screen)
+
+    enum Terms {
+        /// The date of the Terms of Service text in LegalView; bump to ask again.
+        static let version = "2026-11-06"
+        static let consentKey = "terms.accept"
+    }
+
+    // MARK: - Escalation channels
+
+    /// SMS and voice calls go through Twilio, which is switched off for now: an SOS
+    /// reaches guardians by push only. While false the app must not describe text or
+    /// call steps as happening. Turn on together with the Twilio secrets.
+    enum EscalationChannels {
+        static let phoneEnabled = false
     }
 
     // MARK: - Feature Disclosures (per-feature, first use)
@@ -113,9 +178,13 @@ enum DisclaimerCopy {
         case fallDetection
         case emergencyAudio
         case autoVoiceCall
+        /// 1.1: automatic trips, vehicle exits and places (its own consent sheet)
+        case autoTrips
 
         var id: String { rawValue }
-        var version: String { "v1.1" }
+        /// Emergency audio v2.0: the copy now covers recordings made from the lock
+        /// screen and Settings, not only during an SOS (shown again once)
+        var version: String { self == .emergencyAudio ? "v2.0" : "v1.1" }
 
         var storageKey: String {
             "disclosure_\(rawValue)_\(version)"
@@ -129,41 +198,28 @@ enum DisclaimerCopy {
             case .fallDetection:  return "figure.fall"
             case .emergencyAudio: return "mic.badge.xmark"
             case .autoVoiceCall:  return "phone.arrow.up.right"
+            case .autoTrips:      return "car.side.fill"
             }
         }
 
+        /// Localized (en / zh-Hans / fr) — these sheets used to be Chinese-only.
         var title: String {
-            switch self {
-            case .sos:            return "发出求助前请确认"
-            case .location:       return "共享你的位置"
-            case .trajectory:     return "轨迹记录"
-            case .fallDetection:  return "跌倒检测"
-            case .emergencyAudio: return "求助时的环境录音"
-            case .autoVoiceCall:  return "自动语音外呼"
-            }
+            LanguageManager.shared.localized("disclosure.\(rawValue).title")
         }
 
-        var body: String {
-            switch self {
-            case .sos:
-                return "求助将通知你指定的联系人。\n\n如果情况危急，请同时拨打 112。守灯不会代你拨打急救电话。"
-            case .location:
-                return "开启后，你选择的家人可以看到你最近一次上报的位置。\n\n位置每次上报都带有时间，他们看到的是「几分钟前你在哪」，不是持续的跟随。"
-            case .trajectory:
-                return "开启后，守灯会保存你最近 7 天走过的路线，用于在紧急情况下帮助家人判断你可能去了哪里。\n\n日常情况下家人只能看到你最近的位置，看不到路线。只有在你触发求助时，最近两小时的轨迹才会对他们可见。"
-            case .fallDetection:
-                return "跌倒检测基于手机传感器估算，不是医疗设备，未经任何监管机构认证。\n\n它可能漏掉真实的跌倒，也可能被日常动作误触发。请不要将其作为唯一的安全手段。"
-            case .emergencyAudio:
-                return "部分国家和地区要求录音需经所有在场者同意。请了解你所在地的法律后再开启。\n\n录音仅在求助期间进行，结束后自动停止。"
-            case .autoVoiceCall:
-                return "如果推送和短信都没人回应，系统会依次拨打你的联系人电话，直到有人接听并按键确认。\n\n这是为了应对深夜——电话比推送更容易叫醒人。"
-            }
+        var body: String { body(emergencyNumber: "112") }
+
+        /// The SOS text names the local emergency number (911, 112, 110…).
+        func body(emergencyNumber: String) -> String {
+            let text = LanguageManager.shared.localized(self == .emergencyAudio
+                ? "disclosure.emergencyAudio.body.v2" : "disclosure.\(rawValue).body")
+            return self == .sos ? String(format: text, emergencyNumber) : text
         }
 
         /// Whether this disclosure uses "开启 | 暂不开启" buttons instead of single acknowledge
         var requiresOptIn: Bool {
             switch self {
-            case .location, .trajectory, .fallDetection, .emergencyAudio:
+            case .location, .trajectory, .fallDetection, .emergencyAudio, .autoTrips:
                 return true
             case .sos, .autoVoiceCall:
                 return false
@@ -172,7 +228,7 @@ enum DisclaimerCopy {
 
         /// Whether this is high-sensitivity and must be separately consented
         var isHighSensitivity: Bool {
-            self == .trajectory
+            self == .trajectory || self == .autoTrips
         }
 
         /// Consent log key for this disclosure
@@ -184,6 +240,7 @@ enum DisclaimerCopy {
             case .fallDetection:  return "consent.fall_detect"
             case .emergencyAudio: return "consent.audio"
             case .autoVoiceCall:  return "consent.voice_call"
+            case .autoTrips:      return "consent.auto_trips"
             }
         }
     }
@@ -214,8 +271,6 @@ enum DisclaimerCopy {
             enum ActionType {
                 case openSettings
                 case dismiss
-                case call
-                case message
             }
 
             init(
@@ -237,21 +292,26 @@ enum DisclaimerCopy {
             }
         }
 
+        private static func L(_ key: String) -> String {
+            LanguageManager.shared.localized(key)
+        }
+
+        /// "Fix in Settings" + "Later", for the person whose own phone needs a change
+        private static var settingsActions: [Warning.Action] {
+            [
+                .init(title: L("degradation.action.fixInSettings"), type: .openSettings),
+                .init(title: L("degradation.action.later"), type: .dismiss),
+            ]
+        }
+
         static func locationRevoked(personName: String) -> Warning {
             Warning(
                 id: "location_revoked",
                 severity: .critical,
-                protectedMessage: "你的家人现在看不到你",
-                guardianMessage: "\(personName)的位置共享已中断",
-                detailText: "定位权限已被系统改为「使用期间」。你不在应用内时，家人将看不到你的位置。",
-                protectedActions: [
-                    .init(title: "去设置修复", type: .openSettings),
-                    .init(title: "稍后", type: .dismiss),
-                ],
-                guardianActions: [
-                    .init(title: "拨号", type: .call),
-                    .init(title: "发消息", type: .message),
-                ]
+                protectedMessage: L("degradation.locationRevoked.protected"),
+                guardianMessage: String(format: L("degradation.locationRevoked.guardian"), personName),
+                detailText: L("degradation.locationRevoked.detail"),
+                protectedActions: settingsActions
             )
         }
 
@@ -259,13 +319,9 @@ enum DisclaimerCopy {
             Warning(
                 id: "device_offline",
                 severity: hours >= 4 ? .critical : .caution,
-                protectedMessage: "你的设备已离线 · 守护者看到的是最后已知状态",
-                guardianMessage: "\(personName)的设备已 \(hours) 小时未上报",
-                detailText: "可能是关机、离线或权限变更，不代表有危险，但你可能需要主动联系确认。",
-                guardianActions: [
-                    .init(title: "拨号", type: .call),
-                    .init(title: "发消息", type: .message),
-                ]
+                protectedMessage: L("degradation.deviceOffline.protected"),
+                guardianMessage: String(format: L("degradation.deviceOffline.guardian"), personName, hours),
+                detailText: L("degradation.deviceOffline.detail")
             )
         }
 
@@ -273,9 +329,9 @@ enum DisclaimerCopy {
             Warning(
                 id: "battery_low",
                 severity: .critical,
-                protectedMessage: "电量极低（\(level)%）· 关机后守护者将无法收到你的信号",
-                guardianMessage: "\(personName)的电量低于 \(level)% · 设备可能即将关机",
-                detailText: "设备电量已降至 \(level)%。如果设备关机，位置上报、心跳信号和紧急求助功能都将停止。\n\n建议尽快充电或通过其他方式联系。"
+                protectedMessage: String(format: L("degradation.batteryLow.protected"), level),
+                guardianMessage: String(format: L("degradation.batteryLow.guardian"), personName, level),
+                detailText: String(format: L("degradation.batteryLow.detail"), level)
             )
         }
 
@@ -283,13 +339,10 @@ enum DisclaimerCopy {
             Warning(
                 id: "bg_refresh_disabled",
                 severity: .caution,
-                protectedMessage: "后台刷新被系统关闭 · 定位和心跳上报可能中断",
-                guardianMessage: "\(personName)的应用后台权限受限 · 上报已中断",
-                detailText: "iOS 系统或省电模式已限制守灯的后台运行能力。这意味着位置上报和心跳信号可能不完整。\n\n请前往「设置 > 通用 > 后台 App 刷新」确认守灯已开启。",
-                protectedActions: [
-                    .init(title: "去设置修复", type: .openSettings),
-                    .init(title: "稍后", type: .dismiss),
-                ]
+                protectedMessage: L("degradation.bgRefresh.protected"),
+                guardianMessage: String(format: L("degradation.bgRefresh.guardian"), personName),
+                detailText: L("degradation.bgRefresh.detail"),
+                protectedActions: settingsActions
             )
         }
 
@@ -297,13 +350,10 @@ enum DisclaimerCopy {
             Warning(
                 id: "notification_disabled",
                 severity: .caution,
-                protectedMessage: "通知权限已关闭 · 你可能收不到求助相关的消息",
-                guardianMessage: "\(personName)可能收不到你的消息",
-                detailText: "通知权限被关闭后，守灯无法在紧急情况下向你推送提醒。\n\n请前往「设置 > 通知 > 守灯」开启通知。",
-                protectedActions: [
-                    .init(title: "去设置修复", type: .openSettings),
-                    .init(title: "稍后", type: .dismiss),
-                ]
+                protectedMessage: L("degradation.notifications.protected"),
+                guardianMessage: String(format: L("degradation.notifications.guardian"), personName),
+                detailText: L("degradation.notifications.detail"),
+                protectedActions: settingsActions
             )
         }
 
@@ -311,9 +361,9 @@ enum DisclaimerCopy {
             Warning(
                 id: "no_guardian_on_duty",
                 severity: .caution,
-                protectedMessage: "当前无人值班 · 触发求助时仅有推送通知",
-                guardianMessage: "当前无守护者值班 · 建议调整排程或邀请其他时区的家人",
-                detailText: "当前时段没有守护者排班。如果此时触发紧急求助，系统会向所有守护者发送推送通知，但深夜推送可能无法叫醒对方。\n\n升级至加强版可启用自动语音外呼，在无人响应时拨打电话。"
+                protectedMessage: L("degradation.noGuardian.protected"),
+                guardianMessage: L("degradation.noGuardian.guardian"),
+                detailText: L("degradation.noGuardian.detail")
             )
         }
 
@@ -321,9 +371,9 @@ enum DisclaimerCopy {
             Warning(
                 id: "server_fault",
                 severity: .caution,
-                protectedMessage: "服务异常 · 部分功能可能暂时不可用",
-                guardianMessage: "服务异常 · 数据可能不完整",
-                detailText: "守灯服务器当前出现异常，部分功能可能暂时不可用。我们正在修复中。\n\n紧急情况下请直接拨打当地紧急号码。"
+                protectedMessage: L("degradation.serverFault.protected"),
+                guardianMessage: L("degradation.serverFault.guardian"),
+                detailText: L("degradation.serverFault.detail")
             )
         }
     }
@@ -331,7 +381,13 @@ enum DisclaimerCopy {
     // MARK: - SOS In-Progress Banner
 
     enum SOS {
-        static let persistentBanner = "已通知你的家人。如情况危急，请同时拨打 112。"
+        /// The banner must never claim the family was notified before the server
+        /// confirms it, and names the LOCAL emergency number.
+        static func persistentBanner(delivered: Bool, noGuardians: Bool, emergencyNumber: String) -> String {
+            let lm = LanguageManager.shared
+            let key = noGuardians ? "sos.banner.noGuardians" : (delivered ? "sos.banner.delivered" : "sos.banner.sending")
+            return String(format: lm.localized(key), emergencyNumber)
+        }
     }
 
     // MARK: - Banned Words (for development-time checks)

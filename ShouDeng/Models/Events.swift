@@ -3,7 +3,7 @@ import Foundation
 // MARK: - SOS Event
 
 struct SOSEvent: Codable, Identifiable {
-    let id: String
+    var id: String
     let protectedPersonId: String
     let triggeredAt: Date
     let triggerMethod: SOSTriggerMethod
@@ -13,6 +13,8 @@ struct SOSEvent: Codable, Identifiable {
     var resolvedAt: Date?
     var resolvedBy: String?          // Guardian ID who clicked "I've taken over"
     var resolution: SOSResolution?
+    /// Device-local id sent with the trigger; the server maps it to the real event.
+    var clientSOSId: String? = nil
 
     var isActive: Bool { resolvedAt == nil }
 
@@ -29,6 +31,14 @@ enum SOSTriggerMethod: String, Codable {
     case duressPassword      // Entered duress PIN — looks normal, silently alerts
     case fallDetection       // Automatic from fall algorithm
     case voiceWakeWord       // "Help me" / custom phrase (V3)
+    case audioDistress       // On-device scream/distress sound detection
+    case voiceCommand        // On-device speech recognition ("救命", "help")
+    case widgetTap           // One-tap SOS from home screen widget (SafeTap)
+    case deadManSwitch       // Countdown timer expired without user dismissal
+    case crashReport         // Rider tapped "I've crashed" and said they're hurt
+
+    /// Must not make sound or show anything on this phone (attacker may be watching).
+    var isSilent: Bool { self == .duressPassword }
 }
 
 enum SOSResolution: String, Codable {
@@ -50,6 +60,15 @@ enum EscalationState: String, Codable {
     case hop3_exhausted      // All voice call attempts exhausted, no pickup
     case frozen              // Someone clicked "I've taken over"
     case resolved
+    case hop4_shareSent      // Emergency link texted to guardians
+    case exhausted           // All voice rounds done without a response
+    case no_guardians        // Nobody to escalate to — emergency contacts texted
+    case unknown             // Newer server state this build doesn't know
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = EscalationState(rawValue: raw) ?? .unknown
+    }
 }
 
 // MARK: - Check-In
@@ -101,6 +120,22 @@ enum TimelineEntryType: String, Codable {
     case itineraryAdded
     case trackingPaused
     case trackingResumed
+    // Written by the backend (device.ts, silentAlarm*.ts, voiceNote.ts)
+    case bleSeparation = "ble_separation"
+    case silentAlarmConfirmed = "silent_alarm_confirmed"
+    case silentAlarmMissed = "silent_alarm_missed"
+    case silentAlarmEscalated = "silent_alarm_escalated"
+    case voiceNote
+    /// A rider reported a crash (safetyEvents.ts reportCrash)
+    case crashReported
+    /// Any type this build doesn't know yet — shown generically instead of
+    /// failing the whole timeline decode.
+    case other
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = TimelineEntryType(rawValue: raw) ?? .other
+    }
 }
 
 // MARK: - Safe Zone
@@ -142,8 +177,8 @@ enum AlertLevel: String, Codable {
 
 // MARK: - Family Feed
 
-struct FamilyPost: Codable, Identifiable {
-    let id: String
+struct FamilyPost: Codable, Identifiable, Equatable {
+    var id: String
     let authorId: String
     let authorName: String
     let authorInitial: String
@@ -153,9 +188,58 @@ struct FamilyPost: Codable, Identifiable {
     let createdAt: Date
     var comments: [FamilyComment]
     var commentCount: Int
+    var latitude: Double?
+    var longitude: Double?
+    var locationName: String?
+    /// Set only on this phone, for a post it wrote that the server hasn't confirmed.
+    /// nil = the post is on the server.
+    var delivery: FamilyPostDelivery? = nil
+
+    var isUnsent: Bool { delivery != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case id, authorId, authorName, authorInitial, authorAvatarPath, text, mediaURLs, createdAt,
+             comments, commentCount, latitude, longitude, locationName, delivery
+    }
 }
 
-struct FamilyComment: Codable, Identifiable {
+/// Where an unsent post is on its way to the server.
+struct FamilyPostDelivery: Codable, Equatable {
+    enum State: String, Codable {
+        case sending
+        case failed
+    }
+    var state: State
+    var attempts: Int = 0
+    /// Photos not uploaded yet: names of the downsized JPEGs in LocalStore. They
+    /// stay on this phone until uploaded; their names are never sent anywhere.
+    var pendingImages: [String] = []
+}
+
+extension FamilyPost {
+    /// Tolerant decoding: only `id` and `createdAt` are required, so one post with
+    /// a missing or odd field can't blank the feed (the array is decoded lossily too).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        authorId = c.lossy(String.self, .authorId) ?? ""
+        authorName = c.lossy(String.self, .authorName) ?? ""
+        let initial = c.lossy(String.self, .authorInitial) ?? ""
+        authorInitial = authorName.isEmpty ? (initial.isEmpty ? "?" : initial) : AvatarInitial.make(for: authorName)
+        authorAvatarPath = c.lossy(String.self, .authorAvatarPath)
+        text = c.lossy(String.self, .text) ?? ""
+        mediaURLs = c.lossy(LossyArray<String>.self, .mediaURLs)?.elements ?? []
+        comments = c.lossy(LossyArray<FamilyComment>.self, .comments)?.elements ?? []
+        commentCount = max(c.lossy(Int.self, .commentCount) ?? 0, comments.count)
+        latitude = c.lossy(Double.self, .latitude)
+        longitude = c.lossy(Double.self, .longitude)
+        locationName = c.lossy(String.self, .locationName)
+        delivery = c.lossy(FamilyPostDelivery.self, .delivery)
+    }
+}
+
+struct FamilyComment: Codable, Identifiable, Equatable {
     let id: String
     let authorId: String
     let authorName: String
@@ -163,6 +247,24 @@ struct FamilyComment: Codable, Identifiable {
     var authorAvatarPath: String?
     let text: String
     let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, authorId, authorName, authorInitial, authorAvatarPath, text, createdAt
+    }
+}
+
+extension FamilyComment {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        authorId = c.lossy(String.self, .authorId) ?? ""
+        authorName = c.lossy(String.self, .authorName) ?? ""
+        let initial = c.lossy(String.self, .authorInitial) ?? ""
+        authorInitial = authorName.isEmpty ? (initial.isEmpty ? "?" : initial) : AvatarInitial.make(for: authorName)
+        authorAvatarPath = c.lossy(String.self, .authorAvatarPath)
+        text = c.lossy(String.self, .text) ?? ""
+    }
 }
 
 // MARK: - Heartbeat Signal

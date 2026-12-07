@@ -24,7 +24,14 @@ final class MotionService {
 
     private let motionManager = CMMotionManager()
     private let activityManager = CMMotionActivityManager()
-    private let fallDetector: FallDetector
+    /// Replaced (never mutated) when the profile changes — see setFallDetectorConfig.
+    /// The lock covers the reference only; the detector itself lives on operationQueue.
+    private var _fallDetector: FallDetector
+    private let detectorLock = NSLock()
+    private var fallDetector: FallDetector { detectorLock.withLock { _fallDetector } }
+    /// A profile change waiting for the detector to be idle (operationQueue only)
+    private var pendingFallDetectorConfig: FallDetector.Config?
+    private let mlFallClassifier: MLFallClassifier
     private let operationQueue: OperationQueue
 
     private(set) var state: ServiceState = .stopped
@@ -33,14 +40,16 @@ final class MotionService {
     private(set) var currentActivity: CMMotionActivity?
 
     // Callbacks
-    var onFallCandidate: (() -> Void)?
-    var onFallConfirmed: (() -> Void)?
+    /// All four stages passed: ask "Are you OK?" (the countdown is the coordinator's)
+    var onFallCandidate: ((FallDetector.FallMetrics) -> Void)?
     var onActivityChange: ((CMMotionActivity) -> Void)?
 
     // MARK: - Init
 
-    init(fallDetectorConfig: FallDetector.Config = .youngAdult) {
-        self.fallDetector = FallDetector(config: fallDetectorConfig)
+    init(fallDetectorConfig: FallDetector.Config = .youngAdult,
+         mlClassifierConfig: MLFallClassifier.Config = MLFallClassifier.Config()) {
+        self._fallDetector = FallDetector(config: fallDetectorConfig)
+        self.mlFallClassifier = MLFallClassifier(config: mlClassifierConfig)
 
         self.operationQueue = OperationQueue()
         operationQueue.name = "com.shoudeng.motion"
@@ -50,37 +59,64 @@ final class MotionService {
         isAccelerometerAvailable = motionManager.isAccelerometerAvailable
         isDeviceMotionAvailable = motionManager.isDeviceMotionAvailable
 
-        setupFallDetectorCallbacks()
+        setupCallbacks(on: _fallDetector)
     }
 
     // MARK: - Setup
 
-    private func setupFallDetectorCallbacks() {
-        fallDetector.onCandidateFall = { [weak self] _ in
+    private func setupCallbacks(on detector: FallDetector) {
+        detector.onCandidateFall = { [weak self] metrics in
             DispatchQueue.main.async {
-                self?.onFallCandidate?()
+                self?.onFallCandidate?(metrics)
             }
         }
 
-        fallDetector.onConfirmedFall = { [weak self] in
-            DispatchQueue.main.async {
-                self?.onFallConfirmed?()
-            }
-        }
-
-        fallDetector.onStateChange = { [weak self] oldState, newState in
+        detector.onStateChange = { oldState, newState in
             // Log state transitions for debugging and calibration
             #if DEBUG
             print("[MotionService] Fall detector: \(oldState) → \(newState)")
             #endif
-            _ = self  // Silence unused warning
         }
+    }
+
+    // MARK: - Profile
+
+    /// The detector's thresholds (standard, or `.elderly`: softer impacts, a slow slump).
+    /// The new detector is built on the sensor queue, and only once the current one is
+    /// back to monitoring — a fall half-way through the four stages, or waiting for its
+    /// "Are you OK?" answer, is never dropped by a settings change.
+    func setFallDetectorConfig(_ config: FallDetector.Config) {
+        operationQueue.addOperation { [weak self] in
+            self?.pendingFallDetectorConfig = config
+            self?.applyPendingFallDetectorConfig()
+        }
+    }
+
+    /// operationQueue only
+    private func applyPendingFallDetectorConfig() {
+        guard let config = pendingFallDetectorConfig else { return }
+        let current = fallDetector
+        guard current.state == .monitoring else { return }
+        pendingFallDetectorConfig = nil
+        guard current.config != config else { return }
+        let detector = FallDetector(config: config)
+        setupCallbacks(on: detector)
+        detectorLock.withLock { _fallDetector = detector }
     }
 
     // MARK: - Start Foreground Monitoring
 
     /// Full 50Hz pipeline — call when app is in foreground
     func startForegroundMonitoring() {
+        guard !ExploreMode.blocks("motion") else { return }
+        guard state != .foreground else { return }
+        // Walking / cycling / driving for the location manager; the 50 Hz fall
+        // pipeline below only when fall detection is offered
+        guard SafetyFeatures.fallDetection else {
+            startActivityRecognition()
+            state = .foreground
+            return
+        }
         guard isDeviceMotionAvailable else {
             #if DEBUG
             print("[MotionService] Device motion not available")
@@ -96,17 +132,27 @@ final class MotionService {
             using: .xArbitraryZVertical,
             to: operationQueue
         ) { [weak self] motion, error in
-            guard let motion, error == nil else { return }
+            guard let self, let motion, error == nil else { return }
+            self.applyPendingFallDetectorConfig()
+
+            let totalAccel = CMAcceleration(
+                x: motion.userAcceleration.x + motion.gravity.x,
+                y: motion.userAcceleration.y + motion.gravity.y,
+                z: motion.userAcceleration.z + motion.gravity.z
+            )
 
             // Feed the four-stage fall detection pipeline
-            self?.fallDetector.feed(
-                acceleration: CMAcceleration(
-                    x: motion.userAcceleration.x + motion.gravity.x,
-                    y: motion.userAcceleration.y + motion.gravity.y,
-                    z: motion.userAcceleration.z + motion.gravity.z
-                ),
+            self.fallDetector.feed(
+                acceleration: totalAccel,
                 gravity: motion.gravity,
                 userAcceleration: motion.userAcceleration,
+                timestamp: motion.timestamp
+            )
+
+            // Feed the ML classifier in parallel (shadow mode until model is available)
+            self.mlFallClassifier.feed(
+                acceleration: totalAccel,
+                rotationRate: motion.rotationRate,
                 timestamp: motion.timestamp
             )
         }
@@ -131,6 +177,12 @@ final class MotionService {
     func performBackgroundBurst(completion: @escaping (BackgroundBurstResult) -> Void) {
         guard isDeviceMotionAvailable else {
             completion(.unavailable)
+            return
+        }
+        // The burst shares the device-motion stream with the foreground fall
+        // pipeline; stopping it here would silently switch fall detection off.
+        guard state != .foreground else {
+            completion(.normal)
             return
         }
 
@@ -203,15 +255,27 @@ final class MotionService {
         }
     }
 
-    // MARK: - User Actions
+    // MARK: - Outcome
 
-    /// User tapped "I'm fine" during fall confirmation dialog
-    func userDismissedFallAlert() {
-        fallDetector.userDismissed()
+    /// The person answered "I'm OK", or the SOS went out: the detector watches again.
+    /// (It used to stay "confirmed" after an SOS, so a second fall went unnoticed.)
+    func resolveFall(dismissed: Bool) {
+        operationQueue.addOperation { [weak self] in
+            guard let self else { return }
+            self.fallDetector.resolve(dismissed: dismissed)
+            self.applyPendingFallDetectorConfig()
+        }
+    }
 
-        // Short delay, then reset to monitoring
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.fallDetector.reset()
+    /// Replays a recorded movement through the real detector, on the sensor queue —
+    /// the whole chain runs as for a real fall ("Test fall detection", Explore Mode,
+    /// the simulator, which has no motion sensors).
+    func simulateFall(_ trace: FallSensorTrace = .forwardFall()) {
+        operationQueue.addOperation { [weak self] in
+            guard let self else { return }
+            self.fallDetector.reset()
+            self.applyPendingFallDetectorConfig()
+            self.fallDetector.feed(trace)
         }
     }
 
@@ -223,5 +287,10 @@ final class MotionService {
 
     var fallDetectorState: FallDetector.State {
         fallDetector.state
+    }
+
+    /// The thresholds the running detector uses
+    var fallDetectorConfig: FallDetector.Config {
+        fallDetector.config
     }
 }

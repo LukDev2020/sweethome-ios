@@ -1,20 +1,28 @@
-CFBundleDisplayName = "Vela";
-CFBundleName = "Vela";
+CFBundleDisplayName = "Beaconify";
+CFBundleName = "Beaconify";
 
 /* Location — Always */
-NSLocationAlwaysAndWhenInUseUsageDescription = "Vela needs continuous access to your location so it can report your position to family in an emergency and notify guardians when you enter or leave a safe zone.";
+NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify shares your location with family members you choose, so they can reach you in an emergency. Location is also used for safe-zone notifications and, if you turn it on, to record your rides, where you got out and places you stayed. Sharing begins only after you accept the in-app consent prompt.";
 
 /* Location — When In Use */
-NSLocationWhenInUseUsageDescription = "Vela needs your location to show your current position and send it to family during an emergency SOS.";
+NSLocationWhenInUseUsageDescription = "Beaconify uses your location to show where you are on the map and to send your position to chosen family members during an SOS. Used only after you accept in-app consent.";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Vela uses motion sensors to detect falls and other anomalies, automatically alerting your family when you cannot call for help yourself.";
+NSMotionUsageDescription = "Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery.";
+
+/* Face ID */
+NSFaceIDUsageDescription = "Beaconify uses Face ID to verify your identity and protect access to your family safety data.";
 
 /* Microphone */
-NSMicrophoneUsageDescription = "The microphone is used only when an emergency SOS is triggered, to record ambient audio that helps guardians assess the situation. Recording requires legal permission in your jurisdiction; some regions require consent from all parties present.";
+NSMicrophoneUsageDescription = "Beaconify uses the microphone when you start an emergency recording (from the lock screen, in the app, or with an SOS if you turn that on): the audio is encrypted and uploaded so you and the guardians you allow can listen. If you turn on voice SOS, it also listens for your SOS phrase on your device, and you can record voice notes for your family.";
+
+/* Camera */
+NSCameraUsageDescription = "Beaconify uses the camera when you start an emergency video (from the lock screen or in the app): the video is encrypted and uploaded so you and the guardians you allow can watch it.";
 
 /* Photo Library */
-NSPhotoLibraryUsageDescription = "Allows sharing photos in the family circle. Your photos are visible only to family members within a guardianship relationship.";
+NSPhotoLibraryUsageDescription = "Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.";
 
 /* Contacts */
-NSContactsUsageDescription = "Vela needs access to your contacts to quickly add emergency contact information.";
+NSContactsUsageDescription = "Pick someone from your contacts to add as an emergency contact. Only the person you choose (name and phone number) is saved to your account, so you can call or text them from Beaconify in an emergency.";
+NSBluetoothAlwaysUsageDescription = "Beaconify connects to your Bluetooth panic button and tracking tags to trigger SOS alerts and detect separation. Bluetooth is used only after you pair a device in Settings.";
+NSSpeechRecognitionUsageDescription = "Voice SOS listens for a phrase such as “help” or “救命” and sends your SOS hands-free. Recognition runs on your device; where your phone can’t do that, voice SOS stays off.";

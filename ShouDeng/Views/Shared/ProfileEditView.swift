@@ -11,7 +11,7 @@ struct AvatarView: View {
     var initial: String?
     var avatarPath: String?
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
 
     private var resolvedAvatarPath: String? {
         user?.avatarLocalPath ?? avatarPath
@@ -34,17 +34,47 @@ struct AvatarView: View {
                     .fill(Color(.systemGray5))
                     .frame(width: size, height: size)
                 Text(resolvedInitial)
+                    .lineLimit(1).minimumScaleFactor(0.4)
                     .font(.scaled(size: size * 0.38, weight: .medium))
                     .foregroundStyle(ink)
+                    // At the biggest text sizes two-character initials (秀兰) stay inside the circle
+                    .frame(maxWidth: size * 0.8)
             }
         }
     }
 
+    /// Decoded once, small: the avatar is drawn at 22–80 pt in every chat bubble and on
+    /// both homes, and used to be read from disk and decoded at full camera size on
+    /// every redraw.
+    // NSCache is thread-safe; the cache is also used from the save path off the main actor
+    nonisolated(unsafe) private static let cache = NSCache<NSString, UIImage>()
+    nonisolated static let maxPixels: CGFloat = 256
+
     static func loadAvatar(_ filename: String) -> UIImage? {
+        if let cached = cache.object(forKey: filename as NSString) { return cached }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let url = docs.appendingPathComponent("avatars").appendingPathComponent(filename)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        guard let image = downsample(url, maxPixels: maxPixels) else { return nil }
+        cache.setObject(image, forKey: filename as NSString)
+        return image
+    }
+
+    /// A new photo was saved under the same file name
+    nonisolated static func forgetAvatar(_ filename: String) {
+        cache.removeObject(forKey: filename as NSString)
+    }
+
+    /// Reads only as many pixels as needed (ImageIO thumbnail, orientation applied)
+    nonisolated static func downsample(_ url: URL, maxPixels: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -56,9 +86,10 @@ struct AvatarView: View {
 
 struct ProfileEditView: View {
     @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
     @Environment(\.dismiss) var dismiss
 
-    private let ink = Color(red: 18/255, green: 32/255, blue: 58/255)
+    private let ink = Color.appInk
     private let safe = Color(red: 63/255, green: 143/255, blue: 110/255)
     private let alert = Color(red: 196/255, green: 69/255, blue: 60/255)
 
@@ -99,7 +130,7 @@ struct ProfileEditView: View {
                             if isSaving {
                                 ProgressView().tint(.white)
                             }
-                            Text("保存")
+                            Text(langManager.localized("profile.save"))
                         }
                         .font(.scaled(size: 15, weight: .medium))
                         .foregroundStyle(.white)
@@ -114,7 +145,7 @@ struct ProfileEditView: View {
                     HStack(spacing: 6) {
                         Image(systemName: coordinator.userRole == .protected_ ? "shield.fill" : "eye.fill")
                             .font(.scaled(size: 11))
-                        Text(coordinator.userRole == .protected_ ? "被守护者" : "守护者")
+                        Text(coordinator.userRole == .protected_ ? langManager.localized("profile.roleProtected") : langManager.localized("profile.roleGuardian"))
                             .font(.scaled(size: 12))
                     }
                     .foregroundStyle(.secondary)
@@ -124,16 +155,16 @@ struct ProfileEditView: View {
                 .padding(.top, 16)
             }
             .background(Color(.systemBackground))
-            .navigationTitle("编辑资料")
+            .navigationTitle(langManager.localized("profile.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { dismiss() }
+                    Button { dismiss() } label: { Label(langManager.localized("profile.cancel"), systemImage: "xmark") }
                 }
             }
             .onAppear { loadCurrentProfile() }
-            .alert("已保存", isPresented: $showSuccess) {
-                Button("好") { dismiss() }
+            .alert(langManager.localized("profile.saved"), isPresented: $showSuccess) {
+                Button(langManager.localized("profile.ok")) { dismiss() }
             }
         }
     }
@@ -155,7 +186,8 @@ struct ProfileEditView: View {
                             .fill(Color(.systemGray5))
                             .frame(width: 80, height: 80)
                             .overlay {
-                                Text(displayName.isEmpty ? "?" : String(displayName.prefix(1)))
+                                Text(displayName.isEmpty ? "?" : AvatarInitial.make(for: displayName))
+                                    .lineLimit(1).minimumScaleFactor(0.4)
                                     .font(.scaled(size: 28, weight: .medium))
                                     .foregroundStyle(ink)
                             }
@@ -172,7 +204,7 @@ struct ProfileEditView: View {
                         .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
                 }
             }
-            Text("点击更换头像")
+            Text(langManager.localized("profile.changeAvatar"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
         }
@@ -185,19 +217,19 @@ struct ProfileEditView: View {
 
     private var fieldSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("基本信息")
+            Text(langManager.localized("profile.basicInfo"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
 
             VStack(spacing: 0) {
-                fieldRow("昵称") {
-                    TextField("输入昵称", text: $displayName)
+                fieldRow(langManager.localized("profile.nickname")) {
+                    TextField(langManager.localized("profile.enterNickname"), text: $displayName)
                         .font(.scaled(size: 14))
                         .multilineTextAlignment(.trailing)
                 }
                 Divider()
-                fieldRow("邮箱") {
-                    TextField("用于找回账号", text: $email)
+                fieldRow(langManager.localized("profile.email")) {
+                    TextField(langManager.localized("profile.emailHint"), text: $email)
                         .font(.scaled(size: 14))
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
@@ -205,8 +237,8 @@ struct ProfileEditView: View {
                         .multilineTextAlignment(.trailing)
                 }
                 Divider()
-                fieldRow("城市") {
-                    TextField("输入城市", text: $cityName)
+                fieldRow(langManager.localized("profile.city")) {
+                    TextField(langManager.localized("profile.enterCity"), text: $cityName)
                         .font(.scaled(size: 14))
                         .multilineTextAlignment(.trailing)
                 }
@@ -223,18 +255,18 @@ struct ProfileEditView: View {
 
     private var timezoneSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("时区")
+            Text(langManager.localized("profile.timezone"))
                 .font(.scaled(size: 12))
                 .foregroundStyle(.secondary)
 
             VStack(spacing: 0) {
-                fieldRow("当前时区") {
+                fieldRow(langManager.localized("profile.currentTimezone")) {
                     Text(selectedTimeZone.identifier)
                         .font(.scaled(size: 13))
                         .foregroundStyle(.secondary)
                 }
                 Divider()
-                fieldRow("本地时间") {
+                fieldRow(langManager.localized("profile.localTime")) {
                     let formatter = DateFormatter()
                     let _ = formatter.dateFormat = "HH:mm"
                     let _ = formatter.timeZone = selectedTimeZone
@@ -286,19 +318,27 @@ struct ProfileEditView: View {
         }
     }
 
-    private static var avatarDirectory: URL {
+    nonisolated private static var avatarDirectory: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("avatars", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    private func saveAvatarToDisk(_ image: UIImage) -> String? {
-        guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
-        let filename = "avatar_\(coordinator.currentUser?.id ?? "local").jpg"
+    nonisolated private static func saveAvatarToDisk(_ image: UIImage, userId: String) -> String? {
+        // Stored small: it is only ever shown as a small circle
+        let side = AvatarView.maxPixels / max(image.scale, 1)
+        let scale = min(1, side / max(image.size.width, image.size.height, 1))
+        let small = scale < 1
+            ? UIGraphicsImageRenderer(size: CGSize(width: image.size.width * scale, height: image.size.height * scale))
+                .image { _ in image.draw(in: CGRect(origin: .zero, size: CGSize(width: image.size.width * scale, height: image.size.height * scale))) }
+            : image
+        guard let data = small.jpegData(compressionQuality: 0.85) else { return nil }
+        let filename = "avatar_\(userId).jpg"
         let url = Self.avatarDirectory.appendingPathComponent(filename)
         do {
             try data.write(to: url, options: [.atomic])
+            AvatarView.forgetAvatar(filename)
             return filename
         } catch {
             return nil
@@ -313,12 +353,14 @@ struct ProfileEditView: View {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCity = cityName.trimmingCharacters(in: .whitespaces)
 
-        // Save avatar to disk if changed
+        // Save avatar to disk on background thread if changed
         var avatarPath = coordinator.currentUser?.avatarLocalPath
         if let avatarImage {
-            if let saved = saveAvatarToDisk(avatarImage) {
-                avatarPath = saved
-            }
+            let userId = coordinator.currentUser?.id ?? "local"
+            let saved: String? = await Task.detached(priority: .utility) {
+                return Self.saveAvatarToDisk(avatarImage, userId: userId)
+            }.value
+            if let saved { avatarPath = saved }
         }
 
         do {
@@ -345,7 +387,7 @@ struct ProfileEditView: View {
             }
             #else
             await MainActor.run {
-                errorMessage = "保存失败：\(error.localizedDescription)"
+                errorMessage = String(format: langManager.localized("profile.saveFailed"), error.localizedDescription)
             }
             #endif
         }
@@ -356,7 +398,7 @@ struct ProfileEditView: View {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         if coordinator.currentUser != nil {
             coordinator.currentUser?.displayName = name
-            coordinator.currentUser?.avatarInitial = String(name.prefix(1))
+            coordinator.currentUser?.avatarInitial = AvatarInitial.make(for: name)
             coordinator.currentUser?.avatarLocalPath = avatarPath
             coordinator.currentUser?.email = trimmedEmail.isEmpty ? nil : trimmedEmail
             coordinator.currentUser?.cityName = city
@@ -367,7 +409,7 @@ struct ProfileEditView: View {
                 id: "dev_local_user",
                 displayName: name,
                 role: coordinator.userRole,
-                avatarInitial: String(name.prefix(1)),
+                avatarInitial: AvatarInitial.make(for: name),
                 avatarLocalPath: avatarPath,
                 timeZone: selectedTimeZone,
                 countryCode: "",
