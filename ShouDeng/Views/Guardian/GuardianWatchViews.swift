@@ -27,6 +27,29 @@ enum WatchText {
         DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
     }
 
+    /// A trip time on the person's clock: labelled with their zone when it isn't
+    /// this phone's, with the date when it isn't today there
+    static func tripTime(_ date: Date, _ trip: GuardianWatch.SharedTrip?, now: Date = Date()) -> String {
+        ZonedTime.string(date, zone: trip?.zone, now: now, locale: .current, timeFormat: nil)
+    }
+
+    /// "Arrived at Park · 10:18 · Expected 10:20": the ETA stays next to the arrival
+    static func tripLine(_ trip: GuardianWatch.SharedTrip, place: String, now: Date = Date(),
+                         _ lang: LanguageManager = .shared) -> String {
+        if let arrived = trip.arrivedAt {
+            let line = String(format: lang.localized("watch.trip.arrived"), place, tripTime(arrived, trip, now: now))
+            guard let eta = trip.eta else { return line }
+            return line + " · " + lang.localized("report.trip.eta") + " " + tripTime(eta, trip, now: now)
+        }
+        if trip.isLate(at: now) {
+            return String(format: lang.localized("watch.trip.late"), place, trip.eta.map { tripTime($0, trip, now: now) } ?? "—")
+        }
+        if let eta = trip.eta {
+            return String(format: lang.localized("watch.trip.going"), place, tripTime(eta, trip, now: now))
+        }
+        return String(format: lang.localized("watch.trip.goingNoEta"), place)
+    }
+
     static func source(_ source: String?, _ lang: LanguageManager = .shared) -> String? {
         guard let source, ["steps", "motion", "app", "move", "checkin"].contains(source) else { return nil }
         return lang.localized("watch.source.\(source)")
@@ -185,7 +208,7 @@ struct MemberWatchSection: View {
         case .offline:
             return lang.localized("watch.explain.offline")
         case .tripLate:
-            let eta = watch.activeTrip?.eta.map(WatchText.time) ?? "—"
+            let eta = watch.activeTrip.flatMap { t in t.eta.map { WatchText.tripTime($0, t) } } ?? "—"
             return String(format: lang.localized("watch.explain.late"), eta)
         }
     }
@@ -194,21 +217,8 @@ struct MemberWatchSection: View {
 
     private func tripRow(_ trip: GuardianWatch.SharedTrip, now: Date) -> some View {
         let place = trip.destinationName ?? lang.localized("watch.trip.somewhere")
-        let text: String
-        let color: Color
-        if let arrived = trip.arrivedAt {
-            text = String(format: lang.localized("watch.trip.arrived"), place, WatchText.time(arrived))
-            color = WatchStyle.safe
-        } else if trip.isLate(at: now) {
-            text = String(format: lang.localized("watch.trip.late"), place, trip.eta.map(WatchText.time) ?? "—")
-            color = WatchStyle.amber
-        } else if let eta = trip.eta {
-            text = String(format: lang.localized("watch.trip.going"), place, WatchText.time(eta))
-            color = Color.appInk
-        } else {
-            text = String(format: lang.localized("watch.trip.goingNoEta"), place)
-            color = Color.appInk
-        }
+        let text = WatchText.tripLine(trip, place: place, now: now, lang)
+        let color: Color = trip.arrivedAt != nil ? WatchStyle.safe : (trip.isLate(at: now) ? WatchStyle.amber : Color.appInk)
         return HStack(spacing: 8) {
             Image(systemName: trip.arrivedAt == nil ? "figure.walk.motion" : "flag.checkered")
                 .foregroundStyle(color)

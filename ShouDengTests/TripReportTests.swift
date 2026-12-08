@@ -368,3 +368,384 @@ final class TripReportTests: XCTestCase {
         XCTAssertEqual(rec.lastFinishedTrip?.points.count, 5)
     }
 }
+
+// MARK: - gt-tracks: one distance rule, GPX 1.1, zones, the upload chain
+
+/// Distance / moving time by the server's rule (functions/src/services/tripTrack.ts)
+final class TrackAccumulatorTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// The fixed noisy track of gt-tracks/parity.js: a 560 m walk (400 s), 200 s
+    /// standing, ±6 m noise, one 5 km jump, a 80 m-accuracy fix every 50
+    private func parityTrack() -> [TripPoint] {
+        var x: Int64 = 42
+        func u() -> Double { x = (x * 48271) % 2147483647; return Double(x) / 2147483647 }
+        let k = 111195 * cos(31.2 * Double.pi / 180)
+        return (0..<600).map { i in
+            let n1 = (u() - 0.5) * 12, n2 = (u() - 0.5) * 12, a = 5 + u() * 10
+            var north = (i < 400 ? 1.4 * Double(i) : 1.4 * 400) + n1
+            if i == 300 { north += 5000 }
+            return TripPoint(latitude: 31.2 + north / 111195, longitude: 121.4 + n2 / k,
+                             accuracy: i % 50 == 7 ? 80 : a, altitude: nil, speed: nil,
+                             timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(i)), activityType: nil)
+        }
+    }
+
+    func testSameFiguresAsTheServer() {
+        // node gt-tracks/parity.js → {"distance":564.679…,"moving":396,"usable":600,"duration":599}
+        let t = TrackAccumulator.totals(parityTrack())
+        XCTAssertEqual(t.distanceMeters, 564.68, accuracy: 0.5)
+        XCTAssertEqual(t.movingSeconds, 396, accuracy: 0.5)
+        XCTAssertEqual(t.usable, 600)
+        XCTAssertEqual(t.durationSeconds, 599)
+        // The old sum of every step read the jitter (and the jump) as kilometres
+        let raw = zip(parityTrack(), parityTrack().dropFirst()).reduce(0.0) { $0 + TripStats.distance($1.0, $1.1) }
+        XCTAssertGreaterThan(raw, 3000)
+        XCTAssertEqual(TripStats.compute(parityTrack()).distanceMeters, t.distanceMeters, accuracy: 0.001)
+    }
+
+    func testStandingStillWithGPSWanderAddsNothing() {
+        var x: Int64 = 7
+        func u() -> Double { x = (x * 48271) % 2147483647; return Double(x) / 2147483647 }
+        // 30 minutes at one spot, fixes every 2 s wandering ±10 m
+        let pts = (0..<900).map { i in
+            TripPoint(latitude: 43.6 + (u() - 0.5) * 20 / 111195, longitude: -79.4 + (u() - 0.5) * 20 / 80_000,
+                      accuracy: 10, altitude: nil, speed: nil, timestamp: t0.addingTimeInterval(Double(i) * 2), activityType: nil)
+        }
+        XCTAssertLessThan(TrackAccumulator.totals(pts).distanceMeters, 30)
+    }
+
+    func testInaccurateFixesDontCountButStillSetTheDuration() {
+        let pts = [0, 10, 20].map { s in
+            TripPoint(latitude: 43.6 + Double(s) * 0.01, longitude: -79.4, accuracy: 200, altitude: nil, speed: nil,
+                      timestamp: t0.addingTimeInterval(Double(s)), activityType: nil)
+        }
+        let t = TrackAccumulator.totals(pts)
+        XCTAssertEqual(t.distanceMeters, 0)
+        XCTAssertEqual(t.durationSeconds, 20)
+    }
+
+    func testThreeJumpsInARowRestartFromThere() {
+        // 100 m walked, then the phone is really 50 km away (a train in a tunnel), then 100 m more
+        var pts = (0...10).map { TripPoint(latitude: 43.6 + Double($0) * 10 / 111195, longitude: -79.4, accuracy: 5,
+                                           altitude: nil, speed: nil, timestamp: t0.addingTimeInterval(Double($0) * 10), activityType: nil) }
+        pts += (1...10).map { TripPoint(latitude: 44.05 + Double($0) * 10 / 111195, longitude: -79.4, accuracy: 5,
+                                        altitude: nil, speed: nil, timestamp: t0.addingTimeInterval(100 + Double($0) * 10), activityType: nil) }
+        let t = TrackAccumulator.totals(pts)
+        XCTAssertLessThan(t.distanceMeters, 250, "the jump itself is not travel")
+        XCTAssertGreaterThan(t.distanceMeters, 120, "walking after the reset counts again")
+    }
+}
+
+final class TripGPXValidityTests: XCTestCase {
+    private func point(_ s: TimeInterval, north: Double, speed: Double? = 1.2, mode: String? = nil) -> TripPoint {
+        TripPoint(latitude: 31.23 + north / 111195, longitude: 121.47, accuracy: 5, altitude: 12, speed: speed,
+                  timestamp: Date(timeIntervalSince1970: 1_800_000_000 + s), activityType: mode)
+    }
+
+    private final class Collector: NSObject, XMLParserDelegate {
+        var elements: [String] = []
+        var namespaces: [String: String] = [:]
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+                    attributes: [String: String] = [:]) {
+            elements.append(qualifiedName ?? name)
+            if let ns = namespaceURI { namespaces[qualifiedName ?? name] = ns }
+        }
+    }
+
+    func testWellFormedGPX11WithNamespacedSpeedAndCleanNames() throws {
+        let pts = [point(0, north: 0), point(10, north: 12), point(20, north: 25, speed: nil)]
+        let gpx = TripGPX.build(name: "Park\u{0007} <A&B>\u{001B}", points: pts, auto: false, exit: nil, visits: [])
+        let c = Collector()
+        let parser = XMLParser(data: Data(gpx.utf8))
+        parser.shouldProcessNamespaces = true
+        parser.delegate = c
+        XCTAssertTrue(parser.parse(), "parse error: \(String(describing: parser.parserError))")
+        XCTAssertEqual(c.namespaces["gpx"], "http://www.topografix.com/GPX/1/1")
+        XCTAssertEqual(c.namespaces["gpxtpx:speed"], "http://www.garmin.com/xmlschemas/TrackPointExtension/v2")
+        XCTAssertFalse(c.elements.contains("speed"), "GPX 1.1 has no bare <speed>")
+        XCTAssertEqual(c.elements.filter { $0 == "gpxtpx:speed" }.count, 2)
+        XCTAssertTrue(gpx.contains("<name>Park &lt;A&amp;B&gt;</name>"))
+        XCTAssertTrue(gpx.contains("version=\"1.1\""))
+        XCTAssertTrue(gpx.contains("creator=\"Beaconify\""))
+    }
+
+    func testNewSegmentAfterAGapOrAJump() {
+        let pts = [point(0, north: 0), point(10, north: 12),
+                   point(10 + 6 * 60, north: 30),            // 6 min without a point
+                   point(10 + 6 * 60 + 1, north: 30 + 5000), // 5 km in a second
+                   point(10 + 6 * 60 + 11, north: 5040)]
+        let segs = TripGPX.segments(pts)
+        XCTAssertEqual(segs.map(\.count), [2, 1, 2])
+        let gpx = TripGPX.build(name: "Trip", points: pts, auto: false, exit: nil, visits: [])
+        XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count - 1, 3)
+    }
+
+    func testFileNameUsesThePersonsDateAndASafeDestination() {
+        // 2026-12-08 17:00 UTC = Dec 9 01:00 in Shanghai
+        let start = Date(timeIntervalSince1970: 1_796_749_200)
+        let shanghai = TimeZone(identifier: "Asia/Shanghai")
+        XCTAssertEqual(TripFileName.gpx(kind: "trip", start: start, zone: shanghai, destination: "公园 / <Park>\n"),
+                       "trip-2026-12-09-公园-Park.gpx")
+        XCTAssertEqual(TripFileName.gpx(kind: "ride", start: start, zone: TimeZone(identifier: "America/Toronto"),
+                                        destination: nil), "ride-2026-12-08.gpx")
+        XCTAssertEqual(TripFileName.gpx(kind: "trip", start: start, zone: shanghai, destination: "../.."), "trip-2026-12-09.gpx")
+    }
+}
+
+final class ZonedTimeTests: XCTestCase {
+    private let en = Locale(identifier: "en_US_POSIX")
+    // 2026-12-04 02:20 UTC = 10:20 in Shanghai = 21:20 Dec 3 in Toronto
+    private let at = Date(timeIntervalSince1970: 1_796_350_800)
+    private let shanghai = TimeZone(identifier: "Asia/Shanghai")!
+    private let toronto = TimeZone(identifier: "America/Toronto")!
+
+    func testSameZoneTodayIsJustTheTime() {
+        XCTAssertEqual(ZonedTime.string(at, zone: shanghai, viewer: shanghai, now: at, locale: en), "10:20")
+    }
+
+    func testAnotherZoneIsLabelled() {
+        XCTAssertEqual(ZonedTime.string(at, zone: shanghai, viewer: toronto, now: at, locale: en), "10:20 GMT+8")
+    }
+
+    func testAnotherDayShowsTheDate() {
+        let tomorrow = at.addingTimeInterval(24 * 3600)
+        XCTAssertEqual(ZonedTime.string(at, zone: shanghai, viewer: shanghai, now: tomorrow, locale: en), "Dec 4 10:20")
+    }
+
+    func testNoZoneFromTheServerUsesThePhones() {
+        XCTAssertEqual(ZonedTime.string(at, zone: nil, viewer: toronto, now: at, locale: en), "21:20")
+    }
+
+    func testWatchCardKeepsTheETANextToTheArrival() {
+        let saved = LanguageManager.shared.current
+        LanguageManager.shared.current = .english
+        defer { LanguageManager.shared.current = saved }
+        var trip = GuardianWatch.SharedTrip(tripId: "t", destinationName: "Park", eta: at, startedAt: at.addingTimeInterval(-1800),
+                                            mode: "walk", arrivedAt: at.addingTimeInterval(-120), timeZone: "Asia/Shanghai")
+        let line = WatchText.tripLine(trip, place: "Park", now: at)
+        XCTAssertTrue(line.contains(LanguageManager.shared.localized("report.trip.eta")), line)
+        trip.arrivedAt = nil
+        XCTAssertFalse(WatchText.tripLine(trip, place: "Park", now: at).contains(LanguageManager.shared.localized("report.trip.eta")))
+    }
+
+    func testTripSummaryReadsZoneAndModeInEitherVocabulary() throws {
+        let json = #"{"id":"t1","userId":"u","status":"completed","startTime":"2026-12-08T10:00:00.000Z","totalDistanceMeters":800,"pointCount":9,"durationSeconds":1200,"primaryTransportMode":"driving","transportMode":"automotive","timeZone":"Asia/Shanghai"}"#
+        let t = try JSONDecoder().decode(TripSummary.self, from: Data(json.utf8))
+        XCTAssertEqual(t.zone?.identifier, "Asia/Shanghai")
+        XCTAssertEqual(t.modeKey, "driving")
+        XCTAssertEqual(TripTransport.normalize("bike"), "cycling")
+        XCTAssertEqual(TripTransport.normalize("Automotive"), "automotive")
+        XCTAssertEqual(TripTransport.normalize("飞行"), "unknown")
+        XCTAssertNil(TripTransport.normalize(nil))
+        XCTAssertEqual(TripPointMerge.path(tripId: "t1", sinceSeq: 42, since: Date()), "/v1/trip/t1?sinceSeq=42")
+        XCTAssertEqual(TripPointMerge.path(tripId: "t1", sinceSeq: nil, since: nil), "/v1/trip/t1")
+    }
+
+    /// One trip the app can't read used to blank the whole list
+    func testOneBadTripDoesNotBlankTheList() throws {
+        let json = #"""
+        {"trips":[
+          {"id":"a","userId":"u","status":"completed","startTime":"2026-12-08T10:00:00.000Z","totalDistanceMeters":800,"pointCount":9,"durationSeconds":1200,"source":"auto","exit":{"latitude":43.6,"longitude":-79.4,"accuracy":8,"time":null}},
+          {"id":"b","userId":"u","status":"completed","startTime":"2026-12-08T11:00:00.000Z","totalDistanceMeters":100,"pointCount":3,"durationSeconds":60},
+          {"id":"c","startTime":null},
+          {"id":"d","userId":"u","status":"recording","startTime":"2026-12-08T12:00:00.000Z","totalDistanceMeters":"x","pointCount":null,"durationSeconds":0}
+        ]}
+        """#
+        let list = try JSONDecoder().decode(TripListResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(list.trips.map(\.id), ["a", "b", "d"])
+        XCTAssertNil(list.trips[0].exit, "a bad exit is left out, the trip stays")
+        XCTAssertEqual(list.trips[2].totalDistanceMeters, 0)
+    }
+
+    func testDayExportAsksForTheWindowAndCountsMidnightRides() {
+        let from = Date(timeIntervalSince1970: 1_796_745_600)   // some midnight
+        let to = from.addingTimeInterval(24 * 3600)
+        let path = AppCoordinator.dayListPath(window: DateInterval(start: from, end: to), userId: "u1")
+        XCTAssertTrue(path.hasPrefix("/v1/trip/list?source=auto&from="), path)
+        XCTAssertTrue(path.contains("&to="))
+        XCTAssertTrue(path.hasSuffix("&userId=u1"))
+        // 23:00 → 03:00 belongs to the next day too; ending exactly at midnight doesn't
+        XCTAssertTrue(AppCoordinator.overlaps(start: from.addingTimeInterval(-3600), end: from.addingTimeInterval(3 * 3600), from: from, to: to))
+        XCTAssertFalse(AppCoordinator.overlaps(start: from.addingTimeInterval(-3600), end: from, from: from, to: to))
+        XCTAssertFalse(AppCoordinator.overlaps(start: to, end: to.addingTimeInterval(60), from: from, to: to))
+    }
+}
+
+/// The upload chain and the outbox (stop during an upload, a lost end, a restart)
+@MainActor
+final class TripRecordingOutboxTests: XCTestCase {
+    private var dir: URL!
+    private var defaults: UserDefaults!
+    private var suiteName = ""
+    private let keys = ["trip_recording_active", "trip_recording_id", "trip_recording_start"]
+
+    override func setUp() async throws {
+        StubURLProtocol.reset()
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("outbox-\(UUID().uuidString)")
+        suiteName = "outbox-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        keys.forEach(UserDefaults.standard.removeObject)
+    }
+
+    override func tearDown() async throws {
+        StubURLProtocol.reset()
+        keys.forEach(UserDefaults.standard.removeObject)
+        try? FileManager.default.removeItem(at: dir)
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    private func makeAPI() -> APIClient {
+        APIClient(config: .init(baseURL: "https://api.test", maxRetries: 0), offlineQueue: OfflineQueue(fileURL: nil),
+                  sessionConfiguration: StubURLProtocol.session(), defaults: defaults)
+    }
+
+    private func makeService() -> (TripRecordingService, TripOutboxStore) {
+        let store = TripOutboxStore(url: dir.appendingPathComponent("outbox.json"))
+        return (TripRecordingService(store: store), store)
+    }
+
+    private func fix(_ i: Int) -> CLLocation {
+        CLLocation(coordinate: .init(latitude: 43.6 + Double(i) * 0.0001, longitude: -79.4), altitude: 0,
+                   horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, speed: 1.2,
+                   timestamp: Date().addingTimeInterval(Double(i)))
+    }
+
+    private func paths() -> [String] { StubURLProtocol.recorded.map(\.path) }
+
+    private func pointsSent() -> Int {
+        StubURLProtocol.recorded.filter { $0.path.hasSuffix("/points") }.reduce(0) { n, r in
+            let obj = r.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return n + ((obj?["points"] as? [Any])?.count ?? 0)
+        }
+    }
+
+    private func start(_ rec: TripRecordingService) async throws {
+        try await rec.startRecording()
+        XCTAssertEqual(rec.currentTripId, "t1")
+    }
+
+    private func standardHandler(endStatus: @escaping () -> Int = { 200 }) {
+        StubURLProtocol.handler = { req in
+            let path = req.url?.path ?? ""
+            if path == "/v1/trip/start" { return (201, Data(#"{"tripId":"t1","startTime":"2026-12-08T10:00:00.000Z"}"#.utf8)) }
+            if path.hasSuffix("/points") { return (200, Data(#"{"success":true,"added":1}"#.utf8)) }
+            if path.hasSuffix("/end") {
+                let status = endStatus()
+                if status == 0 { throw URLError(.notConnectedToInternet) }
+                return (status, Data(#"{"tripId":"t1","totalDistanceMeters":10,"pointCount":40,"durationSeconds":39}"#.utf8))
+            }
+            return (200, Data(#"{"trip":{"id":"t1","userId":"u","status":"recording","startTime":"2026-12-08T10:00:00.000Z","totalDistanceMeters":0,"pointCount":0,"durationSeconds":0,"primaryTransportMode":null},"points":[],"segments":[]}"#.utf8))
+        }
+    }
+
+    /// Stop pressed while a batch was on its way: the end used to go out at once and
+    /// the points after that batch were dropped from the totals (or lost)
+    func testStopWaitsForTheUploadOnTheWayThenSendsTheRestThenEnds() async throws {
+        let api = makeAPI()
+        let (rec, _) = makeService()
+        rec.configure(apiClient: api)
+        standardHandler()
+        try await start(rec)
+        StubURLProtocol.delay = { $0.url?.path.hasSuffix("/points") == true ? 0.4 : 0 }
+        for i in 0..<30 { rec.addPoint(fix(i)) }        // 30th point starts an upload
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(rec.isFlushing, "the first batch is on its way")
+        for i in 30..<40 { rec.addPoint(fix(i)) }
+        let end = try await rec.stopRecording()
+        XCTAssertNotNil(end)
+        let trip = paths().filter { $0 != "/v1/trip/start" }
+        XCTAssertEqual(trip, ["/v1/trip/t1/points", "/v1/trip/t1/points", "/v1/trip/t1/end"])
+        XCTAssertEqual(pointsSent(), 40, "every point reached the server before the end")
+        XCTAssertTrue(rec.pending.isEmpty)
+        XCTAssertFalse(rec.isRecording)
+    }
+
+    /// The server busy (503) or the phone offline: the batch stays, on disk; a
+    /// relaunch picks the trip up with it
+    func testAFailedBatchStaysAndSurvivesARelaunch() async throws {
+        let api = makeAPI()
+        let (rec, store) = makeService()
+        rec.configure(apiClient: api)
+        standardHandler()
+        try await start(rec)
+        StubURLProtocol.handler = { req in
+            if req.url?.path.hasSuffix("/points") == true { return (503, Data(#"{"error":"busy"}"#.utf8)) }
+            return (200, Data("{}".utf8))
+        }
+        for i in 0..<5 { rec.addPoint(fix(i)) }
+        await rec.flushBuffer()
+        XCTAssertEqual(rec.pointBuffer.count, 5, "503: kept, not dropped")
+        rec.persist(wait: true)
+        XCTAssertEqual(store.load()?.buffer.count, 5)
+        XCTAssertEqual(store.load()?.activeTripId, "t1")
+
+        // The app is killed and launched again
+        StubURLProtocol.handler = nil   // offline
+        let relaunched = TripRecordingService(store: store)
+        relaunched.configure(apiClient: makeAPI())
+        XCTAssertTrue(relaunched.isRecording)
+        XCTAssertEqual(relaunched.currentTripId, "t1")
+        XCTAssertEqual(relaunched.pointBuffer.count, 5, "the unsent points came back")
+        relaunched.resetForSignOut()
+        XCTAssertNil(store.load(), "signing out forgets them")
+    }
+
+    /// The end couldn't be sent (offline, or the 12 h auto-stop failed): it is queued
+    /// with the points left and sent again later
+    func testALostEndIsQueuedAndSentAgain() async throws {
+        let api = makeAPI()
+        let (rec, store) = makeService()
+        rec.configure(apiClient: api)
+        var endStatus = 0
+        standardHandler(endStatus: { endStatus })
+        try await start(rec)
+        for i in 0..<3 { rec.addPoint(fix(i)) }
+        let end = try await rec.stopRecording()
+        XCTAssertNil(end)
+        XCTAssertFalse(rec.isRecording, "stopped on the phone at once")
+        XCTAssertEqual(rec.pending.map(\.tripId), ["t1"])
+        XCTAssertEqual(rec.pending.first?.needsEnd, true)
+        rec.persist(wait: true)
+        XCTAssertEqual(store.load()?.pending.first?.tripId, "t1")
+
+        endStatus = 200
+        await rec.retryPending()
+        XCTAssertTrue(rec.pending.isEmpty)
+        XCTAssertEqual(paths().filter { $0.hasSuffix("/end") }.count, 2)
+    }
+
+    /// Relaunched more than 12 h after the start: the trip is ended (with its points), not resumed
+    func testATripOlderThan12HoursIsEndedNotResumed() async throws {
+        let store = TripOutboxStore(url: dir.appendingPathComponent("outbox.json"))
+        let started = Date().addingTimeInterval(-13 * 3600)
+        let pts = [0, 1].map { i in TripPoint(latitude: 43.6, longitude: -79.4, accuracy: 5, altitude: nil, speed: nil,
+                                               timestamp: started.addingTimeInterval(Double(i)), activityType: nil) }
+        store.save(TripOutbox(activeTripId: "t9", activeStart: started, buffer: pts), wait: true)
+        UserDefaults.standard.set(true, forKey: "trip_recording_active")
+        UserDefaults.standard.set("t9", forKey: "trip_recording_id")
+        UserDefaults.standard.set(started.timeIntervalSince1970, forKey: "trip_recording_start")
+        StubURLProtocol.handler = nil   // offline at launch
+        let rec = TripRecordingService(store: store)
+        rec.configure(apiClient: makeAPI())
+        XCTAssertFalse(rec.isRecording)
+        XCTAssertEqual(rec.pending.first?.tripId, "t9")
+        XCTAssertEqual(rec.pending.first?.points.count, 2)
+        XCTAssertEqual(rec.pending.first?.needsEnd, true)
+
+        standardHandler()
+        await rec.retryPending()
+        XCTAssertTrue(rec.pending.isEmpty)
+        XCTAssertEqual(paths().filter { $0.contains("/t9/") }, ["/v1/trip/t9/points", "/v1/trip/t9/end"])
+    }
+
+    func testWhatIsKeptAndWhatIsDropped() {
+        XCTAssertEqual(TripRecordingService.classify(APIError.serverError(503)), .keep)
+        XCTAssertEqual(TripRecordingService.classify(APIError.networkError(URLError(.timedOut))), .keep)
+        XCTAssertEqual(TripRecordingService.classify(APIError.rateLimited), .keep)
+        XCTAssertEqual(TripRecordingService.classify(APIError.serverError(413)), .dropBatch)
+        XCTAssertEqual(TripRecordingService.classify(APIError.serverError(400)), .dropBatch)
+        XCTAssertEqual(TripRecordingService.classify(APIError.conflict), .tripGone)
+        XCTAssertEqual(TripRecordingService.classify(APIError.notFound), .tripGone)
+    }
+}

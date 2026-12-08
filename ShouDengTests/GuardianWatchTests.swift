@@ -168,7 +168,9 @@ final class GuardianWatchTests: XCTestCase {
         let arrived = try decode(TripSummary.self, "{\(base),\"destination\":{\"name\":\"Market\",\"address\":null},\"eta\":\"2026-12-08T10:20:00.000Z\",\"arrivedAt\":\"2026-12-08T10:18:00.000Z\"}")
         let fmt: (Date) -> String = { _ in "T" }
         XCTAssertEqual(arrived.destination?.name, "Market")
-        XCTAssertEqual(arrived.nextStopLine({ $0 }, time: fmt), String(format: "trip.nextStop.arrived", "Market", "T"))
+        XCTAssertEqual(arrived.nextStopLine({ $0 }, time: fmt),
+                       String(format: "trip.nextStop.arrived", "Market", "T") + " · report.trip.eta T",
+                       "the ETA stays next to the arrival")
         let notYet = try decode(TripSummary.self, "{\(base),\"destination\":{\"name\":\"Market\"},\"eta\":\"2026-12-08T10:20:00.000Z\",\"arrivedAt\":null}")
         XCTAssertEqual(notYet.nextStopLine({ $0 == "trip.nextStop.eta" ? "%1$@|%2$@" : $0 }, time: fmt), "Market|T")
         let broken = try decode(TripSummary.self, "{\(base),\"destination\":{\"name\":5}}")

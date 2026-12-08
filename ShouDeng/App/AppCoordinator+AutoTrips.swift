@@ -278,15 +278,29 @@ extension AppCoordinator {
 
     enum DayExportFormat { case pdf, gpx }
 
+    /// `/v1/trip/list?source=auto&from=…&to=…[&userId=…]`
+    static func dayListPath(window: DateInterval, userId: String?) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._:"))
+        func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
+        var path = "/v1/trip/list?source=auto&from=\(q(f.string(from: window.start)))&to=\(q(f.string(from: window.end)))"
+        if let userId { path += "&userId=\(q(userId))" }
+        return path
+    }
+
+    /// The trip's span meets [from, to): one still running (no end) counts up to now
+    static func overlaps(start: Date, end: Date?, from: Date, to: Date, now: Date = Date()) -> Bool {
+        let stop = max(start, end ?? now)
+        return start < to && (stop > from || (stop == start && start >= from))
+    }
+
     /// One day's automatic rides, exits and places for someone (nil = me), as a file to share.
     /// Guardians get only what the person shares with them (the server checks).
     /// `day` is the date picked on the phone; the report covers that date where the
     /// person was (the zone of their rides or places that day, else the phone's), so
     /// the window it is cut from and the times printed on it are in the same zone.
     func exportAutoTripDay(_ day: Date, of userId: String?, personName: String, format: DayExportFormat) async -> URL? {
-        var path = "/v1/trip/list?source=auto"
-        if let userId { path += "&userId=\(userId)" }
-        let list: TripListResponse? = try? await apiClient.get(path)
         let iso = ISO8601DateFormatter()
         let isoFrac = ISO8601DateFormatter()
         isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -294,6 +308,10 @@ extension AppCoordinator {
 
         // Which zone: where the person was around that date (any zone's version of it)
         guard let anyZone = TripReportPDF.dayWindowAnyZone(day) else { return nil }
+        // Only that stretch is asked for: the list is capped, and a busy month used to
+        // push the day's rides out of it (the server counts a trip that overlaps it)
+        let path = Self.dayListPath(window: anyZone, userId: userId)
+        let list: TripListResponse? = try? await apiClient.get(path)
         let middle = anyZone.start.addingTimeInterval(anyZone.duration / 2)
         var fixes: [(time: Date, latitude: Double, longitude: Double)] = (list?.trips ?? []).compactMap { t in
             guard let start = date(t.startTime), anyZone.contains(start) else { return nil }
@@ -305,17 +323,21 @@ extension AppCoordinator {
             fixes = (await fetchPlaceVisits(of: userId, from: anyZone.start, to: anyZone.end) ?? [])
                 .map { ($0.arrivalTime, $0.latitude, $0.longitude) }
         }
+        // The person's zone as the server has it; else looked up from where they were
         var zone = TimeZone.current
-        if let here = TripReportPDF.nearest(fixes, to: middle),
+        if let serverZone = list?.trips.lazy.compactMap(\.zone).first {
+            zone = serverZone
+        } else if let here = TripReportPDF.nearest(fixes, to: middle),
            let placeZone = await TripReportPDF.placeTimeZone(latitude: here.latitude, longitude: here.longitude) {
             zone = placeZone
         }
         guard let window = TripReportPDF.dayWindow(day, zone: zone) else { return nil }
         let from = window.start, to = window.end
 
+        // A ride across midnight belongs to both days (overlap, as the server lists)
         let dayTrips = (list?.trips ?? []).filter { t in
             guard let start = date(t.startTime) else { return false }
-            return start >= from && start < to
+            return Self.overlaps(start: start, end: t.exit?.time ?? date(t.endTime), from: from, to: to)
         }.sorted { (date($0.startTime) ?? .distantPast) < (date($1.startTime) ?? .distantPast) }
 
         var rides: [TripReportInput.DayRide] = []

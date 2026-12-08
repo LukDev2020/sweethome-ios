@@ -131,7 +131,7 @@ const accOf = (v: unknown) => (isNonNegative(v) ? v : 0);
  *  1. a fix with accuracy worse than 50 m is left out (it still counts for duration);
  *  2. a fix more than 120 m/s from the last one taken is a jump: left out (three in
  *     a row: the phone really moved, start again from there, nothing counted);
- *  3. the position is the average of the last 5 accurate fixes (within 60 s), its
+ *  3. the position is the average of the last 5 accurate fixes (within 30 s), its
  *     accuracy their average accuracy ÷ √n;
  *  4. a step from the last counted position counts once it is longer than twice the
  *     two positions' accuracy and at a speed of at least 0.5 m/s (the phone's

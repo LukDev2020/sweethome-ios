@@ -224,7 +224,7 @@ struct TripHistoryView: View {
     private func tripRow(_ trip: TripSummary) -> some View {
         HStack(spacing: 12) {
             // Transport icon
-            Image(systemName: trip.isAuto ? "car.side.fill" : transportIcon(trip.primaryTransportMode))
+            Image(systemName: trip.isAuto ? "car.side.fill" : transportIcon(trip.modeKey))
                 .font(.system(size: 18))
                 .foregroundStyle(safe)
                 .frame(width: 36, height: 36)
@@ -286,6 +286,7 @@ struct TripHistoryView: View {
     private func transportIcon(_ mode: String?) -> String {
         switch mode {
         case "walking": return "figure.walk"
+        case "running": return "figure.run"
         case "cycling": return "bicycle"
         case "driving": return "car.fill"
         case "flying": return "airplane"
