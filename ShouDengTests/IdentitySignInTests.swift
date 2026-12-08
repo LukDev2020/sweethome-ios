@@ -205,7 +205,8 @@ final class IdentitySignInTests: XCTestCase {
     // MARK: Helpers
 
     private func waitForLogin(_ uid: String) async throws {
-        for _ in 0..<50 where manager.currentUserId != uid { try await Task.sleep(nanoseconds: 20_000_000) }
+        let deadline = Date().addingTimeInterval(20)
+        while manager.currentUserId != uid && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(manager.currentUserId, uid)
     }
 }

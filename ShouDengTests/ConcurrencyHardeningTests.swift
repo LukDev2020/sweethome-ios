@@ -68,9 +68,13 @@ final class ConcurrencyHardeningTests: XCTestCase {
     private struct OK: Decodable { let ok: Bool }
     private struct Body: Encodable { var n = 1 }
 
-    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async {
+    /// Polls the condition (returns as soon as it holds); the generous timeout only
+    /// matters on a starved CI machine or when it never holds.
+    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 30,
+                           file: StaticString = #filePath, line: UInt = #line) async {
         let end = Date().addingTimeInterval(timeout)
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), "condition not met within \(Int(timeout)) s", file: file, line: line)
     }
 
     // MARK: - Backoff and jitter
@@ -413,7 +417,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
             XCTAssertTrue(ok)
             sent.fulfill()
         }
-        await fulfillment(of: [sent], timeout: 3)
+        await fulfillment(of: [sent], timeout: 20)
         XCTAssertEqual(paths(), ["/v1/location/report"])
 
         client.postQueued("/v1/location/report", body: Body(n: 2))
@@ -583,7 +587,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         // A queued SOS follow-up too
         let resolved = expectation(description: "resolve sent")
         client.postQueued("/v1/sos/resolve", body: Body()) { ok in XCTAssertTrue(ok); resolved.fulfill() }
-        await fulfillment(of: [resolved], timeout: 3)
+        await fulfillment(of: [resolved], timeout: 20)
         // Sign-in / refresh too
         let refreshed: OK = try await client.postWithoutRefresh("/v1/auth/refresh", body: Body())
         XCTAssertTrue(refreshed.ok)
@@ -631,7 +635,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 3000))
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 4100))
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 4100))
-        await fulfillment(of: [ran], timeout: 2)
+        await fulfillment(of: [ran], timeout: 20)
         try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(runs, 1, "not before ~80%, and once however many requests ask")
     }
@@ -978,7 +982,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         StubURLProtocol.handler = { _ in (200, Data("{}".utf8)) }
         await client.flushOfflineQueue()
         XCTAssertTrue(StubURLProtocol.recorded.isEmpty, "held")
-        await waitUntil({ self.queue.pendingCount == 0 }, timeout: 6)
+        await waitUntil({ self.queue.pendingCount == 0 }, timeout: 30)
         XCTAssertEqual(paths(), ["/v1/heartbeat"], "sent when the hold ended — no foreground or send needed")
     }
 

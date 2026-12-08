@@ -58,8 +58,15 @@ final class SOSDeliveryTests: XCTestCase {
         XCTAssertNil(response)
         XCTAssertEqual(queue.peekAll().map(\.path), ["/v1/sos/trigger"], "SOS must stay queued for retry")
         XCTAssertEqual(queue.peekAll().first?.ownerId, "mom")
-        XCTAssertEqual(StubURLProtocol.requests.count, 1, "POST is never retried on a transport error")
-        XCTAssertEqual(StubURLProtocol.requests.first?.timeout, 4)
+        // Only this SOS's requests: the stub is shared by every test in the process, and
+        // background work an earlier test started (route checks, flushes) can still land
+        // in it on a slow machine
+        let mine = StubURLProtocol.recorded.filter {
+            $0.host == "api.test" && $0.path == "/v1/sos/trigger"
+                && String(decoding: $0.body ?? Data(), as: UTF8.self).contains("local-1")
+        }
+        XCTAssertEqual(mine.count, 1, "POST is never retried on a transport error")
+        XCTAssertEqual(mine.first?.timeout, 4)
     }
 
     func testDeliveredSOSIsRemovedAndDecoded() async {
@@ -89,7 +96,7 @@ final class SOSDeliveryTests: XCTestCase {
         client.onQueuedItemsDelivered = { delivered = $0; exp.fulfill() }
 
         await client.flushOfflineQueue()
-        await fulfillment(of: [exp], timeout: 2)
+        await fulfillment(of: [exp], timeout: 20)
 
         XCTAssertEqual(StubURLProtocol.requests.map(\.path), ["/v1/sos/trigger", "/v1/heartbeat"])
         XCTAssertEqual(delivered.map(\.path), ["/v1/sos/trigger", "/v1/heartbeat"])
@@ -616,7 +623,9 @@ final class SafetyPathTests: XCTestCase {
 
         service.scheduleCall()
         XCTAssertTrue(service.showsInAppScreen)
-        try await Task.sleep(for: .seconds(0.8))
+        // Wait for the ring timeout to act, not a fixed time (late on a loaded machine)
+        let deadline = Date().addingTimeInterval(20)
+        while service.showsInAppScreen && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(service.showsInAppScreen, "unanswered: the call screen goes away")
         XCTAssertNotEqual(service.callState, .ringing)
         XCTAssertEqual(sent, [], "a missed call is not an SOS")

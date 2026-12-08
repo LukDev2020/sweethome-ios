@@ -167,12 +167,20 @@ final class CriticalAlertClaimsTests: XCTestCase {
         // checks the countdown completes and clears itself after 5 s.
         let coordinator = AppCoordinator()
         coordinator.requestSOS(method: .bluetoothButton)
-        XCTAssertNotNil(coordinator.pendingSOS)
+        let deadline = try XCTUnwrap(coordinator.pendingSOS?.deadline)
+        XCTAssertEqual(deadline.timeIntervalSinceNow, 5, accuracy: 1)
 
-        try await Task.sleep(nanoseconds: 4_000_000_000)
-        XCTAssertNotNil(coordinator.pendingSOS, "Still counting down at 4 s")
-        try await Task.sleep(nanoseconds: 2_000_000_000)
+        // Checked against the countdown's own deadline, not a sleep that a loaded CI
+        // machine can overrun: still counting until shortly before it ends…
+        while deadline.timeIntervalSinceNow > 1 {
+            XCTAssertNotNil(coordinator.pendingSOS, "still counting down \(deadline.timeIntervalSinceNow) s before the end")
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        // …then it clears itself
+        let giveUp = Date().addingTimeInterval(20)
+        while coordinator.pendingSOS != nil && Date() < giveUp { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertNil(coordinator.pendingSOS)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(deadline), -0.1, "not before the 5 s")
     }
 
     func testSecondTriggerDuringCountdownIsIgnored() {

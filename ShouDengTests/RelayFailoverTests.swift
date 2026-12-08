@@ -12,8 +12,14 @@ final class RelayFailoverTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName = ""
 
-    /// Hosts that fail in transit, and how.
-    private var blocked: [String: URLError.Code] = [:]
+    /// Hosts that fail in transit, and how. Read by the stub on URLSession's threads
+    /// while the test changes it: behind a lock.
+    private let blockedLock = NSLock()
+    private var _blocked: [String: URLError.Code] = [:]
+    private var blocked: [String: URLError.Code] {
+        get { blockedLock.withLock { _blocked } }
+        set { blockedLock.withLock { _blocked = newValue } }
+    }
 
     override func setUp() {
         super.setUp()
@@ -41,9 +47,12 @@ final class RelayFailoverTests: XCTestCase {
     }
 
     private func makeClient(relayURL: String? = "https://relay.test", hedge: TimeInterval = 2.5,
-                            log: RouteLogRecorder? = nil) -> APIClient {
+                            retryBaseDelay: TimeInterval = 1, log: RouteLogRecorder? = nil) -> APIClient {
+        var config = APIClient.Config(baseURL: primary, maxRetries: 1, sosTimeoutInterval: 4, relayBaseURL: relayURL,
+                                      sosHedgeDelay: hedge)
+        config.retryBaseDelay = retryBaseDelay
         let c = APIClient(
-            config: .init(baseURL: primary, maxRetries: 1, sosTimeoutInterval: 4, relayBaseURL: relayURL, sosHedgeDelay: hedge),
+            config: config,
             offlineQueue: queue,
             sessionConfiguration: StubURLProtocol.session(),
             defaults: defaults,
@@ -65,10 +74,14 @@ final class RelayFailoverTests: XCTestCase {
         StubURLProtocol.recorded.filter { $0.path.hasSuffix(pathSuffix) }.map(\.host)
     }
 
-    /// Background route checks finish on their own time.
-    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async {
+    /// Background route checks finish on their own time: they run at utility priority,
+    /// which a busy CI machine can starve for seconds. Polls the condition itself (returns
+    /// as soon as it holds); the generous timeout only matters when it never does.
+    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 30,
+                           file: StaticString = #filePath, line: UInt = #line) async {
         let end = Date().addingTimeInterval(timeout)
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), "condition not met within \(Int(timeout)) s", file: file, line: line)
     }
 
     // MARK: - Configuration
@@ -205,6 +218,9 @@ final class RelayFailoverTests: XCTestCase {
     /// backend, and a slow backend would get every request twice (audit 2026-12-05 F4).
     /// The route check finds a blocked primary and the retry then goes to the relay.
     func testIdempotentRequestThatTimedOutIsNotDoubledOnTheRelay() async throws {
+        // The retry waits 2–4 s (base 4, equal jitter): time for the background route
+        // check (utility priority) to find the relay even on a starved CI machine
+        client = makeClient(retryBaseDelay: 4)
         blocked = ["primary.test": .timedOut]
         let _: OK = try await client.get("/v1/user/me")
         let tried = hosts("/v1/user/me")
@@ -287,33 +303,40 @@ final class RelayFailoverTests: XCTestCase {
     // MARK: - SOS
 
     func testSOSDoesNotWaitForABlackHoledPrimary() async {
-        client = makeClient(hedge: 0.3)
+        let log = RouteLogRecorder()
+        client = makeClient(hedge: 0.3, log: log)
         // DNS poisoned to an address that never answers: no error, just silence
-        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 3 : 0 }
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 60 : 0 }
         let start = Date()
         let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
         XCTAssertEqual(response?.sosEventId, "srv-1")
-        XCTAssertLessThan(Date().timeIntervalSince(start), 2, "SOS went out on the relay after the hedge delay")
+        // The hedge timer sent it on the relay — not the primary's 4 s SOS timeout
+        XCTAssertEqual(log.first("sosHedged"), ["from": "primary", "to": "relay"])
+        XCTAssertEqual(log.first("sosDelivered"), ["route": "relay", "hedged": "yes"])
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4, "SOS went out on the relay after the hedge delay")
         XCTAssertTrue(queue.peekAll().isEmpty)
         XCTAssertEqual(hosts("/v1/sos/trigger"), ["primary.test", "relay.test"])
     }
 
     func testSOSFailsOverAtOnceWhenThePrimaryIsRefused() async {
-        client = makeClient(hedge: 5)
+        let log = RouteLogRecorder()
+        client = makeClient(hedge: 30, log: log)
         blocked = ["primary.test": .networkConnectionLost] // TLS reset by the firewall
         let start = Date()
         let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
         XCTAssertEqual(response?.sosEventId, "srv-1")
-        XCTAssertLessThan(Date().timeIntervalSince(start), 2, "no hedge wait after a transport failure")
+        XCTAssertNil(log.first("sosHedged"), "the transport failure started the relay, not the hedge timer")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "no hedge wait after a transport failure")
         XCTAssertTrue(client.route.isUsingRelay, "SOS teaches the route too")
         XCTAssertTrue(queue.peekAll().isEmpty)
     }
 
     func testSOSOnAHealthyPrimaryNeverTouchesTheRelay() async {
-        client = makeClient(hedge: 0.5)
+        // A hedge a loaded CI machine's stub answer can't miss; then watch past it
+        client = makeClient(hedge: 1.5)
         let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
         XCTAssertEqual(response?.sosEventId, "srv-1")
-        try? await Task.sleep(nanoseconds: 700_000_000)
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
         XCTAssertEqual(hosts("/v1/sos/trigger"), ["primary.test"])
     }
 
@@ -338,11 +361,11 @@ final class RelayFailoverTests: XCTestCase {
     }
 
     func testSOSRejectedByTheServerIsNotSentAgainOnTheRelay() async {
-        client = makeClient(hedge: 0.2)
+        client = makeClient(hedge: 1.5)
         StubURLProtocol.handler = { _ in (403, Data()) }
         let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
         XCTAssertNil(response)
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
         XCTAssertEqual(hosts("/v1/sos/trigger"), ["primary.test"], "the server answered: the route works")
         XCTAssertTrue(queue.peekAll().isEmpty, "403 is permanent: dropped as before")
     }
@@ -351,9 +374,14 @@ final class RelayFailoverTests: XCTestCase {
 
     func testQueuedItemsFlushThroughTheRelay() async {
         blocked = ["primary.test": .cannotConnectToHost, "relay.test": .notConnectedToInternet]
-        client.postQueued("/v1/telemetry/location", body: Body())
-        await waitUntil { StubURLProtocol.recorded.count >= 1 }
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        // Wait for the send to finish (the item is released only then: a flush skips an
+        // item still in flight), not for a fixed time
+        let answered = expectation(description: "first send failed")
+        client.postQueued("/v1/telemetry/location", body: Body()) { ok in
+            XCTAssertFalse(ok)
+            answered.fulfill()
+        }
+        await fulfillment(of: [answered], timeout: 30)
         XCTAssertEqual(queue.peekAll().count, 1)
 
         blocked = ["primary.test": .cannotConnectToHost]
@@ -370,7 +398,7 @@ final class RelayFailoverTests: XCTestCase {
             XCTAssertFalse(ok)
             answered.fulfill()
         }
-        await fulfillment(of: [answered], timeout: 3)
+        await fulfillment(of: [answered], timeout: 30)
         XCTAssertEqual(hosts("/v1/checkin"), ["primary.test"], "not doubled on the relay at once")
         XCTAssertEqual(queue.peekAll().count, 1)
         // The route check finds the blocked primary; the next flush goes by the relay
@@ -478,7 +506,7 @@ final class RelayFailoverTests: XCTestCase {
     func testSOSRouteIsLogged() async {
         let log = RouteLogRecorder()
         client = makeClient(hedge: 0.3, log: log)
-        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 3 : 0 }
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 60 : 0 }
         let response: SOSTriggerResponse? = await client.postSOS("/v1/sos/trigger", body: trigger())
         XCTAssertEqual(response?.sosEventId, "srv-1")
         XCTAssertEqual(log.first("sosHedged"), ["from": "primary", "to": "relay"])

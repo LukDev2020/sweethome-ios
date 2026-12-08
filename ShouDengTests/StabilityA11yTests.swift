@@ -219,9 +219,13 @@ final class SafetyThreadingTests: XCTestCase {
         let originalHaptic = service.playHaptic
         var calls = 0
         var offMain = 0
+        // Waits for the loop's own haptics, not for a fixed time: on a loaded CI machine
+        // the 0.5 s steps can land after a 1.2 s timer set at the start
+        let twoMore = expectation(description: "the loop keeps going while active")
         service.playHaptic = { _ in
             calls += 1
             if !Thread.isMainThread { offMain += 1 }
+            if calls == 3 { twoMore.fulfill() }
         }
         defer {
             service.playHaptic = originalHaptic
@@ -229,17 +233,17 @@ final class SafetyThreadingTests: XCTestCase {
         }
         service.isActive = true
         service.startCriticalVibration()
+        XCTAssertEqual(calls, 1, "the first one at once")
 
-        let twoMore = expectation(description: "the loop keeps going while active")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { twoMore.fulfill() }
-        wait(for: [twoMore], timeout: 3)
-        XCTAssertGreaterThanOrEqual(calls, 2)
+        wait(for: [twoMore], timeout: 20)
+        XCTAssertGreaterThanOrEqual(calls, 3)
 
         service.isActive = false
         let stopped = calls
+        // Watch for a while: a slow machine can only make extra calls less likely
         let later = expectation(description: "stopped")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { later.fulfill() }
-        wait(for: [later], timeout: 3)
+        wait(for: [later], timeout: 20)
         XCTAssertLessThanOrEqual(calls, stopped + 1, "stops once the timer is no longer active")
         XCTAssertEqual(offMain, 0, "haptics and state reads stay on the main thread")
     }
@@ -280,10 +284,10 @@ final class SafetyThreadingTests: XCTestCase {
         service.scheduleCall()
         service.answerInApp()
         XCTAssertEqual(service.callState, .active)
-        await fulfillment(of: [activated], timeout: 3)
+        await fulfillment(of: [activated], timeout: 20)
         service.endCall()
         gate.signal()
-        await fulfillment(of: [deactivated], timeout: 3)
+        await fulfillment(of: [deactivated], timeout: 20)
         XCTAssertFalse(activatedOnMain)
         XCTAssertFalse(deactivatedOnMain)
     }

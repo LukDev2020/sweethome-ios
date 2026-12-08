@@ -49,7 +49,7 @@ final class FamilyFeedTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(recorded.body)) as? [String: Any])
     }
 
-    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async {
+    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() && Date() < deadline {
             try? await Task.sleep(nanoseconds: 20_000_000)

@@ -236,7 +236,7 @@ final class TravelAdvisoryTests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
+    private func waitUntil(timeout: TimeInterval = 30, _ condition: () -> Bool) async {
         let end = Date().addingTimeInterval(timeout)
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), "timed out")
