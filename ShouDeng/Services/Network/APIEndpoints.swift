@@ -556,6 +556,9 @@ struct ArrivalReportRequest: Codable {
     let latitude: Double?
     let longitude: Double?
     let placeName: String?
+    /// "home": sent by itself on arriving home (the server words it in each family
+    /// member's language); nil for a report the person tapped
+    var kind: String? = nil
 }
 
 struct ArrivalReportResponse: Codable {

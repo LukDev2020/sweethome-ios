@@ -20,7 +20,11 @@ router.use(authMiddleware);
  */
 router.post("/", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { latitude, longitude, placeName } = req.body;
+  const { latitude, longitude } = req.body;
+  // "home": the phone noticed the person got home (the "tell my family" switch). The
+  // push is then worded in each family member's own language, without the place name.
+  const isHome = req.body?.kind === "home";
+  const placeName = typeof req.body?.placeName === "string" ? req.body.placeName.slice(0, 100) : undefined;
 
   try {
     const now = admin.firestore.Timestamp.now();
@@ -52,6 +56,7 @@ router.post("/", async (req: Request, res: Response) => {
       userId: uid,
       timestamp: now,
       type: "arrivalReport",
+      ...(isHome ? { kind: "home" } : {}),
       description: `已安全到达${placeName ? "「" + placeName + "」" : ""}`,
       detail: null,
       ...keep,
@@ -72,13 +77,17 @@ router.post("/", async (req: Request, res: Response) => {
       if (!deliverableTo(uid, guardianId, "arrival report")) continue;
       const copy = await alertCopyFor(guardianId);
       await sendPushToUser(guardianId, {
-        notification: {
+        notification: isHome ? {
+          title: copy.arrivedHomeTitle,
+          body: copy.arrivedHomeBody(nameOr(userName, copy)),
+        } : {
           title: copy.arrivalTitle,
           body: copy.arrivalBody(nameOr(userName, copy), placeName || undefined),
         },
         data: {
           action: "arrival_report",
           reportId,
+          ...(isHome ? { kind: "home" } : {}),
         },
       }, "arrival report");
     }

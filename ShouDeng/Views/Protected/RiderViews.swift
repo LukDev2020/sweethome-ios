@@ -136,6 +136,8 @@ struct RiderHomeView: View {
         ForEach(coordinator.crewAlerts) { alert in crewAlertBanner(alert) }
         if AppCoordinator.shiftLooksForgotten(coordinator.riderShift) { forgottenShiftCard }
         shiftCard
+        // After the shift: arriving home tells the family by itself
+        HomeArrivalControl(style: .card)
         if !coordinator.isDemo && !coordinator.riderChecklist.essentialsDone { finishSetupCard }
     }
 

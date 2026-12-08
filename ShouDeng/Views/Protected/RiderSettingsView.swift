@@ -25,6 +25,14 @@ struct RiderSettingsView: View {
                 vehicleSection
                 crewSection
                 shiftSection
+                // Same switch as on the rider home
+                Section {
+                    HomeArrivalControl(style: .row)
+                } header: {
+                    Text(L("homeArrival.section"))
+                } footer: {
+                    Text(L("homeArrival.footer"))
+                }
                 templatesSection
                 sosSection
                 lockCardSection

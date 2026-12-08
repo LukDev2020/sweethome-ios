@@ -182,6 +182,10 @@ final class AppCoordinator: ObservableObject {
 
     let connectivity = ConnectivityMonitor()
     let locationManager = AdaptiveLocationManager()
+    /// "Arrived home → tell my family" (home is kept on this phone only)
+    lazy var homeArrival = HomeArrivalStore(defaults: defaults)
+    /// Safe zones from the server; home (when on) is added to them for monitoring
+    var serverSafeZones: [SafeZone] = []
     /// Which country the phone is in (Apple's geocoder), sent with each location report
     let deviceCountry = DeviceCountryResolver()
     let motionService = MotionService()
@@ -499,10 +503,8 @@ final class AppCoordinator: ObservableObject {
         familyPosts = restoredFamilyPosts()
 
         // Load safe zones into location manager
-        let zones = localStore.loadSafeZones()
-        if !zones.isEmpty {
-            locationManager.updateSafeZones(zones)
-        }
+        serverSafeZones = localStore.loadSafeZones()
+        applyMonitoredZones()
     }
 
     /// Cached family posts; sends cut short become "not sent", and failed sends
@@ -1199,7 +1201,8 @@ final class AppCoordinator: ObservableObject {
             }
             await MainActor.run {
                 self.localStore.saveSafeZones(zones)
-                self.locationManager.updateSafeZones(zones)
+                self.serverSafeZones = zones
+                self.applyMonitoredZones()
             }
         } catch {
             #if DEBUG
@@ -1493,6 +1496,7 @@ final class AppCoordinator: ObservableObject {
         // Location → Heartbeat + Server + Reactive SwiftUI bridge + Trip recording
         locationManager.onLocationReport = { [weak self] location in
             self?.heartbeatService.recordBeat(source: .significantLocation, location: location)
+            self?.homeFixReported(location)
             self?.handleLocationUpdate(location)
         }
         // A first or different country: the last report goes again with it, so the
@@ -1524,7 +1528,12 @@ final class AppCoordinator: ObservableObject {
 
         // Location → Safe zone events
         locationManager.onSafeZoneEnter = { [weak self] zone in
+            if zone.id == HomeArrivalStore.zoneId { self?.homeRegionEntered() }
             self?.addTimelineEntry(type: .enteredSafeZone, description: String(format: LanguageManager.shared.localized("timeline.zoneEnter"), zone.name))
+        }
+
+        locationManager.onSafeZoneRegionExit = { [weak self] zone in
+            if zone.id == HomeArrivalStore.zoneId { self?.homeRegionLeft() }
         }
 
         locationManager.onSafeZoneExit = { [weak self] zone in

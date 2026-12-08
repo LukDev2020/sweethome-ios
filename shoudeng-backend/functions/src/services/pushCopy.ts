@@ -11,6 +11,9 @@ export interface AlertCopy {
   someone: string;
   arrivalTitle: string;
   arrivalBody: (name: string, place?: string) => string;
+  /** Sent by the phone itself on arriving home (the "tell my family" switch) */
+  arrivedHomeTitle: string;
+  arrivedHomeBody: (name: string) => string;
   homeTimerOverdueTitle: string;
   homeTimerOverdueBody: (name: string, label?: string) => string;
   destinationLine: (place: string) => string;
@@ -29,6 +32,8 @@ const COPY: Record<Lang, AlertCopy> = {
     someone: "你的家人",
     arrivalTitle: "到达报告",
     arrivalBody: (n, p) => `${n}已安全到达${p ? "「" + p + "」" : ""}`,
+    arrivedHomeTitle: "已到家",
+    arrivedHomeBody: (n) => `${n}已平安到家`,
     homeTimerOverdueTitle: "回家计时器超时",
     homeTimerOverdueBody: (n, l) => l ? `${n}设置的「${l}」计时已到期，但还没有关闭` : `${n}的回家计时器已超时`,
     destinationLine: (p) => `目的地：${p}`,
@@ -45,6 +50,8 @@ const COPY: Record<Lang, AlertCopy> = {
     someone: "你的家人",
     arrivalTitle: "到達報告",
     arrivalBody: (n, p) => `${n}已安全到達${p ? "「" + p + "」" : ""}`,
+    arrivedHomeTitle: "已到家",
+    arrivedHomeBody: (n) => `${n}已平安到家`,
     homeTimerOverdueTitle: "回家計時器逾時",
     homeTimerOverdueBody: (n, l) => l ? `${n}設定的「${l}」計時已到期，但還沒有關閉` : `${n}的回家計時器已逾時`,
     destinationLine: (p) => `目的地：${p}`,
@@ -61,6 +68,8 @@ const COPY: Record<Lang, AlertCopy> = {
     someone: "Your family member",
     arrivalTitle: "Arrived",
     arrivalBody: (n, p) => `${n} arrived safely${p ? " at " + p : ""}`,
+    arrivedHomeTitle: "Home safe",
+    arrivedHomeBody: (n) => `${n} got home safely`,
     homeTimerOverdueTitle: "Home timer overdue",
     homeTimerOverdueBody: (n, l) => l ? `${n}'s "${l}" timer ran out and hasn't been turned off` : `${n}'s home timer ran out`,
     destinationLine: (p) => `Destination: ${p}`,
@@ -77,6 +86,8 @@ const COPY: Record<Lang, AlertCopy> = {
     someone: "Votre proche",
     arrivalTitle: "Bien arrivé",
     arrivalBody: (n, p) => `${n} est bien arrivé·e${p ? " à " + p : ""}`,
+    arrivedHomeTitle: "Bien rentré·e",
+    arrivedHomeBody: (n) => `${n} est bien rentré·e à la maison`,
     homeTimerOverdueTitle: "Minuteur de retour dépassé",
     homeTimerOverdueBody: (n, l) => l ? `Le minuteur « ${l} » de ${n} est écoulé et n'a pas été arrêté` : `Le minuteur de retour de ${n} est écoulé`,
     destinationLine: (p) => `Destination : ${p}`,
@@ -93,6 +104,8 @@ const COPY: Record<Lang, AlertCopy> = {
     someone: "ご家族",
     arrivalTitle: "到着報告",
     arrivalBody: (n, p) => `${n}さんが${p ? "「" + p + "」に" : ""}無事到着しました`,
+    arrivedHomeTitle: "帰宅しました",
+    arrivedHomeBody: (n) => `${n}さんが無事に帰宅しました`,
     homeTimerOverdueTitle: "帰宅タイマー超過",
     homeTimerOverdueBody: (n, l) => l ? `${n}さんの「${l}」タイマーが終了しましたが、まだ止められていません` : `${n}さんの帰宅タイマーが終了しました`,
     destinationLine: (p) => `目的地：${p}`,

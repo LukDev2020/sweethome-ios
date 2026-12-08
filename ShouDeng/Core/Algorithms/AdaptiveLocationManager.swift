@@ -136,6 +136,11 @@ final class AdaptiveLocationManager: NSObject {
     var onModeChange: ((LocationMode, LocationMode) -> Void)?
     var onSafeZoneEnter: ((SafeZone) -> Void)?
     var onSafeZoneExit: ((SafeZone) -> Void)?
+    /// Every exit iOS reports for a safe zone, before the hysteresis check (which needs a
+    /// recent fix — after a background relaunch the last one can be hours old)
+    var onSafeZoneRegionExit: ((SafeZone) -> Void)?
+    /// A zone that always gets one of iOS's 20 regions, however far away (home)
+    var priorityZoneId: String?
     var onDwellPointDiscovered: ((DwellPoint) -> Void)?
 
     // MARK: - Init
@@ -483,8 +488,9 @@ final class AdaptiveLocationManager: NSObject {
             return
         }
 
-        // Sort all safe zones by distance from current location
+        // Sort all safe zones by distance from current location (the priority zone first)
         let sorted = safeZones.sorted { a, b in
+            if a.id == priorityZoneId || b.id == priorityZoneId { return a.id == priorityZoneId && b.id != priorityZoneId }
             let distA = CLLocation(latitude: a.latitude, longitude: a.longitude)
                 .distance(from: current)
             let distB = CLLocation(latitude: b.latitude, longitude: b.longitude)
@@ -685,6 +691,7 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
         }
 
         if let zone = zone(forRegion: circularRegion.identifier) {
+            onSafeZoneRegionExit?(zone)
             // Use hysteresis — only fire exit if truly outside the buffer
             if let lastLocation = lastReportedLocation, isExitingSafeZone(location: lastLocation) {
                 onSafeZoneExit?(zone)

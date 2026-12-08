@@ -3792,3 +3792,32 @@
 /* One-tap recording / video (home, settings) */
 "evidence.audio" = "ワンタップ録音";
 "evidence.video" = "ワンタップ録画";
+
+/* Arrived home → tell my family (home screens, settings) */
+"homeArrival.title" = "帰宅したら家族に自動で知らせる";
+"homeArrival.zoneName" = "自宅";
+"homeArrival.off.noHome" = "まず自宅を一度設定してください。帰宅するたびに家族へ自動で知らせます。";
+"homeArrival.off" = "オフ。帰宅しても家族には知らせません。";
+"homeArrival.on" = "オン。帰宅すると%@に自動で知らせます。";
+"homeArrival.homeIs" = "自宅：%@";
+"homeArrival.lastSent" = "前回の通知：%@";
+"homeArrival.family" = "家族";
+"homeArrival.needsAlways" = "位置情報を「常に」に設定すると、アプリを閉じていても帰宅に気づけます。";
+"homeArrival.openSettings" = "設定を開く";
+"homeArrival.change" = "自宅を変更";
+"homeArrival.section" = "帰宅通知";
+"homeArrival.footer" = "Apple のジオフェンスを使うため、GPS を常時使いません。自宅はこの iPhone にだけ保存されます。SOS 中や位置情報の共有を一時停止中は送信しません。";
+"homeArrival.timeline" = "帰宅 — 家族に自動で知らせました";
+"homeArrival.notice.title" = "おかえりなさい";
+"homeArrival.notice.body" = "無事に帰宅したことを家族に知らせました。";
+"homeArrival.setup.title" = "自宅を設定";
+"homeArrival.setup.explain" = "現在地を使う、住所を検索する、または地図をタップしてください。";
+"homeArrival.setup.here" = "いま自宅にいる — ここを使う";
+"homeArrival.setup.hereLabel" = "設定したときの場所";
+"homeArrival.setup.pinned" = "地図で選んだ場所";
+"homeArrival.setup.search" = "住所を検索";
+"homeArrival.setup.tapHint" = "地図をタップして自宅を移動";
+"homeArrival.setup.radius" = "自宅の範囲";
+"homeArrival.setup.privacy" = "自宅の住所はこの iPhone にだけ保存されます。家族に届くのは「帰宅しました」だけで、住所は送られません。";
+"homeArrival.setup.remove" = "自宅を削除";
+"homeArrival.setup.save" = "保存";

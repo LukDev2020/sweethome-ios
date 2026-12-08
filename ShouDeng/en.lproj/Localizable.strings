@@ -3792,3 +3792,32 @@
 /* One-tap recording / video (home, settings) */
 "evidence.audio" = "One-tap recording";
 "evidence.video" = "One-tap video";
+
+/* Arrived home → tell my family (home screens, settings) */
+"homeArrival.title" = "Tell my family when I get home";
+"homeArrival.zoneName" = "Home";
+"homeArrival.off.noHome" = "Set your home once. Then each time you get home, your family is told by itself.";
+"homeArrival.off" = "Off. Your family is not told when you get home.";
+"homeArrival.on" = "On. When you get home, %@ will be told by itself.";
+"homeArrival.homeIs" = "Home: %@";
+"homeArrival.lastSent" = "Last told: %@";
+"homeArrival.family" = "your family";
+"homeArrival.needsAlways" = "Set Location to “Always” so your phone can notice you got home while the app is closed.";
+"homeArrival.openSettings" = "Open Settings";
+"homeArrival.change" = "Change home";
+"homeArrival.section" = "Arrived home";
+"homeArrival.footer" = "Uses Apple’s geofencing: no extra battery for GPS. Your home stays on this phone. Not sent during an SOS or while location sharing is paused.";
+"homeArrival.timeline" = "Got home — family told automatically";
+"homeArrival.notice.title" = "You’re home";
+"homeArrival.notice.body" = "Your family was told you got home safely.";
+"homeArrival.setup.title" = "Set my home";
+"homeArrival.setup.explain" = "Use where you are now, search an address, or tap the map.";
+"homeArrival.setup.here" = "I’m at home now — use this spot";
+"homeArrival.setup.hereLabel" = "Where I was when I set it";
+"homeArrival.setup.pinned" = "Point on the map";
+"homeArrival.setup.search" = "Search address";
+"homeArrival.setup.tapHint" = "Tap the map to move home";
+"homeArrival.setup.radius" = "Home area";
+"homeArrival.setup.privacy" = "Your home address is kept on this phone only. Your family gets “arrived home”, not the address.";
+"homeArrival.setup.remove" = "Remove home";
+"homeArrival.setup.save" = "Save";
