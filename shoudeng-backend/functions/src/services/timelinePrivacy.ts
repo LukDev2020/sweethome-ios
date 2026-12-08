@@ -148,3 +148,18 @@ export function safetyCheckForSelf<T extends Doc>(check: T): T {
   }
   return out as T;
 }
+
+/**
+ * The person's telemetry document as their own export shows it ("lastKnownLocation").
+ * activeSosId / activeSosVerifiedAt are server bookkeeping that stays set through an
+ * SOS "ended" with the duress code (and one raised by a duress answer, which the
+ * person's copies never list), so the file would show an SOS the phone says is over.
+ * The SOS itself is exported, filtered, under sosEvents.
+ */
+export function telemetryForSelf<T extends Doc>(telemetry: T | null | undefined): T | null {
+  if (!telemetry) return null;
+  const out: Doc = { ...telemetry };
+  delete out.activeSosId;
+  delete out.activeSosVerifiedAt;
+  return out as T;
+}
