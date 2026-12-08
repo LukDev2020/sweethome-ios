@@ -209,11 +209,13 @@ enum DisclaimerCopy {
 
         var body: String { body(emergencyNumber: "112") }
 
-        /// The SOS text names the local emergency number (911, 112, 110…).
-        func body(emergencyNumber: String) -> String {
+        /// The SOS text names the local emergency number (911, 112, 110…), followed by
+        /// `abroadHint` (AppCoordinator.emergencyAbroadHint) when that number isn't from
+        /// where the phone is.
+        func body(emergencyNumber: String, abroadHint: String = "") -> String {
             let text = LanguageManager.shared.localized(self == .emergencyAudio
                 ? "disclosure.emergencyAudio.body.v2" : "disclosure.\(rawValue).body")
-            return self == .sos ? String(format: text, emergencyNumber) : text
+            return self == .sos ? String(format: text, emergencyNumber) + abroadHint : text
         }
 
         /// Whether this disclosure uses "开启 | 暂不开启" buttons instead of single acknowledge

@@ -37,7 +37,7 @@
 "signup.role.protected" = "Being looked after";
 "signup.role.protected.desc" = "For seniors living alone, students abroad, or travelers. The system monitors your safety and alerts your guardians in emergencies.";
 "signup.role.guardian" = "Guardian";
-"signup.role.guardian.desc" = "For family members who care about a loved one's safety. You'll receive real-time location and safety signals, and can assist remotely when needed.";
+"signup.role.guardian.desc" = "For family members who care about a loved one's safety. You'll see their latest location, with the time it was reported, and get their SOS and other alerts.";
 "signup.finish" = "Complete";
 "signup.back" = "Back";
 
@@ -98,7 +98,7 @@
 
 /* SOS Alert */
 "sos.no.guardian.title" = "No guardians yet";
-"sos.no.guardian.message" = "Nobody in the app will be alerted. We'll text your emergency contacts if you've added any — in danger, call local emergency services.";
+"sos.no.guardian.message" = "Nobody will be alerted. If you're in danger, call your local emergency number now.";
 "sos.send.anyway" = "Send Anyway";
 "sos.invite.first" = "Invite Guardian First";
 "sos.active" = "SOS Active";
@@ -142,7 +142,7 @@
 
 /* Duress Code */
 "duress.title" = "Duress Code";
-"duress.warning" = "If someone forces you to end an SOS, enter this code instead: the SOS screen closes as if it ended, while your SOS quietly keeps going.";
+"duress.warning" = "If someone forces you to end an SOS, enter this code instead: the SOS screen closes as if it ended, while your SOS quietly keeps going. Face ID or your passcode still ends it for real.";
 "duress.new.code" = "New Duress Code";
 "duress.confirm.code" = "Confirm Code";
 "duress.current" = "Current Duress Code";
@@ -184,7 +184,7 @@
 "silent.alarm.miss" = "miss";
 "silent.alarm.misses" = "misses";
 "silent.alarm.escalation.title" = "What happens on escalation?";
-"silent.alarm.escalation.desc" = "After the grace period, your guardians will receive an emergency notification with your last known location.";
+"silent.alarm.escalation.desc" = "After the grace period, your guardians get an emergency notification. Guardians who can see your location find your last reported position in the app.";
 "silent.alarm.save" = "Save";
 "silent.alarm.minutes" = "%d min";
 
@@ -483,8 +483,8 @@
 "guardian.duty.schedule" = "Duty Schedule";
 "guardian.duty.team.count" = "%d guardians on schedule";
 "guardian.duty.today.shifts" = "Today's Shifts";
-"guardian.duty.upsell.text" = "From 2-6 AM, all family members are sleeping. These 4 hours are covered by our response center — that's the value of your subscription.";
-"guardian.duty.view.center.log" = "View Response Center Log";
+"guardian.duty.upsell.text" = "Nobody on duty from 2 to 6 AM? An SOS still alerts every guardian. Beaconify has no response center of its own.";
+"guardian.duty.view.center.log" = "See plans";
 "guardian.home.add.person" = "Add Family or Friend";
 "guardian.home.all.normal" = "All Normal";
 "guardian.home.at.limit" = "%d of %d — at your plan's limit";
@@ -584,8 +584,8 @@
 "guardian.records.title" = "Records";
 "guardian.records.today" = "Today";
 "guardian.records.today.shifts" = "Today's Shifts";
-"guardian.records.upsell.text" = "From 2-6 AM, family sleeps. Response center covers these hours — the value of subscribing.";
-"guardian.records.view.center.log" = "View Response Center Log";
+"guardian.records.upsell.text" = "Nobody on duty from 2 to 6 AM? An SOS still alerts every guardian. Beaconify has no response center of its own.";
+"guardian.records.view.center.log" = "See plans";
 "guardian.records.yesterday" = "Yesterday";
 "guardian.settings.alert.roleSwitch.message" = "You will switch from Guardian to Being looked after";
 "guardian.settings.notification.checkInOverdue" = "Check-in Overdue";
@@ -675,7 +675,7 @@
 "medical.dosage" = "Dosage";
 "medical.emergency" = "Emergency";
 "medical.emergencyMedNote" = "Marked emergency meds highlighted during SOS";
-"medical.emergencyNote" = "In emergencies, this card info is shown to first responders";
+"medical.emergencyNote" = "Shown to the guardians you allow. Others, like paramedics, see it only if you or your family show it — or on your lock-screen card during an SOS, if you chose that.";
 "medical.insurance" = "Insurance Info";
 "medical.insuranceProvider" = "Insurance Provider";
 "medical.legacyMeds" = "Legacy Medications";
@@ -842,7 +842,7 @@
 "protected.settings.sos.bluetooth" = "Bluetooth Button";
 "protected.settings.sos.longPress" = "Hold the SOS button (3 s)";
 "protected.settings.sos.notPaired" = "Not Paired";
-"protected.settings.sos.redundancyHint" = "Multiple trigger methods ensure SOS works when needed";
+"protected.settings.sos.redundancyHint" = "More ways to send an SOS, in case one isn't available";
 "protected.settings.sos.silentMode" = "Silent Mode";
 "protected.settings.sos.watch" = "Apple Watch";
 
@@ -916,7 +916,7 @@
 "claim.networkError" = "Network error, please try again";
 "claim.referenceChecklist" = "Reference checklist: %@";
 "claim.sharePDF" = "Share PDF";
-"claim.velaProvides" = "Beaconify provides verified safety data for insurance claims";
+"claim.velaProvides" = "Beaconify exports your phone's records to support an insurance claim. Your insurer decides.";
 
 // MARK: - Duress Code (additional)
 "duress.cancel" = "Cancel";
@@ -1067,7 +1067,7 @@
 "tracker.notScanning" = "Scanner inactive";
 "tracker.start" = "Start Scan";
 "tracker.stop" = "Stop";
-"tracker.empty.title" = "No Trackers Detected";
+"tracker.empty.title" = "None found so far";
 "tracker.empty.body" = "Start scanning to check for Bluetooth trackers that may be following you.";
 "tracker.section.critical" = "CRITICAL - Possible Stalking";
 "tracker.section.warning" = "Warning - Suspicious";
@@ -1250,8 +1250,8 @@
 "settings.darkMode" = "Dark Mode";
 "tracking.banner.justNow" = "Updated just now";
 "tracking.banner.minsAgo" = "Updated %d min ago";
-"tracking.banner.on" = "Live Tracking: ON";
-"tracking.banner.paused" = "Live Tracking: PAUSED";
+"tracking.banner.on" = "Location sharing: ON";
+"tracking.banner.paused" = "Location sharing: PAUSED";
 "tracking.banner.sharing" = "Sharing with %d guardians";
 "weather_humidity" = "Humidity";
 "weather_wind" = "Wind";
@@ -1381,7 +1381,7 @@
 "explore.notif.hint" = "Opens the alert";
 "explore.notif.sos.title" = "🆘 %@ needs help";
 "explore.notif.sos.body" = "SOS from %@ · battery %d%%";
-"explore.notif.homeSafe.title" = "%@ is home safe";
+"explore.notif.homeSafe.title" = "%@ got home";
 "explore.notif.homeSafe.body" = "%@ · %@ — sent to %@, %@ and %@";
 "explore.notif.battery.title" = "%@'s battery is low";
 "explore.notif.battery.body" = "9% battery left — you'll be told if the phone goes silent.";
@@ -1681,7 +1681,7 @@
 "consent.transfer.checkbox" = "I agree that my data is stored and processed in the United States (Google Cloud, Twilio).";
 "consent.transfer.readPolicy" = "Read the privacy policy";
 "consent.transfer.title" = "Your data is stored in the United States";
-"consent.transfer.body" = "To send SOS alerts, share your location with family and keep your history, Beaconify stores your data on Google Cloud in the United States (us-central1). Emergency text messages and calls go through Twilio, also in the United States. US privacy law differs from the law where you live. Do you agree to this?";
+"consent.transfer.body" = "To send SOS alerts, share your location with family and keep your history, Beaconify stores your data on Google Cloud in the United States (us-central1). Emergency text messages and calls, if they are switched on, go through Twilio, also in the United States (they are off now). US privacy law differs from the law where you live. Do you agree to this?";
 "consent.transfer.agree" = "I agree";
 "consent.transfer.decline" = "I don't agree";
 "consent.transfer.failed" = "Couldn't save. Check your connection and try again.";
@@ -1708,7 +1708,7 @@
 "signup.start.protected" = "Let my family look out for me";
 "signup.start.protected.desc" = "Share your location and get help with one tap";
 "signup.start.guardian" = "Look out for my family";
-"signup.start.guardian.desc" = "See that your family is safe and get their calls for help";
+"signup.start.guardian.desc" = "See where your family last was and get their SOS";
 "signup.start.invite" = "I have an invite code";
 "signup.start.invite.desc" = "Join the way the invite says";
 "signup.verified.banner" = "%@ is verified. This number isn't registered yet.";
@@ -1898,7 +1898,7 @@
 "sosmode.callEmergency" = "Emergency %@";
 "sosmode.end" = "I'm safe — end SOS";
 "sosmode.end.title" = "End the SOS?";
-"sosmode.end.message" = "Your family will be told you are safe. Confirm with Face ID or your passcode.";
+"sosmode.end.message" = "Your family will be told you ended the SOS. Confirm with Face ID or your passcode.";
 "sosmode.end.codePlaceholder" = "Safe word";
 "sosmode.end.confirm" = "Confirm and end";
 "sosmode.end.useCode" = "Enter safe word instead";
@@ -1961,7 +1961,7 @@
 "guardian.alert.headingTo" = "Heading to %@";
 "guardian.alert.locationUpdated" = "Location updated %@";
 "sosmode.ended" = "SOS ended";
-"sosmode.ended.detail" = "Your family has been told you are safe.";
+"sosmode.ended.detail" = "Your family has been told you ended the SOS.";
 "weather.retry" = "Try again";
 
 /* Lock screen card settings */
@@ -2057,7 +2057,7 @@
 "rider.handsfree.siri.how" = "Say \"Hey Siri, Beaconify SOS\". \"Start shift in Beaconify\" and \"End shift in Beaconify\" work too.";
 "rider.handsfree.medicalId" = "Medical ID";
 "rider.handsfree.medicalId.how" = "Fill in Medical ID in the Health app: paramedics can see it on your lock screen.";
-"rider.crew.why" = "A crew is a few riders who look out for each other. When one of you calls SOS, the others nearby are alerted first — often a minute away.";
+"rider.crew.why" = "A crew is a few riders who look out for each other. When one of you calls SOS, the others nearby are alerted right away.";
 "rider.crew.create" = "Start a crew";
 "rider.crew.namePlaceholder" = "Crew name, e.g. CBD night riders";
 "rider.crew.createButton" = "Create";
@@ -2082,7 +2082,7 @@
 "rider.crew.answers" = "CREW ANSWERS";
 "rider.crewAlert.walk" = "%@ · about %d min on foot";
 "rider.crewAlert.callFirst" = "Call %@ first";
-"rider.crewAlert.safety" = "Only go if it's safe. Don't confront anyone — press on the wound and wait for the ambulance.";
+"rider.crewAlert.safety" = "Only go if it's safe; don't confront anyone.";
 "rider.crewAlert.ended" = "This SOS has ended.";
 "rider.answer.goingButton" = "I'm going";
 "rider.answer.cantButton" = "Can't help";
@@ -2177,7 +2177,7 @@
 "risk_factor_isolated" = "Isolated area";
 "risk_factor_lighting" = "Lighting";
 "risk_factor_traffic" = "Traffic";
-"tip_night_travel" = "Travelling at night — share your live location with family.";
+"tip_night_travel" = "Travelling at night — share your location with family.";
 "tip_well_lit_roads" = "Prefer well-lit main roads.";
 "tip_dusk_dawn" = "Dusk or dawn — stay on main roads and share your route.";
 "tip_isolated_walking" = "Quiet route — a busier footpath may be safer.";
@@ -2381,7 +2381,7 @@
 
 /* Rider onboarding */
 "signup.start.rider" = "I deliver or drive for work";
-"signup.start.rider.desc" = "Shifts, a crew of riders who look out for each other, and SOS made for the street. Free for riders.";
+"signup.start.rider.desc" = "Shifts, a crew of riders who look out for each other, and SOS made for the street.";
 "login.rider.crew" = "You're invited to rider crew %@. Sign in or create an account to join.";
 "login.rider.partner" = "Beaconify for riders: sign in or create an account to get set up.";
 "rider.link.guardian.title" = "Rider crews are for riders";
@@ -2428,15 +2428,15 @@
 "rider.setup.perm.motion.why" = "Tells walking, riding and driving apart, so trips are recorded accurately and with less battery.";
 "rider.setup.perm.allow" = "Allow";
 "rider.setup.perm.settings" = "Settings";
-"rider.setup.plan.title" = "Free for riders";
-"rider.setup.plan.why" = "Everything a rider needs for safety costs nothing. One thing to agree to first.";
-"rider.setup.plan.free" = "Included, free";
+"rider.setup.plan.title" = "What riders get";
+"rider.setup.plan.why" = "Here's what rider mode includes. One thing to agree to first.";
+"rider.setup.plan.free" = "Included";
 "rider.setup.plan.item.crew" = "Your crew and crew alerts";
 "rider.setup.plan.item.shifts" = "Shifts with watchers and a late-shift check";
 "rider.setup.plan.item.sos" = "SOS by button, lock screen and Siri";
 "rider.setup.plan.item.lockCard" = "The rider lock-screen card";
 "rider.setup.plan.item.family" = "One family watcher";
-"rider.setup.plan.more" = "More family watchers and longer history come with a family plan, any time in Settings.";
+"rider.setup.plan.more" = "New accounts get 3 days free. After that, you need a plan to keep using Beaconify; SOS still works without one.";
 "rider.duty.title" = "Before your first shift";
 "rider.duty.volunteers" = "Crew mates are volunteers, not emergency responders. They may be busy, far, or unable to help.";
 "rider.duty.emergency" = "If you're in danger, call %@ first. Beaconify is not an emergency service.";
@@ -2462,7 +2462,7 @@
 "rider.finish.count" = "%d of %d";
 "rider.finish.noWatcher" = "No one at home is watching your shifts yet.";
 "rider.suggest.title" = "Riding for work?";
-"rider.suggest.body" = "Rider mode adds a crew of riders nearby who hear your SOS first, and SOS from the lock screen. Free for riders.";
+"rider.suggest.body" = "Rider mode adds a crew of riders nearby who hear your SOS right away, and SOS from the lock screen.";
 "rider.suggest.yes" = "Try Rider mode";
 "rider.suggest.no" = "Not for me";
 "org.riders.title" = "Riders";
@@ -2772,24 +2772,24 @@
 "report.trip.col.alt" = "Altitude";
 "report.trip.inProgress" = "in progress";
 "report.trip.export" = "Export PDF";
-"live.title" = "Live Track";
+"live.title" = "Current trip";
 "live.finished" = "Trip ended";
 "live.follow" = "Follow me";
 "live.overview" = "Whole route";
 "live.waiting" = "Waiting for GPS…";
 "live.speedNow" = "Speed now";
 "live.time" = "Time";
-"live.shared" = "Your guardians can watch this route live.";
-"live.open" = "Open Live Track";
+"live.shared" = "Your guardians see this route up to the last point your phone sent, with its time.";
+"live.open" = "Open current trip";
 "live.exportFailed" = "The report couldn't be saved. Try again.";
-"trip.detail.live" = "Live";
+"trip.detail.live" = "In progress";
 
 /* Guardian member page: live track + trip history */
 "guardian.member.liveTrack.on" = "Recording now";
 "guardian.member.liveTrack.off" = "Not recording";
 "guardian.member.tripHistory.sub" = "View & export";
 "guardian.member.liveTrack.none.title" = "No trip right now";
-"guardian.member.liveTrack.none.body" = "%@ isn't recording a trip right now. When they tap “Record Trip” on their home screen, you'll see the route here as it's drawn.";
+"guardian.member.liveTrack.none.body" = "%@ isn't recording a trip right now. When they tap “Record Trip” on their home screen, you'll see the route here as their phone sends it.";
 
 /* Guardian family page (the "Protecting N" pill) + hold-to-SOS countdown */
 "guardian.family.title" = "My family";
@@ -2827,7 +2827,7 @@
 "intro.family.b2" = "Press SOS and everyone looking after you gets your location";
 "intro.family.b3" = "Family is told after a long time without a check-in";
 "intro.rider.title" = "Delivery rider mode";
-"intro.rider.tagline" = "Built for the street · free for riders";
+"intro.rider.tagline" = "Built for the street";
 "intro.rider.b1" = "Family and a colleague watch your shift — told if you don't finish on time";
 "intro.rider.b2" = "Riders in a crew look out for each other: one SOS, the whole crew knows";
 "intro.rider.b3" = "SOS from the lock screen — no unlocking, no looking";
@@ -2855,7 +2855,7 @@
 "intro.work.kind.rider" = "Delivery / courier";
 "intro.work.kind.driver" = "Ride-hailing driver";
 "intro.guardian.title" = "Look after family";
-"intro.guardian.tagline" = "Know your parents or kids are safe, get their SOS";
+"intro.guardian.tagline" = "See where your parents or kids last were, get their SOS";
 "intro.guardian.for" = "For: adult children, parents, partners";
 "signup.start.careAndWork" = "Your home gets two sides: Work while you're on shift, My safety the rest of the time. It switches by itself when a shift starts and ends.";
 "roles.switch.work" = "Work";
@@ -2891,7 +2891,7 @@
 "seats.nav.title" = "Seats";
 "seats.title" = "Pay per person, only for who you add";
 "seats.manage.title" = "Your seats";
-"seats.safetyFloor" = "SOS, silent SOS and tracker detection are always free";
+"seats.safetyFloor" = "After the free trial, SOS still works without a plan";
 "seats.period.monthly" = "Monthly";
 "seats.period.yearly" = "Yearly · 2 months free";
 "seats.protected.title" = "Family & friends I look after";
@@ -2900,7 +2900,7 @@
 "seats.guardians.title" = "People looking after";
 "seats.guardians.desc" = "First %@ · each more +%@";
 "seats.perPerson" = "Priced per person";
-"seats.included.guardian" = "Family dashboard, urgent SOS alerts (even on silent), arrival and low-battery notices";
+"seats.included.guardian" = "Family dashboard, urgent SOS alerts (Time Sensitive), arrival and low-battery notices";
 "seats.dual.title" = "I'm looked after too";
 "seats.dual.desc" = "Both roles: look after family and be looked after";
 "seats.each" = "each %@";
@@ -2948,7 +2948,7 @@
 "plan.benefit.family" = "Duty schedule and family dashboard";
 "plan.free.from" = "From %@ a month for 1 person looked after and 1 looking after";
 "plan.free.cta" = "Choose who’s included";
-"plan.free.floor" = "SOS, silent SOS, duress code and check-in stay free";
+"plan.free.floor" = "After the free trial, SOS still works without a plan";
 "plan.protected.title" = "Your family can start the plan";
 "plan.protected.desc" = "Usually the person looking after you pays. It covers everyone in the family, you included.";
 "plan.protected.invite" = "Invite someone to look after you";
@@ -3015,7 +3015,7 @@
 "tut.sample.onShift" = "On shift · 0.8 km";
 "tut.sample.offShift" = "Off shift";
 "tut.sample.displayLine" = "Language, text size, dark mode";
-"tut.checkIn.push" = "Margaret is home safe";
+"tut.checkIn.push" = "Margaret got home";
 "tut.crash.check1" = "I'm off the road";
 "tut.crash.check2" = "Photos of the scene";
 "tut.crash.note" = "Add a note";
@@ -3032,7 +3032,7 @@
 "tut.sos.s2" = "A 5-second countdown starts. Pressed it by mistake? Tap “Cancel SOS”. Otherwise, do nothing.";
 "tut.sos.s3" = "Your family is alerted with your location. Tap Call to talk to them, or call the emergency number.";
 "tut.sos.s4" = "When you are safe, tap “I'm safe — end SOS”.";
-"tut.sos.s5" = "Tap “Confirm and end” and check with Face ID or your passcode. Your family is told you're safe.";
+"tut.sos.s5" = "Tap “Confirm and end” and check with Face ID or your passcode. Your family is told you ended the SOS.";
 "tut.silentSOS.title" = "Silent SOS from the lock screen";
 "tut.silentSOS.summary" = "When you can't speak or be seen using your phone: two taps on the lock screen card, no sound, nothing on screen.";
 "tut.silentSOS.keywords" = "quiet, secret, hidden, discreet, followed, threat";
@@ -3056,7 +3056,7 @@
 "tut.respond.title" = "Someone sent an SOS";
 "tut.respond.summary" = "What to do when you get an alert: call, tell the others you're on it, close it when they're safe.";
 "tut.respond.keywords" = "alert, notification, emergency, help, mom, dad";
-"tut.respond.s1" = "An urgent alert arrives, even on silent. Tap it.";
+"tut.respond.s1" = "An urgent alert arrives. It can get through a Focus, but a muted phone stays silent. Tap it.";
 "tut.respond.s2" = "Call them first: tap “Call Now”. The map shows where they are.";
 "tut.respond.s3" = "Tap “I've Got It” so the other guardians know you're handling it.";
 "tut.respond.s4" = "Once they're safe, close the SOS with the button at the bottom.";
@@ -3101,7 +3101,7 @@
 "tut.fakeCall.s3" = "Tap “Schedule Fake Call” and put the phone away.";
 "tut.fakeCall.s4" = "It rings like a real call. Answer it and walk away.";
 "tut.location.title" = "See where someone is";
-"tut.location.summary" = "Open a person to see their map, live track and past trips.";
+"tut.location.summary" = "Open a person to see their map, current trip and past trips.";
 "tut.location.keywords" = "where, location, map, trip, history, track, find";
 "tut.location.s1" = "On Home, tap the person's card.";
 "tut.location.s2" = "The map shows where they are now. Tap “Trip History” for where they've been.";
@@ -3153,11 +3153,11 @@
 "tut.lockCard.s2" = "“Customize the card” lets you pick a template, the buttons, rows, text size and colours.";
 "tut.lockCard.s3" = "The card stays on your lock screen, showing who is looking out for you.";
 "tut.lockCard.s4" = "Its buttons work without unlocking: SOS, silent SOS, fake call, and OK to check in.";
-"tut.medical.title" = "Medical card for first responders";
+"tut.medical.title" = "Medical card";
 "tut.medical.keywords" = "medical, blood type, allergy, medicine, doctor, paramedic, health";
 "tut.medical.s1" = "In Settings, tap “Medical Card”.";
 "tut.medical.s2" = "Fill in your blood type, allergies, conditions and medicines.";
-"tut.medical.s3" = "Tap Save. Preview shows what paramedics will see.";
+"tut.medical.s3" = "Tap Save. Preview shows what someone sees when you show them the card.";
 "tut.medical.s4" = "In an emergency, show this screen. It's also on your SOS screen and lock screen card.";
 "tut.textSize.title" = "Bigger text and language";
 "tut.textSize.summary" = "Make every screen easier to read, or switch the app's language.";
@@ -3201,8 +3201,8 @@
 "nearby.dataUntil" = "data up to %@";
 "nearby.here" = "Where you are";
 "nearby.away" = "%d km away";
-"nearby.clear.disaster" = "No disaster or weather alerts within %d km";
-"nearby.clear.traffic" = "No accidents or road closures within %d km";
+"nearby.clear.disaster" = "No disaster or weather alerts found in our sources within %d km";
+"nearby.clear.traffic" = "No accidents or road closures found in our sources within %d km";
 "nearby.clear.crime" = "No crimes reported within 1.6 km recently";
 "nearby.noData.disaster" = "Disaster information isn't available right now. Follow local news and official notices.";
 "nearby.noData.traffic" = "No public traffic information here. Take care on the road.";
@@ -3551,7 +3551,7 @@
 "settings.logout.blocked.sos" = "You have an SOS on. End the SOS first: signing out would stop sharing your location with your family.";
 "settings.logout.blocked.network" = "Couldn't sign out. Check your connection and try again.";
 /* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
-"advisory.banner.label" = "Embassy safety alert";
+"advisory.banner.label" = "Embassy notice · relayed by Beaconify";
 "advisory.banner.more" = "Details";
 "advisory.banner.count" = "%d more";
 "advisory.severity.info" = "Notice";
@@ -3796,9 +3796,9 @@
 /* Arrived home → tell my family (home screens, settings) */
 "homeArrival.title" = "Tell my family when I get home";
 "homeArrival.zoneName" = "Home";
-"homeArrival.off.noHome" = "Set your home once. Then each time you get home, your family is told by itself.";
+"homeArrival.off.noHome" = "Set your home once. Then each time you get home, your family is told automatically. It can be late or missed if location is off, the app was force-quit or Low Power Mode is on.";
 "homeArrival.off" = "Off. Your family is not told when you get home.";
-"homeArrival.on" = "On. When you get home, %@ will be told by itself.";
+"homeArrival.on" = "On. When you get home, %@ will be told automatically — it can be late or missed.";
 "homeArrival.homeIs" = "Home: %@";
 "homeArrival.lastSent" = "Last told: %@";
 "homeArrival.family" = "your family";
@@ -3809,7 +3809,7 @@
 "homeArrival.footer" = "Uses Apple’s geofencing: no extra battery for GPS. Your home is saved to your account so a new phone gets it back. Your family never see the address — only “got home”; arrivals send no location. Not sent during an SOS, a shift or while location sharing is paused.";
 "homeArrival.timeline" = "Got home — family told automatically";
 "homeArrival.notice.title" = "You’re home";
-"homeArrival.notice.body" = "Your family was told you got home safely.";
+"homeArrival.notice.body" = "Your family was told you got home.";
 "homeArrival.setup.title" = "Set my home";
 "homeArrival.setup.explain" = "Use where you are now, search an address, or tap the map.";
 "homeArrival.setup.here" = "I’m at home now — use this spot";
@@ -3823,8 +3823,8 @@
 "homeArrival.setup.save" = "Save";
 "homeArrival.notice.queued" = "No signal — your family will be told when you’re back online.";
 "homeArrival.notice.nobody.body" = "You’re home, but nobody could be told — invite someone in the app.";
-"homeArrival.guardian.timeline" = "Got home safely";
-"homeArrival.guardian.timelineNamed" = "%@ got home safely";
+"homeArrival.guardian.timeline" = "Got home";
+"homeArrival.guardian.timelineNamed" = "%@ got home";
 "homeArrival.held.paused" = "Location sharing is paused: nothing is sent until it’s back on.";
 "homeArrival.held.shift" = "On shift: your family is told once the shift ends.";
 "homeArrival.held.role" = "This account only looks after others: nothing is sent.";
@@ -3912,7 +3912,7 @@
 "places.go.eta" = "Arriving about %@";
 "places.go.explain" = "Your trip is recorded on the way. Apple Maps opens for turn-by-turn directions.";
 "places.go.tellFamily" = "Tell my family";
-"places.go.tellFamilyDetail" = "They get “going to … , arriving about …”, then “arrived”. If you’re much later than expected, they’re asked to check on you. While location sharing is paused, only the place name is sent.";
+"places.go.tellFamilyDetail" = "They get “going to … , arriving about …”, then “arrived”. If you’re 20 minutes later than expected, they’re asked to check on you. While location sharing is paused, only the place name is sent.";
 "places.go.tellCrew" = "Tell my crew";
 "places.go.tellCrewDetail" = "Crewmates on shift see where you’re heading and when you expect to get there.";
 "places.go.demo" = "Demo: nothing is recorded or sent — only the next stop is set.";
@@ -3956,7 +3956,7 @@
 "watch.demo.simulate" = "Demo: no activity for 12 hours";
 "watch.explain.inactiveOnline" = "The phone is on and connected, but there have been no steps, movement or app use. Please check on them.";
 "watch.explain.inactiveOffline" = "The phone is also offline, so we can't tell more. Please check on them.";
-"watch.explain.offline" = "The phone may be switched off, out of battery or without network. It doesn't mean something happened, but it's worth checking.";
+"watch.explain.offline" = "Beaconify hasn't heard from this phone for about 30 minutes or more. It may be off, out of battery, without network or in airplane mode — or the app was force-quit or Background App Refresh is off. It doesn't mean something happened, but it's worth checking.";
 "watch.explain.late" = "Expected around %@ and not there yet.";
 "watch.trip.arrived" = "Arrived at %1$@ · %2$@";
 "watch.trip.late" = "Going to %1$@ · expected %2$@, not there yet";
@@ -3977,7 +3977,7 @@
 "watch.settings.thresholdFooter" = "%@ first gets “Are you OK?”. If there's no answer, you're told, then reminded again 6 hours later. No text messages are sent.";
 "watch.settings.realOnly" = "Count real activity only";
 "watch.settings.realOnlyFooter" = "Only walking, movement and going out count. Opening the app or tapping “I'm OK” doesn't — useful if someone else might be using the phone.";
-"watch.settings.limits" = "This can't watch someone every minute. It's a floor: if something happens, it makes sure family finds out within hours, not days.";
+"watch.settings.limits" = "This can't watch someone every minute. If there's no sign of activity for the time chosen (6 to 48 waking hours; sleep hours are skipped), family is told — as long as the phone can still reach us.";
 "watch.settings.failed" = "Couldn't save. Check the connection and try again.";
 "watch.settings.title" = "%@: no activity";
 "watch.alert.hint" = "Please give them a call. Let the others know you're on it, or that they're safe.";
@@ -4016,3 +4016,19 @@
 "report.trip.arrived" = "Arrived";
 "report.trip.eta" = "Expected";
 "report.trip.notArrived" = "no arrival recorded";
+
+/* Copy accuracy 2026-12-08: abroad hint, what to keep on */
+"sos.abroadHint" = "Abroad? Call the local number (112 works in many countries).";
+"keepOn.title" = "What you need to keep on";
+"keepOn.footer" = "If any of these is off, alerts can be late or not arrive at all.";
+"keepOn.charged" = "Phone charged and online";
+"keepOn.charged.detail" = "Wi-Fi or mobile data. Airplane mode stops everything.";
+"keepOn.location" = "Location: “Always”";
+"keepOn.location.detail" = "So family sees where you last were, and home arrival works with the app closed.";
+"keepOn.notifications" = "Notifications on, not muted";
+"keepOn.notifications.detail" = "Alerts are Time Sensitive: they can get through a Focus, but a muted phone stays silent.";
+"keepOn.refresh" = "Background App Refresh on";
+"keepOn.refresh.detail" = "Settings › General › Background App Refresh.";
+"keepOn.noQuit" = "Don't force-quit Beaconify";
+"keepOn.noQuit.detail" = "Swiping it away in the app switcher can stop location and background checks until you open it again.";
+"duty.point.keepOn" = "Keep notifications on and your phone not muted, so an SOS can reach you. A muted phone stays silent.";

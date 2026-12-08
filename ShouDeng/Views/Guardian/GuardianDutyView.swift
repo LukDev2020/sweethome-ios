@@ -31,6 +31,7 @@ struct GuardianDutyView: View {
                     point("exclamationmark.triangle", "duty.point.alerts")
                     point("person.crop.circle.badge.questionmark", "duty.point.notResponder")
                     point("hand.raised", "duty.point.consent")
+                    point("bell.badge", "duty.point.keepOn")
                 }
                 .padding(.horizontal, 28)
                 .padding(.bottom, 24)

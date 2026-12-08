@@ -1,6 +1,6 @@
 /**
  * "Tell my family when I get home": the phone posts an arrival report with
- * kind "home". Each guardian gets "got home safely" in their own language (not the
+ * kind "home". Each guardian gets "got home" in their own language (not the
  * place name typed in the sender's language); a tapped report is unchanged.
  */
 jest.mock("firebase-admin", () => require("./helpers/fakeAdmin").fakeAdminModule);
@@ -48,8 +48,8 @@ describe("arrival report: kind home", () => {
   it("words the push in each guardian's language, without the sender's place name", async () => {
     const res = await post("mom", { kind: "home", placeName: "家", latitude: 30.65, longitude: 104.06 });
     expect(res.status).toBe(201);
-    expect(alertTo("tok-kevin")).toEqual([expect.objectContaining({ title: "Home safe", body: "秀兰 got home safely" })]);
-    expect(alertTo("tok-sarah")[0].body).toContain("bien rentré");
+    expect(alertTo("tok-kevin")).toEqual([expect.objectContaining({ title: "Got home", body: "秀兰 got home" })]);
+    expect(alertTo("tok-sarah")[0].body).toContain("est rentré·e à la maison");
     expect(alertTo("tok-kevin")[0].body).not.toContain("家");
     expect(sentMessages.every((m) => m.payload.kind === "home")).toBe(true);
     const timeline = listDocs("timeline_entries").map((d) => d.data);
@@ -68,13 +68,13 @@ describe("arrival report: kind home", () => {
 
   it("a tapped report keeps the place name and the arrival wording", async () => {
     expect((await post("mom", { placeName: "Library" })).status).toBe(201);
-    expect(alertTo("tok-kevin")).toEqual([expect.objectContaining({ title: "Arrived", body: "秀兰 arrived safely at Library" })]);
+    expect(alertTo("tok-kevin")).toEqual([expect.objectContaining({ title: "Arrived", body: "秀兰 arrived at Library" })]);
     expect(sentMessages.some((m) => m.payload.kind === "home")).toBe(false);
   });
 
   it("a place name that is not text is ignored, a long one is cut", async () => {
     expect((await post("mom", { placeName: { evil: true } })).status).toBe(201);
-    expect(alertTo("tok-kevin")[0].body).toBe("秀兰 arrived safely");
+    expect(alertTo("tok-kevin")[0].body).toBe("秀兰 arrived");
     sentMessages.length = 0;
     expect((await post("mom", { placeName: "x".repeat(500) })).status).toBe(201);
     expect(alertTo("tok-kevin")[0].body.length).toBeLessThan(140);
@@ -224,8 +224,8 @@ describe("arrival report: push content and privacy", () => {
     });
     seed("users/sarah", { displayName: "Sarah", role: "guardian", locale: "en" });
     await post("mom", { placeName: "Library" });
-    expect(alertTo("tok-kevin")[0].body).toBe("秀兰 arrived safely at Library");
-    expect(alertTo("tok-sarah")[0].body).toBe("秀兰 arrived safely");
+    expect(alertTo("tok-kevin")[0].body).toBe("秀兰 arrived at Library");
+    expect(alertTo("tok-sarah")[0].body).toBe("秀兰 arrived");
   });
 
   it("stores only real coordinates", async () => {

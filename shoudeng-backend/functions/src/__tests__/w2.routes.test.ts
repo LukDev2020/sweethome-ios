@@ -230,7 +230,7 @@ describe("Home Safe → guardians", () => {
     expect(res.status).toBe(200);
     expect(res.body.guardiansNotified).toBe(2);
     const toSarah = sentMessages.find((m) => m.token === "tok-sarah")!;
-    expect(toSarah.payload.aps.alert.title).toBe("Mom is home safe");
+    expect(toSarah.payload.aps.alert.title).toBe("Mom got home");
     expect(toSarah.payload.aps.alert.body).toMatch(/^Chengdu · \d{2}:\d{2}$/);
     expect(toSarah.payload).toMatchObject({ action: "checkin_safe", person_id: "mom" });
 

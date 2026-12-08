@@ -16,6 +16,7 @@ import SwiftUI
 struct FeatureDisclosureView: View {
     let feature: DisclaimerCopy.FeatureDisclosure
     var emergencyNumber: String = "112"
+    var abroadHint: String = ""
     let onAcknowledge: (Bool) -> Void  // true = granted, false = denied
 
     // Design system
@@ -45,7 +46,7 @@ struct FeatureDisclosureView: View {
                 .padding(.bottom, 14)
 
             // Body
-            Text(feature.body(emergencyNumber: emergencyNumber))
+            Text(feature.body(emergencyNumber: emergencyNumber, abroadHint: abroadHint))
                 .font(.scaled(size: 14))
                 .foregroundStyle(ink.opacity(0.72))
                 .lineSpacing(6)
@@ -122,11 +123,13 @@ struct FeatureDisclosureModifier: ViewModifier {
     @AppStorage private var acknowledged: Bool
     @State private var showSheet = false
     let emergencyNumber: String
+    let abroadHint: String
 
-    init(feature: DisclaimerCopy.FeatureDisclosure, trigger: Binding<Bool>, emergencyNumber: String) {
+    init(feature: DisclaimerCopy.FeatureDisclosure, trigger: Binding<Bool>, emergencyNumber: String, abroadHint: String = "") {
         self.feature = feature
         self.trigger = trigger
         self.emergencyNumber = emergencyNumber
+        self.abroadHint = abroadHint
         self._acknowledged = AppStorage(wrappedValue: false, feature.storageKey)
     }
 
@@ -138,7 +141,7 @@ struct FeatureDisclosureModifier: ViewModifier {
                 }
             }
             .sheet(isPresented: $showSheet) {
-                FeatureDisclosureView(feature: feature, emergencyNumber: emergencyNumber) { granted in
+                FeatureDisclosureView(feature: feature, emergencyNumber: emergencyNumber, abroadHint: abroadHint) { granted in
                     acknowledged = true
                     showSheet = false
                     if !granted {
@@ -154,8 +157,9 @@ extension View {
     func featureDisclosure(
         _ feature: DisclaimerCopy.FeatureDisclosure,
         trigger: Binding<Bool>,
-        emergencyNumber: String = "112"
+        emergencyNumber: String = "112",
+        abroadHint: String = ""
     ) -> some View {
-        modifier(FeatureDisclosureModifier(feature: feature, trigger: trigger, emergencyNumber: emergencyNumber))
+        modifier(FeatureDisclosureModifier(feature: feature, trigger: trigger, emergencyNumber: emergencyNumber, abroadHint: abroadHint))
     }
 }

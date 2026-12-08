@@ -193,7 +193,8 @@ struct ProtectedHomeView: View {
             } message: {
                 Text(lang.localized("trip.record.confirm.end"))
             }
-            .featureDisclosure(.sos, trigger: $sosDisclosureTrigger, emergencyNumber: coordinator.localEmergencyNumber)
+            .featureDisclosure(.sos, trigger: $sosDisclosureTrigger, emergencyNumber: coordinator.localEmergencyNumber,
+                               abroadHint: coordinator.emergencyAbroadHint)
             .task {
                 // The daily check-in reminder (Settings) — not in the demo
                 if coordinator.isDemo { CheckInReminder.cancel() } else { CheckInReminder.apply() }
