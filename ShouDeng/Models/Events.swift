@@ -99,6 +99,11 @@ struct TimelineEntry: Codable, Identifiable {
     let type: TimelineEntryType
     let description: String
     let detail: String?
+    /// "home": the phone noticed the person got home (arrivalReport). The server's
+    /// description is not in the reader's language, so the app words it itself.
+    var kind: String? = nil
+
+    var isHomeArrival: Bool { type == .arrivalReport && kind == "home" }
 }
 
 enum TimelineEntryType: String, Codable {

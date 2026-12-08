@@ -19,6 +19,8 @@ struct GuardianHomeView: View {
     /// Person cards push explicitly (a NavigationLink with a context menu and tip
     /// in this scroll view often ignored taps on iOS 27)
     @State private var navPath = NavigationPath()
+    /// GuardianTabView's tab (Home is 0)
+    @AppStorage("guardian_selected_tab") private var selectedTab = 0
     @State private var showInviteSheet = false
     /// The "Protecting N" pill: everyone I protect, who else guards them, and adding someone
     @State private var showFamilySheet = false
@@ -166,6 +168,14 @@ struct GuardianHomeView: View {
             // Pull down for the latest place, battery and status of everyone
             .refreshable {
                 await coordinator.fetchProtectedPersons(force: true)
+            }
+            // A "got home" push was opened: straight to that person's page. The tab is
+            // set here too: GuardianTabView may not see the id before it's cleared.
+            .onChange(of: coordinator.pendingPersonDetailId, initial: true) { _, id in
+                guard let id else { return }
+                selectedTab = 0
+                navPath = NavigationPath([id])
+                coordinator.pendingPersonDetailId = nil
             }
         }
     }

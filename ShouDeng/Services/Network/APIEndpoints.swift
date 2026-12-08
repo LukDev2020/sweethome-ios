@@ -553,14 +553,55 @@ struct GuardianTimerResponse: Codable {
 // MARK: - Arrival Report
 
 struct ArrivalReportRequest: Codable {
+    /// nil for kind "home": an automatic arrival sends no position
     let latitude: Double?
     let longitude: Double?
     let placeName: String?
+    /// "home": sent by itself on arriving home (the server words it in each family
+    /// member's language); nil for a report the person tapped
+    var kind: String? = nil
+    /// Made once per arrival: a retry (lost answer, offline queue) is the same report
+    /// and the server tells the family once
+    var clientId: String? = nil
+    /// When it happened (ISO 8601): a report sent late keeps its time
+    var arrivedAt: String? = nil
 }
 
 struct ArrivalReportResponse: Codable {
     let success: Bool
     let reportId: String
+    /// Active family links, and how many of them a push reached (≥ 1 device).
+    /// Optional: an older server answers without them.
+    var guardians: Int? = nil
+    var notified: Int? = nil
+    /// The server already had this clientId
+    var duplicate: Bool? = nil
+    /// "paused" | "stale": stored, nobody told
+    var skipped: String? = nil
+}
+
+// MARK: - Home backup (arrived home → tell my family)
+
+/// PUT /v1/safe-zone/home — the person's own home, kept on their account so a new
+/// phone gets it back. Owner only; family never see it.
+struct HomeBackupRequest: Codable {
+    let latitude: Double
+    let longitude: Double
+    let radius: Double
+    let enabled: Bool
+}
+
+struct HomeBackup: Codable {
+    let latitude: Double
+    let longitude: Double
+    let radius: Double
+    let enabled: Bool
+    var updatedAt: String? = nil
+}
+
+/// GET / PUT /v1/safe-zone/home → { home: null | {...} }
+struct HomeBackupResponse: Codable {
+    let home: HomeBackup?
 }
 
 struct RecentArrivalReport: Codable, Identifiable {

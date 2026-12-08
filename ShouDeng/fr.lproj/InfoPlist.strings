@@ -2,7 +2,7 @@ CFBundleDisplayName = "Beaconify";
 CFBundleName = "Beaconify";
 
 /* Localisation — Toujours */
-NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify partage votre position avec les membres de la famille que vous choisissez, afin qu’ils puissent vous joindre en cas d’urgence. La position sert aussi aux notifications de zone sécurisée et, si vous l’activez, à enregistrer vos trajets en véhicule, où vous descendez et les lieux où vous restez. Le partage ne commence qu’après votre acceptation dans l’application.";
+NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify partage votre position avec les membres de la famille que vous choisissez, afin qu’ils puissent vous joindre en cas d’urgence. La position sert aussi aux notifications de zone sécurisée et, si vous les activez, à prévenir votre famille quand vous rentrez chez vous et à enregistrer vos trajets en véhicule, où vous descendez et les lieux où vous restez. Le partage ne commence qu’après votre acceptation dans l’application.";
 
 /* Localisation — En cours d'utilisation */
 NSLocationWhenInUseUsageDescription = "Beaconify utilise votre position pour afficher ou vous etes sur la carte et pour l'envoyer aux membres de votre famille choisis lors d'un SOS. Utilise uniquement apres votre consentement dans l'application.";

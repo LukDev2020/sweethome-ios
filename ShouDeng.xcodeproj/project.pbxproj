@@ -242,6 +242,7 @@
 		C443EE3E317212A2697B78C0 /* GlobeMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794BD85D0F41F07ABDBAED46 /* GlobeMapView.swift */; };
 		C5289F9240B30DC097151387 /* ProtectedHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06711676C420190B6BF2FB41 /* ProtectedHomeView.swift */; };
 		DD44EE0100000018 /* RiderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000017 /* RiderViews.swift */; };
+		685FD9C9020AD91165FBFD4B /* HomeArrivalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61244E0B10646A06CAF35304 /* HomeArrivalViews.swift */; };
 		B95CC9CD8B358F93DAE1DDDF /* RiderSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B0EDC951BBE8EFAEF2D7042 /* RiderSettingsView.swift */; };
 		B154F81DA39497C902FFA029 /* RiderSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E05482553D2E33FC06A1FB /* RiderSetupView.swift */; };
 		C63E9A5C88A8140699F3ED9D /* TripPreflightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78733745F4A30EAE16699215 /* TripPreflightView.swift */; };
@@ -327,10 +328,14 @@
 		AD9E176A562380976534A0E9 /* AutoTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */; };
 		399A40630F6F5DB8CBF6B957 /* AutoTripDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */; };
 		A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */; };
+		FFDD0E547BE71B82064A221D /* HomeArrival.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FFB55483AFEB6DA47303CE /* HomeArrival.swift */; };
 		18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */; };
 		7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */; };
+		1ED8901BA2BB8793B1110389 /* AppCoordinator+HomeArrival.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590EDFB9AB40A980991FDC4F /* AppCoordinator+HomeArrival.swift */; };
 		252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */; };
 		E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */; };
+		A06967BD528B3BB4F080B621 /* GuardianArrivalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */; };
+		0D8B6C9FF119CB2D874273F8 /* HomeArrivalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */; };
 		DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76201186900769D5C1688768 /* AutoTripSettingsView.swift */; };
 		FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318D3D32C0C24B41063680E6 /* AutoTripViews.swift */; };
 		5BDAE870C185FAAB05E0C550 /* DemoAutoTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9458ECE6D230FF9D30FA894E /* DemoAutoTrips.swift */; };
@@ -455,6 +460,7 @@
 		0582D01DD1A66B1A20CA595D /* GuardianRecordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardianRecordsView.swift; sourceTree = "<group>"; };
 		06711676C420190B6BF2FB41 /* ProtectedHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectedHomeView.swift; sourceTree = "<group>"; };
 		DD44EE0100000017 /* RiderViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderViews.swift; sourceTree = "<group>"; };
+		61244E0B10646A06CAF35304 /* HomeArrivalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeArrivalViews.swift; sourceTree = "<group>"; };
 		7B0EDC951BBE8EFAEF2D7042 /* RiderSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderSettingsView.swift; sourceTree = "<group>"; };
 		76E05482553D2E33FC06A1FB /* RiderSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderSetupView.swift; sourceTree = "<group>"; };
 		78733745F4A30EAE16699215 /* TripPreflightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPreflightView.swift; sourceTree = "<group>"; };
@@ -715,10 +721,14 @@
 		964A44AC3AEBDEEAFD60F253 /* AutoTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTrip.swift; sourceTree = "<group>"; };
 		D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripDetection.swift; sourceTree = "<group>"; };
 		E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripStore.swift; sourceTree = "<group>"; };
+		D0FFB55483AFEB6DA47303CE /* HomeArrival.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeArrival.swift; sourceTree = "<group>"; };
 		0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTripEngine.swift; sourceTree = "<group>"; };
 		30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+AutoTrips.swift"; sourceTree = "<group>"; };
+		590EDFB9AB40A980991FDC4F /* AppCoordinator+HomeArrival.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+HomeArrival.swift"; sourceTree = "<group>"; };
 		F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogTests.swift; sourceTree = "<group>"; };
 		25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripTests.swift"; sourceTree = "<group>"; };
+		59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GuardianArrivalTests.swift"; sourceTree = "<group>"; };
+		0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeArrivalTests.swift"; sourceTree = "<group>"; };
 		76201186900769D5C1688768 /* AutoTripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripSettingsView.swift"; sourceTree = "<group>"; };
 		318D3D32C0C24B41063680E6 /* AutoTripViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripViews.swift"; sourceTree = "<group>"; };
 		9458ECE6D230FF9D30FA894E /* DemoAutoTrips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DemoAutoTrips.swift"; sourceTree = "<group>"; };
@@ -939,6 +949,7 @@
 				219089B647D70FDE60419C11 /* ProtectedGuardianDetailView.swift */,
 				06711676C420190B6BF2FB41 /* ProtectedHomeView.swift */,
 				DD44EE0100000017 /* RiderViews.swift */,
+				61244E0B10646A06CAF35304 /* HomeArrivalViews.swift */,
 				7B0EDC951BBE8EFAEF2D7042 /* RiderSettingsView.swift */,
 				76E05482553D2E33FC06A1FB /* RiderSetupView.swift */,
 				CC33DD0100001102 /* SimpleProtectedHomeView.swift */,
@@ -996,6 +1007,7 @@
 			children = (
 				0B35A86943AD25AF1808CF12 /* AutoTripEngine.swift */,
 				E774F561BC8429FB3F7F9F68 /* AutoTripStore.swift */,
+				D0FFB55483AFEB6DA47303CE /* HomeArrival.swift */,
 				D40752BE825B5C6E1B7BCE89 /* AutoTripDetection.swift */,
 				A1B2C3D4E5F6A7B8C9D0E1F2 /* ReactiveLocationService.swift */,
 				AE1267A17B7842458F45DF8F /* LocationBatchUploader.swift */,
@@ -1206,6 +1218,8 @@
 			children = (
 				F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */,
 				25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */,
+				59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */,
+				0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */,
 				19BF856E4785D6ABD573F691 /* AdaptiveLocationManagerTests.swift */,
 				C5D6E7F8A9B0C1D2E3F4A5B6 /* ReactiveLocationServiceTests.swift */,
 				B273093A701FBEED8E657124 /* APIClientTests.swift */,
@@ -1390,6 +1404,7 @@
 			isa = PBXGroup;
 			children = (
 				30C67D8B954E57D9D62D6DEB /* AppCoordinator+AutoTrips.swift */,
+				590EDFB9AB40A980991FDC4F /* AppCoordinator+HomeArrival.swift */,
 				E9B16BBF77C02115152E9C88 /* AppCoordinator.swift */,
 				990C2267C46BBE90320E5BB2 /* AppCoordinator+RiderSettings.swift */,
 				8CC508DC45803980BB79A86B /* AppCoordinator+IdentitySignIn.swift */,
@@ -1690,8 +1705,10 @@
 				FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */,
 				DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */,
 				7FBD220EBE12F4E4D669A8BB /* AppCoordinator+AutoTrips.swift in Sources */,
+				1ED8901BA2BB8793B1110389 /* AppCoordinator+HomeArrival.swift in Sources */,
 				18C5B74105B2E106DDC57DB9 /* AutoTripEngine.swift in Sources */,
 				A44EC6DE0F79D35D92FDA39B /* AutoTripStore.swift in Sources */,
+				FFDD0E547BE71B82064A221D /* HomeArrival.swift in Sources */,
 				399A40630F6F5DB8CBF6B957 /* AutoTripDetection.swift in Sources */,
 				AD9E176A562380976534A0E9 /* AutoTrip.swift in Sources */,
 				111B99E32356DA32B8CFB7BB /* DemoRolePickerView.swift in Sources */,
@@ -1845,6 +1862,7 @@
 				46FBA23EB18A93044DAF495C /* ProtectedGuardianDetailView.swift in Sources */,
 				C5289F9240B30DC097151387 /* ProtectedHomeView.swift in Sources */,
 				DD44EE0100000018 /* RiderViews.swift in Sources */,
+				685FD9C9020AD91165FBFD4B /* HomeArrivalViews.swift in Sources */,
 				B95CC9CD8B358F93DAE1DDDF /* RiderSettingsView.swift in Sources */,
 				B154F81DA39497C902FFA029 /* RiderSetupView.swift in Sources */,
 				C63E9A5C88A8140699F3ED9D /* TripPreflightView.swift in Sources */,
@@ -1914,6 +1932,8 @@
 			files = (
 				252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */,
 				E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */,
+				A06967BD528B3BB4F080B621 /* GuardianArrivalTests.swift in Sources */,
+				0D8B6C9FF119CB2D874273F8 /* HomeArrivalTests.swift in Sources */,
 				86888C2702D39D17F8B69BB2 /* ExploreModeTests.swift in Sources */,
 				64F29A9239D7FEBD1E5E4B41 /* EmergencyNumbersTests.swift in Sources */,
 				8C6C2B5E24A918CFB87CF5F0 /* ExploreModeFixesTests.swift in Sources */,
@@ -2174,7 +2194,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -2233,7 +2253,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -2439,7 +2459,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;

@@ -36,6 +36,8 @@ struct SimpleProtectedHomeView: View {
     @State private var sendTask: Task<Void, Never>?
     @State private var sentKind: PendingCheckIn.Kind?
     @State private var lastCheckIn: Date? = WidgetDataStore.read().lastCheckInDate
+    /// After a manual "I'm home" with the switch off: offer to do it by itself
+    @State private var offerHomeArrival = false
 
     struct PendingCheckIn: Equatable {
         enum Kind { case ok, home }
@@ -130,11 +132,13 @@ struct SimpleProtectedHomeView: View {
             statusLine
             if buttonsFirst {
                 checkInTiles
+                homeArrivalRow
                 EvidenceQuickButtons(size: .large)
                 WhoIsOnlineRow(onInvite: { showInvite = true })
             } else {
                 WhoIsOnlineRow(onInvite: { showInvite = true })
                 checkInTiles
+                homeArrivalRow
                 EvidenceQuickButtons(size: .large)
             }
             footer
@@ -178,6 +182,7 @@ struct SimpleProtectedHomeView: View {
             statusLine
             VStack(alignment: .leading, spacing: 14) { checkInTiles }
                 .frame(maxHeight: 300)
+            homeArrivalRow
             EvidenceQuickButtons(size: .large)
         }
         .padding(.horizontal, 16)
@@ -318,6 +323,12 @@ struct SimpleProtectedHomeView: View {
         }
     }
 
+    /// Arrived home → tell my family, by itself: one small row under the buttons, where
+    /// the eye already is (the full card at the bottom was below the fold on every iPhone)
+    private var homeArrivalRow: some View {
+        HomeArrivalControl(style: .compact, offerSetup: offerHomeArrival)
+    }
+
     /// Taller on the unfolded screen, where the buttons have a pane to themselves
     private var tileHeight: CGFloat { horizontalSizeClass == .regular ? 160 : 112 }
     /// …and they may grow into the space above SOS there
@@ -384,7 +395,11 @@ struct SimpleProtectedHomeView: View {
     private func start(_ kind: PendingCheckIn.Kind) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         sendTask?.cancel()
-        withAnimation { sentKind = nil; pending = PendingCheckIn(kind: kind, secondsLeft: Self.undoSeconds) }
+        withAnimation {
+            sentKind = nil
+            offerHomeArrival = false
+            pending = PendingCheckIn(kind: kind, secondsLeft: Self.undoSeconds)
+        }
         sendTask = Task { @MainActor in
             for left in stride(from: Self.undoSeconds - 1, through: 0, by: -1) {
                 try? await Task.sleep(for: .seconds(1))
@@ -409,6 +424,8 @@ struct SimpleProtectedHomeView: View {
             pending = nil
             sentKind = kind
             lastCheckIn = Date()
+            // Stays until the next tap (the "Told …" line goes after 8 s; this is a question)
+            offerHomeArrival = kind == .home && !coordinator.homeArrival.isOn
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
@@ -470,6 +487,10 @@ enum SimpleColors {
     static let okBg = Color(okBgUI)
     static let waitText = Color(waitTextUI)
     static let waitBg = Color(waitBgUI)
+    /// Home blue as text, icon or switch tint: the fixed `home` on a dark card was 2:1.
+    /// Keep `home` for filled buttons with white text.
+    static let homeTextUI = adaptive(light: (28, 80, 125), dark: (140, 190, 240))
+    static let homeText = Color(homeTextUI)
 
     private static func adaptive(light: (Int, Int, Int), dark: (Int, Int, Int)) -> UIColor {
         func ui(_ c: (Int, Int, Int)) -> UIColor {

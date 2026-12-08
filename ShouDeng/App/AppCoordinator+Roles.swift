@@ -106,6 +106,8 @@ extension AppCoordinator {
     /// After a change of side: data for both sides, the right lock-screen card,
     /// fall detection kept on while protected.
     func homeSideChanged() {
+        // Home arrivals are watched only on the protected side
+        applyMonitoredZones()
         guard !isDemo, case .loggedIn = authState else { return }
         Task {
             if isGuardianSide { await fetchProtectedPersons() }
