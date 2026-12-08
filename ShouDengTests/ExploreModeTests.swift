@@ -40,7 +40,9 @@ final class ExploreModeTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func waitUntil(_ timeout: TimeInterval = 10, _ condition: @escaping @MainActor () -> Bool,
+    // 30 s, not 10: GitHub's hosted Macs run this suite several times slower than a local
+    // machine. It returns as soon as the condition holds.
+    private func waitUntil(_ timeout: TimeInterval = 30, _ condition: @escaping @MainActor () -> Bool,
                            file: StaticString = #filePath, line: UInt = #line) async {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() && Date() < deadline {

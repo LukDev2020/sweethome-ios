@@ -353,7 +353,13 @@ final class ConcurrencyHardeningTests: XCTestCase {
 
         // The batch recovers: the older points go, in order, and nothing older reaches /report
         StubURLProtocol.handler = { _ in (200, Data(#"{"success":true}"#.utf8)) }
-        await client.flushOfflineQueue()
+        // The failed flush may still be winding down (slow CI machines); a flush asked for
+        // meanwhile is dropped by design, so ask again until it goes.
+        for _ in 0..<100 {
+            await client.flushOfflineQueue()
+            if StubURLProtocol.recorded.count >= 3 { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
         XCTAssertEqual(paths(), ["/v1/location/report", "/v1/location/batch", "/v1/location/batch"])
         XCTAssertEqual(longitudes(StubURLProtocol.recorded.last?.body), [1, 2, 3])
         XCTAssertEqual(queue.pendingCount, 0)

@@ -1,4 +1,5 @@
 import UIKit
+import CoreLocation
 import Combine
 import WidgetKit
 #if canImport(FirebaseCrashlytics)
