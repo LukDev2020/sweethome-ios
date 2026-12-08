@@ -65,6 +65,9 @@ jobs:
       - name: Resolve SPM dependencies
         run: xcodebuild -resolvePackageDependencies -project ShouDeng.xcodeproj -scheme ShouDeng
 
+      # Sign to run locally (ad-hoc, no certificate) rather than not signing at all:
+      # an unsigned simulator app has no entitlements, so every keychain call fails
+      # with -34018 and the keychain/auth/duress-code tests fail.
       - name: Build
         run: |
           xcodebuild build-for-testing \
@@ -72,7 +75,10 @@ jobs:
             -scheme ShouDeng \
             -destination "id=$SIM_ID" \
             -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER=
 
       - name: Test
         run: |
