@@ -36,6 +36,8 @@ struct TripDetailView: View {
     @State private var chromeInsets = EdgeInsets()
     /// Where the next live poll starts (`?since=`); nil = load everything
     @State private var cursor: Date?
+    /// The exact cursor (`?sinceSeq=`) from newer servers; preferred over `cursor`
+    @State private var seqCursor: Int?
     @State private var pollsSinceFullLoad = 0
     /// The person's own trip (they can mark the exit, delete the trip)
     private var isMine: Bool {
@@ -149,9 +151,21 @@ struct TripDetailView: View {
         }
     }
 
+    /// The day and time where the person was (labelled when the zone isn't this phone's)
     private var headerDate: String {
         guard let date = TripDates.parse(trip?.startTime) else { return "—" }
-        return AutoTripFormat.day(date) + " " + AutoTripFormat.time(date)
+        let zone = trip?.zone
+        let day = DateFormatter()
+        day.locale = Locale(identifier: lang.current.rawValue)
+        day.timeZone = zone ?? .current
+        day.setLocalizedDateFormatFromTemplate("MMMEd")
+        return day.string(from: date) + " " + zonedTime(date)
+    }
+
+    /// A time in the person's zone: their clock, with the zone when it isn't this
+    /// phone's and the date when it isn't today there
+    private func zonedTime(_ date: Date) -> String {
+        ZonedTime.string(date, zone: trip?.zone)
     }
 
     private var liveBadge: some View {
@@ -317,7 +331,7 @@ struct TripDetailView: View {
 
                 // Stats
                 if let trip {
-                    if let line = trip.nextStopLine(lang.localized, time: AutoTripFormat.time) {
+                    if let line = trip.nextStopLine(lang.localized, time: zonedTime) {
                         Label(line, systemImage: "mappin.and.ellipse")
                             .font(.scaled(size: 13, weight: .medium))
                             .foregroundStyle(.secondary)
@@ -328,8 +342,8 @@ struct TripDetailView: View {
                         statItem(icon: "arrow.triangle.swap", value: formatDistance(trip.totalDistanceMeters))
                         statItem(icon: "clock", value: formatDuration(trip.durationSeconds))
                         statItem(icon: "location.fill", value: String(format: lang.localized("trip.points.count"), trip.pointCount))
-                        if let mode = trip.primaryTransportMode {
-                            statItem(icon: transportIcon(mode), value: lang.localized("trip.mode.\(mode)"))
+                        if let key = trip.modeKey {
+                            statItem(icon: TripTransport.icon(key), value: lang.localized("trip.mode.\(key)"))
                         }
                     }
                 }
@@ -385,15 +399,6 @@ struct TripDetailView: View {
         }
     }
 
-    private func transportIcon(_ mode: String?) -> String {
-        switch mode {
-        case "walking": return "figure.walk"
-        case "cycling": return "bicycle"
-        case "driving": return "car.fill"
-        default: return "mappin"
-        }
-    }
-
     private func formatDistance(_ meters: Double) -> String {
         meters >= 1000 ? String(format: "%.1f km", meters / 1000) : String(format: "%.0f m", meters)
     }
@@ -407,9 +412,7 @@ struct TripDetailView: View {
 
     private func formatPointTime(_ point: TripPoint?) -> String {
         guard let point else { return "" }
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return df.string(from: point.timestamp)
+        return zonedTime(point.timestamp)
     }
 
     /// Only what the server confirmed leaves the screen; a failure says so (it used to do nothing)
@@ -422,18 +425,24 @@ struct TripDetailView: View {
         if !embedded { dismiss() }
     }
 
-    /// `full`: every point; otherwise only those after `cursor`, merged in.
+    /// `full`: every point; otherwise only those after the cursor, merged in —
+    /// `?sinceSeq` (write order: a batch uploaded late is still picked up) when the
+    /// server gives one, else `?since` (time).
     private func loadTrip(full: Bool = false) async {
-        let since = full ? nil : cursor
+        let seq = full ? nil : seqCursor
+        let since = full || seq != nil ? nil : cursor
+        let incremental = seq != nil || since != nil
         do {
             let response: TripDetailResponse = try await coordinator.apiClient.get(
-                TripPointMerge.path(tripId: tripId, since: since))
+                TripPointMerge.path(tripId: tripId, sinceSeq: seq, since: since))
             await MainActor.run {
                 trip = response.trip
-                points = since == nil ? TripPointMerge.merge([], response.points)
-                                      : TripPointMerge.merge(points, response.points)
+                points = incremental ? TripPointMerge.merge(points, response.points)
+                                     : TripPointMerge.merge([], response.points)
                 cursor = TripPointMerge.cursor(points: points, latestPointAt: response.latestPointAt)
-                if since == nil { pollsSinceFullLoad = 0 }
+                seqCursor = response.latestSeq
+                // With the exact cursor no full reload is needed to catch late batches
+                if !incremental || seqCursor != nil { pollsSinceFullLoad = 0 }
                 segments = response.segments
                 isLoading = false
 
@@ -479,6 +488,13 @@ struct TripDetailView: View {
         input.destination = trip?.destination
         input.eta = trip?.eta.flatMap(ISODates.parse)
         input.arrivedAt = trip?.arrivedAt.flatMap(ISODates.parse)
+        // The person's zone (the server's), not this phone's; nil: looked up from the start
+        input.timeZone = trip?.zone
+        // The figures the list and this screen show (one definition, the server's)
+        if let trip, !isLive {
+            input.serverDistanceMeters = trip.totalDistanceMeters
+            input.serverDurationSeconds = trip.durationSeconds
+        }
         if !isMine { input.exportedBy = coordinator.currentUser?.displayName }
         let data = await TripReportPDF.render(input)
         guard let url = try? TripReportPDF.write(data, input: input) else { return }
@@ -486,11 +502,15 @@ struct TripDetailView: View {
     }
 
     private func exportGPX() {
-        let gpx = TripGPX.build(name: trip?.isAuto == true ? lang.localized("trip.gpx.ride") : "Trip",
+        let gpx = TripGPX.build(name: trip?.isAuto == true ? lang.localized("trip.gpx.ride") : (trip?.destination?.name ?? "Trip"),
                                 points: points, auto: trip?.isAuto == true, exit: trip?.exit, visits: [])
 
-        // Share via UIActivityViewController
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(trip?.isAuto == true ? "ride.gpx" : "trip.gpx")
+        // Share via UIActivityViewController. Named by the date where the person was
+        // and where they went: every export used to be "trip.gpx" and overwrite the last
+        let start = TripDates.parse(trip?.startTime) ?? points.first?.timestamp ?? Date()
+        let fileName = TripFileName.gpx(kind: trip?.isAuto == true ? "ride" : "trip", start: start,
+                                        zone: trip?.zone, destination: trip?.destination?.name)
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         try? gpx.write(to: tempURL, atomically: true, encoding: .utf8)
 
         // Present from the top-most controller: this screen is itself inside a

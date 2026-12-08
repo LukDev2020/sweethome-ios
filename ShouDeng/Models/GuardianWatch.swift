@@ -77,9 +77,13 @@ struct GuardianWatch: Codable, Equatable {
         /// Only while the guardian may see the location
         var latitude: Double?
         var longitude: Double?
+        /// The person's zone (IANA id): the ETA and arrival are shown on their clock
+        var timeZone: String?
+
+        var zone: TimeZone? { timeZone.flatMap(TimeZone.init(identifier:)) }
 
         init(tripId: String, destinationName: String?, eta: Date?, startedAt: Date?, mode: String?,
-             arrivedAt: Date? = nil, latitude: Double? = nil, longitude: Double? = nil) {
+             arrivedAt: Date? = nil, latitude: Double? = nil, longitude: Double? = nil, timeZone: String? = nil) {
             self.tripId = tripId
             self.destinationName = destinationName
             self.eta = eta
@@ -88,6 +92,7 @@ struct GuardianWatch: Codable, Equatable {
             self.arrivedAt = arrivedAt
             self.latitude = latitude
             self.longitude = longitude
+            self.timeZone = timeZone
         }
 
         init(from decoder: Decoder) throws {
@@ -100,6 +105,7 @@ struct GuardianWatch: Codable, Equatable {
             arrivedAt = c.lossy(Date.self, .arrivedAt)
             latitude = c.lossy(Double.self, .latitude)
             longitude = c.lossy(Double.self, .longitude)
+            timeZone = c.lossy(String.self, .timeZone)
         }
 
         /// Past the ETA by more than 20 minutes and not there yet (same as the server's trip_late)

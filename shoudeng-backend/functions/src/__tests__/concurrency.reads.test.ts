@@ -26,7 +26,8 @@ import { __resetMemoryRateLimits, RATE_LIMITS } from "../middleware/rateLimit";
 import { __clearShareHistoryCache, SHARE_QUERY_TIMEOUT_MS } from "../services/evidence";
 import { cachedNearbyAlerts, clearNearbyMemoryCache, NEARBY_CACHE_MS } from "../services/nearbyAlerts";
 import { clearGdacsCache } from "../services/nearbyAlerts";
-import { downsample, parseMaxPoints, parseSince, advanceRunning, emptyRunning } from "../routes/trip";
+import { downsample, parseMaxPoints, parseSince } from "../routes/trip";
+import { advanceTrack, emptyTrack } from "../services/tripTrack";
 import { weakEtag, etagMatches } from "../routes/crew";
 import { fanOutOrgAlert, rollCallConfirmedCount, rollCallId } from "../services/orgAlerts";
 
@@ -249,7 +250,7 @@ describe("trip: Live Track polling and running distance", () => {
     const id = await startTrip();
     await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.0, "2026-12-05T10:00:00Z"), p(30.01, "2026-12-05T10:01:00Z")] });
     await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.02, "2026-12-05T10:02:00Z")] });
-    expect(readDoc(`trips/${id}`)!.running.dirty).toBe(false);
+    expect(readDoc(`trips/${id}`)!.track.dirty).toBe(false);
     queryLog.length = 0;
     const end = await as("mom").post(`/v1/trip/${id}/end`);
     expect(end.status).toBe(200);
@@ -263,7 +264,7 @@ describe("trip: Live Track polling and running distance", () => {
     const id = await startTrip();
     await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.02, "2026-12-05T10:02:00Z")] });
     await as("mom").post(`/v1/trip/${id}/points`, { points: [p(30.0, "2026-12-05T10:00:00Z"), p(30.01, "2026-12-05T10:01:00Z")] });
-    expect(readDoc(`trips/${id}`)!.running.dirty).toBe(true);
+    expect(readDoc(`trips/${id}`)!.track.dirty).toBe(true);
     queryLog.length = 0;
     const end = await as("mom").post(`/v1/trip/${id}/end`);
     expect(queryLog.filter((c) => c.endsWith("/points"))).toHaveLength(1);
@@ -275,15 +276,18 @@ describe("trip: Live Track polling and running distance", () => {
   it("a trip started before running totals existed is summed as before", async () => {
     seed("trips/old", { userId: "mom", source: "manual", status: "recording", startTime: ts(Date.now() - 60_000), pointCount: 0 });
     await as("mom").post("/v1/trip/old/points", { points: [p(30.0, "2026-12-05T10:00:00Z"), p(30.01, "2026-12-05T10:01:00Z")] });
-    expect(readDoc("trips/old")!.running).toBeUndefined();
+    expect(readDoc("trips/old")!.track).toBeUndefined();
     const end = await as("mom").post("/v1/trip/old/end");
     expect(end.body.pointCount).toBe(2);
     expect(end.body.totalDistanceMeters).toBeGreaterThan(1100);
   });
 
   it("helpers", () => {
-    expect(downsample([1, 2, 3], 5)).toEqual([1, 2, 3]);
-    expect(downsample([1, 2, 3, 4, 5, 6, 7, 8, 9], 3)).toEqual([1, 5, 9]);
+    const line = (n: number) => Array.from({ length: n }, (_, i) => ({ latitude: 30, longitude: 104 + i * 0.001 }));
+    expect(downsample(line(3), 5)).toEqual(line(3));
+    expect(downsample(line(9), 3)).toHaveLength(3);
+    expect(downsample(line(9), 3)[0]).toEqual(line(9)[0]);
+    expect(downsample(line(9), 3)[2]).toEqual(line(9)[8]);
     expect(parseMaxPoints(undefined)).toBeUndefined();
     expect(parseMaxPoints("500")).toBe(500);
     expect(parseMaxPoints("1")).toBe(false);
@@ -291,10 +295,10 @@ describe("trip: Live Track polling and running distance", () => {
     expect(parseSince(undefined)).toBeUndefined();
     expect(parseSince("2026-12-05T10:00:00Z")).toBe("2026-12-05T10:00:00.000Z");
     expect(parseSince("nope")).toBe(false);
-    expect(advanceRunning(undefined, [])).toBeNull();
-    const r = advanceRunning(emptyRunning(), [p(30, "2026-12-05T10:00:01.000Z"), p(30.001, "2026-12-05T10:00:00.000Z")])!;
+    expect(advanceTrack(undefined, [])).toEqual(emptyTrack());
+    const r = advanceTrack(emptyTrack(), [p(30, "2026-12-05T10:00:01.000Z"), p(30.001, "2026-12-05T10:00:00.000Z")]);
     expect(r.usable).toBe(2);
-    expect(r.last!.latitude).toBe(30); // sorted by time
+    expect(r.lastFix!.latitude).toBe(30); // sorted by time
   });
 });
 

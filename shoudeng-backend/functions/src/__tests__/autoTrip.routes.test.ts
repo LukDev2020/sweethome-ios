@@ -135,7 +135,7 @@ describe("POST /v1/trip/auto", () => {
     const trip = readDoc("trips/auto_ride-0001-abcd")!;
     expect(trip).toMatchObject({
       userId: "mom", source: "auto", kind: "ride", status: "completed", clientTripId: "ride-0001-abcd",
-      primaryTransportMode: "driving", detectorVersion: "1", pointCount: 5, durationSeconds: 1800,
+      primaryTransportMode: "automotive", detectorVersion: "1", pointCount: 5, durationSeconds: 1800,
     });
     expect(trip.startTime).toBeInstanceOf(FakeTimestamp);
     expect(trip.exit).toMatchObject({

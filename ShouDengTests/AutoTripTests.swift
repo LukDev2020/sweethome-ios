@@ -1065,7 +1065,7 @@ final class TripGPXTests: XCTestCase {
         let gpx = TripGPX.build(name: "Ride", points: points, auto: true, exit: exit, visits: [])
         XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count - 1, 2)
         XCTAssertTrue(gpx.contains("<type>parked</type>"))
-        XCTAssertTrue(gpx.contains("Tom &amp; Jerry's"))
+        XCTAssertTrue(gpx.contains("Tom &amp; Jerry&apos;s"))
         XCTAssertTrue(gpx.contains("&lt;Bar&gt;"))
         XCTAssertFalse(gpx.contains("<Bar>"))
         // Waypoints come before the track (GPX 1.1 order)

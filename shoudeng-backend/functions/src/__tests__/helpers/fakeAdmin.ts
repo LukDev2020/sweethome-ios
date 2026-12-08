@@ -412,6 +412,10 @@ class FakeTransaction extends FakeWriteBatch {
     for (const d of docs) if (!this.reads.has(d.ref.path)) this.reads.set(d.ref.path, d.updateTime?.toMillis());
     return r;
   }
+  /** transaction.getAll(...refs): each read like get() */
+  async getAll(...refs: FakeDocRef[]) {
+    return Promise.all(refs.map((r) => this.get(r) as Promise<FakeDocSnapshot>));
+  }
   /** Something this transaction read was written since (Firestore would retry it) */
   conflicted(): boolean {
     for (const [p, at] of this.reads) {

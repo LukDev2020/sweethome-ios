@@ -13,7 +13,7 @@ export const MAX_RIDE_POINTS = 450;
 export const MAX_RIDE_SEGMENTS = 50;
 export const EXIT_PRECISIONS = ["precise", "approximate", "coarse"] as const;
 export const EXIT_CONFIDENCES = ["high", "low"] as const;
-export const SEGMENT_MODES = ["automotive", "walking", "stationary", "unknown"] as const;
+export const SEGMENT_MODES = ["automotive", "walking", "running", "cycling", "stationary", "unknown"] as const;
 
 /** "Last exit" on the home card and for guardians */
 export const LAST_EXIT_WINDOW_MS = 24 * 60 * 60 * 1000;

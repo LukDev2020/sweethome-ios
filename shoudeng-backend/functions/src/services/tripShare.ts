@@ -20,6 +20,8 @@ import {
 import { mapLimit } from "./concurrency";
 import { sendTripPush, TripPushKind } from "./watchPush";
 import { throwIfPushFailed } from "./push";
+import { normalizeTransportMode, legacyTripMode } from "./tripTrack";
+import { runTripAutoClose } from "./tripFinalize";
 
 type Data = FirebaseFirestore.DocumentData;
 const db = () => admin.firestore();
@@ -30,6 +32,8 @@ export const TRIP_LATE_AFTER_MS = 20 * MIN;
 /** An ETA further out than this is refused */
 export const MAX_ETA_AHEAD_MS = 7 * 24 * 60 * MIN;
 export const TRIP_MODES = ["walk", "bike", "drive"] as const;
+/** Stored in the shared vocabulary (services/tripTrack.ts); walk/bike/drive still accepted */
+const TRIP_MODES_STORED = ["walking", "running", "cycling", "automotive"];
 /** A crew "on my way" note disappears this long after the ETA (or after the start without one) */
 const DEPART_AFTER_ETA_MS = 60 * MIN;
 const DEPART_NO_ETA_MS = 6 * 60 * MIN;
@@ -66,8 +70,9 @@ export function parseTripShare(body: Data, nowMs: number): TripShare | { error: 
   }
   let mode: string | null = null;
   if (body.mode !== undefined && body.mode !== null) {
-    if (!(TRIP_MODES as readonly unknown[]).includes(body.mode)) return { error: "mode must be walk, bike or drive" };
-    mode = body.mode;
+    const m = normalizeTransportMode(body.mode);
+    if (!m || !TRIP_MODES_STORED.includes(m)) return { error: "mode must be walk, bike or drive" };
+    mode = m;
   }
   for (const k of ["shareWithGuardians", "shareWithCrew"]) {
     if (body[k] !== undefined && body[k] !== null && typeof body[k] !== "boolean") return { error: `${k} must be a boolean` };
@@ -102,15 +107,28 @@ async function personOf(uid: string): Promise<Data> {
   return (await db().collection("users").doc(uid).get()).data() ?? {};
 }
 
+/**
+ * Guardians the person hides their location from (link permission canSeeLocation:
+ * false): their trip pushes carry no place, as the arrival push (routes/arrival.ts).
+ */
+export async function guardiansHidingLocation(uid: string): Promise<Set<string>> {
+  const links = await db().collection("guardian_links")
+    .where("protectedPersonId", "==", uid)
+    .where("status", "==", "active")
+    .get();
+  return new Set(links.docs.filter((d) => d.data().permissions?.canSeeLocation === false)
+    .map((d) => d.data().guardianId as string));
+}
+
 /** The trip's push to every guardian of the person. Never throws; returns how many were reached. */
 async function pushGuardians(kind: TripPushKind, uid: string, tripId: string, trip: Data, person?: Data): Promise<number> {
   try {
     const user = person ?? await personOf(uid);
-    const guardians = await guardiansToTell(uid, kind);
+    const [guardians, hidden] = await Promise.all([guardiansToTell(uid, kind), guardiansHidingLocation(uid)]);
     const place = String((trip.destination as Data | null)?.name ?? "");
     const sent = await mapLimit(guardians, 5, (g) => sendTripPush(kind, g, {
       personId: uid, personName: String(user.displayName ?? ""), personTimeZone: user.timeZone ?? null,
-      tripId, place, etaMs: millisOf(trip.eta),
+      tripId, place: hidden.has(g) ? null : place, etaMs: millisOf(trip.eta),
     }).then((r) => !r.allFailed, (error) => {
       console.warn(`[TripShare] ${kind} to ${g} failed:`, error);
       return false;
@@ -254,7 +272,7 @@ export async function crewDeparts(uid: string, now: Date = new Date()): Promise<
     riderName: names.get(d.userId) ?? "",
     destinationName: d.destinationName ?? null,
     eta: iso(d.eta),
-    mode: d.mode ?? null,
+    mode: legacyTripMode(d.mode),
     startedAt: iso(d.startedAt),
   })).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
@@ -265,7 +283,16 @@ export async function crewDeparts(uid: string, now: Date = new Date()): Promise<
 
 const LATE = "lateOutbox";
 
-export async function runTripLateCheck(now: Date = new Date(), budget: Budget = startBudget(50_000)): Promise<Stats> {
+/**
+ * Shared trips past their ETA, then trips left recording past 12.5 h (closed by the
+ * server, services/tripFinalize.ts). `budget`: a Budget, or just `{ deadlineMs }` —
+ * the time the invoking job must stop by (its own time left), so a storm of late
+ * trips isn't cut at a fixed 50 s while the job still has minutes.
+ */
+export async function runTripLateCheck(now: Date = new Date(),
+  budgetOrDeadline: Budget | { deadlineMs: number } = startBudget(50_000)): Promise<Stats> {
+  const budget: Budget = "clock" in budgetOrDeadline
+    ? budgetOrDeadline : { deadlineMs: budgetOrDeadline.deadlineMs, clock: Date.now };
   const stats: Stats = {};
   const nowTs = tsOf(now.getTime());
   try {
@@ -281,6 +308,9 @@ export async function runTripLateCheck(now: Date = new Date(), budget: Budget = 
     console.error("[TripLate] run failed:", error);
   }
   logStats("TripLate", stats);
+  // With the time left: trips nobody ended (no exported function of its own)
+  const closed = await runTripAutoClose(now, budget);
+  for (const [k, n] of Object.entries(closed)) bump(stats, `autoClose_${k}`, n);
   return stats;
 }
 
@@ -319,12 +349,13 @@ export function deliverTripLate(tripId: string, now: Date) {
     wanted: (trip) => lateStill(trip),
     prepare: async (trip) => {
       const uid = trip.userId as string;
-      const [person, guardians] = await Promise.all([personOf(uid), guardiansToTell(uid, "trip late")]);
+      const [person, guardians, hidden] = await Promise.all([
+        personOf(uid), guardiansToTell(uid, "trip late"), guardiansHidingLocation(uid)]);
       return {
         recipients: guardians,
         send: async (g) => throwIfPushFailed(await sendTripPush("trip_late", g, {
           personId: uid, personName: String(person.displayName ?? ""), personTimeZone: person.timeZone ?? null,
-          tripId, place: String((trip.destination as Data | null)?.name ?? ""), etaMs: millisOf(trip.eta),
+          tripId, place: hidden.has(g) ? null : String((trip.destination as Data | null)?.name ?? ""), etaMs: millisOf(trip.eta),
         }), "trip late"),
       };
     },
