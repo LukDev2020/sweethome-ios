@@ -36,6 +36,7 @@ import { resetFakeAdmin, seed, readDoc, listDocs, sentMessages, tokenFor, ts } f
 import { __resetMemoryRateLimits, RATE_LIMITS, rateLimitDocId } from "../middleware/rateLimit";
 import { isContention } from "../services/contention";
 import { openSOSDocOf } from "../routes/guardian";
+import { newerPressJoined } from "../routes/sos";
 import { stepBudgetMs, runHeartbeatSteps, RUN_DEADLINE_MS } from "../scheduled/heartbeatCheck";
 import { runTtlCleanup } from "../scheduled/ttlCleanup";
 
@@ -180,6 +181,47 @@ describe("P4: /sos/resolve is one transaction, idempotent", () => {
     expect(r.headers["retry-after"]).toBe("2");
     expect(r.body.code).toBe("contention");
     expect(readDoc(`sos_events/${id}`)!.resolvedAt).toBeNull();
+  });
+
+  it("a new press that joined while the cancel was on its way keeps the SOS open", async () => {
+    const id = (await trigger({ clientSOSId: "first-press-01" })).body.sosEventId as string;
+    // The phone cancelled the first press, then pressed again: the new press joined
+    // before the cancel arrived
+    expect((await trigger({ clientSOSId: "second-press-02" })).body.sosEventId).toBe(id);
+    sentMessages.length = 0;
+    const byClientId = await resolve("mom", "first-press-01", "protectedCancelled", "biometric");
+    expect(byClientId.status).toBe(200);
+    expect(byClientId.body.keptOpenForNewPress).toBe(true);
+    expect(readDoc(`sos_events/${id}`)!.resolvedAt).toBeNull();
+    expect(resolvedEntries()).toHaveLength(0);
+    expect(sentMessages).toHaveLength(0);
+    // Cancelling the newest press closes it
+    expect((await resolve("mom", "second-press-02", "protectedCancelled", "biometric")).body.keptOpenForNewPress).toBeUndefined();
+    expect(readDoc(`sos_events/${id}`)!.resolvedAt).not.toBeNull();
+  });
+
+  it("a press and a cancel (server id) at once: the press is never lost", async () => {
+    for (let trial = 0; trial < 10; trial++) {
+      resetFakeAdmin();
+      seedFamily();
+      const id = (await trigger({ clientSOSId: "first-press-01" })).body.sosEventId as string;
+      const [, press] = await Promise.all([
+        resolve("mom", id, "protectedCancelled", "biometric"),
+        trigger({ clientSOSId: "second-press-02" }),
+      ]);
+      expect([200, 201]).toContain(press.status);
+      const open = listDocs("sos_events").filter((d) => d.data.resolvedAt === null);
+      expect(open).toHaveLength(1);
+    }
+  });
+
+  it("newerPressJoined: by id order, else by join time", () => {
+    const at = (ms: number) => ({ toMillis: () => ms });
+    expect(newerPressJoined({ clientSOSIds: ["a", "b"] }, "a", 0)).toBe(true);
+    expect(newerPressJoined({ clientSOSIds: ["a", "b"] }, "b", 0)).toBe(false);
+    expect(newerPressJoined({ clientSOSIds: ["a"], lastJoinAt: at(10_000) }, null, 10_500)).toBe(true);
+    expect(newerPressJoined({ clientSOSIds: ["a"], lastJoinAt: at(10_000) }, null, 60_000)).toBe(false);
+    expect(newerPressJoined({}, null, 0)).toBe(false);
   });
 
   it("isContention: ABORTED by code or message only", () => {

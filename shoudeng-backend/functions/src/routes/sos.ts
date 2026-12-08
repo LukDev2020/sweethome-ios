@@ -176,6 +176,27 @@ async function findSOS(uid: string, sosEventId: string):
   return { ref: byClientId.docs[0].ref, doc: byClientId.docs[0] };
 }
 
+/** A join this close before the cancel arrived still counts as pressed while cancelling */
+export const PRESS_CANCEL_SLACK_MS = 1000;
+
+/**
+ * Did a NEW press (another device-side id) join this SOS after the person cancelled
+ * the press they name? By id when the cancel names the phone's id (a later id in
+ * clientSOSIds is a later press: the phone only sends a new id once its earlier SOS
+ * ended on screen); by time when it names the server id (a join recorded after the
+ * cancel arrived, lastJoinAt — services/sosTrigger.ts).
+ */
+export function newerPressJoined(d: admin.firestore.DocumentData, namedClientId: string | null, receivedMs: number): boolean {
+  const ids: unknown[] = Array.isArray(d.clientSOSIds) ? d.clientSOSIds : [];
+  if (namedClientId) {
+    const at = ids.indexOf(namedClientId);
+    if (at >= 0) return at < ids.length - 1;
+  }
+  const joined = d.lastJoinAt as { toMillis?: () => number } | undefined;
+  const joinedMs = joined && typeof joined.toMillis === "function" ? joined.toMillis() : null;
+  return joinedMs !== null && joinedMs >= receivedMs - PRESS_CANCEL_SLACK_MS;
+}
+
 /** Every active guardian of the person gets the "possible coercion" alert (never throws). */
 async function alertCoercion(personId: string, sosId: string, kind: "duress" | "endFailed", attempts = 0): Promise<void> {
   try {
@@ -222,6 +243,9 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     return;
   }
 
+  // When this cancel reached the server: a press that joins the SOS after it was
+  // pressed while (or after) cancelling, and must not be closed by it
+  const receivedMs = Date.now();
   try {
     const found = await findSOS(uid, sosEventId);
     if (!found) {
@@ -230,6 +254,8 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     }
     const sosRef = found.ref;
     const sosData = found.doc.data()!;
+    // The phone's own id for the press being cancelled (null: it named the server id)
+    const namedClientId = found.ref.id !== sosEventId ? sosEventId : null;
 
     // Caller must be the protected person or an active guardian
     const isProtected = sosData.protectedPersonId === uid;
@@ -306,6 +332,11 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       if (isProtected && d.duressCancelled === true && !STRONG_END_METHODS.includes(endedVia as EndMethod)) {
         return { kind: "keptOpen" as const };
       }
+      // The person pressed SOS again while this cancel was on its way (the new press
+      // joined this SOS): the newer press wins, the SOS stays open for it
+      if (isProtected && newerPressJoined(d, namedClientId, receivedMs)) {
+        return { kind: "pressedAgain" as const };
+      }
       tx.update(sosRef, {
         escalationState: "resolved",
         escalationNextStep: null,
@@ -324,6 +355,11 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
       return { kind: "won" as const, hidden };
     });
     if (outcome.kind === "already") return void alreadyResolved(outcome.d);
+    if (outcome.kind === "pressedAgain") {
+      console.warn(`[SOS] ${sosRef.id}: cancel crossed a new press — kept open for the new press`);
+      res.json({ success: true, sosEventId: sosRef.id, keptOpenForNewPress: true });
+      return;
+    }
     if (outcome.kind === "keptOpen") {
       console.warn(`[SOS] ${sosRef.id}: weak end (${endedVia ?? "none"}) from the person's phone after a duress end — kept open for the guardians`);
       res.json({ success: true, sosEventId: sosRef.id });

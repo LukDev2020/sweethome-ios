@@ -154,8 +154,13 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
       const reAlert = input.serverRaised === true && !sameTrigger && isAcknowledgedSOS(data);
       if (sameTrigger || (!reAlert && !isStaleSOS(data, now.toMillis()))) {
         // Remember this device-side id too, so a later resolve sent with it maps here
-        if (clientId && !sameTrigger) {
-          tx.update(doc.ref, { clientSOSIds: admin.firestore.FieldValue.arrayUnion(clientId) });
+        // A new press (not a replay of the same one): note when, so a cancel already
+        // on its way doesn't close the SOS this press now relies on (routes/sos.ts)
+        if (!sameTrigger) {
+          tx.update(doc.ref, {
+            ...(clientId ? { clientSOSIds: admin.firestore.FieldValue.arrayUnion(clientId) } : {}),
+            lastJoinAt: admin.firestore.Timestamp.now(),
+          });
         }
         return { sosEventId: doc.id, escalationState: data.escalationState as string };
       }
