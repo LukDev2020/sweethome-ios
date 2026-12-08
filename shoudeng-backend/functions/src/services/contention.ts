@@ -9,7 +9,10 @@ export function isContention(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
   if (e.code === 10 || e.code === "aborted" || e.code === "ABORTED") return true;
-  return typeof e.message === "string" && /^10 ABORTED\b/.test(e.message);
+  if (typeof e.message !== "string") return false;
+  // A transaction that expired while it waited for a lock is refused as
+  // "3 INVALID_ARGUMENT: Transaction is invalid or closed": nothing was written either
+  return /^10 ABORTED\b|Too much contention/.test(e.message) || /Transaction is invalid or closed/.test(e.message);
 }
 
 /** Seconds the client waits before sending it again */

@@ -449,12 +449,9 @@ router.post("/:tripId/arrived", async (req: Request, res: Response) => {
   }
 });
 
-/** A transaction that lost to concurrent writes too often (Firestore ABORTED): retryable */
-export function isContention(error: unknown): boolean {
-  const e = error as { code?: unknown; message?: unknown } | null;
-  return e?.code === 10 || e?.code === "aborted" || e?.code === "ABORTED" ||
-    (typeof e?.message === "string" && /ABORTED|contention/i.test(e.message));
-}
+/** A transaction that lost to concurrent writes (retryable): one definition, services/contention.ts */
+import { isContention } from "../services/contention";
+export { isContention };
 
 /** Most points one upload may carry (the phone sends at most this many per request) */
 export const MAX_POINTS_PER_REQUEST = 100;

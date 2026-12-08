@@ -228,6 +228,8 @@ describe("P4: /sos/resolve is one transaction, idempotent", () => {
     expect(isContention(aborted())).toBe(true);
     expect(isContention({ code: "aborted" })).toBe(true);
     expect(isContention(new Error("10 ABORTED: Too much contention"))).toBe(true);
+    expect(isContention(new Error("3 INVALID_ARGUMENT: Transaction is invalid or closed."))).toBe(true);
+    expect(isContention(new Error("3 INVALID_ARGUMENT: bad field"))).toBe(false);
     expect(isContention(new Error("boom"))).toBe(false);
     expect(isContention({ code: 14 })).toBe(false);
     expect(isContention(null)).toBe(false);
