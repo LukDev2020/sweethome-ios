@@ -271,15 +271,28 @@ describe("watch status in GET /v1/guardian/protected-persons", () => {
     });
     const trip = (await watchOf("sarah")).activeTrip;
     expect(trip).toEqual({ tripId: "t1", destinationName: "超市", eta: new Date(now + H).toISOString(),
-      startedAt: new Date(now - 10 * M).toISOString(), mode: "walk", arrivedAt: null, latitude: 31.2, longitude: 121.4 });
-    // Location hidden from Tom
-    expect((await watchOf("tom")).activeTrip).not.toHaveProperty("latitude");
-    // Paused for everyone
+      startedAt: new Date(now - 10 * M).toISOString(), mode: "walk", arrivedAt: null, timeZone: "UTC", latitude: 31.2, longitude: 121.4 });
+    // Location hidden from Tom: no coordinates and no place name (as the arrival push)
+    const forTom = (await watchOf("tom")).activeTrip;
+    expect(forTom).not.toHaveProperty("latitude");
+    expect(forTom).toMatchObject({ tripId: "t1", destinationName: null, eta: new Date(now + H).toISOString() });
+    // Paused for everyone: neither
     seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom"), trackingPaused: true, trackingPausedUntil: ts(now + H) });
     const paused = (await watchOf("sarah")).activeTrip;
-    expect(paused.destinationName).toBe("超市");
+    expect(paused.destinationName).toBeNull();
     expect(paused).not.toHaveProperty("latitude");
     expect(paused).not.toHaveProperty("longitude");
+  });
+
+  it("a shared trip left recording past 12.5 h is not shown", async () => {
+    family();
+    const now = Date.now();
+    seed("user_telemetry/mom", {
+      lastHeartbeat: ts(now),
+      activeTrip: { tripId: "t1", destination: { name: "超市", address: null, latitude: 31.2, longitude: 121.4 },
+        eta: ts(now - 20 * H), mode: "walking", startedAt: ts(now - 13 * H), arrivedAt: null },
+    });
+    expect((await watchOf("sarah")).activeTrip).toBeNull();
   });
 });
 
@@ -550,7 +563,8 @@ describe("next stop (shared trips)", () => {
     expect(started.body).toBe(`秀兰出发去 超市，预计 ${hhmmUtc(eta)} 到`);
     expect(started.data).toMatchObject({ type: "trip_started", protectedId: "mom", tripId: res.body.tripId, destinationName: "超市" });
     expect(JSON.stringify(pushes())).not.toMatch(/31\.2|121\.4|南京路/);
-    expect(readDoc("user_telemetry/mom")!.activeTrip).toMatchObject({ tripId: res.body.tripId, mode: "walk" });
+    // Stored in the shared vocabulary; the card still answers walk/bike/drive
+    expect(readDoc("user_telemetry/mom")!.activeTrip).toMatchObject({ tripId: res.body.tripId, mode: "walking" });
     expect(readDoc(`trips/${res.body.tripId}`)).toMatchObject({ shareWithGuardians: true, lateAlerted: false });
 
     const arrived = await as("mom").post(`/v1/trip/${res.body.tripId}/arrived`);

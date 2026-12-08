@@ -11,7 +11,9 @@ import * as admin from "firebase-admin";
 import { alertCopy, AlertCopy, nameOr } from "./pushCopy";
 import { userLang } from "./locale";
 import { sendPushToUser, sendLiveActivityToUser, throwIfPushFailed, PushResult } from "./push";
-import { hhmm } from "./localTime";
+import { hhmm, isValidTimeZone } from "./localTime";
+import { zoneAbbreviation, zonesDiffer } from "./tripTrack";
+import { noPlaceTripCopy } from "./tripPushCopy";
 import { deviceOfflinePrefOn, inactivityPrefOn, AckAction, AckKind } from "./watch";
 
 type Data = FirebaseFirestore.DocumentData;
@@ -186,31 +188,54 @@ export async function sendAttentionAck(toId: string, personId: string, personNam
 export type TripPushKind = "trip_started" | "trip_arrived" | "trip_late";
 
 /**
- * One trip push to a guardian. The ETA is shown in the guardian's time zone (else the
- * person's). Destination name only, never coordinates. Returns the push result.
+ * The ETA as the guardian reads it: their own clock, with the zone's short name
+ * when the person is in another zone ("14:20 GMT+8"), so a time on the other side
+ * of the world isn't read as local. No guardian zone: the person's, unlabelled.
+ */
+export function etaText(etaMs: number, guardianTimeZone: unknown, personTimeZone: unknown): string {
+  const at = new Date(etaMs);
+  const guardianTz = isValidTimeZone(guardianTimeZone) ? guardianTimeZone : null;
+  const personTz = isValidTimeZone(personTimeZone) ? personTimeZone : null;
+  const shown = guardianTz ?? personTz;
+  const text = hhmm(at, shown);
+  if (guardianTz && personTz && zonesDiffer(at, guardianTz, personTz)) {
+    const abbr = zoneAbbreviation(at, guardianTz);
+    return abbr ? `${text} ${abbr}` : text;
+  }
+  return text;
+}
+
+/**
+ * One trip push to a guardian. The ETA in the guardian's zone, labelled when the
+ * person's differs (etaText). Destination name only, never coordinates; `place`
+ * null (a guardian the person hides their location from): no place at all.
+ * Returns the push result.
  */
 export async function sendTripPush(kind: TripPushKind, toId: string, trip: {
-  personId: string; personName: string; personTimeZone?: string | null; tripId: string; place: string; etaMs: number | null;
+  personId: string; personName: string; personTimeZone?: string | null; tripId: string; place: string | null; etaMs: number | null;
 }): Promise<PushResult> {
   const { user, copy } = await recipient(toId);
   const name = nameOr(trip.personName, copy);
-  const eta = trip.etaMs === null ? undefined : hhmm(new Date(trip.etaMs), (user?.timeZone as string | undefined) ?? trip.personTimeZone);
+  const eta = trip.etaMs === null ? undefined : etaText(trip.etaMs, user?.timeZone, trip.personTimeZone);
+  const hidden = trip.place === null;
+  const noPlace = noPlaceTripCopy(userLang(user));
+  const place = trip.place ?? "";
   let title: string, body: string;
   if (kind === "trip_started") {
     title = copy.tripStartedTitle(name);
-    body = copy.tripStartedBody(name, trip.place, eta);
+    body = hidden ? noPlace.started(name, eta) : copy.tripStartedBody(name, place, eta);
   } else if (kind === "trip_arrived") {
     title = copy.tripArrivedTitle(name);
-    body = copy.tripArrivedBody(name, trip.place);
+    body = hidden ? noPlace.arrived(name) : copy.tripArrivedBody(name, place);
   } else {
     title = copy.tripLateTitle(name);
-    body = copy.tripLateBody(name, trip.place, eta ?? "");
+    body = hidden ? noPlace.late(name, eta ?? "") : copy.tripLateBody(name, place, eta ?? "");
   }
   return sendPushToUser(toId, alertMessage(title, body, {
     type: kind,
     protectedId: trip.personId,
     tripId: trip.tripId,
-    destinationName: trip.place,
+    ...(!hidden && { destinationName: place }),
     ...(trip.etaMs !== null && { eta: new Date(trip.etaMs).toISOString() }),
   }, kind === "trip_late" ? TIME_SENSITIVE : { sound: "default" }), kind.replace("_", " "));
 }

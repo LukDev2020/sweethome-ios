@@ -7,12 +7,19 @@ import { canViewMovement, sharesAutoTrips, autoTripSettingsOf, NOT_SHARED, Movem
 import {
   CLIENT_ITEM_ID_RE, ADDRESS_MAX, PLACE_NAME_MAX, MAX_RIDE_POINTS, MAX_RIDE_SEGMENTS,
   EXIT_PRECISIONS, EXIT_CONFIDENCES, SEGMENT_MODES, LAST_EXIT_WINDOW_MS,
-  isFiniteNumber, isLatitude, isLongitude, isNonNegative, parseDate, optionalText, escapeXml, haversine,
+  isFiniteNumber, isLatitude, isLongitude, isNonNegative, parseDate, optionalText,
   exitSummary, startSummary, tripSource, lastExitSince, deleteAllRecursive, deleteAllFlat,
 } from "../services/autoTrips";
 import { sendAutoTripRequest } from "../services/fcm";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { hhmm } from "../services/localTime";
+import {
+  normalizeTransportMode, legacyPrimaryMode, emptyTrack, advanceTrack, trackTotals, TrackPoint,
+  downsample as dpDownsample, buildGpx, localDateOf, GpxWaypoint,
+} from "../services/tripTrack";
+import {
+  finalizeTrip, pointWindow, isStaleRecording, readPaged, readTripPoints, polylineOf, POLYLINE_MAX,
+} from "../services/tripFinalize";
 import { sameSyntheticWorld, syntheticTag } from "../services/synthetic";
 import {
   parseTripShare, tripShareFields, afterTripStarted, afterTripClosed, markTripArrived, TripShareError,
@@ -151,8 +158,9 @@ function parseRide(body: Record<string, unknown>): string | RideInput {
     const gs = parseDate(g.startTime);
     const ge = parseDate(g.endTime);
     if (!gs || !ge) return "Invalid segment time";
-    const mode = typeof g.transportMode === "string" && (SEGMENT_MODES as readonly string[]).includes(g.transportMode)
-      ? g.transportMode : "unknown";
+    // One vocabulary (services/tripTrack.ts): older words are mapped, anything else is unknown
+    const norm = normalizeTransportMode(g.transportMode);
+    const mode = norm && (SEGMENT_MODES as readonly string[]).includes(norm) ? norm : "unknown";
     cleanSegs.push({
       startTime: gs.toISOString(),
       endTime: ge.toISOString(),
@@ -176,7 +184,7 @@ function parseRide(body: Record<string, unknown>): string | RideInput {
       altitude: isFiniteNumber(p.altitude) ? p.altitude : null,
       speed: isFiniteNumber(p.speed) && p.speed >= 0 ? p.speed : null,
       timestamp: at.toISOString(),
-      activityType: typeof p.activityType === "string" ? p.activityType.slice(0, 20) : null,
+      activityType: normalizeTransportMode(p.activityType),
     });
   }
   if (totalDistanceMeters !== undefined && totalDistanceMeters !== null && !isNonNegative(totalDistanceMeters)) {
@@ -234,14 +242,8 @@ router.post("/auto", async (req: Request, res: Response) => {
       return;
     }
 
-    let distance = ride.totalDistanceMeters;
-    if (distance === null) {
-      distance = 0;
-      for (let i = 1; i < ride.points.length; i++) {
-        const a = ride.points[i - 1], b = ride.points[i];
-        distance += haversine(a.latitude as number, a.longitude as number, b.latitude as number, b.longitude as number);
-      }
-    }
+    // The phone's distance when sent, else the points' (the same rules as every trip)
+    const distance = ride.totalDistanceMeters ?? trackTotals(ride.points as unknown as TrackPoint[]).distanceMeters;
 
     const now = admin.firestore.Timestamp.now();
     const batch = db.batch();
@@ -256,7 +258,7 @@ router.post("/auto", async (req: Request, res: Response) => {
       totalDistanceMeters: Math.round(distance),
       pointCount: ride.points.length,
       durationSeconds: Math.round((ride.end.getTime() - ride.start.getTime()) / 1000),
-      primaryTransportMode: "driving",
+      primaryTransportMode: "automotive",
       segments: ride.segments,
       start: ride.startPlace,
       exit: ride.exit,
@@ -403,7 +405,7 @@ router.post("/start", async (req: Request, res: Response) => {
       primaryTransportMode: null,
       segments: [],
       createdAt: now,
-      running: emptyRunning(),
+      track: emptyTrack(),
       ...shareFields,
       ...syntheticTag(uid),
     };
@@ -447,13 +449,21 @@ router.post("/:tripId/arrived", async (req: Request, res: Response) => {
   }
 });
 
-/** Longest activity label kept (CoreMotion names are short) */
-const ACTIVITY_MAX = 32;
+/** A transaction that lost to concurrent writes too often (Firestore ABORTED): retryable */
+export function isContention(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  return e?.code === 10 || e?.code === "aborted" || e?.code === "ABORTED" ||
+    (typeof e?.message === "string" && /ABORTED|contention/i.test(e.message));
+}
+
+/** Most points one upload may carry (the phone sends at most this many per request) */
+export const MAX_POINTS_PER_REQUEST = 100;
 
 /**
  * A Live Track point as stored, or null when it can't be used: latitude/longitude
  * must be in range; a timestamp, when sent, must be a readable date (stored as
- * ISO so string order is time order). Missing timestamp = arrival time.
+ * ISO so string order is time order). Missing timestamp = arrival time. The
+ * activity is mapped to the shared vocabulary (services/tripTrack.ts).
  */
 export function cleanTripPoint(raw: unknown, nowIso: string): Record<string, unknown> | null {
   const p = (raw ?? {}) as Record<string, unknown>;
@@ -464,7 +474,6 @@ export function cleanTripPoint(raw: unknown, nowIso: string): Record<string, unk
     if (!at) return null;
     timestamp = at.toISOString();
   }
-  const activity = optionalText(p.activityType, ACTIVITY_MAX);
   return {
     latitude: p.latitude,
     longitude: p.longitude,
@@ -472,68 +481,129 @@ export function cleanTripPoint(raw: unknown, nowIso: string): Record<string, unk
     altitude: isFiniteNumber(p.altitude) ? p.altitude : null,
     speed: isNonNegative(p.speed) ? p.speed : null,
     timestamp,
-    activityType: activity ?? null,
+    activityType: normalizeTransportMode(p.activityType),
   };
 }
 
 /**
- * POST /v1/trip/:tripId/points
- * Add GPS points to an active trip.
+ * The point's document id: its time and place. A batch sent again (the answer was
+ * lost, the phone retried) writes the same ids, so nothing is stored twice.
+ */
+export function pointDocId(p: Record<string, unknown>): string {
+  const key = `${Number(p.latitude).toFixed(7)},${Number(p.longitude).toFixed(7)}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `t${Date.parse(String(p.timestamp))}_${h.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * POST /v1/trip/:tripId/points  { points: [...] }  (at most 100: more → 413)
+ * Adds GPS points to the caller's trip. Answer: { success, added, duplicates?, rejected? }.
+ *  - Idempotent: a point already stored (same time and place) is not added again.
+ *  - A trip takes points from 12 h after its first point (services/tripFinalize.ts
+ *    pointWindow), still recording or already ended — a batch that was on the way
+ *    when it was stopped, or a buffer sent after a restart — and an ended trip's
+ *    totals are summed again. Points outside the window are rejected (counted).
+ *    A cancelled trip: 409. A trip left recording past 12.5 h is closed by the
+ *    upload (the server's job would close it within 5 minutes anyway).
  */
 router.post("/:tripId/points", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tripId } = req.params;
-  const { points } = req.body;
+  const { points } = req.body ?? {};
 
   if (!Array.isArray(points) || points.length === 0) {
     res.status(400).json({ error: "points array is required" });
     return;
   }
+  if (points.length > MAX_POINTS_PER_REQUEST) {
+    res.status(413).json({ error: `At most ${MAX_POINTS_PER_REQUEST} points per request`, max: MAX_POINTS_PER_REQUEST, received: points.length });
+    return;
+  }
 
-  // Points are ordered by their timestamp and /end sums distances between them,
-  // so only real coordinates and readable times are stored (cap 100 per request);
-  // the rest are skipped and counted.
-  const capped = points.slice(0, 100);
   const nowIso = new Date().toISOString();
-  const clean = capped
+  const parsed = points
     .map((raw: unknown) => cleanTripPoint(raw, nowIso))
     .filter((p: Record<string, unknown> | null): p is Record<string, unknown> => p !== null)
     .sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(a.timestamp).localeCompare(String(b.timestamp)));
-  const added = clean.length;
-  const rejected = capped.length - added;
+  // The same point twice in one batch is one point
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const p of parsed) byId.set(pointDocId(p), p);
+  const invalid = points.length - parsed.length;
 
   try {
     const tripRef = db.collection("trips").doc(tripId);
     // One transaction per upload: the points get the next write-order numbers
-    // (`seq`, continuing pointCount) and the running distance moves on from the
-    // trip as it is now. Two uploads at once are serialised (the second runs
-    // again), so seq never repeats and a reader that sees seq N has every seq
-    // below N (Live Track's ?sinceSeq cursor cannot skip a late batch).
+    // (`seq`, continuing pointCount) and the running totals move on from the trip
+    // as it is now. Two uploads (or an upload and /end) are serialised, so seq never
+    // repeats, a reader that sees seq N has every seq below N, and /end's totals
+    // include exactly the points stored.
     const outcome = await db.runTransaction(async (t) => {
       const tripDoc = await t.get(tripRef);
       const trip = tripDoc.exists ? tripDoc.data() : undefined;
-      if (!trip || trip.userId !== uid) return "not_found" as const;
-      if (trip.status !== "recording") return "not_recording" as const;
-      if (added === 0) return "invalid" as const;
-      const base = typeof trip.pointCount === "number" && trip.pointCount >= 0 ? Math.floor(trip.pointCount) : 0;
-      clean.forEach((point: Record<string, unknown>, i: number) => {
-        t.set(tripRef.collection("points").doc(), { ...point, seq: base + i + 1 });
+      if (!trip || trip.userId !== uid) return { status: "not_found" as const };
+      if (trip.status === "cancelled") return { status: "cancelled" as const };
+      if (trip.status !== "recording" && trip.status !== "completed") return { status: "not_recording" as const };
+      const batchFirst = byId.size > 0 ? Math.min(...[...byId.values()].map((p) => Date.parse(String(p.timestamp)))) : null;
+      const window = pointWindow(trip, batchFirst);
+      const inWindow = [...byId.entries()].filter(([, p]) => {
+        const ms = Date.parse(String(p.timestamp));
+        return !window || (ms >= window.fromMs && ms <= window.toMs);
       });
-      // Trips started before running totals existed keep none (summed at /end)
-      const running = advanceRunning(trip.running, clean);
-      t.update(tripRef, { pointCount: base + added, ...(running ? { running } : {}) });
-      return "ok" as const;
+      const outside = byId.size - inWindow.length;
+      if (inWindow.length === 0) return { status: "invalid" as const, rejected: invalid + outside };
+      const existing = await t.getAll(...inWindow.map(([id]) => tripRef.collection("points").doc(id)));
+      const fresh = inWindow.filter((_, i) => !existing[i].exists);
+      const duplicates = inWindow.length - fresh.length + (parsed.length - byId.size);
+      const base = typeof trip.pointCount === "number" && trip.pointCount >= 0 ? Math.floor(trip.pointCount) : 0;
+      fresh.forEach(([id, point], i) => {
+        t.set(tripRef.collection("points").doc(id), { ...point, seq: base + i + 1 });
+      });
+      if (fresh.length > 0) {
+        const update: Record<string, unknown> = { pointCount: base + fresh.length };
+        const firstFresh = String(fresh[0][1].timestamp);
+        if (typeof trip.firstPointAt !== "string" || firstFresh < trip.firstPointAt) update.firstPointAt = firstFresh;
+        // Recording: the running totals move on (an out-of-order batch marks them dirty)
+        if (trip.status === "recording") {
+          const track = trip.track?.v === 2 ? trip.track : null;
+          if (track) update.track = advanceTrack(track, fresh.map(([, p]) => p as unknown as TrackPoint));
+        } else if (trip.track) {
+          update["track.dirty"] = true;
+        }
+        t.update(tripRef, update);
+      }
+      return { status: "ok" as const, added: fresh.length, duplicates, rejected: invalid + outside,
+        ended: trip.status === "completed", stale: isStaleRecording(trip, Date.now()) };
     });
-    if (outcome === "not_found") {
+    if (outcome.status === "not_found") {
       res.status(404).json({ error: "Trip not found" });
-    } else if (outcome === "not_recording") {
-      res.status(400).json({ error: "Trip is not recording" });
-    } else if (outcome === "invalid") {
-      res.status(400).json({ error: "Invalid point", rejected });
+    } else if (outcome.status === "cancelled") {
+      res.status(409).json({ error: "Trip was cancelled", status: "cancelled" });
+    } else if (outcome.status === "not_recording") {
+      res.status(409).json({ error: "Trip is not recording" });
+    } else if (outcome.status === "invalid") {
+      res.status(400).json({ error: "Invalid point", rejected: outcome.rejected });
     } else {
-      res.json({ success: true, added, ...(rejected > 0 && { rejected }) });
+      // A late batch for a trip already ended: its totals are summed again. A trip
+      // left recording past 12.5 h (the phone was killed): closed now, with this batch
+      if (outcome.ended && outcome.added > 0) await finalizeTrip(tripId, "recompute");
+      else if (outcome.stale) await finalizeTrip(tripId, "auto");
+      res.json({
+        success: true,
+        added: outcome.added,
+        ...(outcome.duplicates > 0 && { duplicates: outcome.duplicates }),
+        ...(outcome.rejected > 0 && { rejected: outcome.rejected }),
+      });
     }
   } catch (error) {
+    if (isContention(error)) {
+      // Many uploads to one trip at once: try again shortly (the phone keeps the points)
+      res.set("Retry-After", "2").status(503).json({ error: "Busy, retry", retryable: true });
+      return;
+    }
     console.error("[Trip] add points error:", error);
     res.status(500).json({ error: "Failed to add points" });
   }
@@ -541,90 +611,42 @@ router.post("/:tripId/points", async (req: Request, res: Response) => {
 
 /**
  * POST /v1/trip/:tripId/end
- * End a recording trip. Calculates summary stats.
+ * Ends a recording trip; totals from the points stored (services/tripTrack.ts):
+ * distance without GPS wander and jumps, duration first → last point, mode.
+ * In one transaction with the points uploads. Ending a trip already ended answers
+ * its totals again (a retried request), with alreadyEnded.
  */
 router.post("/:tripId/end", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { tripId } = req.params;
-
   try {
-    const tripRef = db.collection("trips").doc(tripId);
-    const tripDoc = await tripRef.get();
-    if (!tripDoc.exists || tripDoc.data()?.userId !== uid) {
+    const r = await finalizeTrip(tripId, "end", { uid });
+    if (r.outcome === "not_found") {
       res.status(404).json({ error: "Trip not found" });
       return;
     }
-    if (tripDoc.data()?.status !== "recording") {
+    if (r.outcome === "cancelled") {
+      res.status(409).json({ error: "Trip was cancelled", status: "cancelled" });
+      return;
+    }
+    if (r.outcome !== "ended" && r.outcome !== "already_ended") {
       res.status(400).json({ error: "Trip is not recording" });
       return;
     }
-
-    const tripData = tripDoc.data()!;
-    const now = admin.firestore.Timestamp.now();
-    const startTime = tripData.startTime.toDate();
-    const durationSeconds = (now.toDate().getTime() - startTime.getTime()) / 1000;
-
-    let totalDistance = 0;
-    let usable = 0;
-    let speedSum = 0;
-    let speedCount = 0;
-    const running = tripData.running as Running | undefined;
-    if (running && !running.dirty && isNonNegative(running.distanceMeters)) {
-      // Every point arrived in time order: the running totals are exact, no need
-      // to read the (possibly thousands of) points again
-      totalDistance = running.distanceMeters;
-      usable = running.usable ?? 0;
-      speedSum = running.speedSum ?? 0;
-      speedCount = running.speedCount ?? 0;
-    } else {
-      // Older trips, or points that came out of order: sum them all, in time order
-      const pointsSnap = await tripRef.collection("points")
-        .orderBy("timestamp", "asc")
-        .get();
-
-      let prevLat = 0, prevLng = 0;
-      // Points stored before validation existed may be unusable: skip them so one
-      // bad point can't turn the whole distance into NaN.
-      let havePrev = false;
-      pointsSnap.docs.forEach((doc) => {
-        const p = doc.data();
-        if (!isLatitude(p.latitude) || !isLongitude(p.longitude)) return;
-        usable++;
-        if (havePrev) {
-          totalDistance += haversine(prevLat, prevLng, p.latitude, p.longitude);
-        }
-        prevLat = p.latitude;
-        prevLng = p.longitude;
-        havePrev = true;
-        if (isNonNegative(p.speed)) { speedSum += p.speed; speedCount++; }
-      });
-    }
-
-    // Infer primary transport mode from average speed
-    const avgSpeed = speedCount > 0 ? speedSum / speedCount : 0;
-    const avgSpeedKmh = avgSpeed * 3.6;
-    let primaryMode = "stationary";
-    if (avgSpeedKmh > 80) primaryMode = "driving";
-    else if (avgSpeedKmh > 15) primaryMode = "cycling";
-    else if (avgSpeedKmh > 1) primaryMode = "walking";
-
-    await tripRef.update({
-      status: "completed",
-      endTime: now,
-      totalDistanceMeters: Math.round(totalDistance),
-      durationSeconds: Math.round(durationSeconds),
-      primaryTransportMode: primaryMode,
-      ...(tripData.lateCheckAt !== undefined && { lateCheckAt: null }),
-    });
-    if (wasShared(tripData)) await afterTripClosed(uid, tripId);
-
     res.json({
       tripId,
-      totalDistanceMeters: Math.round(totalDistance),
-      pointCount: usable,
-      durationSeconds: Math.round(durationSeconds),
+      totalDistanceMeters: r.totalDistanceMeters,
+      pointCount: r.pointCount,
+      durationSeconds: r.durationSeconds,
+      primaryTransportMode: legacyPrimaryMode(r.primaryTransportMode),
+      transportMode: r.primaryTransportMode ?? null,
+      ...(r.outcome === "already_ended" && { alreadyEnded: true }),
     });
   } catch (error) {
+    if (isContention(error)) {
+      res.set("Retry-After", "2").status(503).json({ error: "Busy, retry", retryable: true });
+      return;
+    }
     console.error("[Trip] end error:", error);
     res.status(500).json({ error: "Failed to end trip" });
   }
@@ -632,7 +654,8 @@ router.post("/:tripId/end", async (req: Request, res: Response) => {
 
 /**
  * POST /v1/trip/:tripId/cancel
- * Cancel a recording trip.
+ * Cancel a recording trip (an ended trip is deleted instead: 409). Cancelled
+ * again: success.
  */
 router.post("/:tripId/cancel", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -640,19 +663,28 @@ router.post("/:tripId/cancel", async (req: Request, res: Response) => {
 
   try {
     const tripRef = db.collection("trips").doc(tripId);
-    const tripDoc = await tripRef.get();
-    if (!tripDoc.exists || tripDoc.data()?.userId !== uid) {
+    const outcome = await db.runTransaction(async (t) => {
+      const doc = await t.get(tripRef);
+      const trip = doc.exists ? doc.data() : undefined;
+      if (!trip || trip.userId !== uid) return { status: "not_found" as const };
+      if (trip.status === "cancelled") return { status: "already" as const };
+      if (trip.status !== "recording") return { status: "ended" as const };
+      t.update(tripRef, {
+        status: "cancelled",
+        endTime: admin.firestore.Timestamp.now(),
+        ...(trip.lateCheckAt !== undefined && { lateCheckAt: null }),
+      });
+      return { status: "ok" as const, trip };
+    });
+    if (outcome.status === "not_found") {
       res.status(404).json({ error: "Trip not found" });
       return;
     }
-
-    await tripRef.update({
-      status: "cancelled",
-      endTime: admin.firestore.Timestamp.now(),
-      ...(tripDoc.data()?.lateCheckAt !== undefined && { lateCheckAt: null }),
-    });
-    if (wasShared(tripDoc.data())) await afterTripClosed(uid, tripId);
-
+    if (outcome.status === "ended") {
+      res.status(409).json({ error: "Trip already ended (delete it instead)" });
+      return;
+    }
+    if (outcome.status === "ok" && wasShared(outcome.trip)) await afterTripClosed(uid, tripId);
     res.json({ success: true });
   } catch (error) {
     console.error("[Trip] cancel error:", error);
@@ -661,50 +693,8 @@ router.post("/:tripId/cancel", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// Running totals (so /end doesn't re-read every point) and point paging
+// Point paging
 // ---------------------------------------------------------------------------
-
-/**
- * trips/{id}.running: distance and speed totals kept as points arrive, valid while
- * every batch came in time order. A batch older than the last point (an offline
- * replay) or a lost race sets `dirty`, and /end sums the points as before.
- */
-export interface Running {
-  distanceMeters: number;
-  usable: number;
-  speedSum: number;
-  speedCount: number;
-  last: { latitude: number; longitude: number; timestamp: string } | null;
-  dirty: boolean;
-}
-
-export function emptyRunning(): Running {
-  return { distanceMeters: 0, usable: 0, speedSum: 0, speedCount: 0, last: null, dirty: false };
-}
-
-/**
- * The running totals after these (clean) points, or null when the trip keeps none.
- * Points are taken in time order; a batch that starts before the last stored point
- * marks the totals dirty.
- */
-export function advanceRunning(current: unknown, points: Record<string, unknown>[]): Running | null {
-  if (!current || typeof current !== "object") return null;
-  const r = { ...emptyRunning(), ...(current as Partial<Running>) };
-  if (r.dirty) return r;
-  const sorted = [...points].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
-  if (r.last && sorted.length > 0 && String(sorted[0].timestamp) < r.last.timestamp) return { ...r, dirty: true };
-  let last = r.last;
-  for (const p of sorted) {
-    const lat = p.latitude as number;
-    const lng = p.longitude as number;
-    if (last) r.distanceMeters += haversine(last.latitude, last.longitude, lat, lng);
-    r.usable++;
-    if (isNonNegative(p.speed)) { r.speedSum += p.speed as number; r.speedCount++; }
-    last = { latitude: lat, longitude: lng, timestamp: String(p.timestamp) };
-  }
-  return { ...r, last };
-}
-
 /** ?sinceSeq: undefined when absent, a whole number ≥ 0 when valid, false otherwise */
 export function parseSinceSeq(raw: unknown): number | undefined | false {
   if (raw === undefined) return undefined;
@@ -738,17 +728,17 @@ export function parseMaxPoints(raw: unknown): number | undefined | false {
   return Number.isInteger(n) && n >= 2 ? Math.min(n, MAX_POINTS_CAP) : false;
 }
 
-/** At most `max` items, evenly spaced, always keeping the first and the last. */
-export function downsample<T>(items: T[], max: number): T[] {
-  if (items.length <= max) return items;
-  const out: T[] = [];
-  const step = (items.length - 1) / (max - 1);
-  for (let i = 0; i < max; i++) out.push(items[Math.round(i * step)]);
-  return out;
-}
+/** At most `max` points, first and last kept, detours kept (Douglas-Peucker, services/tripTrack.ts) */
+export const downsample = dpDownsample;
 
-/** One trip for the list / detail (shape decoded by iOS TripSummary) */
-function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
+/**
+ * One trip for the list / detail (shape decoded by iOS TripSummary).
+ * primaryTransportMode keeps the words the apps in the field know (driving, not
+ * automotive); transportMode is the shared vocabulary. timeZone: the person's
+ * (IANA), so times can be shown where they were.
+ */
+function tripSummaryOut(id: string, d: admin.firestore.DocumentData, timeZone?: string | null) {
+  const mode = normalizeTransportMode(d.primaryTransportMode);
   return {
     id,
     userId: d.userId,
@@ -758,11 +748,34 @@ function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
     totalDistanceMeters: d.totalDistanceMeters || 0,
     pointCount: d.pointCount || 0,
     durationSeconds: d.durationSeconds || 0,
-    primaryTransportMode: d.primaryTransportMode || null,
+    primaryTransportMode: legacyPrimaryMode(mode),
+    transportMode: mode,
     source: tripSource(d),
     exit: exitSummary(d),
     ...nextStopSummary(d),
+    ...(typeof timeZone === "string" && timeZone && { timeZone }),
   };
+}
+
+/** The person's time zone (users/{uid}.timeZone), null when unknown */
+async function timeZoneOf(userId: string): Promise<string | null> {
+  const tz = (await db.collection("users").doc(userId).get()).data()?.timeZone;
+  return typeof tz === "string" && tz ? tz : null;
+}
+
+/** How far before `from` the list looks for a trip still running into it (rides and trips last < 13 h) */
+export const LIST_OVERLAP_LOOKBACK_MS = 24 * 3600_000;
+
+/** The trip's time span overlaps [fromMs, toMs): a recording trip runs until now */
+export function overlaps(d: admin.firestore.DocumentData, fromMs: number | null, toMs: number | null, nowMs: number): boolean {
+  const start = d.startTime?.toMillis?.() as number | undefined;
+  if (typeof start !== "number") return false;
+  const end = typeof d.endTime?.toMillis === "function" ? d.endTime.toMillis() : Math.max(start, nowMs);
+  if (toMs !== null && start >= toMs) return false;
+  if (fromMs !== null && end < fromMs) return false;
+  // A trip that ended exactly at `from` belongs to the window before (a point trip at `from` is in)
+  if (fromMs !== null && end === fromMs && start < fromMs) return false;
+  return true;
 }
 
 /**
@@ -785,8 +798,9 @@ export function nextStopSummary(d: admin.firestore.DocumentData) {
  * GET /v1/trip/list?userId=&source=auto|manual&from=ISO&to=ISO
  * Trips of the caller or of a person they look after. A guardian needs an active
  * link that doesn't hide location; automatic rides also need the person to share them.
- * from/to (optional) keep trips that started in [from, to): a day report or an
- * older day of history is then not limited to the newest 50 trips.
+ * from/to (optional) keep trips whose time overlaps [from, to): a trip from 23:00
+ * to 03:00 is in both days. A day report or an older day of history is then not
+ * limited to the newest 50 trips. Each trip carries the person's timeZone.
  */
 router.get("/list", async (req: Request, res: Response) => {
   const uid = req.uid!;
@@ -811,32 +825,61 @@ router.get("/list", async (req: Request, res: Response) => {
     let query = db.collection("trips")
       .where("userId", "==", targetUserId)
       .where("status", "in", ["completed", "recording"]);
-    if (from) query = query.where("startTime", ">=", admin.firestore.Timestamp.fromDate(from));
+    // Started up to a day before `from` (still running into the window), before `to`
+    if (from) query = query.where("startTime", ">=", admin.firestore.Timestamp.fromMillis(from.getTime() - LIST_OVERLAP_LOOKBACK_MS));
     if (to) query = query.where("startTime", "<", admin.firestore.Timestamp.fromDate(to));
-    const tripsSnap = await query
-      .orderBy("startTime", "desc")
-      .limit(100)
-      .get();
+    const [tripsSnap, timeZone] = await Promise.all([
+      query.orderBy("startTime", "desc").limit(100).get(),
+      timeZoneOf(targetUserId),
+    ]);
 
-    let docs = tripsSnap.docs;
+    const nowMs = Date.now();
+    let docs = tripsSnap.docs.filter((doc) => overlaps(doc.data(), from?.getTime() ?? null, to?.getTime() ?? null, nowMs));
     if (sourceFilter) docs = docs.filter((doc) => tripSource(doc.data()) === sourceFilter);
     // The link was checked above; automatic rides also need the person's "share" choice
     if (!own && docs.some((doc) => tripSource(doc.data()) === "auto") && !(await sharesAutoTrips(targetUserId))) {
       docs = docs.filter((doc) => tripSource(doc.data()) !== "auto");
     }
 
-    res.json({ trips: docs.slice(0, 50).map((doc) => tripSummaryOut(doc.id, doc.data())) });
+    res.json({ trips: docs.slice(0, 50).map((doc) => tripSummaryOut(doc.id, doc.data(), timeZone)) });
   } catch (error) {
     console.error("[Trip] list error:", error);
     res.status(500).json({ error: "Failed to list trips" });
   }
 });
 
-/** Owner or a guardian allowed to see this kind of trip */
+/**
+ * Owner, or a guardian allowed to see this kind of trip: link active, location not
+ * hidden, sharing not paused (services/movementAccess.ts). A cancelled trip is the
+ * owner's only.
+ */
 async function mayView(uid: string, trip: admin.firestore.DocumentData): Promise<boolean> {
   if (trip.userId === uid) return true;
+  if (trip.status === "cancelled") return false;
   const kind: MovementKind = tripSource(trip) === "auto" ? "auto" : "manual";
   return canViewMovement(uid, trip.userId, kind);
+}
+
+/**
+ * A thinned view of an ENDED trip without reading its points: the line stored on the
+ * trip (made at the end when the points were read, else here on the first view and
+ * kept). null when every point is wanted anyway (maxPoints ≥ the trip's points or
+ * above the stored line's size) or the trip is still recording.
+ */
+async function thinnedLine(tripId: string, trip: admin.firestore.DocumentData, maxPoints: number):
+  Promise<{ all: admin.firestore.DocumentData[]; newest: string | undefined } | null> {
+  if (trip.status !== "completed" || maxPoints > POLYLINE_MAX) return null;
+  if (typeof trip.pointCount === "number" && trip.pointCount <= maxPoints) return null;
+  let line = Array.isArray(trip.polyline) ? trip.polyline as admin.firestore.DocumentData[] : null;
+  if (!line) {
+    line = polylineOf(await readTripPoints(tripId));
+    // Kept for the next view; a trip ended meanwhile again (late batch) clears it
+    await db.collection("trips").doc(tripId).update({ polyline: line })
+      .catch((error) => console.warn("[Trip] could not keep the line:", error));
+  }
+  const newest = typeof trip.track?.lastAt === "string" ? trip.track.lastAt
+    : line.length > 0 ? String(line[line.length - 1].timestamp) : undefined;
+  return { all: line, newest };
 }
 
 /**
@@ -865,7 +908,8 @@ router.get("/:tripId", async (req: Request, res: Response) => {
   //                  late batch is skipped); the answer's latestSeq is the next N
   //   ?since=<ISO> → older cursor by point time: points after since − 2 min (the
   //                  overlap catches late batches; dedupe by timestamp)
-  //   ?maxPoints=N → at most N points, evenly thinned (first and last kept)
+  //   ?maxPoints=N → at most N points (Douglas-Peucker: first, last and detours
+  //                  kept); an ended trip answers from its stored line (≤ 1000)
   const sinceSeq = parseSinceSeq(req.query.sinceSeq);
   const since = sinceSeq === undefined ? parseSince(req.query.since) : undefined;
   const maxPoints = parseMaxPoints(req.query.maxPoints);
@@ -888,19 +932,21 @@ router.get("/:tripId", async (req: Request, res: Response) => {
       return;
     }
 
-    // Fetch points: all of them, or (Live Track polling) only the new ones
+    // Fetch points: all of them (paged), only the new ones (Live Track polling), or
+    // for a thinned view of an ended trip, its stored line (no point reads)
+    const thinned = maxPoints && sinceSeq === undefined && !since
+      ? await thinnedLine(tripId, tripData, maxPoints) : null;
     const pointsRef = db.collection("trips").doc(tripId).collection("points");
-    const pointsSnap = await (sinceSeq !== undefined
+    const read = thinned ? thinned.all : await readPaged(sinceSeq !== undefined
       ? pointsRef.where("seq", ">", sinceSeq).orderBy("seq", "asc")
       : since
         ? pointsRef.where("timestamp", ">", new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString()).orderBy("timestamp", "asc")
-        : pointsRef.orderBy("timestamp", "asc")
-    ).get();
+        : pointsRef.orderBy("timestamp", "asc"));
 
     // Always answered in time order (a late batch can be older than earlier ones)
-    const all = pointsSnap.docs.map(doc => doc.data())
+    const all = (read as (admin.firestore.DocumentData & { latitude: number; longitude: number })[])
       .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
-    const newest = all.length > 0 ? all[all.length - 1].timestamp : undefined;
+    const newest = thinned ? thinned.newest : all.length > 0 ? all[all.length - 1].timestamp : undefined;
     const points = maxPoints ? downsample(all, maxPoints) : all;
     // The ?sinceSeq cursor for the next poll: the highest write-order number in
     // this answer. Points written before seq existed have none: a full read of such
@@ -910,12 +956,12 @@ router.get("/:tripId", async (req: Request, res: Response) => {
     for (const pt of all) {
       if (typeof pt.seq === "number") { numbered = true; latestSeq = Math.max(latestSeq, pt.seq); }
     }
-    if (!numbered && sinceSeq === undefined && !since) {
-      latestSeq = typeof tripData.pointCount === "number" ? tripData.pointCount : 0;
+    if ((!numbered || thinned) && sinceSeq === undefined && !since) {
+      latestSeq = typeof tripData.pointCount === "number" ? tripData.pointCount : latestSeq;
     }
 
     const trip = {
-      ...tripSummaryOut(tripDoc.id, tripData),
+      ...tripSummaryOut(tripDoc.id, tripData, await timeZoneOf(tripData.userId)),
       start: startSummary(tripData),
     };
 
@@ -963,50 +1009,41 @@ router.get("/:tripId/export", async (req: Request, res: Response) => {
       return;
     }
 
-    const pointsSnap = await db.collection("trips").doc(tripId)
-      .collection("points")
-      .orderBy("timestamp", "asc")
-      .get();
+    const thinned = maxPoints ? await thinnedLine(tripId, tripData, maxPoints) : null;
+    const [pointsRead, timeZone] = await Promise.all([
+      thinned ? Promise.resolve(thinned.all) : readTripPoints(tripId),
+      timeZoneOf(tripData.userId),
+    ]);
 
-    const startDate = tripData.startTime?.toDate().toISOString().split("T")[0] || "trip";
     const isAuto = tripSource(tripData) === "auto";
+    const startAt: Date | null = tripData.startTime?.toDate?.() ?? null;
+    // The person's date, not the server's (UTC): 01:00 in Shanghai is the next day
+    const startDate = startAt ? localDateOf(startAt, timeZone) : "trip";
 
-    let gpx = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-    gpx += `<gpx version="1.1" creator="Beaconify">\n`;
-
-    // GPX 1.1 lists waypoints before tracks
+    const waypoints: GpxWaypoint[] = [];
     const exit = isAuto ? tripData.exit : null;
     if (exit && isFiniteNumber(exit.latitude) && isFiniteNumber(exit.longitude)) {
       const at: Date | null = typeof exit.time?.toDate === "function" ? exit.time.toDate() : null;
-      let tz: string | null = null;
-      if (at) {
-        const owner = await db.collection("users").doc(tripData.userId).get();
-        tz = owner.data()?.timeZone ?? null;
-      }
-      gpx += `  <wpt lat="${exit.latitude}" lon="${exit.longitude}">\n`;
-      if (at) gpx += `    <time>${at.toISOString()}</time>\n`;
-      gpx += `    <name>${escapeXml(at ? `Got out ${hhmm(at, tz)}` : "Got out")}</name>\n`;
       const desc = typeof exit.address === "string" ? exit.address : typeof exit.placeName === "string" ? exit.placeName : null;
-      if (desc) gpx += `    <desc>${escapeXml(desc)}</desc>\n`;
-      gpx += `    <type>vehicle_exit</type>\n`;
-      gpx += `  </wpt>\n`;
+      waypoints.push({
+        latitude: exit.latitude, longitude: exit.longitude,
+        time: at ? at.toISOString() : null,
+        name: at ? `Got out ${hhmm(at, timeZone)}` : "Got out",
+        desc, type: "vehicle_exit",
+      });
     }
-
-    gpx += `  <trk>\n    <name>${escapeXml(`${isAuto ? "Ride" : "Trip"} ${startDate}`)}</name>\n`;
-    if (isAuto) gpx += `    <type>automotive</type>\n`;
-    gpx += `    <trkseg>\n`;
-
-    const track = pointsSnap.docs.map((doc) => doc.data())
-      .filter((p) => isFiniteNumber(p.latitude) && isFiniteNumber(p.longitude));
-    for (const p of maxPoints ? downsample(track, maxPoints) : track) {
-      gpx += `      <trkpt lat="${p.latitude}" lon="${p.longitude}">\n`;
-      if (isFiniteNumber(p.altitude)) gpx += `        <ele>${p.altitude}</ele>\n`;
-      if (p.timestamp) gpx += `        <time>${escapeXml(String(p.timestamp))}</time>\n`;
-      if (isFiniteNumber(p.speed)) gpx += `        <speed>${p.speed}</speed>\n`;
-      gpx += `      </trkpt>\n`;
-    }
-
-    gpx += `    </trkseg>\n  </trk>\n</gpx>`;
+    const track = pointsRead
+      .filter((p) => isFiniteNumber(p.latitude) && isFiniteNumber(p.longitude)) as unknown as TrackPoint[];
+    const gpx = buildGpx({
+      name: `${isAuto ? "Ride" : "Trip"} ${startDate}`,
+      time: startAt ? startAt.toISOString() : null,
+      waypoints,
+      tracks: [{
+        name: `${isAuto ? "Ride" : "Trip"} ${startDate}`,
+        type: isAuto ? "automotive" : normalizeTransportMode(tripData.primaryTransportMode),
+        points: maxPoints ? downsample(track, maxPoints) : track,
+      }],
+    });
 
     res.set("Content-Type", "application/gpx+xml");
     res.set("Content-Disposition", `attachment; filename="${isAuto ? "ride" : "trip"}-${startDate}.gpx"`);

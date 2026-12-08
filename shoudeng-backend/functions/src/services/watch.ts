@@ -29,6 +29,7 @@
  */
 import { addDays, localDateOf, millisOf, tsOf, zonedTimeToUtc } from "./dueAt";
 import { localTime } from "./localTime";
+import { legacyTripMode } from "./tripTrack";
 
 type Data = FirebaseFirestore.DocumentData;
 
@@ -349,9 +350,12 @@ export interface WatchStatus {
   settings: GuardianWatchSettings;
   activeTrip: {
     tripId: string; destinationName: string | null; eta: string | null; startedAt: string | null;
-    mode: string | null; arrivedAt: string | null; latitude?: number; longitude?: number;
+    mode: string | null; arrivedAt: string | null; timeZone: string | null; latitude?: number; longitude?: number;
   } | null;
 }
+
+/** A shared trip is shown at most this long after its start (the server closes it at 12.5 h) */
+export const ACTIVE_TRIP_SHOWN_MS = 12.5 * HOUR;
 
 /** How long the guardians' list shows an acknowledgement */
 export const ATTENTION_SHOWN_MS = 24 * HOUR;
@@ -408,13 +412,20 @@ export function buildWatch(input: {
   const trip = tel?.activeTrip as Data | undefined;
   const canSeeLocation = link?.permissions?.canSeeLocation !== false && !trackingPaused(tel, nowMs);
   const dest = (trip?.destination ?? {}) as Data;
-  const activeTrip = trip && typeof trip.tripId === "string" ? {
+  // A trip still listed long past the phone's 12 h limit was never closed (the phone
+  // was killed or lost): not shown; the server closes it (services/tripFinalize.ts)
+  const startedMs = millisOf(trip?.startedAt);
+  const stale = startedMs !== null && nowMs - startedMs > ACTIVE_TRIP_SHOWN_MS;
+  const activeTrip = trip && typeof trip.tripId === "string" && !stale ? {
     tripId: trip.tripId as string,
-    destinationName: typeof dest.name === "string" ? dest.name : null,
+    // Where to: only for a guardian who may see the location now (as the arrival push)
+    destinationName: canSeeLocation && typeof dest.name === "string" ? dest.name : null,
     eta: iso(trip.eta),
     startedAt: iso(trip.startedAt),
-    mode: typeof trip.mode === "string" ? trip.mode : null,
+    mode: legacyTripMode(trip.mode),
     arrivedAt: iso(trip.arrivedAt),
+    // The person's zone: the card shows the ETA as their clock reads it when it differs
+    timeZone: typeof tz === "string" && tz ? tz : null,
     ...(canSeeLocation && typeof dest.latitude === "number" && typeof dest.longitude === "number" &&
       { latitude: dest.latitude as number, longitude: dest.longitude as number }),
   } : null;
