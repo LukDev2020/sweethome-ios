@@ -237,6 +237,11 @@ final class AppCoordinator: ObservableObject {
     /// (restoreLocalState). Whatever builds on them waits for it: their fetches and
     /// the widget. Cancelled by a sign-out that comes first.
     var localRestore: Task<Void, Never>?
+    /// While the launch restore runs, the timeline and family posts are never written:
+    /// the in-memory lists hold only what was added since launch, and writing them
+    /// would replace the history on disk (lost if the app is then killed). The merge
+    /// writes them; a cancelled restore (sign-out) writes nothing.
+    var localRestorePending = false
     /// What a household refresh runs (test hook; default: StoreKitManager).
     lazy var householdRefresh: () async -> Void = { [weak self] in await self?.storeKitManager.refreshHousehold() }
     /// The last sign-in / foreground flush: when, and which queued items it saw.
@@ -551,6 +556,7 @@ final class AppCoordinator: ObservableObject {
         let timelineData = localStore.readTimelineData()
         let postsData = localStore.readFamilyPostsData()
         let store = localStore, demo = isDemo, settings = defaults, myId = currentUser?.id
+        localRestorePending = true
         localRestore = Task { @MainActor [weak self] in
             let (entries, posts) = await Task.detached(priority: .userInitiated) {
                 (store.decodeTimeline(timelineData),
@@ -590,25 +596,25 @@ final class AppCoordinator: ObservableObject {
     /// The decoded launch files. Anything added since launch (an SOS or check-in entry,
     /// a post being written) stays, in front; nothing restored replaces it.
     func applyRestored(timeline restoredTimeline: [TimelineEntry], familyPosts restoredPosts: [FamilyPost]) {
-        if !restoredTimeline.isEmpty {
-            if timeline.isEmpty {
-                timeline = restoredTimeline
-            } else {
-                let added = Set(timeline.map(\.id))
-                let merged = (timeline + restoredTimeline.filter { !added.contains($0.id) })
-                    .sorted { $0.timestamp > $1.timestamp }
-                timeline = Array(merged.prefix(200))
-                localStore.saveTimeline(timeline)
-            }
+        localRestorePending = false
+        // Added since launch (not written yet): merged, then written once
+        if !timeline.isEmpty {
+            let added = Set(timeline.map(\.id))
+            let merged = (timeline + restoredTimeline.filter { !added.contains($0.id) })
+                .sorted { $0.timestamp > $1.timestamp }
+            timeline = Array(merged.prefix(200))
+            persistTimeline()
+        } else if !restoredTimeline.isEmpty {
+            timeline = restoredTimeline
+        }
+        if !familyPosts.isEmpty {
+            let added = Set(familyPosts.map(\.id))
+            familyPosts += restoredPosts.filter { !added.contains($0.id) }
+            persistFamilyPosts()
+        } else if !restoredPosts.isEmpty {
+            familyPosts = restoredPosts
         }
         if !restoredPosts.isEmpty {
-            if familyPosts.isEmpty {
-                familyPosts = restoredPosts
-            } else {
-                let added = Set(familyPosts.map(\.id))
-                familyPosts += restoredPosts.filter { !added.contains($0.id) }
-                persistFamilyPosts()
-            }
             // The lock-screen card started at launch without the latest family post
             if case .loggedIn = authState, liveActivityManager.isRunning { refreshLiveActivityOverview() }
         }
@@ -616,6 +622,13 @@ final class AppCoordinator: ObservableObject {
 
     /// Waits for the launch restore (no-op once done). Call before reading or merging
     /// into `timeline` / `familyPosts` from a fetch.
+    /// Sign-out before the restore finished: drop it; nothing restored or added is written.
+    func cancelLocalRestore() {
+        localRestore?.cancel()
+        localRestore = nil
+        localRestorePending = false
+    }
+
     func awaitLocalRestore() async {
         let restore = await MainActor.run { self.localRestore }
         await restore?.value
@@ -870,8 +883,7 @@ final class AppCoordinator: ObservableObject {
 
     private func onLogout() {
         // The previous account's cached timeline / posts must not come back after this
-        localRestore?.cancel()
-        localRestore = nil
+        cancelLocalRestore()
         // The next account's sign-in flushes its own items
         lastLaunchFlush = nil
         cancelHeartbeatRefresh()
@@ -3139,7 +3151,7 @@ final class AppCoordinator: ObservableObject {
                 merged.append(contentsOf: localOnly)
                 merged.sort { $0.timestamp > $1.timestamp }
                 self.timeline = Array(merged.prefix(200))
-                localStore.saveTimeline(self.timeline)
+                self.persistTimeline()
             }
         } catch {
             #if DEBUG
@@ -3167,6 +3179,12 @@ final class AppCoordinator: ObservableObject {
         if timeline.count > 200 {
             timeline = Array(timeline.prefix(200))
         }
+        persistTimeline()
+    }
+
+    /// Writes the timeline — not while the launch restore runs (`localRestorePending`).
+    func persistTimeline() {
+        guard !localRestorePending else { return }
         localStore.saveTimeline(timeline)
     }
 
@@ -3429,7 +3447,9 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Not while the launch restore runs (`localRestorePending`): the merge writes it.
     func persistFamilyPosts() {
+        guard !localRestorePending else { return }
         localStore.saveFamilyPosts(familyPosts)
     }
 

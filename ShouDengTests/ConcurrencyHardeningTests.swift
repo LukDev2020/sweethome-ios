@@ -1321,6 +1321,57 @@ final class LoadSpeedTests: XCTestCase {
         XCTAssertEqual(coordinator.timeline.map(\.id), ["b", "a"])
     }
 
+    private func post(_ id: String, _ seconds: Double) -> FamilyPost {
+        FamilyPost(id: id, authorId: "mom", authorName: "Mom", authorInitial: "M", authorAvatarPath: nil,
+                   text: id, mediaURLs: [], createdAt: Date(timeIntervalSince1970: seconds),
+                   comments: [], commentCount: 0, latitude: nil, longitude: nil, locationName: nil, delivery: nil)
+    }
+
+    @MainActor
+    func testAnEntryAddedDuringTheRestoreNeverReplacesTheHistoryOnDisk() async {
+        let coordinator = await makeCoordinator()
+        let store = coordinator.localStore
+        // The files from the last session, still being decoded
+        store.saveTimeline([entry("old2", 2000), entry("old1", 1000)])
+        store.saveFamilyPosts([post("p-old", 1000)])
+        coordinator.timeline = []
+        coordinator.familyPosts = []
+        coordinator.localRestorePending = true
+
+        // An SOS / check-in entry and a post written before the decode finished
+        coordinator.addTimelineEntry(type: .checkIn, description: "new")
+        coordinator.familyPosts.insert(post("p-new", 3000), at: 0)
+        coordinator.persistFamilyPosts()
+        // Killed now: the files must still hold the history
+        XCTAssertEqual(store.loadTimeline().map(\.id), ["old2", "old1"])
+        XCTAssertEqual(store.loadFamilyPosts().map(\.id), ["p-old"])
+
+        // The restore finishes: one merged write
+        coordinator.applyRestored(timeline: [entry("old2", 2000), entry("old1", 1000)],
+                                  familyPosts: [post("p-old", 1000)])
+        let ids = store.loadTimeline().map(\.id)
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertEqual(Array(ids.suffix(2)), ["old2", "old1"], "the new entry first, the history kept")
+        XCTAssertEqual(store.loadFamilyPosts().map(\.id), ["p-new", "p-old"])
+
+        // Writes go through again after the restore
+        coordinator.addTimelineEntry(type: .checkIn, description: "later")
+        XCTAssertEqual(store.loadTimeline().count, 4)
+    }
+
+    @MainActor
+    func testACancelledRestoreWritesNothing() async {
+        let coordinator = await makeCoordinator()
+        let store = coordinator.localStore
+        store.saveTimeline([entry("old1", 1000)])
+        coordinator.timeline = []
+        coordinator.localRestorePending = true
+        coordinator.addTimelineEntry(type: .checkIn, description: "new")
+        coordinator.cancelLocalRestore()   // sign-out before the decode finished
+        XCTAssertEqual(store.loadTimeline().map(\.id), ["old1"], "nothing written by the cancelled restore")
+        XCTAssertFalse(coordinator.localRestorePending, "the next account's writes go through")
+    }
+
     // MARK: - Launch flushes coalesce
 
     @MainActor
