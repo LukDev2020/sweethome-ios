@@ -670,12 +670,12 @@ struct GuardianHomeView: View {
 
     /// The card that carries the "tap a card" tip: the first one on screen.
     private var firstCardPersonId: String? {
-        let warning = coordinator.protectedPersons.filter { $0.isOverdue || $0.status == .overdue || $0.status == .alert }
+        let warning = coordinator.protectedPersons.filter { $0.needsAttention() }
         return warning.first?.id ?? coordinator.protectedPersons.first?.id
     }
 
     private var needsAttentionSection: some View {
-        let warningPersons = coordinator.protectedPersons.filter { $0.isOverdue || $0.status == .overdue || $0.status == .alert }
+        let warningPersons = coordinator.protectedPersons.filter { $0.needsAttention() }
 
         return Group {
             if !warningPersons.isEmpty {
@@ -690,10 +690,11 @@ struct GuardianHomeView: View {
                         Button { navPath.append(person.id) } label: {
                             protectedPersonCard(
                                 initial: person.user.avatarInitial, name: person.user.displayName,
-                                tag: person.status == .alert ? lang.localized("guardian.home.sos.active") : lang.localized("guardian.home.missed.checkin"),
+                                tag: person.attentionTag(lang),
                                 tagColor: person.status == .alert ? alert : Color(red: 138/255, green: 100/255, blue: 40/255),
                                 tagBg: person.status == .alert ? alert : lamp,
-                                detail: "\(person.user.cityName) · \(statusDetail(person))",
+                                detail: person.watchHeadline(lang).map { [$0, person.attentionNote(lang)].compactMap { $0 }.joined(separator: " · ") }
+                                    ?? "\(person.user.cityName) · \(statusDetail(person))",
                                 layers: person.protectionLayers, isWarning: true,
                                 avatarPath: person.user.avatarLocalPath
                             )
@@ -755,7 +756,7 @@ struct GuardianHomeView: View {
     // MARK: - All Normal
 
     private var allNormalSection: some View {
-        let normalPersons = coordinator.protectedPersons.filter { !$0.isOverdue && $0.status != .overdue && $0.status != .alert }
+        let normalPersons = coordinator.protectedPersons.filter { !$0.needsAttention() }
 
         return Group {
             if !normalPersons.isEmpty {
@@ -978,7 +979,7 @@ private struct GuardianFamilySheet: View {
     }
 
     private func personRow(_ person: ProtectedPerson) -> some View {
-        let warning = person.status == .alert || person.isOverdue || person.status == .overdue
+        let warning = person.needsAttention()
         let others = person.guardians
             .filter { $0.user.id != coordinator.currentUser?.id }
             .map(\.user.displayName)

@@ -588,6 +588,11 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     .filter((p): p is string => typeof p === "string" && p.length > 0))];
   const sosIds = (await db.collection("sos_events").where("protectedPersonId", "==", uid).get()).docs.map((d) => d.id);
 
+  // "On my way to …" notes shared with the crew (services/tripShare.ts)
+  if (typeof profile.crewId === "string" && profile.crewId) {
+    await deleteWhere(db.collection("crews").doc(profile.crewId).collection("departs").where("userId", "==", uid))
+      .catch((error) => console.warn(`[Erase] crew notes of ${uid}:`, (error as Error).message));
+  }
   // Leave the crew first: it updates the user doc, which is deleted below (and the
   // crew mates must stop getting this person's shift alerts)
   try {
@@ -616,6 +621,7 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
 
   await Promise.all([
     deleteWhere(db.collection("device_tokens").where("userId", "==", uid)),
+    deleteWhere(db.collection("live_activity_tokens").where("userId", "==", uid)),
     deleteWhere(db.collection("guardian_links").where("guardianId", "==", uid)),
     deleteWhere(db.collection("guardian_links").where("protectedPersonId", "==", uid)),
     deleteWhere(db.collection("duty_schedules").where("guardianId", "==", uid)),

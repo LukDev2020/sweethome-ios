@@ -70,6 +70,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Register background tasks (must happen before didFinishLaunching returns)
         DeadManSwitchService.registerBGTask()
         AppCoordinator.registerAutoTripBackgroundTask(appCoordinator)
+        AppCoordinator.registerHeartbeatBackgroundTask(appCoordinator)
         EmergencyRecordingService.registerBackgroundUpload()
         // A running dead-man countdown survives app kill: reconnect it (and fire
         // the SOS if it expired while the app was dead)
@@ -184,10 +185,20 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             return
         }
 
-        // Silent push received — record heartbeat
-        appCoordinator.heartbeatService.silentPushReceived()
+        // Silent push received (heartbeat_wake and the rest): a heartbeat with the latest
+        // activity, finished before iOS suspends us again
+        let heartbeatCoordinator = appCoordinator
+        let heartbeatTask = application.beginBackgroundTask(withName: "heartbeat.wake")
+        Task { @MainActor in
+            await heartbeatCoordinator.handleHeartbeatWake()
+            if heartbeatTask != .invalid { application.endBackgroundTask(heartbeatTask) }
+        }
         // Watch back changed / the server's heartbeat check woke me: who watches me now
         appCoordinator.pushService.noteWatchStatePush(userInfo)
+        // Another guardian took the "no activity" alert: end its lock-screen card here too
+        if let personId = GuardianAlertPush.acknowledgedPersonId(fromPush: userInfo) {
+            GuardianAlertActivityHooks.end(personId)
+        }
 
         // Silent-alarm check-in window opened on the server: show the "I'm safe" prompt
         if (userInfo["action"] as? String) == "silent_alarm_checkin" {

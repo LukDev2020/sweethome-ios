@@ -496,6 +496,7 @@ export async function crewAlerts(uid: string) {
       const s = doc.data();
       const hasPos = isCoord(s.latitude, s.longitude);
       out.push({
+        kind: "sos",
         sosEventId: doc.id,
         riderId: id,
         riderName: name,

@@ -123,6 +123,9 @@ struct GuardianMemberDetailView: View {
                                           name: person.user.displayName)
                 }
 
+                // Phone offline / no activity / late on a shared trip, with who takes it
+                MemberWatchSection(person: person)
+
                 // Live track + trip history: big, always visible
                 tripButtons(person)
 

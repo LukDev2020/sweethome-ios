@@ -317,6 +317,13 @@ struct TripDetailView: View {
 
                 // Stats
                 if let trip {
+                    if let line = trip.nextStopLine(lang.localized, time: AutoTripFormat.time) {
+                        Label(line, systemImage: "mappin.and.ellipse")
+                            .font(.scaled(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     HStack(spacing: 16) {
                         statItem(icon: "arrow.triangle.swap", value: formatDistance(trip.totalDistanceMeters))
                         statItem(icon: "clock", value: formatDuration(trip.durationSeconds))
@@ -469,6 +476,9 @@ struct TripDetailView: View {
         input.exit = trip?.exit
         input.start = trip?.start
         input.segments = segments
+        input.destination = trip?.destination
+        input.eta = trip?.eta.flatMap(ISODates.parse)
+        input.arrivedAt = trip?.arrivedAt.flatMap(ISODates.parse)
         if !isMine { input.exportedBy = coordinator.currentUser?.displayName }
         let data = await TripReportPDF.render(input)
         guard let url = try? TripReportPDF.write(data, input: input) else { return }

@@ -42,9 +42,40 @@ struct SecondPlace: Codable, Equatable {
     }
 }
 
-/// Which saved place
-enum PlaceRef: String, Codable, Equatable {
-    case home, second
+/// Which saved place. `.next` is the one-off next stop (cleared after arriving).
+enum PlaceRef: String, Codable, Equatable, CaseIterable {
+    case home, second, next
+}
+
+/// Where the person is going this time (a search result, a nearby place, a map spot).
+/// Unlike the second place it is not kept: it ends some time after arriving, or after
+/// `maxAge` if never reached. WGS-84 like every point we keep.
+struct NextStop: Codable, Equatable {
+    var name: String
+    var address: String?
+    var latitude: Double
+    var longitude: Double
+    var setAt: Date
+    /// Set once the phone is inside `radius` of it
+    var arrivedAt: Date?
+    /// The recorded trip that goes there (shared with the family when the person chose to)
+    var tripId: String?
+
+    /// Arrived = within this many metres (a building, its door, the car park)
+    static let radius: Double = 100
+    /// Never reached: gone after this long
+    static let maxAge: TimeInterval = 12 * 3600
+    /// Reached: kept this long (the way out of it still draws from it)
+    static let keepAfterArrival: TimeInterval = 2 * 3600
+
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+    var location: CLLocation { CLLocation(latitude: latitude, longitude: longitude) }
+    var place: HomePlace { HomePlace(latitude: latitude, longitude: longitude, radius: Self.radius, label: address ?? name) }
+
+    func isExpired(at now: Date) -> Bool {
+        if let arrivedAt { return now.timeIntervalSince(arrivedAt) > Self.keepAfterArrival }
+        return now.timeIntervalSince(setAt) > Self.maxAge
+    }
 }
 
 struct TrailPoint: Codable, Equatable {
@@ -142,6 +173,7 @@ struct PlaceTrailRecorder: Codable, Equatable {
 /// throw-away suite). Main thread.
 final class PlacesStore: ObservableObject {
     @Published private(set) var second: SecondPlace?
+    @Published private(set) var next: NextStop?
     @Published private(set) var recorder: PlaceTrailRecorder
     /// The map card on the simple and rider home (Settings › My places can hide it)
     @Published private(set) var mapShown: Bool
@@ -150,6 +182,7 @@ final class PlacesStore: ObservableObject {
     static let secondKey = "places_second_v1"
     static let recorderKey = "places_trail_v1"
     static let mapShownKey = "places_map_shown"
+    static let nextKey = "places_next_v1"
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -158,12 +191,15 @@ final class PlacesStore: ObservableObject {
         recorder = defaults.data(forKey: Self.recorderKey).flatMap { try? decoder.decode(PlaceTrailRecorder.self, from: $0) }
             ?? PlaceTrailRecorder()
         mapShown = defaults.object(forKey: Self.mapShownKey) as? Bool ?? true
+        next = defaults.data(forKey: Self.nextKey).flatMap { try? decoder.decode(NextStop.self, from: $0) }
+        if let n = next, n.isExpired(at: Date()) { next = nil; defaults.removeObject(forKey: Self.nextKey) }
     }
 
     #if DEBUG
     /// `-placesSampleTrail` (Explore Mode): a second place and a way, to see the card
-    func replaceForDebug(second: SecondPlace?, recorder: PlaceTrailRecorder) {
+    func replaceForDebug(second: SecondPlace?, recorder: PlaceTrailRecorder, next: NextStop? = nil) {
         self.second = second
+        self.next = next
         self.recorder = recorder
         save()
     }
@@ -177,22 +213,54 @@ final class PlacesStore: ObservableObject {
     var trail: DepartureTrail? { recorder.trail }
 
     func setSecond(_ place: SecondPlace?, home: HomePlace?) {
-        let before = Self.places(home: home, second: second)
+        let before = Self.places(home: home, second: second, next: next)
         second = place
-        recorder.placesChanged(Self.places(home: home, second: place), before: before)
+        recorder.placesChanged(Self.places(home: home, second: place, next: next), before: before)
         save()
+    }
+
+    /// A new next stop (nil: none). Replacing it ends a way that started there.
+    func setNext(_ stop: NextStop?, home: HomePlace?) {
+        let before = Self.places(home: home, second: second, next: next)
+        next = stop
+        recorder.placesChanged(Self.places(home: home, second: second, next: stop), before: before)
+        save()
+    }
+
+    /// The trip that goes to the next stop (to tell the server on arrival)
+    func setNextTrip(_ tripId: String?) {
+        guard var n = next else { return }
+        n.tripId = tripId
+        next = n
+        save()
+    }
+
+    /// Inside the next stop for the first time: returns it (to say "arrived"), else nil.
+    /// Also drops a stop that has expired.
+    @discardableResult
+    func checkNextStop(_ fix: CLLocation, at date: Date, home: HomePlace?) -> NextStop? {
+        guard var n = next else { return nil }
+        if n.isExpired(at: date) {
+            setNext(nil, home: home)
+            return nil
+        }
+        guard n.arrivedAt == nil, fix.distance(from: n.location) <= NextStop.radius else { return nil }
+        n.arrivedAt = date
+        next = n
+        save()
+        return n
     }
 
     /// Home was set, moved or removed (HomeArrivalStore keeps it)
     func homeChanged(from old: HomePlace?, to new: HomePlace?) {
         var r = recorder
-        r.placesChanged(Self.places(home: new, second: second), before: Self.places(home: old, second: second))
+        r.placesChanged(Self.places(home: new, second: second, next: next), before: Self.places(home: old, second: second, next: next))
         if r != recorder { recorder = r; save() }
     }
 
     func noteFix(_ fix: CLLocation, at date: Date, home: HomePlace?) {
         var r = recorder
-        if r.noteFix(fix, at: date, places: Self.places(home: home, second: second)) {
+        if r.noteFix(fix, at: date, places: Self.places(home: home, second: second, next: next)) {
             recorder = r
             save()
         }
@@ -201,15 +269,17 @@ final class PlacesStore: ObservableObject {
     /// Signed out: the next account on this phone starts with nothing
     func reset() {
         second = nil
+        next = nil
         recorder = PlaceTrailRecorder()
         mapShown = true
-        for key in [Self.secondKey, Self.recorderKey, Self.mapShownKey] { defaults.removeObject(forKey: key) }
+        for key in [Self.secondKey, Self.recorderKey, Self.mapShownKey, Self.nextKey] { defaults.removeObject(forKey: key) }
     }
 
-    static func places(home: HomePlace?, second: SecondPlace?) -> [PlaceRef: HomePlace] {
+    static func places(home: HomePlace?, second: SecondPlace?, next: NextStop? = nil) -> [PlaceRef: HomePlace] {
         var out: [PlaceRef: HomePlace] = [:]
         if let home { out[.home] = home }
         if let second { out[.second] = second.place }
+        if let next { out[.next] = next.place }
         return out
     }
 
@@ -221,5 +291,10 @@ final class PlacesStore: ObservableObject {
             defaults.removeObject(forKey: Self.secondKey)
         }
         if let data = try? encoder.encode(recorder) { defaults.set(data, forKey: Self.recorderKey) }
+        if let next, let data = try? encoder.encode(next) {
+            defaults.set(data, forKey: Self.nextKey)
+        } else {
+            defaults.removeObject(forKey: Self.nextKey)
+        }
     }
 }

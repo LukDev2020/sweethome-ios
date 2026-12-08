@@ -224,6 +224,11 @@ struct ProtectedSettingsView: View {
                             footer: langManager.localized("protected.settings.checkIn.overdueHint")) {
                 CheckInSettingsPanel()
             }
+            // No sign of activity for long: asked first, then family (sleep hours skipped)
+            SettingsSection(langManager.localized("watch.mine.section"),
+                            footer: langManager.localized("watch.mine.footer")) {
+                InactivitySettingsRows()
+            }
             // Same switch as on the home screen
             SettingsSection(langManager.localized("homeArrival.section"),
                             footer: langManager.localized("homeArrival.footer")) {

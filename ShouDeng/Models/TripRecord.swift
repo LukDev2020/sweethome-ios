@@ -56,8 +56,38 @@ struct TripSummary: Codable, Identifiable {
     /// Where the person got out (automatic rides)
     var exit: VehicleExit? = nil
     var start: RideEndpoint? = nil
+    /// The next stop the trip was started with (newer servers; name/address only)
+    var destination: TripDestination? = nil
+    var eta: String? = nil
+    var arrivedAt: String? = nil
 
     var isAuto: Bool { source == "auto" }
+
+    /// "To Market · arrived 10:20" / "To Market · ETA 10:20" / "To Market"; nil without a next stop
+    func nextStopLine(_ localized: (String) -> String, time: (Date) -> String) -> String? {
+        guard let name = destination?.name, !name.isEmpty else { return nil }
+        if let at = arrivedAt.flatMap(ISODates.parse) {
+            return String(format: localized("trip.nextStop.arrived"), name, time(at))
+        }
+        if let at = eta.flatMap(ISODates.parse) {
+            return String(format: localized("trip.nextStop.eta"), name, time(at))
+        }
+        return String(format: localized("trip.nextStop.plain"), name)
+    }
+}
+
+/// Where a trip was headed. Decoded leniently: a bad value is no destination, not a lost trip.
+struct TripDestination: Codable, Equatable {
+    var name: String?
+    var address: String?
+
+    init(name: String?, address: String? = nil) { self.name = name; self.address = address }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        address = try? c.decodeIfPresent(String.self, forKey: .address)
+    }
 }
 
 struct TripDetailResponse: Codable {
@@ -107,6 +137,24 @@ enum TripPointMerge {
         let encoded = stamp.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._:"))) ?? stamp
         return "/v1/trip/\(tripId)?since=\(encoded)"
     }
+}
+
+/// `POST /v1/trip/start`: all optional; nil fields are left out (an older server
+/// ignores them). Coordinates are WGS-84.
+struct TripStartBody: Encodable, Equatable {
+    struct Destination: Encodable, Equatable {
+        var name: String
+        var address: String?
+        var latitude: Double
+        var longitude: Double
+    }
+    var destination: Destination?
+    /// ISO-8601
+    var eta: String?
+    /// walk | bike | drive
+    var mode: String?
+    var shareWithGuardians: Bool?
+    var shareWithCrew: Bool?
 }
 
 struct TripStartResponse: Codable {

@@ -8,7 +8,7 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconify shares your location w
 NSLocationWhenInUseUsageDescription = "Beaconify uses your location to show where you are on the map and to send your position to chosen family members during an SOS. Used only after you accept in-app consent.";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery.";
+NSMotionUsageDescription = "Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery. Your steps and motion also tell your family whether there was activity today: they stay on your phone, and only the time of your last activity is shared.";
 
 /* Face ID */
 NSFaceIDUsageDescription = "Beaconify uses Face ID to verify your identity and protect access to your family safety data.";

@@ -84,7 +84,51 @@ struct CrewAlert: Codable, Identifiable, Equatable {
 }
 
 struct CrewEnvelope: Decodable { let crew: Crew? }
-struct CrewAlertsEnvelope: Decodable { let alerts: [CrewAlert] }
+/// A crew mate set off somewhere and told the crew ("on my way"); no coordinates
+struct CrewDepart: Decodable, Identifiable, Equatable {
+    let tripId: String
+    let riderId: String
+    let riderName: String
+    let destinationName: String?
+    let eta: Date?
+    let startedAt: Date?
+    var id: String { tripId }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tripId = try c.decode(String.self, forKey: .tripId)
+        riderId = c.lossy(String.self, .riderId) ?? ""
+        riderName = c.lossy(String.self, .riderName) ?? ""
+        destinationName = c.lossy(String.self, .destinationName)
+        eta = c.lossy(Date.self, .eta)
+        startedAt = c.lossy(Date.self, .startedAt)
+    }
+
+    init(tripId: String, riderId: String, riderName: String, destinationName: String?, eta: Date?, startedAt: Date?) {
+        self.tripId = tripId
+        self.riderId = riderId
+        self.riderName = riderName
+        self.destinationName = destinationName
+        self.eta = eta
+        self.startedAt = startedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case tripId, riderId, riderName, destinationName, eta, startedAt }
+}
+
+struct CrewAlertsEnvelope: Decodable {
+    let alerts: [CrewAlert]
+    /// Crew mates on their way somewhere (absent from older servers)
+    var departs: [CrewDepart] = []
+
+    private enum CodingKeys: String, CodingKey { case alerts, departs }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        alerts = try c.decode([CrewAlert].self, forKey: .alerts)
+        departs = c.lossy(LossyArray<CrewDepart>.self, .departs)?.elements ?? []
+    }
+}
 
 /// The rider's current shift (kept on the phone; the server knows on/off and the planned end).
 struct RiderShift: Codable, Equatable {

@@ -144,7 +144,7 @@ final class ModelTests: XCTestCase {
             user: makeUser(),
             guardians: [],
             protectionLayers: 1,
-            lastCheckIn: Date().addingTimeInterval(-5 * 3600), // 5 hours ago (threshold is 4)
+            lastCheckIn: Date().addingTimeInterval(-9 * 3600), // 9 hours ago (threshold is 8, as on the server)
             lastKnownLocation: nil,
             batteryLevel: 0.3,
             batteryState: .unplugged,
@@ -154,7 +154,8 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(person.isOverdue)
     }
 
-    func testProtectedPersonOverdueThresholdIs4Hours() {
+    /// Same as the server's check-in overdue job (CHECKIN_OVERDUE_HOURS = 8)
+    func testProtectedPersonOverdueThresholdIs8Hours() {
         let person = ProtectedPerson(
             id: "p-1",
             user: makeUser(),
@@ -167,7 +168,7 @@ final class ModelTests: XCTestCase {
             lastPhoneActivity: nil,
             status: .normal
         )
-        XCTAssertEqual(person.overdueThresholdSeconds, 4 * 3600)
+        XCTAssertEqual(person.overdueThresholdSeconds, 8 * 3600)
     }
 
     // MARK: - CheckInEvent

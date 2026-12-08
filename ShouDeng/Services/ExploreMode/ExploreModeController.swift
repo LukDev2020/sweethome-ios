@@ -176,6 +176,8 @@ final class ExploreModeController: ObservableObject {
         cancellables.removeAll()
         // The demo's sample lock-screen card goes with it
         coordinator?.liveActivityManager.endAllActivities()
+        coordinator?.guardianAlertActivities.endDemoAlerts()
+        WatchAlertCenter.shared.alert = nil
         // Names go to the real sign-up only when the person asked for it; the real
         // location and the weather's fix are forgotten either way.
         inviteHandoff = setUpRealFamily

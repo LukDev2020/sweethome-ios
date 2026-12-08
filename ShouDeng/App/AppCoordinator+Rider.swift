@@ -215,7 +215,10 @@ extension AppCoordinator {
     func refreshCrewAlerts() async {
         do {
             let envelope: CrewAlertsEnvelope = try await apiClient.get("/v1/crew/alerts")
-            await MainActor.run { crewAlerts = envelope.alerts }
+            await MainActor.run {
+                crewAlerts = envelope.alerts
+                crewDeparts = envelope.departs.filter { $0.riderId != currentUser?.id }
+            }
         } catch {
             #if DEBUG
             print("[Rider] crew alerts load failed: \(error)")

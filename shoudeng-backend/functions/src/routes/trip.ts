@@ -14,6 +14,9 @@ import { sendAutoTripRequest } from "../services/fcm";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { hhmm } from "../services/localTime";
 import { sameSyntheticWorld, syntheticTag } from "../services/synthetic";
+import {
+  parseTripShare, tripShareFields, afterTripStarted, afterTripClosed, markTripArrived, TripShareError,
+} from "../services/tripShare";
 
 const router = Router();
 const db = admin.firestore();
@@ -370,15 +373,25 @@ router.post("/auto/request", async (req: Request, res: Response) => {
 
 /**
  * POST /v1/trip/start
- * Start a new trip recording.
+ * Start a new trip recording. Optional next stop (all fields optional):
+ *   { destination: { name, address?, latitude?, longitude? }, eta: ISO, mode: walk|bike|drive,
+ *     shareWithGuardians: bool, shareWithCrew: bool }
+ * Shared with guardians: pushed to them (trip_started) and shown in their list;
+ * with the crew: an "on my way" note, only while on shift (services/tripShare.ts).
  */
 router.post("/start", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const tripId = uuidv4();
   const now = admin.firestore.Timestamp.now();
+  const share = parseTripShare(req.body ?? {}, now.toDate().getTime());
+  if ("error" in share) {
+    res.status(400).json({ error: share.error });
+    return;
+  }
+  const shareFields = tripShareFields(share);
 
   try {
-    await db.collection("trips").doc(tripId).set({
+    const trip = {
       userId: uid,
       source: "manual",
       status: "recording",
@@ -391,16 +404,46 @@ router.post("/start", async (req: Request, res: Response) => {
       segments: [],
       createdAt: now,
       running: emptyRunning(),
+      ...shareFields,
       ...syntheticTag(uid),
-    });
+    };
+    await db.collection("trips").doc(tripId).set(trip);
+    const shared = share.shareWithGuardians || share.shareWithCrew
+      ? await afterTripStarted(uid, tripId, trip, now.toDate().getTime())
+      : { guardiansNotified: 0, crew: false };
 
     res.status(201).json({
       tripId,
       startTime: now.toDate().toISOString(),
+      ...(share.shareWithGuardians && { guardiansNotified: shared.guardiansNotified }),
+      ...(share.shareWithCrew && { sharedWithCrew: shared.crew }),
     });
   } catch (error) {
     console.error("[Trip] start error:", error);
     res.status(500).json({ error: "Failed to start trip" });
+  }
+});
+
+/** A next-stop trip shared with guardians or the crew (their views must drop it when it closes) */
+const wasShared = (trip: admin.firestore.DocumentData | undefined) =>
+  trip?.shareWithGuardians === true || trip?.shareWithCrew === true;
+
+/**
+ * POST /v1/trip/:tripId/arrived
+ * The phone's geofence (100 m) saw the destination: guardians it was shared with are
+ * told once (trip_arrived). The trip keeps recording until it is ended.
+ */
+router.post("/:tripId/arrived", async (req: Request, res: Response) => {
+  try {
+    const r = await markTripArrived(req.uid!, req.params.tripId, new Date());
+    res.json({ success: true, alreadyArrived: !r.first, guardiansNotified: r.guardiansNotified });
+  } catch (error) {
+    if (error instanceof TripShareError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    console.error("[Trip] arrived error:", error);
+    res.status(500).json({ error: "Failed to record the arrival" });
   }
 });
 
@@ -571,7 +614,9 @@ router.post("/:tripId/end", async (req: Request, res: Response) => {
       totalDistanceMeters: Math.round(totalDistance),
       durationSeconds: Math.round(durationSeconds),
       primaryTransportMode: primaryMode,
+      ...(tripData.lateCheckAt !== undefined && { lateCheckAt: null }),
     });
+    if (wasShared(tripData)) await afterTripClosed(uid, tripId);
 
     res.json({
       tripId,
@@ -604,7 +649,9 @@ router.post("/:tripId/cancel", async (req: Request, res: Response) => {
     await tripRef.update({
       status: "cancelled",
       endTime: admin.firestore.Timestamp.now(),
+      ...(tripDoc.data()?.lateCheckAt !== undefined && { lateCheckAt: null }),
     });
+    if (wasShared(tripDoc.data())) await afterTripClosed(uid, tripId);
 
     res.json({ success: true });
   } catch (error) {
@@ -714,6 +761,23 @@ function tripSummaryOut(id: string, d: admin.firestore.DocumentData) {
     primaryTransportMode: d.primaryTransportMode || null,
     source: tripSource(d),
     exit: exitSummary(d),
+    ...nextStopSummary(d),
+  };
+}
+
+/**
+ * The next stop a trip was started with (services/tripShare.ts), for history and the
+ * PDF report: name and address only, never the coordinates. Trips without one get
+ * no fields, so older apps see nothing new.
+ */
+export function nextStopSummary(d: admin.firestore.DocumentData) {
+  const name = typeof d.destination?.name === "string" ? d.destination.name : null;
+  if (!name) return {};
+  const address = typeof d.destination?.address === "string" && d.destination.address ? d.destination.address : null;
+  return {
+    destination: { name, address },
+    eta: d.eta?.toDate?.().toISOString() ?? null,
+    arrivedAt: d.arrivedAt?.toDate?.().toISOString() ?? null,
   };
 }
 
@@ -1020,6 +1084,7 @@ router.delete("/:tripId", async (req: Request, res: Response) => {
       return;
     }
     await db.recursiveDelete(ref);
+    if (wasShared(doc.data())) await afterTripClosed(uid, tripId);
     res.json({ success: true });
   } catch (error) {
     console.error("[Trip] delete error:", error);

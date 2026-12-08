@@ -412,19 +412,37 @@ struct DropOffCardFrame: ViewModifier {
     }
 }
 
+/// The card's own frame and spacing (none inside the home map card)
+private struct LastExitFrame: ViewModifier {
+    let style: VehicleExitCardContent.Style
+    func body(content: Content) -> some View {
+        if style == .card {
+            // Spacing lives here, so nothing is added while there is no card
+            content.modifier(DropOffCardFrame()).padding(.horizontal, 16).padding(.top, 10)
+        } else {
+            content.padding(.top, 4)
+        }
+    }
+}
+
 /// The person's home: map, "Got out · 12 min ago", the address, "Walk back"
 struct LastVehicleExitCard: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject var engine: AutoTripEngine
+    /// `.inline`: inside the home map card (the exit is a pin on that map, no map here)
+    var style: VehicleExitCardContent.Style = .card
     @State private var resolvedName: String?
     @State private var showHistory = false
 
     /// Older exits are not news
     static let maxAge: TimeInterval = 24 * 3600
 
-    private var exit: VehicleExit? {
+    private var exit: VehicleExit? { Self.recentExit(engine) }
+
+    /// The exit worth showing now (the home map card also pins it)
+    static func recentExit(_ engine: AutoTripEngine, now: Date = Date()) -> VehicleExit? {
         guard SafetyFeatures.autoTrips, engine.settings.enabled, let e = engine.lastExit,
-              Date().timeIntervalSince(e.time) <= Self.maxAge else { return nil }
+              now.timeIntervalSince(e.time) <= maxAge else { return nil }
         return e
     }
 
@@ -444,14 +462,11 @@ struct LastVehicleExitCard: View {
                     VehicleExitCardContent(exit: exit, resolvedName: resolvedName,
                                            onParked: { parked in Task { await coordinator.setExitParked(exit, parked: parked) } },
                                            onTrips: { showHistory = true },
-                                           style: .card, here: here)
+                                           style: style, here: here)
                 }
-                .modifier(DropOffCardFrame())
+                .modifier(LastExitFrame(style: style))
                 .accessibilityIdentifier("autotrip.card")
                 .task(id: exit.id) { await resolveName(exit) }
-                // Spacing lives here, so nothing is added while there is no card
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
             }
         }
         .task {

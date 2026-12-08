@@ -235,6 +235,10 @@ struct TripReportInput {
     var rides: [DayRide] = []
     /// A guardian exported someone else's data: named in the footer
     var exportedBy: String?
+    /// Next stop the trip was started with: where to, expected and actual arrival
+    var destination: TripDestination?
+    var eta: Date?
+    var arrivedAt: Date?
     /// The zone every time in the report is shown in (and printed on it).
     /// nil: the zone of the place the trip started (looked up when the map is
     /// drawn), else the phone's. A Shanghai ride exported on a Toronto phone
@@ -574,6 +578,16 @@ enum TripReportPDF {
             y = row(L("report.trip.person"), input.personName, y: y)
         }
         y = row(L("report.trip.period"), "\(from) → \(to)", y: y + 2)
+        if let name = input.destination?.name, !name.isEmpty {
+            let place = [name, input.destination?.address].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+            y = row(L("report.trip.destination"), place, y: y + 2)
+            let tf = formatter(input, format: "HH:mm")
+            if let arrived = input.arrivedAt {
+                y = row(L("report.trip.arrived"), tf.string(from: arrived), y: y + 2)
+            } else if let eta = input.eta {
+                y = row(L("report.trip.eta"), tf.string(from: eta) + "  ·  " + L("report.trip.notArrived"), y: y + 2)
+            }
+        }
         let at = input.points.first?.timestamp ?? input.generatedAt
         y = row(L("report.field.timeZone"), zoneLabel(input.reportTimeZone, at: at), y: y + 2)
         return y

@@ -28,17 +28,6 @@ struct NearbyPlaceButtons: View {
         var typing = false
     }
 
-    /// The device, else the last fix the location manager kept
-    private var coordinate: CLLocationCoordinate2D? {
-        coordinator.locationManager.bestAvailableLocation?.coordinate ?? coordinator.locationService.currentLocation
-    }
-
-    private var pins: [LocationPin] {
-        guard let c = coordinate else { return [] }
-        return [LocationPin(id: "me", name: lang.localized("protected.home.me"), coordinate: c,
-                            color: Color(red: 232/255, green: 163/255, blue: 61/255), isMe: true, role: .me)]
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -75,10 +64,10 @@ struct NearbyPlaceButtons: View {
                 }
             }
         }
+        // The same map as the home card (search, nearby places, directions, go and share)
         .fullScreenCover(item: $fullMap) { start in
-            FullScreenMapView(pins: pins, label: lang.localized("protected.home.myLocation"), focusedPinId: .constant(nil),
-                              locationService: coordinator.locationService,
-                              startCategoryId: start.category, startTyping: start.typing)
+            PlacesMapSheet(start: PlacesMapStart(category: start.category, typing: start.typing))
+                .environmentObject(coordinator)
         }
     }
 }

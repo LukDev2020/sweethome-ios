@@ -114,14 +114,25 @@ struct ProtectedPerson: Codable, Identifiable {
     var status: SafetyStatus
     /// Server state of this person's unresolved SOS (guardian dashboard).
     var activeSOS: SOSStatus? = nil
+    /// Phone offline, no activity, a shared trip (nil: older server)
+    var watch: GuardianWatch? = nil
 
     var isOverdue: Bool {
         guard let lastCheckIn else { return true }
         return Date().timeIntervalSince(lastCheckIn) > overdueThresholdSeconds
     }
 
+    /// The server's check-in overdue job (services/dueAt.ts CHECKIN_OVERDUE_HOURS)
     var overdueThresholdSeconds: TimeInterval {
-        4 * 3600  // Default 4 hours, configurable per person
+        8 * 3600  // = CheckInSettingsPanel.familyAlertHours
+    }
+
+    /// For "Needs attention": overdue, an alert, can't be reached, or what `watch` says
+    /// (phone offline, no activity for a long time, late on a shared trip)
+    func needsAttention(at now: Date = Date()) -> Bool {
+        if status == .alert || status == .overdue || status == .unreachable { return true }
+        if let watch { return watch.needsAttention(at: now) || isOverdue }
+        return isOverdue
     }
 }
 

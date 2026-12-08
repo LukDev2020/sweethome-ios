@@ -61,15 +61,17 @@ final class TripRecordingService: ObservableObject {
 
     // MARK: - Start Recording
 
+    /// `plan`: where the trip goes and who is told (the home map's "Go and record").
+    /// Without one the body is `{}` as before.
     @MainActor
-    func startRecording() async throws {
+    func startRecording(plan: TripStartBody = TripStartBody()) async throws {
         guard !ExploreMode.blocks("location") else { return }
         guard let api = apiClient else { return }
         guard !isRecording else { return }
 
         let response: TripStartResponse = try await api.post(
             "/v1/trip/start",
-            body: EmptyBody()
+            body: plan
         )
 
         currentTripId = response.tripId

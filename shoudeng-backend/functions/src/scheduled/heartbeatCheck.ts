@@ -1,7 +1,9 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import { PUSH_SECRETS } from "../config/params";
-import { sendHeartbeatMissingAlert } from "../services/fcm";
+import { sendDeviceOfflineAlert } from "../services/watchPush";
+import { offlineLevelFor, offlineLevelOffsetMs } from "../services/watch";
+import { runTripLateCheck } from "../services/tripShare";
 import { runAdvisoryBackstop } from "../services/advisories";
 import {
   HEARTBEAT_MISSING_THRESHOLD_MIN, HEARTBEAT_MISSING_THRESHOLD_MS, Budget, Stats, bump, deliverOutbox, displayNameOf,
@@ -17,9 +19,12 @@ const TIMEOUT_SECONDS = 300;
 const BUDGET_MS = 240_000;
 
 /**
- * Every 5 minutes: people whose phone has been silent for more than 30 minutes.
- * Reads only user_telemetry docs with heartbeatAlertDueAt <= now (set by every
- * heartbeat), then outboxes left by a run that died mid-send. Then, with the time
+ * Every 5 minutes: people whose phone has been silent for more than 30 minutes —
+ * told again at 4 h, 12 h and then every 24 h (services/watch.ts offlineLevelFor)
+ * until a heartbeat arrives or a guardian acknowledges the period. Reads only
+ * user_telemetry docs with heartbeatAlertDueAt <= now (set by every heartbeat and by
+ * each alert, for the next level), then outboxes left by a run that died mid-send.
+ * Then shared trips past their ETA (services/tripShare.ts). Then, with the time
  * left, the travel-advisory backstop (services/advisories.ts runAdvisoryBackstop):
  * fan-outs whose Cloud Tasks stalled and pushes that crashed between claim and send
  * (two cheap queries when there is nothing to do; no function of its own).
@@ -34,6 +39,7 @@ export const checkHeartbeatMissing = onSchedule({
 }, async () => {
   const started = Date.now();
   await runHeartbeatCheck();
+  await runTripLateCheck().catch((error) => console.error("[Heartbeat] trip late check failed:", error));
   const left = Math.max(20_000, BUDGET_MS + 30_000 - (Date.now() - started));
   await runAdvisoryBackstop({ budgetMs: left }).catch((error) => console.error("[Heartbeat] advisory backstop failed:", error));
 });
@@ -61,9 +67,10 @@ export async function runHeartbeatCheck(now: Date = new Date(), budget: Budget =
 const isoOf = (ms: number) => new Date(ms).toISOString();
 
 /**
- * Claim the alert for this silent period (keyed by the last heartbeat's time) in one
- * transaction: a period is claimed once, however many runs overlap.
- * Someone who never sent a heartbeat is never alerted ("never_seen").
+ * Claim the next alert level of this silent period (keyed by the last heartbeat's
+ * time) in one transaction: a level is claimed once, however many runs overlap.
+ * The next level is armed at once. A guardian's acknowledgement of the period stops
+ * further levels. Someone who never sent a heartbeat is never alerted ("never_seen").
  */
 export async function claimHeartbeatAlert(userId: string, now: Date): Promise<string> {
   const ref = telemetryRef(userId);
@@ -79,13 +86,26 @@ export async function claimHeartbeatAlert(userId: string, now: Date): Promise<st
       tx.update(ref, { heartbeatAlertDueAt: tsOf(lastMs + HEARTBEAT_MISSING_THRESHOLD_MS + 1) });
       return "not_due";
     }
-    const window = isoOf(lastMs);
-    // Alert once per silent period, not every 5 minutes
-    if (data.heartbeatAlertedFor === window) {
+    const period = isoOf(lastMs);
+    if (data.attentionByKind?.offline?.period === period) {
       tx.update(ref, { heartbeatAlertDueAt: null });
+      return "acknowledged";
+    }
+    // Alerted before for this period (a doc from before levels: level 1)
+    const told = data.heartbeatAlertedFor === period
+      ? (typeof data.heartbeatAlertLevel === "number" ? data.heartbeatAlertLevel : 1)
+      : 0;
+    const level = offlineLevelFor(now.getTime() - lastMs);
+    if (level <= told) {
+      tx.update(ref, { heartbeatAlertDueAt: tsOf(lastMs + offlineLevelOffsetMs(told + 1) + 1) });
       return "already";
     }
-    tx.update(ref, { heartbeatAlertDueAt: null, heartbeatAlertedFor: window, ...openOutbox(PREFIX, window, now.getTime()) });
+    tx.update(ref, {
+      heartbeatAlertDueAt: tsOf(lastMs + offlineLevelOffsetMs(level + 1) + 1),
+      heartbeatAlertedFor: period,
+      heartbeatAlertLevel: level,
+      ...openOutbox(PREFIX, `${period}#${level}`, now.getTime(), { period, level }),
+    });
     return "armed";
   });
 }
@@ -94,23 +114,26 @@ export function deliverHeartbeatAlert(userId: string, now: Date) {
   return deliverOutbox(telemetryRef(userId), {
     prefix: PREFIX,
     now: now.getTime(),
-    // The phone came back before anyone was told: nothing to say
+    // The phone came back (or a guardian took it on) before anyone was told: nothing to say
     wanted: (data, outbox) => {
       const lastMs = millisOf(data.lastHeartbeat);
-      return lastMs !== null && isoOf(lastMs) === outbox.window;
+      const period = (outbox.period as string | undefined) ?? outbox.window;
+      return lastMs !== null && isoOf(lastMs) === period && data.attentionByKind?.offline?.period !== period;
     },
     prepare: async (_data, outbox) => {
+      const period = (outbox.period as string | undefined) ?? outbox.window;
+      const level = typeof outbox.level === "number" ? outbox.level : 1;
       const [name, guardians] = await Promise.all([displayNameOf(userId), guardiansToTell(userId, "heartbeat missing")]);
-      const minutes = Math.round((now.getTime() - Date.parse(outbox.window)) / 60_000);
-      if (guardians.length > 0) console.log(`[Heartbeat] missing for ${userId} (${minutes} min), telling ${guardians.length}`);
-      return { recipients: guardians, send: (g) => sendHeartbeatMissingAlert(g, name, minutes) };
+      const minutes = Math.round((now.getTime() - Date.parse(period)) / 60_000);
+      if (guardians.length > 0) console.log(`[Heartbeat] missing for ${userId} (${minutes} min, level ${level}), telling ${guardians.length}`);
+      return { recipients: guardians, send: (g) => sendDeviceOfflineAlert(g, userId, name, period, level, minutes) };
     },
   });
 }
 
 /**
- * One person, now (tests and tools): alert if silent past the threshold and not
- * yet alerted for this silence. Returns true when an alert was started.
+ * One person, now (tests and tools): alert if silent past the next level of this
+ * silence that was not told yet. Returns true when an alert was started.
  */
 export async function checkUser(userId: string, _userName?: string, now: Date = new Date()): Promise<boolean> {
   if ((await claimHeartbeatAlert(userId, now)) !== "armed") return false;

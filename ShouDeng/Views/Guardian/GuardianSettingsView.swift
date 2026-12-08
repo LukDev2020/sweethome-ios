@@ -42,6 +42,8 @@ struct GuardianSettingsView: View {
     @AppStorage("notif_checkin_overdue") private var notifCheckinOverdue = true
     /// "Mom is home safe" pushes (the server reads it as checkinReminder)
     @AppStorage("notif_checkin_reminder") private var notifHomeSafe = true
+    @AppStorage(AppCoordinator.notifDeviceOfflineKey) private var notifDeviceOffline = true
+    @AppStorage(AppCoordinator.notifInactivityKey) private var notifInactivity = true
 
     var body: some View {
         NavigationStack {
@@ -143,6 +145,8 @@ struct GuardianSettingsView: View {
             .onChange(of: notifSOSCritical) { coordinator.setSOSCriticalAlerts(enabled: notifSOSCritical) }
             .onChange(of: notifCheckinOverdue) { coordinator.syncNotificationPrefs() }
             .onChange(of: notifHomeSafe) { coordinator.syncNotificationPrefs() }
+            .onChange(of: notifDeviceOffline) { coordinator.syncNotificationPrefs() }
+            .onChange(of: notifInactivity) { coordinator.syncNotificationPrefs() }
             .logoutConfirmation(isPresented: $showLogoutConfirm, isProtected: false, sos: .current(coordinator)) {
                 coordinator.authManager.logout()
             }
@@ -283,6 +287,16 @@ struct GuardianSettingsView: View {
             SettingsToggleRow(icon: "clock.badge.exclamationmark.fill", tint: SettingsTint.amber,
                               title: langManager.localized("guardian.settings.notification.checkInOverdue"),
                               isOn: $notifCheckinOverdue)
+            SettingsDivider()
+            SettingsToggleRow(icon: "iphone.slash", tint: SettingsTint.amber,
+                              title: langManager.localized("guardian.settings.notification.deviceOffline"),
+                              subtitle: langManager.localized("guardian.settings.notification.deviceOfflineDetail"),
+                              isOn: $notifDeviceOffline)
+            SettingsDivider()
+            SettingsToggleRow(icon: "figure.stand", tint: SettingsTint.amber,
+                              title: langManager.localized("guardian.settings.notification.inactivity"),
+                              subtitle: langManager.localized("guardian.settings.notification.inactivityDetail"),
+                              isOn: $notifInactivity)
             SettingsDivider()
             SettingsToggleRow(icon: "house.fill", tint: SettingsTint.safe,
                               title: langManager.localized("guardian.settings.notification.homeSafe"),

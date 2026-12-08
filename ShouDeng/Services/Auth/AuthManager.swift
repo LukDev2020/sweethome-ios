@@ -695,7 +695,12 @@ final class AuthManager: ObservableObject {
 
     // MARK: - Logout
 
+    /// Runs first in `logout()`, while the session can still sign requests (unregistering
+    /// this phone's lock-screen alert tokens)
+    var willSignOut: (() -> Void)?
+
     func logout() {
+        willSignOut?()
         // Captured first: the server keeps any registration made after this moment
         let signedOutAt = Date()
         cancelRestoreRetry()

@@ -8,6 +8,12 @@ import { guardiansOf } from "../services/guardianList";
 import { getDocsById } from "../services/batchRead";
 import { mapLimit } from "../services/concurrency";
 import { addressFor, guardianCountOf, lastCheckInIso } from "../services/telemetryState";
+import { guardianAccess } from "../services/access";
+import {
+  ACK_ACTIONS, ACK_KINDS, AckAction, AckKind, WatchStatus, buildWatch, inactivityOpen, parseGuardianWatchSettings, periodFor,
+} from "../services/watch";
+import { endGuardianAlertActivity, sendAttentionAck } from "../services/watchPush";
+import { guardiansToTell } from "../services/dueAt";
 
 const router = Router();
 const db = admin.firestore();
@@ -105,8 +111,146 @@ async function loadPersonStatus(
     // An active SOS overrides every other status
     status: activeSOS ? "alert" : row.status,
     activeSOS,
+    // Offline / activity / acknowledgement / shared trip, as this guardian may see them
+    watch: buildWatch({ guardianId: link.guardianId, link, person: user, tel: telemetry, nowMs: Date.now() }),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Watch: acknowledgements and per-person settings (services/watch.ts)
+// ---------------------------------------------------------------------------
+
+const NO_LINK = "No active guardian link for this person";
+
+/** The watch block for this guardian and person, read fresh */
+async function watchFor(guardianId: string, personId: string, link: admin.firestore.DocumentData | undefined): Promise<WatchStatus> {
+  const [person, tel] = await Promise.all([
+    db.collection("users").doc(personId).get(),
+    db.collection("user_telemetry").doc(personId).get(),
+  ]);
+  return buildWatch({ guardianId, link, person: person.data(), tel: tel.data(), nowMs: Date.now() });
+}
+
+/**
+ * GET /v1/guardian/watch/:protectedId
+ * The `watch` block of one person (same as in /protected-persons).
+ */
+router.get("/watch/:protectedId", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const personId = req.params.protectedId;
+  try {
+    const access = await guardianAccess(uid, personId);
+    if (!access.active) {
+      res.status(403).json({ error: NO_LINK });
+      return;
+    }
+    res.json(await watchFor(uid, personId, access.link));
+  } catch (error) {
+    console.error("[Guardian] watch error:", error);
+    res.status(500).json({ error: "Failed to load the watch status" });
+  }
+});
+
+/**
+ * POST /v1/guardian/watch/:protectedId/ack { kind: offline|inactivity|overdue|late, action: contacting|safe }
+ * "I'm contacting them" stops further alert levels for the current period / episode;
+ * "they're safe" also ends it (counts as fresh activity for the inactivity check).
+ * The other guardians are told (attention_ack); the guardians' lock-screen alert ends.
+ * Answers the watch block (§5).
+ */
+router.post("/watch/:protectedId/ack", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const personId = req.params.protectedId;
+  const kind = req.body?.kind as AckKind;
+  const action = req.body?.action as AckAction;
+  if (!(ACK_KINDS as readonly unknown[]).includes(kind) || !(ACK_ACTIONS as readonly unknown[]).includes(action)) {
+    res.status(400).json({ error: "kind must be offline, inactivity, overdue or late; action contacting or safe" });
+    return;
+  }
+  try {
+    const access = await guardianAccess(uid, personId);
+    if (!access.active) {
+      res.status(403).json({ error: NO_LINK });
+      return;
+    }
+    const [me, person] = await Promise.all([
+      db.collection("users").doc(uid).get(),
+      db.collection("users").doc(personId).get(),
+    ]);
+    const byName = String(me.data()?.displayName ?? "");
+    const now = admin.firestore.Timestamp.now();
+    const ref = db.collection("user_telemetry").doc(personId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const tel = snap.data();
+      const entry = { kind, action, by: uid, byName, at: now, period: periodFor(kind, tel, now.toMillis()) };
+      const update: Record<string, unknown> = { attention: entry, [`attentionByKind.${kind}`]: entry };
+      if (kind === "inactivity" && action === "safe") {
+        // Counts as fresh activity: the episode ends, the threshold counts from now
+        update.inactivitySafeAt = now;
+        update.inactivityDueAt = now;
+        if (inactivityOpen(tel)) {
+          update.inactivity = { state: "ok", endedAt: now.toDate().toISOString(), episode: tel?.inactivity?.episode ?? null };
+        }
+      }
+      if (snap.exists) {
+        tx.update(ref, update);
+      } else {
+        const { [`attentionByKind.${kind}`]: _dotted, ...rest } = update;
+        tx.set(ref, { ...rest, attentionByKind: { [kind]: entry } }, { merge: true });
+      }
+    });
+
+    // The others hear who took it on; everyone's lock-screen alert for it ends
+    const personName = String(person.data()?.displayName ?? "");
+    const guardians = await guardiansToTell(personId, "attention ack");
+    await Promise.all([
+      ...guardians.filter((g) => g !== uid).map((g) => sendAttentionAck(g, personId, personName, byName, kind, action)
+        .catch((error) => console.warn(`[Guardian] ack push to ${g} failed:`, error))),
+      ...(kind === "inactivity" ? guardians.map((g) => endGuardianAlertActivity(g, personId, kind)) : []),
+    ]);
+    res.json(await watchFor(uid, personId, access.link));
+  } catch (error) {
+    console.error("[Guardian] watch ack error:", error);
+    res.status(500).json({ error: "Failed to save the acknowledgement" });
+  }
+});
+
+/**
+ * PUT /v1/guardian/watch/:protectedId/settings
+ * { enabled?, thresholdHours? (6|12|24|48), askFirstMinutes? (0|15|30|60), realActivityOnly? }
+ * This guardian's inactivity alert settings for the person. Answers the watch block.
+ */
+router.put("/watch/:protectedId/settings", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const personId = req.params.protectedId;
+  const parsed = parseGuardianWatchSettings(req.body ?? {});
+  if ("error" in parsed) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  try {
+    const access = await guardianAccess(uid, personId);
+    if (!access.active) {
+      res.status(403).json({ error: NO_LINK });
+      return;
+    }
+    const linkRef = db.collection("guardian_links").doc(`${uid}_${personId}`);
+    const fields = Object.fromEntries(Object.entries(parsed.ok).map(([k, v]) => [`watchSettings.${k}`, v]));
+    if (Object.keys(fields).length > 0) {
+      await linkRef.update({ ...fields, "watchSettings.updatedAt": admin.firestore.Timestamp.now() });
+      // The inactivity check works the person's next step out again with these settings
+      await db.collection("user_telemetry").doc(personId)
+        .update({ inactivityDueAt: admin.firestore.Timestamp.now() })
+        .catch(() => undefined);
+    }
+    const link = (await linkRef.get()).data();
+    res.json(await watchFor(uid, personId, link));
+  } catch (error) {
+    console.error("[Guardian] watch settings error:", error);
+    res.status(500).json({ error: "Failed to save the settings" });
+  }
+});
 
 /**
  * GET /v1/guardian/circle?personId=
@@ -186,6 +330,8 @@ export interface ProtectedPersonStatus {
   /** So "Call now" can dial them (family who look after them already know it) */
   phone: string | null;
   activeSOS?: SOSStatus | null;
+  /** docs/design/inactivity-next-stop-api.md §5 */
+  watch?: WatchStatus;
 }
 
 const num = (v: unknown): number | null =>

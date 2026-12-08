@@ -163,4 +163,67 @@ final class PlaceTrailTests: XCTestCase {
         let settings = try JSONDecoder().decode(HomeArrivalSettings.self, from: Data(json.utf8))
         XCTAssertEqual(settings.home?.radius, 150)
     }
+
+    // MARK: Next stop
+
+    private func stop(north: Double, at: Date? = nil) -> NextStop {
+        let f = fix(north: north)
+        return NextStop(name: "Market", address: "1 Market St", latitude: f.coordinate.latitude,
+                        longitude: f.coordinate.longitude, setAt: at ?? t0)
+    }
+
+    func testArrivingAtTheNextStopIsToldOnce() throws {
+        let store = PlacesStore(defaults: freshDefaults())
+        store.setNext(stop(north: 2000), home: home)
+        XCTAssertNil(store.checkNextStop(fix(north: 1500), at: t0.addingTimeInterval(600), home: home), "500 m away")
+        let arrived = try XCTUnwrap(store.checkNextStop(fix(north: 1950), at: t0.addingTimeInterval(900), home: home))
+        XCTAssertEqual(arrived.arrivedAt, t0.addingTimeInterval(900))
+        XCTAssertNil(store.checkNextStop(fix(north: 2000), at: t0.addingTimeInterval(960), home: home), "only the first time")
+        XCTAssertNotNil(store.next, "kept for a while after arriving")
+    }
+
+    func testANextStopExpires() {
+        let store = PlacesStore(defaults: freshDefaults())
+        store.setNext(stop(north: 2000), home: home)
+        XCTAssertNil(store.checkNextStop(fix(north: 0), at: t0.addingTimeInterval(NextStop.maxAge + 60), home: home))
+        XCTAssertNil(store.next, "never reached in 12 h: gone")
+
+        var reached = stop(north: 2000)
+        reached.arrivedAt = t0
+        XCTAssertFalse(reached.isExpired(at: t0.addingTimeInterval(NextStop.keepAfterArrival - 60)))
+        XCTAssertTrue(reached.isExpired(at: t0.addingTimeInterval(NextStop.keepAfterArrival + 60)))
+    }
+
+    func testTheNextStopAndItsTripAreKeptAcrossLaunches() {
+        let d = freshDefaults()
+        let store = PlacesStore(defaults: d)
+        store.setNext(stop(north: 2000, at: Date()), home: home)
+        store.setNextTrip("trip-1")
+        let again = PlacesStore(defaults: d)
+        XCTAssertEqual(again.next?.name, "Market")
+        XCTAssertEqual(again.next?.tripId, "trip-1")
+        again.reset()
+        XCTAssertNil(PlacesStore(defaults: d).next)
+    }
+
+    func testLeavingTheNextStopStartsAWayFromIt() throws {
+        var r = PlaceTrailRecorder()
+        let next = stop(north: 3000)
+        let all: [PlaceRef: HomePlace] = [.home: home, .next: next.place]
+        _ = r.noteFix(fix(north: 3000), at: t0, places: all)
+        XCTAssertEqual(r.lastPlace, .next)
+        XCTAssertTrue(r.noteFix(fix(north: 3400), at: t0.addingTimeInterval(120), places: all))
+        XCTAssertEqual(try XCTUnwrap(r.trail).from, .next)
+    }
+
+    func testTheTripPlanSendsOnlyWhatIsSet() throws {
+        let empty = try JSONSerialization.jsonObject(with: JSONEncoder().encode(TripStartBody())) as? [String: Any]
+        XCTAssertEqual(empty?.count, 0, "an empty plan: the same request as before")
+        let plan = TripStartBody(destination: .init(name: "Market", address: nil, latitude: 30.7, longitude: 104.1),
+                                 eta: "2026-12-08T10:20:00Z", mode: "walk", shareWithGuardians: true, shareWithCrew: false)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(plan)) as? [String: Any])
+        XCTAssertEqual((json["destination"] as? [String: Any])?["name"] as? String, "Market")
+        XCTAssertEqual(json["shareWithGuardians"] as? Bool, true)
+        XCTAssertEqual(json["mode"] as? String, "walk")
+    }
 }

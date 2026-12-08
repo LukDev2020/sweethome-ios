@@ -5,9 +5,9 @@ import CoreLocation
 
 extension AppCoordinator {
 
-    /// Home (from the home-arrival setting, on or off) and the second place
+    /// Home (from the home-arrival setting, on or off), the second place, the next stop
     var mapPlaces: [PlaceRef: HomePlace] {
-        PlacesStore.places(home: homeArrival.settings.home, second: places.second)
+        PlacesStore.places(home: homeArrival.settings.home, second: places.second, next: places.next)
     }
 
     /// Where the phone is, for the map's words and directions. Explore Mode: where the
@@ -19,6 +19,50 @@ extension AppCoordinator {
 
     func setSecondPlace(_ place: SecondPlace?) {
         places.setSecond(place, home: homeArrival.settings.home)
+    }
+
+    func setNextStop(_ stop: NextStop?) {
+        places.setNext(stop, home: homeArrival.settings.home)
+    }
+
+    /// "Go and record": the next stop becomes this place, a trip is recorded towards it,
+    /// and (when chosen) the family / the crew are told where and when. Explore Mode
+    /// records nothing and sends nothing: only the stop is set.
+    /// Returns false when the trip could not be started (the stop is still set).
+    @discardableResult
+    func startTrip(to stop: NextStop, mode: PlacesRouteMode, eta: Date?, tellFamily: Bool, tellCrew: Bool) async -> Bool {
+        setNextStop(stop)
+        guard !isDemo else { return true }
+        let plan = TripStartBody(
+            destination: .init(name: stop.name, address: stop.address, latitude: stop.latitude, longitude: stop.longitude),
+            eta: eta.map { ISO8601DateFormatter().string(from: $0) },
+            mode: mode.rawValue,
+            shareWithGuardians: tellFamily,
+            shareWithCrew: tellCrew && isOnShift)
+        do {
+            try await tripRecordingService.startRecording(plan: plan)
+        } catch {
+            #if DEBUG
+            print("[Places] trip start failed:", error)
+            #endif
+            return false
+        }
+        places.setNextTrip(tripRecordingService.currentTripId)
+        return tripRecordingService.isRecording
+    }
+
+    /// Inside the next stop: tell the server once, so a shared trip says "arrived"
+    private func nextStopReached(_ stop: NextStop) {
+        guard !isDemo, let tripId = stop.tripId, !tripId.hasPrefix("local-") else { return }
+        Task {
+            do {
+                let _: EmptyBody = try await apiClient.post("/v1/trip/\(tripId)/arrived", body: EmptyBody())
+            } catch {
+                #if DEBUG
+                print("[Places] arrived failed:", error)
+                #endif
+            }
+        }
     }
 
     #if DEBUG
@@ -53,6 +97,8 @@ extension AppCoordinator {
         guard isProtectedSide, !isTrackingPaused else { return }
         guard location.accuracy >= 0, location.accuracy <= 100 else { return }
         let fix = CLLocation(latitude: location.latitude, longitude: location.longitude)
-        places.noteFix(fix, at: location.timestamp, home: homeArrival.settings.home)
+        let home = homeArrival.settings.home
+        if let reached = places.checkNextStop(fix, at: location.timestamp, home: home) { nextStopReached(reached) }
+        places.noteFix(fix, at: location.timestamp, home: home)
     }
 }

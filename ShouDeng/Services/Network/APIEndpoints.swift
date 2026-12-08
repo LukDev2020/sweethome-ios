@@ -307,11 +307,13 @@ struct ProtectedPersonStatusResponse: Codable {
     var activeSOS: SOSStatus?
     /// For "Call now" (was missing: the button could never dial)
     var phone: String?
+    /// Phone offline, no activity, a shared trip (absent from older servers)
+    var watch: GuardianWatch?
 
     private enum CodingKeys: String, CodingKey {
         case personId, displayName, status, latitude, longitude, locationTimestamp, locationAddress
         case locationAccuracy, batteryLevel, batteryState, lastCheckIn, lastPhoneActivity
-        case protectionLayers, timeZoneId, countryCode, cityName, activeSOS, phone
+        case protectionLayers, timeZoneId, countryCode, cityName, activeSOS, phone, watch
     }
 
     /// Only `personId` is required. A malformed optional field (e.g. a timestamp the
@@ -336,6 +338,7 @@ struct ProtectedPersonStatusResponse: Codable {
         cityName = c.lossy(String.self, .cityName)
         activeSOS = c.lossy(SOSStatus.self, .activeSOS)
         phone = c.lossy(String.self, .phone)
+        watch = c.lossy(GuardianWatch.self, .watch)
     }
 }
 
@@ -494,6 +497,10 @@ struct NotificationPrefsRequest: Codable {
     let familyFeed: Bool
     /// Embassy safety alerts for the country I'm in (travel advisories)
     var advisoryAlerts: Bool = true
+    /// Guardian: their phone has been offline for a while (repeats at 30 min, 4 h, 12 h, daily)
+    var deviceOffline: Bool = true
+    /// Guardian: no sign of activity for a long time
+    var inactivity: Bool = true
 }
 
 // MARK: - Home Timer

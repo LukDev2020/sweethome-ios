@@ -61,6 +61,8 @@ final class AppCoordinator: ObservableObject {
     // MARK: Rider mode (see AppCoordinator+Rider.swift)
     @Published var crew: Crew?
     @Published var crewAlerts: [CrewAlert] = []
+    /// Crew mates on their way somewhere ("on my way" from the next stop)
+    @Published var crewDeparts: [CrewDepart] = []
     /// A crew mate's SOS to open (push tap)
     @Published var pendingCrewAlertId: String?
     /// Invite code from a crew QR code / link, waiting to be confirmed
@@ -205,6 +207,8 @@ final class AppCoordinator: ObservableObject {
     let deviceHealthMonitor = DeviceHealthMonitor()
     let crashReporter = CrashReporter.shared
     let liveActivityManager = GuardianActivityManager()
+    /// The guardian's lock-screen alert (no activity), started by the server
+    lazy var guardianAlertActivities = GuardianAlertActivityManager(apiClient: apiClient)
     let locationService = ReactiveLocationService()
     let distressDetectionService = DistressDetectionService()
     let voiceCommandService = VoiceCommandService()
@@ -615,6 +619,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func onLoginComplete(userId: String) {
+        scheduleHeartbeatRefresh()
         // Flush any queued offline requests
         Task { await apiClient.flushOfflineQueue() }
 
@@ -717,6 +722,14 @@ final class AppCoordinator: ObservableObject {
                 if defaults.bool(forKey: "lockscreen_card_enabled") {
                     startLiveActivityIfNeeded()
                 }
+                // The guardian's lock-screen alert: the server starts it with a push-to-start token
+                if !self.isDemo, let uid = self.authManager.currentUserId {
+                    if self.isGuardianSide, !self.protectedPersons.isEmpty {
+                        self.guardianAlertActivities.activate(account: uid)
+                    } else if !self.isGuardianSide {
+                        self.guardianAlertActivities.endAll()
+                    }
+                }
             }
         }
 
@@ -739,10 +752,15 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func onLogout() {
+        cancelHeartbeatRefresh()
+        ActivityMonitor.shared.reset()
         hasBothRoles = false
         hasWorkRole = false
         workSideActive = false
-        if !isDemo { liveActivityManager.endAllActivities() }
+        if !isDemo {
+            liveActivityManager.endAllActivities()
+            guardianAlertActivities.endAll()
+        }
         if !isDemo {
             // The next person to sign in on this phone agrees for themselves
             UserDefaults.standard.removeObject(forKey: "terms_accepted_version")
@@ -818,6 +836,8 @@ final class AppCoordinator: ObservableObject {
             "notif_checkin_reminder",
             "notif_checkin_overdue",
             "notif_family_feed",
+            Self.notifDeviceOfflineKey,
+            Self.notifInactivityKey,
             CheckInReminder.enabledKey,
             CheckInReminder.minutesKey,
             "login_failed_attempts",
@@ -943,6 +963,7 @@ final class AppCoordinator: ObservableObject {
         motionService.stopForegroundMonitoring()
         // Automatic trips: ask iOS for a background catch-up later
         scheduleAutoTripCatchUp()
+        scheduleHeartbeatRefresh()
         // Auto-start Live Activity when user leaves the app (if enabled)
         startLiveActivityOnBackground()
         // During an SOS: bystander card if the person doesn't come back within two minutes
@@ -977,6 +998,10 @@ final class AppCoordinator: ObservableObject {
         // Handle custom scheme actions (shoudeng://sos, shoudeng://checkin, etc.)
         if url.scheme == "shoudeng" {
             switch url.host {
+            case "watch":
+                // Lock-screen alert: "I'll contact them" / "They're safe" for one person
+                if authManager.isLoggedIn { MainActor.assumeIsolated { _ = handleWatchLink(url) } }
+                return
             case "sos":
                 // Never trigger directly from a URL — ask the user first.
                 if case .loggedIn = authState, isProtectedSide {
@@ -1400,7 +1425,8 @@ final class AppCoordinator: ObservableObject {
                     batteryState: p.batteryState,
                     lastPhoneActivity: p.lastPhoneActivity,
                     status: p.status,
-                    activeSOS: p.activeSOS
+                    activeSOS: p.activeSOS,
+                    watch: p.watch
                 )
             }
             await MainActor.run {
@@ -1409,6 +1435,10 @@ final class AppCoordinator: ObservableObject {
                     uniquingKeysWith: { a, _ in a }
                 )
                 self.protectedPersons = mapped
+                // Someone took it or there was activity: the lock-screen alert can go
+                for p in mapped where p.watch != nil && p.watch?.longInactive != true {
+                    GuardianAlertActivityHooks.end(p.id)
+                }
                 self.localStore.saveProtectedPersons(mapped)
                 self.syncWidgetState()
                 self.refreshGuardianSOSCard()
@@ -1675,6 +1705,36 @@ final class AppCoordinator: ObservableObject {
             if self.userRole != .guardian { self.switchHome(to: .family) }
             self.pendingPersonDetailId = personId
             Task { await self.fetchProtectedPersons(force: true) }
+        }
+        // Phone offline / no activity / shared trip news (guardian); "Are you OK?" (the person)
+        pushService.onWatchPush = { [weak self] info, present in
+            guard let self, self.isGuardianSide else { return }
+            MainActor.assumeIsolated { self.handleWatchPush(info, present: present) }
+        }
+        // Ends one person's lock-screen alert card (also the demo's, which is local)
+        GuardianAlertActivityHooks.endAlert = { [weak self] id in self?.guardianAlertActivities.endAlert(protectedId: id) }
+        // Before the session goes: the DELETE of the alert tokens still carries it
+        authManager.willSignOut = { [weak self] in
+            guard let self, !self.isDemo else { return }
+            self.guardianAlertActivities.endAll()
+        }
+        pushService.onInactivityCheck = { [weak self] in
+            guard let self, self.isProtectedSide else { return }
+            MainActor.assumeIsolated { WatchAlertCenter.shared.askingIfOK = true }
+        }
+        pushService.onWatchAction = { [weak self] actionId, info, done in
+            guard let self else { done(); return }
+            Task { @MainActor in
+                defer { done() }
+                if actionId == PushService.actionImOK {
+                    await self.answerInactivityCheck()
+                    return
+                }
+                guard let personId = info["protectedId"] as? String, !personId.isEmpty else { return }
+                let kind = WatchAlertCenter.kind(ofPush: PushService.pushType(info)) ?? .inactivity
+                await self.acknowledgeWatch(personId: personId, kind: kind,
+                                            action: actionId == PushService.actionSafe ? .safe : .contacting)
+            }
         }
         pushService.onPersonStatusPush = { [weak self] in
             guard let self, self.isGuardianSide else { return }
@@ -2820,19 +2880,8 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func reportHeartbeatToServer(_ signal: HeartbeatSignal) {
-        let audience = telemetryAudience
-        guard Self.shouldSendHeartbeat(audience: audience, lastSent: lastUnwatchedHeartbeat) else { return }
-        lastUnwatchedHeartbeat = audience == .none ? Date() : nil
-        apiClient.postQueued("/v1/heartbeat", body: HeartbeatRequest(
-            userId: signal.userId,
-            timestamp: signal.timestamp,
-            source: signal.source,
-            batteryLevel: signal.batteryLevel,
-            batteryState: signal.batteryState,
-            latitude: signal.location?.latitude,
-            longitude: signal.location?.longitude,
-            accuracy: signal.location?.accuracy
-        ))
+        // With the latest activity time (AppCoordinator+Activity.swift)
+        sendHeartbeat(signal)
     }
 
     private func initiateVoiceCall(guardianId: String, sosEventId: String) {
@@ -3240,10 +3289,13 @@ final class AppCoordinator: ObservableObject {
             checkinReminder: defaults.object(forKey: "notif_checkin_reminder") as? Bool ?? true,
             checkinOverdue: defaults.object(forKey: "notif_checkin_overdue") as? Bool ?? true,
             familyFeed: defaults.object(forKey: "notif_family_feed") as? Bool ?? true,
-            advisoryAlerts: defaults.object(forKey: TravelAdvisoryStore.alertsPrefKey) as? Bool ?? true
+            advisoryAlerts: defaults.object(forKey: TravelAdvisoryStore.alertsPrefKey) as? Bool ?? true,
+            deviceOffline: defaults.object(forKey: Self.notifDeviceOfflineKey) as? Bool ?? true,
+            inactivity: defaults.object(forKey: Self.notifInactivityKey) as? Bool ?? true
         )
         let account = authManager.currentUserId ?? ""
-        let fingerprint = [prefs.sosCriticalAlerts, prefs.checkinReminder, prefs.checkinOverdue, prefs.familyFeed, prefs.advisoryAlerts]
+        let fingerprint = [prefs.sosCriticalAlerts, prefs.checkinReminder, prefs.checkinOverdue, prefs.familyFeed, prefs.advisoryAlerts,
+                           prefs.deviceOffline, prefs.inactivity]
             .map { $0 ? "1" : "0" }
         let fingerprints = syncFingerprints
         if !account.isEmpty,

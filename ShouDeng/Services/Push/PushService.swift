@@ -23,6 +23,13 @@ final class PushService: NSObject {
     static let categorySafetyCheck = "SAFETY_CHECK"
     static let actionSafetyCheckAnswer = "ACTION_SAFETY_CHECK_ANSWER"
     static let pendingSOSNoticeId = "sos_pending_notice"
+    /// "No sign of activity": the person is asked first ("I'm OK"), then the family
+    /// ("I'll contact them" / "They're safe"); docs/design/inactivity-next-stop-api.md §6
+    static let categoryInactivityCheck = "INACTIVITY_CHECK"
+    static let categoryInactivityAlert = "INACTIVITY_ALERT"
+    static let actionImOK = "IM_OK"
+    static let actionContacting = "CONTACTING"
+    static let actionSafe = "SAFE"
     static let autoSOSNoticeId = "auto_sos_check_notice"
 
     // Actions
@@ -61,6 +68,17 @@ final class PushService: NSObject {
     /// Who watches me may have changed (watch back asked / started / stopped, the
     /// server's heartbeat wake): read it again so heartbeats aren't silenced on old news.
     var onWatchStateMayHaveChanged: (() -> Void)?
+    /// Offline / no activity / trip pushes for a guardian: (userInfo, opened or in front)
+    var onWatchPush: (([AnyHashable: Any], Bool) -> Void)?
+    /// "I'm OK" / "I'll contact them" / "They're safe" pressed on a notification:
+    /// (action id, userInfo, call when done — the app may only be awake in the background)
+    var onWatchAction: ((String, [AnyHashable: Any], @escaping () -> Void) -> Void)?
+    /// "Are you OK?" opened or shown while the app is in front
+    var onInactivityCheck: (() -> Void)?
+
+    static func isWatchAction(_ id: String) -> Bool {
+        id == actionImOK || id == actionContacting || id == actionSafe
+    }
 
     /// Pushes after which `onWatchStateMayHaveChanged` runs.
     static let watchStateActions: Set<String> = ["watch_back", "watch_back_request", "watch_back_started", "heartbeat_wake"]
@@ -237,8 +255,25 @@ final class PushService: NSObject {
             options: []
         )
 
+        // "Are you OK?" to the person; the family's alert with who takes it
+        let inactivityCheckCategory = UNNotificationCategory(
+            identifier: Self.categoryInactivityCheck,
+            actions: [UNNotificationAction(identifier: Self.actionImOK, title: lm.localized("watch.push.imOK"), options: [])],
+            intentIdentifiers: [],
+            options: []
+        )
+        let inactivityAlertCategory = UNNotificationCategory(
+            identifier: Self.categoryInactivityAlert,
+            actions: [
+                UNNotificationAction(identifier: Self.actionContacting, title: lm.localized("watch.ack.contacting"), options: []),
+                UNNotificationAction(identifier: Self.actionSafe, title: lm.localized("watch.ack.safe"), options: [.authenticationRequired]),
+            ],
+            intentIdentifiers: [],
+            options: []
+        )
+
         var all: Set<UNNotificationCategory> = [sosCategory, warningCategory, checkInCategory, handoffCategory, sosPendingCategory,
-                                               safetyCheckCategory]
+                                               safetyCheckCategory, inactivityCheckCategory, inactivityAlertCategory]
         all.formUnion(DeadManSwitchService.notificationCategories())
         all.formUnion(SilentAlarmService.notificationCategories())
         all.formUnion(FakeCallService.notificationCategories())
@@ -437,6 +472,11 @@ extension PushService: UNUserNotificationCenterDelegate {
         if (info["action"] as? String) == "arrival_report" {
             DispatchQueue.main.async { [weak self] in self?.onPersonStatusPush?() }
         }
+        // Offline / no activity / trip news for a guardian; "Are you OK?" for the person
+        DispatchQueue.main.async { [weak self] in
+            self?.onWatchPush?(info, true)
+            if Self.pushType(info) == "inactivity_check" { self?.onInactivityCheck?() }
+        }
 
         // Always show SOS alerts even when app is in foreground
         if categoryId == Self.categorySOSAlert {
@@ -454,6 +494,18 @@ extension PushService: UNUserNotificationCenterDelegate {
     ) {
         let userInfo = response.notification.request.content.userInfo
         noteWatchStatePush(userInfo)
+        if Self.isWatchAction(response.actionIdentifier), let onWatchAction {
+            // Answered from the notification: finish the request before iOS suspends us
+            let id = response.actionIdentifier
+            DispatchQueue.main.async { onWatchAction(id, userInfo, completionHandler) }
+            return
+        }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            DispatchQueue.main.async { [weak self] in
+                self?.onWatchPush?(userInfo, true)
+                if Self.pushType(userInfo) == "inactivity_check" { self?.onInactivityCheck?() }
+            }
+        }
         PushService.route(
             actionIdentifier: response.actionIdentifier,
             categoryIdentifier: response.notification.request.content.categoryIdentifier,
@@ -512,6 +564,15 @@ extension PushService {
     /// Routes a notification response to the right service. Previously only the
     /// guardian actions were handled — dead-man "I'm safe" / "+5 min" and the
     /// silent-alarm "I'm safe" went nowhere, so the server escalated false alarms.
+    /// Watch pushes that open the person's page when tapped
+    static let watchPersonTypes: Set<String> = [
+        "device_offline", "inactivity_alert", "attention_ack", "trip_started", "trip_arrived", "trip_late",
+    ]
+
+    static func pushType(_ userInfo: [AnyHashable: Any]) -> String? {
+        userInfo["type"] as? String ?? userInfo["action"] as? String
+    }
+
     static func route(
         actionIdentifier: String,
         categoryIdentifier: String,
@@ -551,6 +612,8 @@ extension PushService {
             handlers.autoTripRequest(userInfo["guardian_name"] as? String ?? "")
         case UNNotificationDefaultActionIdentifier where action == "travel_advisory":
             if let id = TravelAdvisoryRules.advisoryId(fromPush: userInfo) { handlers.openAdvisory(id) }
+        case UNNotificationDefaultActionIdentifier where watchPersonTypes.contains(action ?? ""):
+            if let id = userInfo["protectedId"] as? String ?? personId, !id.isEmpty { handlers.openPerson(id) }
         case UNNotificationDefaultActionIdentifier where action == "arrival_report":
             // Older servers sent no person_id: then the app just opens
             if let personId { handlers.openPerson(personId) }

@@ -251,6 +251,13 @@ struct TripHistoryView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+                // Next stop: where they went and when they got there
+                if let line = trip.nextStopLine(lang.localized, time: AutoTripFormat.time) {
+                    Text(line)
+                        .font(.scaled(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 // Automatic ride: where the person got out
                 if let exit = trip.exit {
                     Text(String(format: lang.localized("trip.row.gotOut"), AutoTripFormat.time(exit.time))

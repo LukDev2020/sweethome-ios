@@ -34,7 +34,11 @@ export function apnsEnvironment(stored: unknown): ApnsEnvironment {
 export interface ApnsNotification {
   /** `{ aps: {...}, ...custom keys }`, sent as the JSON body */
   payload: Record<string, unknown>;
-  pushType: "alert" | "background";
+  /**
+   * "liveactivity": a Live Activity start / update / end (topic gets Apple's
+   * `.push-type.liveactivity` suffix; the token is a Live Activity token)
+   */
+  pushType: "alert" | "background" | "liveactivity";
   priority: 10 | 5;
   /** Unix seconds until which APNs keeps retrying an offline device; 0 = try once */
   expiration: number;
@@ -212,7 +216,7 @@ async function attempt(
       path: `/3/device/${deviceToken}`,
       headers: {
         authorization,
-        "apns-topic": cfg.topic,
+        "apns-topic": n.pushType === "liveactivity" ? `${cfg.topic}.push-type.liveactivity` : cfg.topic,
         "apns-push-type": n.pushType,
         "apns-priority": String(n.priority),
         "apns-expiration": String(n.expiration),

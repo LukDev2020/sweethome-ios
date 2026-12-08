@@ -15,6 +15,7 @@ import { sendHomeSafeNotification } from "../services/fcm";
 import { hhmm } from "../services/localTime";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { heartbeatDueFields } from "../services/dueAt";
+import { activityFields, moveActivityFields, isActivitySource } from "../services/watch";
 import { retentionFields } from "../services/accountData";
 import { mapLimit } from "../services/concurrency";
 import { reverseGeocode, countryCodeAt } from "../services/geocoding";
@@ -132,6 +133,8 @@ async function storeFixIfNewer(
     }
     const at = admin.firestore.Timestamp.fromDate(fix.at);
     t.set(ref, {
+      // Moved 200 m from where activity was last counted: the person did something
+      ...moveActivityFields(data, fix, Date.now()),
       latitude: fix.latitude,
       longitude: fix.longitude,
       accuracy: fix.accuracy,
@@ -323,6 +326,8 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     latitude,
     longitude,
     accuracy,
+    lastActiveAt,
+    activitySource,
   } = req.body;
 
   if (!userId || !timestamp) {
@@ -334,6 +339,12 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     res.status(403).json({ error: "Cannot submit heartbeat for another user" });
     return;
   }
+  // Optional (newer apps): when the person last did something (steps, motion, app
+  // use, a move, a check-in). An unreadable time is ignored; a future one counts as now.
+  const activeMs = typeof lastActiveAt === "string" ? Date.parse(lastActiveAt) : NaN;
+  const activity = Number.isFinite(activeMs)
+    ? { at: new Date(activeMs), source: isActivitySource(activitySource) ? activitySource : "app" as const }
+    : null;
 
   // The BigQuery history insert starts first and runs alongside the Firestore
   // write below; neither waits for the other.
@@ -374,6 +385,7 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
         }),
         lastHeartbeat: admin.firestore.Timestamp.now(),
         ...heartbeatDueFields(new Date(), current),
+        ...(activity && activityFields(current, activity.at, activity.source, Date.now(), true)),
       }, { merge: true });
     });
   } catch (error) {

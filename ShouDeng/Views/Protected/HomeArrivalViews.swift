@@ -448,11 +448,6 @@ struct HomeSetupSheet: View {
 
     @State private var home: HomePlace?
     @State private var camera: MapCameraPosition = .automatic
-    @State private var query = ""
-    @State private var results: [MKMapItem] = []
-    @State private var searching = false
-    /// The last search found nothing (cleared when the text changes)
-    @State private var noResults = false
     @State private var confirmRemove = false
     @State private var kind: PlaceKind = .work
     @State private var name = ""
@@ -509,27 +504,9 @@ struct HomeSetupSheet: View {
                     locatorMessage
                     if let home { chosenRow(home) }
 
-                    searchField
-                    if noResults {
-                        Text(lang.localized("homeArrival.setup.noResults"))
-                            .font(.scaled(size: 15))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ForEach(results, id: \.self) { item in
-                        Button { pick(item) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "").font(.scaled(size: 16, weight: .semibold))
-                                if let address = item.homeAddress {
-                                    Text(address).font(.scaled(size: 14)).foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Divider()
-                    }
+                    // Apple Maps suggestions as you type; only a place Apple can locate is kept
+                    PlaceSearchField(prompt: lang.localized("homeArrival.setup.search"),
+                                     near: coordinator.currentHomeArrivalFix?.coordinate) { pick($0) }
 
                     map
                     if home != nil { radiusPicker }
@@ -573,7 +550,6 @@ struct HomeSetupSheet: View {
             .onReceive(locator.$found) { fix in
                 if let fix { useHere(fix) }
             }
-            .onChange(of: query) { _, _ in noResults = false }
         }
     }
 
@@ -649,20 +625,6 @@ struct HomeSetupSheet: View {
         .padding(.vertical, 10)
         .background(.bar)
         .accessibilityIdentifier("homeArrival.setup.saveBottom")
-    }
-
-    private var searchField: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(lang.localized("homeArrival.setup.search"), text: $query)
-                .font(.scaled(size: 17))
-                .textContentType(.fullStreetAddress)
-                .submitLabel(.search)
-                .onSubmit { Task { await search() } }
-            if searching { ProgressView() }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
     }
 
     private var map: some View {
@@ -768,19 +730,24 @@ struct HomeSetupSheet: View {
 
     /// A Core Location fix: already WGS-84
     private func useHere(_ here: CLLocation) {
-        home = HomePlace(latitude: here.coordinate.latitude, longitude: here.coordinate.longitude,
-                         radius: home?.radius ?? HomePlace.defaultRadius,
-                         label: nil)
+        let chosen = HomePlace(latitude: here.coordinate.latitude, longitude: here.coordinate.longitude,
+                               radius: home?.radius ?? HomePlace.defaultRadius,
+                               label: nil)
+        home = chosen
         centre()
+        // Show the street address Apple Maps gives for this spot (kept as its label)
+        Task {
+            guard let address = await PlaceSearch.address(of: chosen.coordinate),
+                  home?.latitude == chosen.latitude, home?.longitude == chosen.longitude else { return }
+            home?.label = address
+        }
     }
 
-    private func pick(_ item: MKMapItem) {
-        // MapKit results are in map space: back to WGS-84 for storing
-        let wgs = ChinaCoordinates.fromMap(item.homeCoordinate)
-        home = HomePlace(latitude: wgs.latitude, longitude: wgs.longitude,
+    /// A place Apple Maps resolved (already WGS-84)
+    private func pick(_ place: ResolvedPlace) {
+        home = HomePlace(latitude: place.latitude, longitude: place.longitude,
                          radius: home?.radius ?? HomePlace.defaultRadius,
-                         label: item.homeAddress ?? item.name)
-        results = []
+                         label: place.address ?? place.name)
         centre()
     }
 
@@ -790,32 +757,4 @@ struct HomeSetupSheet: View {
                                             latitudinalMeters: 800, longitudinalMeters: 800))
     }
 
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        searching = true
-        noResults = false
-        defer { searching = false }
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = text
-        request.resultTypes = [.address, .pointOfInterest]
-        if let near = coordinator.currentHomeArrivalFix?.coordinate {
-            request.region = MKCoordinateRegion(center: ChinaCoordinates.toMap(near),
-                                                latitudinalMeters: 50_000, longitudinalMeters: 50_000)
-        }
-        results = Array(((try? await MKLocalSearch(request: request).start())?.mapItems ?? []).prefix(5))
-        noResults = results.isEmpty
-    }
-}
-
-private extension MKMapItem {
-    var homeCoordinate: CLLocationCoordinate2D {
-        if #available(iOS 26, *) { return location.coordinate }
-        return placemark.coordinate
-    }
-
-    var homeAddress: String? {
-        if #available(iOS 26, *) { return address?.shortAddress ?? address?.fullAddress }
-        return placemark.title
-    }
 }

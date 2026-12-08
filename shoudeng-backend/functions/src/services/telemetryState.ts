@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import { toIso } from "./time";
 import { checkinDueFields } from "./dueAt";
+import { activityFields } from "./watch";
 
 /**
  * Denormalised state on user_telemetry/{personId}, so the per-request hot paths
@@ -166,7 +167,8 @@ export async function noteCheckIn(
       if (opts.onlyIfExists && !tel.exists) return;
       const prev = millis(tel.data()?.lastCheckInAt);
       if (prev !== null && prev >= at.getTime()) return;
-      t.set(ref, checkinDueFields(at), { merge: true });
+      // A check-in is also activity (source "checkin"; "real activity only" guardians ignore it)
+      t.set(ref, { ...checkinDueFields(at), ...activityFields(tel.data(), at, "checkin", Date.now()) }, { merge: true });
     });
   } catch (error) {
     if (opts.throwOnError) throw error;

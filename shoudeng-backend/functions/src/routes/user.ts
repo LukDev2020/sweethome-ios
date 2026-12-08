@@ -183,7 +183,10 @@ router.put("/notification-preferences", authMiddleware, async (req: Request, res
   const uid = req.uid!;
   // Only boolean fields that were sent are updated (field paths), so an older
   // client that doesn't know a preference can't wipe it.
-  const keys = ["sosAlerts", "sosCriticalAlerts", "checkinReminder", "checkinOverdue", "familyFeed", "advisoryAlerts"];
+  // deviceOffline (phone silent; default: the checkinOverdue choice, else on) and
+  // inactivity (no activity for long) are the guardian's watch alerts (services/watch.ts)
+  const keys = ["sosAlerts", "sosCriticalAlerts", "checkinReminder", "checkinOverdue", "familyFeed", "advisoryAlerts",
+    "deviceOffline", "inactivity"];
   const updates: Record<string, unknown> = {};
   for (const key of keys) {
     if (typeof req.body?.[key] === "boolean") updates[`notificationPrefs.${key}`] = req.body[key];

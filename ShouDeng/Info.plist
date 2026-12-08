@@ -10,6 +10,7 @@
 		<string>com.shoudeng.autotrip.catchup</string>
 		<string>com.shoudeng.recording.upload</string>
 		<string>com.shoudeng.recording.upload.refresh</string>
+		<string>com.shoudeng.heartbeat</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -73,7 +74,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Beaconify uses the microphone when you start an emergency recording (from the lock screen, in the app, or with an SOS if you turn that on): the audio is encrypted and uploaded so you and the guardians you allow can listen. If you turn on voice SOS, it also listens for your SOS phrase on your device, and you can record voice notes for your family.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery.</string>
+	<string>Beaconify uses motion sensors to tell walking, riding and driving apart, so your trips — and, if you turn it on, where you got out of a vehicle — are recorded accurately and with less battery. Your steps and motion also tell your family whether there was activity today: they stay on your phone, and only the time of your last activity is shared.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Share photos with family members in your guardian circle. Photos are visible only to people in your guardianship relationship.</string>
 	<key>NSPrivacyPolicyURL</key>

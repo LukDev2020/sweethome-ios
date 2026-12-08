@@ -219,7 +219,7 @@ struct DemoText {
     /// Japanese copy keyed by the English text (names stay in English, as in French).
     private static let japanese: [String: String] = [
         "Melbourne": "メルボルン", "Guangzhou": "広州",
-        "Chengdu": "成都", "Toronto": "トロント", "Shanghai": "上海", "Paris": "パリ", "Home": "自宅",
+        "Chengdu": "成都", "Toronto": "トロント", "Wet market": "市場", "Shanghai": "上海", "Paris": "パリ", "Home": "自宅",
         "Jinjiang District, Chengdu": "成都市 錦江区", "People's Park, Chengdu": "成都 人民公園",
         "Chengdu East Station": "成都東駅",
         "Morning tai chi done ☀️ The plum blossoms by the river are out.": "朝の太極拳おわり ☀️ 川沿いの梅が咲いていたよ。",
@@ -243,6 +243,8 @@ struct DemoText {
     var kevinName: String { pick("Kevin Chen", "陈凯文", "Kevin Chen") }
     var lucyName: String { pick("Lucy Chen", "陈露西", "Lucy Chen") }
     var chengdu: String { pick("Chengdu", "成都", "Chengdu") }
+    /// Where Dad is walking to (his shared trip)
+    var market: String { pick("Wet market", "菜市场", "Marché") }
     var toronto: String { pick("Toronto", "多伦多", "Toronto") }
     var shanghai: String { pick("Shanghai", "上海", "Shanghai") }
     var paris: String { pick("Paris", "巴黎", "Paris") }
