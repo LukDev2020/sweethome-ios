@@ -603,12 +603,15 @@ struct CrewView: View {
         }
         .background(Color(.systemBackground))
         .task {
-            await coordinator.refreshCrew()
-            await coordinator.refreshCrewAlerts()
+            // Shared with the rider home's polls (a fresh answer isn't asked for again)
+            async let crew: Void = coordinator.refreshCrew()
+            async let alerts: Void = coordinator.refreshCrewAlerts()
+            _ = await (crew, alerts)
         }
         .refreshable {
-            await coordinator.refreshCrew()
-            await coordinator.refreshCrewAlerts()
+            async let crew: Void = coordinator.refreshCrew(force: true)
+            async let alerts: Void = coordinator.refreshCrewAlerts(force: true)
+            _ = await (crew, alerts)
         }
         .sheet(isPresented: $showInvite) {
             if let crew = coordinator.crew { CrewInviteSheet(crew: crew) }

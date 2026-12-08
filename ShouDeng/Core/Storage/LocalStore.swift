@@ -173,6 +173,46 @@ final class LocalStore {
         load(filename: "family_posts.json") ?? []
     }
 
+    // MARK: - Crew (rider): shown at launch before GET /v1/crew answers
+
+    func saveCrew(_ crew: Crew?) {
+        if let crew {
+            save(crew, filename: "crew.json")
+        } else {
+            remove(filename: "crew.json")
+        }
+    }
+
+    func loadCrew() -> Crew? {
+        load(filename: "crew.json")
+    }
+
+    // MARK: - Raw files (decoded off the main thread)
+
+    /// The bytes of the timeline / family posts files as they are now: read at launch
+    /// (cheap), decoded in the background (`decodeTimeline` / `decodeFamilyPosts`).
+    /// A save queued after this read can't change what was read.
+    func readTimelineData() -> Data? { readRaw("timeline.json") }
+    func readFamilyPostsData() -> Data? { readRaw("family_posts.json") }
+
+    func decodeTimeline(_ data: Data?) -> [TimelineEntry] { decodeRaw(data) ?? [] }
+    func decodeFamilyPosts(_ data: Data?) -> [FamilyPost] { decodeRaw(data) ?? [] }
+
+    private func readRaw(_ filename: String) -> Data? {
+        queue.sync {
+            if let overlay { return overlay[filename] }
+            return try? Data(contentsOf: storeDir.appendingPathComponent(filename))
+        }
+    }
+
+    /// Any thread (its own decoder, same settings as `load`).
+    private func decodeRaw<T: Decodable>(_ data: Data?) -> T? {
+        guard let data else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(T.self, from: data)
+    }
+
     // MARK: - Family photos waiting to be uploaded
 
     /// Raw file for a photo of an unsent family post (name from `FamilyPostDelivery`).

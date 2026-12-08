@@ -861,15 +861,10 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private func remoteImage(_ urlString: String, maxHeight maxH: CGFloat) -> some View {
-        if urlString.hasPrefix("file://"),
-           let fileURL = URL(string: urlString),
-           let uiImage = UIImage(contentsOfFile: fileURL.path) {
-            // Posts from older builds may still point at a file on this phone
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-                .frame(minHeight: 80, maxHeight: maxH)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+        if urlString.hasPrefix("file://"), let fileURL = URL(string: urlString) {
+            // Posts from older builds may still point at a file on this phone: read and
+            // decoded once, off `body` (a missing file shows the same gray placeholder)
+            LocalFamilyImage(maxHeight: maxH) { try? Data(contentsOf: fileURL) }
         } else if let url = URL(string: urlString), url.host == DemoURLProtocol.host {
             // Explore Mode: photos "uploaded" to the demo live in memory
             LocalFamilyImage(maxHeight: maxH) { DemoURLProtocol.store?.mediaData(for: url) }

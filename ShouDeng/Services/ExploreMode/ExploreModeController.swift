@@ -147,6 +147,8 @@ final class ExploreModeController: ObservableObject {
         role = newRole
         store.currentUserId = newRole.userId
         notification = nil
+        // The other phone's lists (persons, crew…) were loaded for this one
+        coordinator.loadDeduper.reset()
         coordinator.beginDemoPersona(userId: newRole.userId, role: newRole.userRole, location: personaLocation(newRole))
         if newRole == .mom, let own = store.sosStatus(personId: DemoDataset.momId) {
             coordinator.adoptDemoOwnSOS(own)

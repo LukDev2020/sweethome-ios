@@ -108,6 +108,8 @@ final class AuthManager: ObservableObject {
     /// jittered per token so a fleet signed in together doesn't refresh together).
     private let proactiveLock = NSLock()
     private var _proactiveRefreshAt: Date?
+    /// `exp` of the current access token (nil: none, or not one of our JWTs)
+    private var _accessExpiresAt: Date?
     private var proactiveRefreshRunning = false
     var proactiveRefreshAt: Date? { proactiveLock.withLock { _proactiveRefreshAt } }
     /// Test hook: what a proactive refresh runs (default: `refreshToken()`).
@@ -629,7 +631,37 @@ final class AuthManager: ObservableObject {
 
     func scheduleProactiveRefresh(for token: String?) {
         let at = token.flatMap { Self.proactiveRefreshDate(for: $0) }
-        proactiveLock.withLock { _proactiveRefreshAt = at }
+        let expires = token.flatMap { Self.tokenTimes($0)?.expiresAt }
+        proactiveLock.withLock {
+            _proactiveRefreshAt = at
+            _accessExpiresAt = expires
+        }
+    }
+
+    /// A token this close to its `exp` counts as spent (clock skew, time in flight).
+    static let expiredTokenMargin: TimeInterval = 30
+
+    /// The access token has expired (or is about to): a request sent with it now comes
+    /// back 401, waits for the refresh and is sent again.
+    func accessTokenExpired(now: Date = Date()) -> Bool {
+        proactiveLock.withLock {
+            guard let exp = _accessExpiresAt else { return false }
+            return now >= exp.addingTimeInterval(-Self.expiredTokenMargin)
+        }
+    }
+
+    /// Launch after hours away: renew a spent access token *before* the screen's
+    /// requests go out, instead of each of them getting a 401 first. Joins a refresh
+    /// already running (refreshes stay serialized). Errors are not thrown: the requests
+    /// then go as before and the 401 path decides (it alone may end the session).
+    @MainActor
+    func refreshIfExpired(now: Date = Date()) async {
+        guard isLoggedIn, accessTokenExpired(now: now) else { return }
+        do {
+            if let custom = proactiveRefresh { try await custom() } else { try await refreshToken() }
+        } catch {
+            Diag.log(.auth, "launchRefreshFailed", ["error": DiagnosticLog.describe(error)])
+        }
     }
 
     /// Called before requests (APIClient.beforeRequest) and on foreground: if the token

@@ -106,7 +106,7 @@ extension AppCoordinator {
             print("[Rider] shift start not sent: \(error)")
             #endif
         }
-        await refreshCrew()
+        await refreshCrew(force: true)
     }
 
     func endShift() async {
@@ -148,7 +148,19 @@ extension AppCoordinator {
     /// GET /v1/crew with its ETag: an unchanged crew is a 304 with no body (and on the
     /// server no member reads). The ETag is only sent while the crew on screen is the
     /// one it described (a create / join / leave since then changed it).
-    func refreshCrew() async {
+    /// Calls at the same time share one request, and a crew loaded less than
+    /// `crewFreshness` ago isn't loaded again (the home, the Crew tab and the setup
+    /// each ask) — unless `force` (pull to refresh, after a change).
+    func refreshCrew(force: Bool = false) async {
+        await loadDeduper.run("crew", freshness: Self.crewFreshness, notBefore: force ? Date() : nil) { [weak self] in
+            await self?.loadCrew()
+        }
+    }
+
+    /// Shorter than the quickest poll that asks (the alert view's ~10 s, jittered).
+    static let crewFreshness: TimeInterval = 7
+
+    private func loadCrew() async {
         do {
             let known = await MainActor.run { () -> String? in
                 guard let tagged = crewETag, tagged.crew == crew else { return nil }
@@ -157,7 +169,11 @@ extension AppCoordinator {
             let result: ConditionalGet<CrewEnvelope> = try await apiClient.getConditional("/v1/crew", etag: known)
             guard case .fresh(let envelope, let etag) = result else { return }
             await MainActor.run {
-                crew = envelope.crew
+                // Every @Published write redraws everything that observes the coordinator
+                if crew != envelope.crew {
+                    crew = envelope.crew
+                    localStore.saveCrew(envelope.crew)
+                }
                 crewETag = etag.map { ($0, envelope.crew) }
                 applyServerCrewPrefs(envelope.crew?.myPrefs)
                 liveActivityManager.updateRider(riderCardInfo)
@@ -171,13 +187,17 @@ extension AppCoordinator {
 
     func createCrew(name: String) async throws {
         let envelope: CrewEnvelope = try await apiClient.post("/v1/crew", body: NameRequest(name: name))
-        await MainActor.run { crew = envelope.crew }
+        await MainActor.run {
+            crew = envelope.crew
+            localStore.saveCrew(envelope.crew)
+        }
     }
 
     func joinCrew(code: String) async throws {
         let envelope: CrewEnvelope = try await apiClient.post("/v1/crew/join", body: CodeRequest(code: code))
         await MainActor.run {
             crew = envelope.crew
+            localStore.saveCrew(envelope.crew)
             pendingCrewCode = nil
         }
     }
@@ -185,7 +205,7 @@ extension AppCoordinator {
     /// Watch the shifts of a crew mate who watches mine.
     func watchBack(_ member: CrewMember) async throws {
         let _: SuccessResponse = try await apiClient.post("/v1/crew/watch-back", body: MemberRequest(memberId: member.id))
-        await refreshCrew()
+        await refreshCrew(force: true)
     }
 
     /// Names of who watches this shift (crew mates and family)
@@ -198,7 +218,10 @@ extension AppCoordinator {
 
     func leaveCrew() async throws {
         let _: SuccessResponse = try await apiClient.post("/v1/crew/leave", body: [String: String]())
-        await MainActor.run { crew = nil }
+        await MainActor.run {
+            crew = nil
+            localStore.saveCrew(nil)
+        }
     }
 
     /// "Bike tampered with here" — a caution spot the crew sees for the night.
@@ -207,17 +230,28 @@ extension AppCoordinator {
         let _: [String: String] = try await apiClient.post("/v1/crew/caution",
                                                            body: CautionRequest(latitude: here.latitude, longitude: here.longitude, note: note,
                                                                                 ttlHours: riderSettings.cautionHours))
-        await refreshCrew()
+        await refreshCrew(force: true)
     }
 
     // MARK: Crew alerts (a crew mate's SOS)
 
-    func refreshCrewAlerts() async {
+    /// One owner for the polls: the rider home (~20 s), the Crew tab and the alert view
+    /// (~10 s) share one request, and an answer less than `crewFreshness` old is
+    /// reused. `force`: a push, an answer just sent, pull to refresh.
+    func refreshCrewAlerts(force: Bool = false) async {
+        await loadDeduper.run("crewAlerts", freshness: Self.crewFreshness, notBefore: force ? Date() : nil) { [weak self] in
+            await self?.loadCrewAlerts()
+        }
+    }
+
+    private func loadCrewAlerts() async {
         do {
             let envelope: CrewAlertsEnvelope = try await apiClient.get("/v1/crew/alerts")
             await MainActor.run {
-                crewAlerts = envelope.alerts
-                crewDeparts = envelope.departs.filter { $0.riderId != currentUser?.id }
+                // Only publish what changed: the polls mostly bring the same list
+                if crewAlerts != envelope.alerts { crewAlerts = envelope.alerts }
+                let departs = envelope.departs.filter { $0.riderId != currentUser?.id }
+                if crewDeparts != departs { crewDeparts = departs }
             }
         } catch {
             #if DEBUG
@@ -229,7 +263,7 @@ extension AppCoordinator {
     func respondToCrewAlert(_ alert: CrewAlert, going: Bool) async throws {
         let _: SuccessResponse = try await apiClient.post("/v1/crew/respond",
                                                          body: RespondRequest(sosEventId: alert.sosEventId, response: going ? "going" : "cant_help"))
-        await refreshCrewAlerts()
+        await refreshCrewAlerts(force: true)
     }
 
     // MARK: Lock-screen card
@@ -281,7 +315,7 @@ extension AppCoordinator {
     func demoCrewSOS() {
         guard isDemo, let id = DemoURLProtocol.store?.practiceCrewSOS() else { return }
         Task {
-            await refreshCrewAlerts()
+            await refreshCrewAlerts(force: true)
             await MainActor.run { pendingCrewAlertId = id }
         }
     }

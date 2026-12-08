@@ -47,10 +47,12 @@ final class RelayFailoverTests: XCTestCase {
     }
 
     private func makeClient(relayURL: String? = "https://relay.test", hedge: TimeInterval = 2.5,
-                            retryBaseDelay: TimeInterval = 1, log: RouteLogRecorder? = nil) -> APIClient {
+                            retryBaseDelay: TimeInterval = 1, getHedge: TimeInterval = 3,
+                            log: RouteLogRecorder? = nil) -> APIClient {
         var config = APIClient.Config(baseURL: primary, maxRetries: 1, sosTimeoutInterval: 4, relayBaseURL: relayURL,
                                       sosHedgeDelay: hedge)
         config.retryBaseDelay = retryBaseDelay
+        config.getHedgeDelay = getHedge
         let c = APIClient(
             config: config,
             offlineQueue: queue,
@@ -298,6 +300,71 @@ final class RelayFailoverTests: XCTestCase {
         now += 3600
         XCTAssertTrue(r.claimCheck(afterFailure: false))
         XCTAssertFalse(BaseURLFailover(primary: primary, relay: nil, defaults: defaults).claimCheck(afterFailure: true))
+    }
+
+    // MARK: - Launch GETs hedged onto the relay
+
+    func testLaunchGETOnABlackHoledPrimaryIsAnsweredByTheRelay() async throws {
+        let log = RouteLogRecorder()
+        client = makeClient(getHedge: 0.3, log: log)
+        client.hedgeGETs(for: 30)
+        // First launch in mainland China: the primary never answers (no error, silence)
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 60 : 0 }
+        let start = Date()
+        let r: OK = try await client.get("/v1/user/me")
+        XCTAssertTrue(r.ok)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 8, "not the primary's 10 s GET timeout")
+        XCTAssertEqual(hosts("/v1/user/me"), ["primary.test", "relay.test"])
+        XCTAssertEqual(log.first("getHedged"), ["path": "/v1/user/me"])
+        XCTAssertEqual(log.first("getHedgeAnswered"), ["route": "relay", "path": "/v1/user/me"])
+    }
+
+    func testLaunchGETFailsOverAtOnceWhenThePrimaryIsRefused() async throws {
+        client = makeClient(getHedge: 30)
+        client.hedgeGETs(for: 30)
+        blocked = ["primary.test": .networkConnectionLost]
+        let start = Date()
+        let r: OK = try await client.get("/v1/user/me")
+        XCTAssertTrue(r.ok)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "no hedge wait after a transport failure")
+        XCTAssertTrue(client.route.isUsingRelay, "learned like any failover")
+    }
+
+    func testLaunchGETIsNotHedgedWhenThePrimaryAnsweredRecently() async throws {
+        client = makeClient(getHedge: 0.3)
+        let _: OK = try await client.get("/v1/user/me")   // the primary answers
+        StubURLProtocol.requests = []
+        client.hedgeGETs(for: 30)
+        // Slow now (a slow server, not a blocked route): not doubled on the relay
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 1.0 : 0 }
+        let r: OK = try await client.get("/v1/guardian/protected-persons")
+        XCTAssertTrue(r.ok)
+        XCTAssertEqual(hosts("/v1/guardian/protected-persons"), ["primary.test"])
+        // Remembered across launches
+        XCTAssertTrue(makeClient().route.primaryAnsweredRecently)
+    }
+
+    func testGETsOutsideTheLaunchWindowAndPOSTsAreNotHedged() async throws {
+        client = makeClient(getHedge: 0.3)
+        StubURLProtocol.delay = { $0.url?.host == "primary.test" ? 1.0 : 0 }
+        let _: OK = try await client.get("/v1/user/me")
+        XCTAssertEqual(hosts("/v1/user/me"), ["primary.test"], "no launch window")
+
+        // A launch with no recent primary answer: still only GETs
+        defaults.removeObject(forKey: BaseURLFailover.primaryAnsweredKey)
+        client = makeClient(getHedge: 0.3)
+        XCTAssertFalse(client.route.primaryAnsweredRecently)
+        client.hedgeGETs(for: 30)
+        let _: OK = try await client.post("/v1/checkin", body: Body())
+        XCTAssertEqual(hosts("/v1/checkin"), ["primary.test"], "only GETs are sent twice")
+    }
+
+    func testAFastPrimaryNeverTouchesTheRelayDuringTheLaunchWindow() async throws {
+        client = makeClient(getHedge: 1.5)
+        client.hedgeGETs(for: 30)
+        let _: OK = try await client.get("/v1/user/me")
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
+        XCTAssertEqual(hosts("/v1/user/me"), ["primary.test"])
     }
 
     // MARK: - SOS

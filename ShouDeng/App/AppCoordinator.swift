@@ -233,6 +233,16 @@ final class AppCoordinator: ObservableObject {
     /// One request at a time per list, and not again within `listFreshness`.
     let loadDeduper = InFlightDeduper()
     static let listFreshness: TimeInterval = 10
+    /// The timeline and family posts restored at launch, decoded off the main thread
+    /// (restoreLocalState). Whatever builds on them waits for it: their fetches and
+    /// the widget. Cancelled by a sign-out that comes first.
+    var localRestore: Task<Void, Never>?
+    /// What a household refresh runs (test hook; default: StoreKitManager).
+    lazy var householdRefresh: () async -> Void = { [weak self] in await self?.storeKitManager.refreshHousehold() }
+    /// The last sign-in / foreground flush: when, and which queued items it saw.
+    var lastLaunchFlush: (at: Date, items: Set<String>)?
+    /// Sign-in and becoming active both flush at launch, a moment apart.
+    static let launchFlushCoalesce: TimeInterval = 3
     /// What was last sent at login (locale, notification prefs, push token, purchases).
     var syncFingerprints: SyncFingerprints { SyncFingerprints(defaults: defaults) }
     /// Re-sent after this long even if unchanged (in case the server lost it).
@@ -533,8 +543,23 @@ final class AppCoordinator: ObservableObject {
         myGuardians = localStore.loadGuardians()
         protectedPersons = localStore.loadProtectedPersons()
         activeSOSEvent = localStore.loadActiveSOSEvent()
-        timeline = localStore.loadTimeline()
-        familyPosts = restoredFamilyPosts()
+        // The rider home shows the crew before GET /v1/crew answers
+        crew = localStore.loadCrew()
+        // The two big ones (up to 200 timeline entries, the family feed with comments)
+        // are read now — so a save made meanwhile can't change what is restored — and
+        // decoded off the main thread, right after the first frame
+        let timelineData = localStore.readTimelineData()
+        let postsData = localStore.readFamilyPostsData()
+        let store = localStore, demo = isDemo, settings = defaults, myId = currentUser?.id
+        localRestore = Task { @MainActor [weak self] in
+            let (entries, posts) = await Task.detached(priority: .userInitiated) {
+                (store.decodeTimeline(timelineData),
+                 Self.restoredFamilyPosts(store.decodeFamilyPosts(postsData), store: store,
+                                          isDemo: demo, defaults: settings, myId: myId))
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.applyRestored(timeline: entries, familyPosts: posts)
+        }
 
         // Load safe zones into location manager
         serverSafeZones = localStore.loadSafeZones()
@@ -543,12 +568,13 @@ final class AppCoordinator: ObservableObject {
 
     /// Cached family posts; sends cut short become "not sent", and failed sends
     /// kept by older builds become unsent posts with Retry (once per install).
-    private func restoredFamilyPosts() -> [FamilyPost] {
-        var posts = FamilyFeedSync.interruptedSendsFailed(localStore.loadFamilyPosts())
+    /// Any thread (it runs in the background at launch).
+    private static func restoredFamilyPosts(_ cached: [FamilyPost], store: LocalStore, isDemo: Bool,
+                                            defaults: UserDefaults, myId: String?) -> [FamilyPost] {
+        var posts = FamilyFeedSync.interruptedSendsFailed(cached)
         let migratedKey = "familyFeed.legacyUnsentMigrated"
         if !isDemo && !defaults.bool(forKey: migratedKey) {
-            let store = localStore
-            posts = FamilyFeedSync.legacyFailedSends(posts, myId: currentUser?.id) { fileURL in
+            posts = FamilyFeedSync.legacyFailedSends(posts, myId: myId) { fileURL in
                 guard let data = try? Data(contentsOf: fileURL),
                       let jpeg = FamilyMediaEncoder.jpegForUpload(data) else { return nil }
                 let name = "\(UUID().uuidString)_0.jpg"
@@ -556,9 +582,43 @@ final class AppCoordinator: ObservableObject {
                 return name
             }
             defaults.set(true, forKey: migratedKey)
-            localStore.saveFamilyPosts(posts)
+            store.saveFamilyPosts(posts)
         }
         return posts
+    }
+
+    /// The decoded launch files. Anything added since launch (an SOS or check-in entry,
+    /// a post being written) stays, in front; nothing restored replaces it.
+    func applyRestored(timeline restoredTimeline: [TimelineEntry], familyPosts restoredPosts: [FamilyPost]) {
+        if !restoredTimeline.isEmpty {
+            if timeline.isEmpty {
+                timeline = restoredTimeline
+            } else {
+                let added = Set(timeline.map(\.id))
+                let merged = (timeline + restoredTimeline.filter { !added.contains($0.id) })
+                    .sorted { $0.timestamp > $1.timestamp }
+                timeline = Array(merged.prefix(200))
+                localStore.saveTimeline(timeline)
+            }
+        }
+        if !restoredPosts.isEmpty {
+            if familyPosts.isEmpty {
+                familyPosts = restoredPosts
+            } else {
+                let added = Set(familyPosts.map(\.id))
+                familyPosts += restoredPosts.filter { !added.contains($0.id) }
+                persistFamilyPosts()
+            }
+            // The lock-screen card started at launch without the latest family post
+            if case .loggedIn = authState, liveActivityManager.isRunning { refreshLiveActivityOverview() }
+        }
+    }
+
+    /// Waits for the launch restore (no-op once done). Call before reading or merging
+    /// into `timeline` / `familyPosts` from a fetch.
+    func awaitLocalRestore() async {
+        let restore = await MainActor.run { self.localRestore }
+        await restore?.value
     }
 
     // MARK: - Auth State Observer
@@ -629,7 +689,7 @@ final class AppCoordinator: ObservableObject {
     private func onLoginComplete(userId: String) {
         scheduleHeartbeatRefresh()
         // Flush any queued offline requests
-        Task { await apiClient.flushOfflineQueue() }
+        flushQueueAtLaunch()
 
         // Location + notification permissions are requested only once someone is signed in
         if !isDemo, UserDefaults.standard.bool(forKey: "onboardingComplete") {
@@ -696,6 +756,28 @@ final class AppCoordinator: ObservableObject {
     /// Runs at once in the foreground; after a background launch on the first foreground.
     func runForegroundBurst(userId: String) {
         foregroundBurstPending = false
+        // Back after hours: the access token has expired. Renew it first — otherwise
+        // every request below gets a 401, waits for the same refresh and goes again.
+        // (Only this burst waits; SOS and everything else keep their own 401 path.)
+        if !isDemo, authManager.accessTokenExpired() {
+            let auth = authManager
+            Task { @MainActor [weak self] in
+                await auth.refreshIfExpired()
+                // Signed out or another account while it renewed: not this burst's
+                guard let self, auth.currentUserId == userId else { return }
+                self.sendForegroundBurst(userId: userId)
+            }
+            return
+        }
+        sendForegroundBurst(userId: userId)
+    }
+
+    /// How long launch GETs may go out on the relay too (when the primary hasn't
+    /// answered for a while: first launch in mainland China, or after the relay's 24 h)
+    static let launchHedgeWindow: TimeInterval = 30
+
+    private func sendForegroundBurst(userId: String) {
+        if !isDemo { apiClient.hedgeGETs(for: Self.launchHedgeWindow) }
         // Tell the server which language / time zone to use for my pushes,
         // SMS and voice calls, and when my local "on duty" hours are (when changed)
         syncLocaleToServer()
@@ -707,25 +789,24 @@ final class AppCoordinator: ObservableObject {
         // Independent requests run side by side (they used to wait for each other —
         // seven round trips in a row on a slow network). Only the profile has to come
         // first: it says which side(s) this account has.
+        // A restored session knows its side(s) from the last launch: the lists start
+        // with the profile instead of after it. A fresh sign-in waits for the profile.
+        let cachedSides: (guardian: Bool, protected: Bool)? =
+            currentUser?.id == userId ? (isGuardianSide, isProtectedSide) : nil
         Task {
             async let consent: Void = syncConsentRecords()
             async let watchBack: Void = fetchWatchBack()
+            async let early: Void = self.loadSideLists(guardian: cachedSides?.guardian ?? false,
+                                                       protected: cachedSides?.protected ?? false)
             await fetchUserProfile()
             // Signed in (not signed up) through a crew / partner link
             await MainActor.run { self.applyPendingRiderIntent() }
-            // Both sides for someone who has both (the side on screen doesn't matter)
-            let guardianSide = isGuardianSide, protectedSide = isProtectedSide
-            await withTaskGroup(of: Void.self) { group in
-                if guardianSide {
-                    group.addTask { await self.fetchProtectedPersons() }
-                }
-                if protectedSide {
-                    group.addTask { await self.fetchGuardians() }
-                    group.addTask { await self.fetchSafeZones() }
-                    group.addTask { await self.refreshOwnSOSStatus() }
-                }
-            }
-            _ = await (consent, watchBack)
+            // Both sides for someone who has both (the side on screen doesn't matter).
+            // Only a side the profile added is loaded now (the early ones are running).
+            let (guardianSide, protectedSide) = await MainActor.run { (self.isGuardianSide, self.isProtectedSide) }
+            async let late: Void = self.loadSideLists(guardian: guardianSide && cachedSides?.guardian != true,
+                                                      protected: protectedSide && cachedSides?.protected != true)
+            _ = await (consent, watchBack, early, late)
             await MainActor.run {
                 if defaults.bool(forKey: "lockscreen_card_enabled") {
                     startLiveActivityIfNeeded()
@@ -759,7 +840,40 @@ final class AppCoordinator: ObservableObject {
         syncNotificationPrefs()
     }
 
+    /// Flush the offline queue — once for sign-in and becoming active a moment apart
+    /// (a cold launch does both): the second is skipped when it would only find what
+    /// the first one already took (nothing queued since).
+    func flushQueueAtLaunch(now: Date = Date()) {
+        let items = Set(offlineQueue.peekAll().map(\.id))
+        if let last = lastLaunchFlush, now.timeIntervalSince(last.at) < Self.launchFlushCoalesce,
+           now >= last.at, items.isSubset(of: last.items) {
+            return
+        }
+        lastLaunchFlush = (now, items)
+        let api = apiClient
+        Task { await api.flushOfflineQueue() }
+    }
+
+    /// The lists of one or both sides, side by side.
+    private func loadSideLists(guardian: Bool, protected: Bool) async {
+        await withTaskGroup(of: Void.self) { group in
+            if guardian {
+                group.addTask { await self.fetchProtectedPersons() }
+            }
+            if protected {
+                group.addTask { await self.fetchGuardians() }
+                group.addTask { await self.fetchSafeZones() }
+                group.addTask { await self.refreshOwnSOSStatus() }
+            }
+        }
+    }
+
     private func onLogout() {
+        // The previous account's cached timeline / posts must not come back after this
+        localRestore?.cancel()
+        localRestore = nil
+        // The next account's sign-in flushes its own items
+        lastLaunchFlush = nil
         cancelHeartbeatRefresh()
         ActivityMonitor.shared.reset()
         hasBothRoles = false
@@ -928,7 +1042,7 @@ final class AppCoordinator: ObservableObject {
         startAutoTripsIfEnabled()
         autoTripsWake(.foreground)
         // Flush queued requests (SOS, check-ins, locations) now that we're in front
-        Task { await apiClient.flushOfflineQueue() }
+        flushQueueAtLaunch()
         // Watch back: requests answered / guardians I watch, while we were away
         Task { await fetchWatchBack() }
         // A fall check that ran out while we were suspended: send now
@@ -1392,11 +1506,39 @@ final class AppCoordinator: ObservableObject {
     func fetchProtectedPersons(force: Bool = false) async {
         await loadDeduper.run("protectedPersons", freshness: Self.listFreshness,
                               notBefore: force ? Date() : nil) { [weak self] in
-            await self?.loadProtectedPersons()
+            await self?.loadProtectedPersons(force: force)
         }
     }
 
-    private func loadProtectedPersons() async {
+    /// GET /v1/payment/subscription after a list load: the persons and guardians loads
+    /// (both, for someone on both sides) share one request within `listFreshness`.
+    /// Not awaited by the loads — the screen's next request doesn't wait for it.
+    func refreshHouseholdAfterLinks(force: Bool) {
+        let deduper = loadDeduper, refresh = householdRefresh
+        Task { @MainActor in
+            await deduper.run("household", freshness: Self.listFreshness,
+                              notBefore: force ? Date() : nil) {
+                await refresh()
+            }
+        }
+    }
+
+    /// The protected home's lists, side by side (three round trips at once, not in a row).
+    func loadProtectedHome() async {
+        async let guardians: Void = fetchGuardians()
+        async let posts: Bool = fetchFamilyPosts()
+        async let timeline: Void = fetchTimeline()
+        _ = await (guardians, posts, timeline)
+    }
+
+    /// The guardian home's lists, side by side.
+    func loadGuardianHome() async {
+        async let persons: Void = fetchProtectedPersons()
+        async let posts: Bool = fetchFamilyPosts()
+        _ = await (persons, posts)
+    }
+
+    private func loadProtectedPersons(force: Bool = false) async {
         do {
             let lossy: LossyArray<ProtectedPersonStatusResponse> = try await apiClient.get("/v1/guardian/protected-persons")
             let persons = lossy.elements
@@ -1453,7 +1595,7 @@ final class AppCoordinator: ObservableObject {
                 self.refreshGuardianSOSCard()
             }
             // Links decide the household plan (a family member may pay for everyone)
-            await storeKitManager.refreshHousehold()
+            refreshHouseholdAfterLinks(force: force)
         } catch {
             #if DEBUG
             print("[Coordinator] Failed to fetch protected persons: \(error)")
@@ -1465,11 +1607,11 @@ final class AppCoordinator: ObservableObject {
     func fetchGuardians(force: Bool = false) async {
         await loadDeduper.run("guardians", freshness: Self.listFreshness,
                               notBefore: force ? Date() : nil) { [weak self] in
-            await self?.loadGuardians()
+            await self?.loadGuardians(force: force)
         }
     }
 
-    private func loadGuardians() async {
+    private func loadGuardians(force: Bool = false) async {
         do {
             let guardians: [Guardian] = try await apiClient.get("/v1/protected/guardians")
             await MainActor.run {
@@ -1477,7 +1619,7 @@ final class AppCoordinator: ObservableObject {
                 self.localStore.saveGuardians(guardians)
                 self.syncWidgetState()
             }
-            await storeKitManager.refreshHousehold()
+            refreshHouseholdAfterLinks(force: force)
         } catch {
             #if DEBUG
             print("[Coordinator] Failed to fetch guardians: \(error)")
@@ -1701,7 +1843,7 @@ final class AppCoordinator: ObservableObject {
         pushService.onOpenCrewAlert = { [weak self] sosId in
             guard let self else { return }
             self.pendingCrewAlertId = sosId
-            Task { await self.refreshCrewAlerts() }
+            Task { await self.refreshCrewAlerts(force: true) }
         }
         pushService.onOpenSOSAlert = { [weak self] personId, _ in
             guard let self else { return }
@@ -2981,6 +3123,8 @@ final class AppCoordinator: ObservableObject {
     func fetchTimeline() async {
         do {
             let response: TimelineResponse = try await apiClient.get("/v1/timeline")
+            // Merged with the local entries: those must be restored first
+            await awaitLocalRestore()
             await MainActor.run {
                 // Merge server entries with local-only entries
                 let serverIds = Set(response.entries.map(\.id))
@@ -3049,6 +3193,8 @@ final class AppCoordinator: ObservableObject {
         let startedAt = Date()
         do {
             let lossy: LossyArray<FamilyPost> = try await apiClient.get("/v1/family/posts")
+            // Merged with the unsent posts on the phone: those must be restored first
+            await localRestore?.value
             #if DEBUG
             if lossy.droppedCount > 0 { print("[Coordinator] Skipped \(lossy.droppedCount) unreadable family posts") }
             #endif
@@ -3499,6 +3645,8 @@ final class AppCoordinator: ObservableObject {
         widgetSyncTask?.cancel()
         widgetSyncTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000) // 0.3s debounce
+            // The last check-in comes from the timeline restored at launch
+            await localRestore?.value
             guard !Task.isCancelled else { return }
 
             // Capture data on main actor

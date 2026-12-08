@@ -162,8 +162,8 @@ struct GuardianHomeView: View {
             .task {
                 CheckInReminder.cancel()   // only the protected person gets it
                 coordinator.locationManager.requestSingleLocation()
-                await coordinator.fetchProtectedPersons()
-                await coordinator.fetchFamilyPosts()
+                // The people I look after and the family posts side by side
+                await coordinator.loadGuardianHome()
             }
             // Pull down for the latest place, battery and status of everyone
             .refreshable {

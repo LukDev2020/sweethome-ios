@@ -198,9 +198,8 @@ struct ProtectedHomeView: View {
                 // The daily check-in reminder (Settings) — not in the demo
                 if coordinator.isDemo { CheckInReminder.cancel() } else { CheckInReminder.apply() }
                 coordinator.locationManager.requestSingleLocation()
-                await coordinator.fetchGuardians()
-                await coordinator.fetchFamilyPosts()
-                await coordinator.fetchTimeline()
+                // Guardians, family posts and timeline side by side, not in a row
+                await coordinator.loadProtectedHome()
             }
         }
     }
