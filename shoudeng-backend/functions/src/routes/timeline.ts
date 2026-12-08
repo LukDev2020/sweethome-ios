@@ -80,6 +80,9 @@ router.get("/", async (req: Request, res: Response) => {
         description: typeof data.description === "string" ? data.description : "",
         detail: (data.detail || null) as unknown,
         timestamp,
+        // e.g. "home" on an arrival the phone sent by itself: the app words it in the
+        // reader's language instead of showing the stored description
+        ...(typeof data.kind === "string" ? { kind: data.kind } : {}),
       };
       const heard = hideAudio && entry.type === "voiceNote" ? { ...entry, detail: null } : entry;
       return [hideLocation ? withoutPlaces(heard) : heard];

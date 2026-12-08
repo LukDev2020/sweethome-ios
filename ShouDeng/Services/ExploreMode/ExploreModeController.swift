@@ -453,6 +453,15 @@ final class ExploreModeController: ObservableObject {
             Task { await refreshCurrentPhone() }
         case .sosResolved:
             Task { await refreshCurrentPhone() }
+        case .arrivedHome(let personId, let at):
+            // Mom's phone noticed she got home: the banner shows what her family got
+            // (no address — the city and the time, like Home safe)
+            guard personId == DemoDataset.momId else { return }
+            let time = DateFormatter.localizedString(from: at, dateStyle: .none, timeStyle: .short)
+            notify(String(format: lm.localized("explore.notif.homeSafe.title"), t.momName),
+                   String(format: lm.localized("explore.notif.homeSafe.body"), t.chengdu, time, t.sarahName, t.kevinName, t.lucyName),
+                   .none)
+            if role == .sarah { Task { await refreshCurrentPhone() } }
         }
     }
 

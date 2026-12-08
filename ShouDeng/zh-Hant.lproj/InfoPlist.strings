@@ -2,7 +2,7 @@ CFBundleDisplayName = "守燈";
 CFBundleName = "守燈";
 
 /* 位置 — 始終 */
-NSLocationAlwaysAndWhenInUseUsageDescription = "守燈會將你的位置分享給你選擇的家人，以便在緊急情況下聯絡你。位置資訊也用於安全區進出通知；如果你開啟自動行程，還用於記錄乘車路線、下車點和停留過的地點。僅在你接受應用內同意提示後才開始共享。";
+NSLocationAlwaysAndWhenInUseUsageDescription = "守燈會將你的位置分享給你選擇的家人，以便在緊急情況下聯絡你。位置資訊也用於安全區進出通知，以及在你開啟後到家時自動告訴家人；如果你開啟自動行程，還用於記錄乘車路線、下車點和停留過的地點。僅在你接受應用內同意提示後才開始共享。";
 
 /* 位置 — 使用時 */
 NSLocationWhenInUseUsageDescription = "守燈使用你的位置在地圖上顯示你所在的位置，並在緊急求助時將位置傳送給你選擇的家人。僅在你接受應用內同意後使用。";

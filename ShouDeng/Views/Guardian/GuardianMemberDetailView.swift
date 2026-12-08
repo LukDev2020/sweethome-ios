@@ -139,7 +139,8 @@ struct GuardianMemberDetailView: View {
 
                 // Timeline
                 timelineSection
-                    .task(id: personId) {
+                    // Again when they check in or get home (push, pull to refresh)
+                    .task(id: "\(personId)-\(person.lastCheckIn?.timeIntervalSince1970 ?? 0)") {
                         MemberCardTip().invalidate(reason: .actionPerformed)
                         personTimeline = await coordinator.fetchTimeline(of: personId)
                     }
@@ -473,7 +474,10 @@ struct GuardianMemberDetailView: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(personEntries)) { entry in
-                        timelineRow(time: formatTime(entry.timestamp), event: entry.description)
+                        // A home arrival is worded here, in my language: the server's text isn't
+                        timelineRow(time: formatTime(entry.timestamp),
+                                    event: entry.isHomeArrival ? langManager.localized("homeArrival.guardian.timeline") : entry.description,
+                                    icon: entry.isHomeArrival ? "house.fill" : nil)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -491,12 +495,18 @@ struct GuardianMemberDetailView: View {
         return formatter.string(from: date)
     }
 
-    private func timelineRow(time: String, event: String) -> some View {
+    private func timelineRow(time: String, event: String, icon: String? = nil) -> some View {
         HStack {
             Text(time)
                 .font(.scaled(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
+            if let icon {
+                Image(systemName: icon)
+                    .font(.scaled(size: 11))
+                    .foregroundStyle(safe)
+                    .accessibilityHidden(true)
+            }
             Text(event)
                 .font(.scaled(size: 12.5))
             Spacer()

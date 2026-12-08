@@ -80,6 +80,8 @@ final class DemoStore {
         case sosTriggered(personId: String)
         case sosAcknowledged(personId: String, by: String)
         case sosResolved(personId: String)
+        /// The phone noticed the person got home ("tell my family" switch)
+        case arrivedHome(personId: String, at: Date)
     }
 
     init(dataset: DemoDataset, currentUserId: String) {
@@ -109,9 +111,10 @@ final class DemoStore {
     }
 
     /// Caller holds `lock`. What the server writes to the person's own timeline.
-    private func noteOnTimeline(_ personId: String, _ type: TimelineEntryType, _ text: String, at date: Date = Date()) {
+    private func noteOnTimeline(_ personId: String, _ type: TimelineEntryType, _ text: String, at date: Date = Date(),
+                                kind: String? = nil) {
         let entry = TimelineEntry(id: "demo-\(type.rawValue)-\(Int(date.timeIntervalSince1970 * 1000))", timestamp: date,
-                                  type: type, description: text, detail: nil)
+                                  type: type, description: text, detail: nil, kind: kind)
         extraTimeline[personId, default: []].insert(entry, at: 0)
     }
 
@@ -277,6 +280,55 @@ final class DemoStore {
             extraTimeline[userId, default: []].insert(entry, at: 0)
         }
         onEvent?(.checkedIn(personId: userId, at: date))
+    }
+
+    /// Home arrivals already taken (clientId), so a retry isn't told twice — as the server
+    private var arrivalClientIds: Set<String> = []
+    /// Home saved by each person ("tell my family when I get home"), in memory only
+    private var homes: [String: [String: Any]] = [:]
+
+    /// The phone noticed `userId` got home (POST /v1/arrival-report, kind "home"). Like the
+    /// server: a check-in, an arrival on their timeline (kind home, no place), and the
+    /// family hears about it. `duplicate` when this clientId was already taken (nothing changes).
+    @discardableResult
+    func recordHomeArrival(userId: String, clientId: String? = nil, at date: Date = Date()) -> (guardians: Int, duplicate: Bool) {
+        let result: (Int, Bool) = lock.withLock {
+            let guardians = guardiansUnlocked(of: userId).count
+            if let clientId, !arrivalClientIds.insert(clientId).inserted { return (guardians, true) }
+            checkIns.append((userId, date))
+            if userId == DemoDataset.momId {
+                dataset.momPerson.lastCheckIn = date
+                dataset.momPerson.status = sos[userId] == nil ? .normal : .alert
+            }
+            if let i = dataset.addedPersons.firstIndex(where: { $0.id == userId }) { dataset.addedPersons[i].lastCheckIn = date }
+            noteOnTimeline(userId, .arrivalReport, LanguageManager.shared.localized("homeArrival.timeline"), at: date, kind: "home")
+            return (guardians, false)
+        }
+        if !result.1 { onEvent?(.arrivedHome(personId: userId, at: date)) }
+        return (guardians: result.0, duplicate: result.1)
+    }
+
+    /// GET / PUT / DELETE /v1/safe-zone/home, same shapes as the server
+    private func homeRoute(method: String, me: String, body: Data?) -> (Int, Data) {
+        switch method {
+        case "GET":
+            let home = lock.withLock { homes[me] }
+            return (200, json(["home": home.map { $0 as Any } ?? NSNull()]))
+        case "PUT":
+            let b = bodyObject(body)
+            guard let lat = b["latitude"] as? Double, let lng = b["longitude"] as? Double,
+                  (-90.0...90.0).contains(lat), (-180.0...180.0).contains(lng),
+                  let radius = b["radius"] as? Double, (100.0...1000.0).contains(radius) else {
+                return (400, json(["error": "Invalid home"]))
+            }
+            let home: [String: Any] = ["latitude": lat, "longitude": lng, "radius": radius,
+                                       "enabled": b["enabled"] as? Bool ?? true, "updatedAt": Self.iso(Date())]
+            lock.withLock { homes[me] = home }
+            return (200, json(["home": home]))
+        default:
+            lock.withLock { homes[me] = nil }
+            return (200, json(["success": true]))
+        }
     }
 
     /// A photo uploaded during this demo (its URL points at the demo host).
@@ -517,6 +569,17 @@ final class DemoStore {
             let told = lock.withLock { guardiansUnlocked(of: me).count }
             return (200, json(["checkInId": "demo-ci-\(Int(Date().timeIntervalSince1970))",
                                "timestamp": Self.iso(Date()), "guardiansNotified": told]))
+
+        case ("POST", "/v1/arrival-report") where bodyObject(body)["kind"] as? String == "home":
+            let clientId = bodyObject(body)["clientId"] as? String
+            let r = recordHomeArrival(userId: me, clientId: clientId)
+            var reply: [String: Any] = ["success": true, "reportId": "demo-arrival-\(clientId ?? UUID().uuidString)",
+                                        "guardians": r.guardians, "notified": r.guardians]
+            if r.duplicate { reply["duplicate"] = true }
+            return (r.duplicate ? 200 : 201, json(reply))
+
+        case ("GET", "/v1/safe-zone/home"), ("PUT", "/v1/safe-zone/home"), ("DELETE", "/v1/safe-zone/home"):
+            return homeRoute(method: method, me: me, body: body)
 
         case ("POST", "/v1/sos/trigger"):
             let s = triggerSOS(personId: me, method: (bodyObject(body)["triggerMethod"] as? String) ?? "longPress")

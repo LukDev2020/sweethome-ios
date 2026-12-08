@@ -50,6 +50,10 @@ final class PushService: NSObject {
     var onShiftTemplate: ((String) -> Void)?
     /// A guardian asked me to turn on automatic trips (their name)
     var onAutoTripRequest: ((String) -> Void)?
+    /// Guardian opened a "got home" push: that person's page (protectedPersonId)
+    var onOpenPerson: ((String) -> Void)?
+    /// A family member's status changed (an arrival came in): reload the people I look after
+    var onPersonStatusPush: (() -> Void)?
     var onSilentPushReceived: (([AnyHashable: Any]) -> Void)?
     var onCancelPendingSOS: (() -> Void)?
     /// A guardian closed my SOS (push "sos_resolved")
@@ -428,6 +432,12 @@ extension PushService: UNUserNotificationCenterDelegate {
             return
         }
 
+        // "Got home" while the app is open: their card, the Records and the widgets
+        // show it now, not at the next refresh
+        if (info["action"] as? String) == "arrival_report" {
+            DispatchQueue.main.async { [weak self] in self?.onPersonStatusPush?() }
+        }
+
         // Always show SOS alerts even when app is in foreground
         if categoryId == Self.categorySOSAlert {
             completionHandler([.banner, .sound, .badge, .list])
@@ -463,6 +473,7 @@ extension PushService: UNUserNotificationCenterDelegate {
                 shiftTemplate: { [weak self] id in DispatchQueue.main.async { self?.onShiftTemplate?(id) } },
                 autoTripRequest: { [weak self] name in DispatchQueue.main.async { self?.onAutoTripRequest?(name) } },
                 openAdvisory: { id in DispatchQueue.main.async { TravelAdvisoryStore.shared.pendingOpenId = id } },
+                openPerson: { [weak self] id in DispatchQueue.main.async { self?.onOpenPerson?(id) } },
                 safetyCheck: { _ in Task { @MainActor in SafetyCheckService.shared.handlePush(userInfo, opened: true) } }
             )
         )
@@ -492,6 +503,8 @@ extension PushService {
         var autoTripRequest: (String) -> Void = { _ in }
         /// A travel safety advisory push opened → its detail sheet
         var openAdvisory: (String) -> Void = { _ in }
+        /// "Got home" opened → that person's page (protectedPersonId)
+        var openPerson: (String) -> Void = { _ in }
         /// "Are you safe?" opened (tap or "Answer") → the answer sheet (check id)
         var safetyCheck: (String) -> Void = { _ in }
     }
@@ -538,6 +551,9 @@ extension PushService {
             handlers.autoTripRequest(userInfo["guardian_name"] as? String ?? "")
         case UNNotificationDefaultActionIdentifier where action == "travel_advisory":
             if let id = TravelAdvisoryRules.advisoryId(fromPush: userInfo) { handlers.openAdvisory(id) }
+        case UNNotificationDefaultActionIdentifier where action == "arrival_report":
+            // Older servers sent no person_id: then the app just opens
+            if let personId { handlers.openPerson(personId) }
         case UNNotificationDefaultActionIdentifier:
             if (action == "sos_alert" || action == "sos_acknowledged" || categoryIdentifier == categorySOSAlert),
                let personId {

@@ -33,6 +33,8 @@ struct GuardianRecordsView: View {
     @State private var scheduleCircle: [Guardian] = []
     /// Events of the people I look after (their SOS, check-ins…), with their name
     @State private var personEntries: [TimelineEntry] = []
+    /// Whose entry it is (entry id → name), for the rows worded here (got home)
+    @State private var personEntryNames: [String: String] = [:]
     @AppStorage("local_emergency_contacts_v2") private var emergencyData: Data = Data()
     @State private var localEmergencyContacts: [LocalEmergencyContact] = []
     @State private var contactToDelete: LocalEmergencyContact?
@@ -77,6 +79,8 @@ struct GuardianRecordsView: View {
             .onChange(of: coordinator.protectedPersons.map(\.id)) { Task { await loadFromServer() } }
             // An SOS started or ended: it belongs in the timeline now
             .onChange(of: coordinator.guardianSOS.keys.sorted()) { Task { await loadPersonEntries() } }
+            // Someone checked in or got home (push, pull to refresh): show it here too
+            .onChange(of: coordinator.protectedPersons.map(\.lastCheckIn)) { Task { await loadPersonEntries() } }
             .sheet(isPresented: $showInviteSheet) {
                 InviteGuardianSheet()
                     .environmentObject(coordinator)
@@ -236,10 +240,10 @@ struct GuardianRecordsView: View {
                 } else {
                     ForEach(records.prefix(30)) { entry in
                         timelineRow(
-                            icon: iconForType(entry.type),
-                            iconColor: colorForType(entry.type),
+                            icon: entry.isHomeArrival ? "house.fill" : iconForType(entry.type),
+                            iconColor: entry.isHomeArrival ? safe : colorForType(entry.type),
                             date: formatDate(entry.timestamp),
-                            event: "\(formatTime(entry.timestamp)) \(entry.description)",
+                            event: "\(formatTime(entry.timestamp)) \(eventText(entry))",
                             isHighlight: entry.type == .sosTriggered
                         )
                     }
@@ -308,10 +312,10 @@ struct GuardianRecordsView: View {
                 } else {
                     ForEach(records.prefix(30)) { entry in
                         timelineRow(
-                            icon: iconForType(entry.type),
-                            iconColor: colorForType(entry.type),
+                            icon: entry.isHomeArrival ? "house.fill" : iconForType(entry.type),
+                            iconColor: entry.isHomeArrival ? safe : colorForType(entry.type),
                             date: formatDate(entry.timestamp),
-                            event: "\(formatTime(entry.timestamp)) \(entry.description)",
+                            event: "\(formatTime(entry.timestamp)) \(eventText(entry))",
                             isHighlight: entry.type == .sosTriggered
                         )
                     }
@@ -426,6 +430,15 @@ struct GuardianRecordsView: View {
         case .missedCheckIn, .batteryLow, .leftSafeZone, .bleSeparation, .silentAlarmMissed: return lamp
         default: return .secondary
         }
+    }
+
+    /// A home arrival is worded here, in my language: the server's text isn't
+    private func eventText(_ entry: TimelineEntry) -> String {
+        guard entry.isHomeArrival else { return entry.description }
+        if let name = personEntryNames[entry.id], !name.isEmpty {
+            return String(format: langManager.localized("homeArrival.guardian.timelineNamed"), name)
+        }
+        return langManager.localized("homeArrival.guardian.timeline")
     }
 
     private func formatDate(_ date: Date) -> String {
@@ -995,13 +1008,18 @@ struct GuardianRecordsView: View {
     /// Each person's own events (an SOS, a check-in…), named so it's clear whose they are.
     private func loadPersonEntries() async {
         var entries: [TimelineEntry] = []
+        var names: [String: String] = [:]
         for person in coordinator.protectedPersons {
             let name = person.user.displayName
             entries += await coordinator.fetchTimeline(of: person.id, limit: 30).map {
-                TimelineEntry(id: $0.id, timestamp: $0.timestamp, type: $0.type,
-                              description: name.isEmpty ? $0.description : "\(name) · \($0.description)", detail: $0.detail)
+                names[$0.id] = name
+                // A home arrival is worded at display time (eventText), with the name
+                let named = name.isEmpty || $0.isHomeArrival ? $0.description : "\(name) · \($0.description)"
+                return TimelineEntry(id: $0.id, timestamp: $0.timestamp, type: $0.type,
+                                     description: named, detail: $0.detail, kind: $0.kind)
             }
         }
+        personEntryNames = names
         personEntries = entries
     }
 

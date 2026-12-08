@@ -15,6 +15,15 @@ export const MAX_SAFE_ZONES = 50;
 const ZONE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
+ * The person's home for "tell my family when I get home": one doc per person,
+ * safe_zones/{uid}_home, so a new phone gets it back. Guardians never read it.
+ */
+const HOME_TYPE = "home";
+export const HOME_RADIUS_MIN = 100;
+export const HOME_RADIUS_MAX = 1000;
+const homeRef = (uid: string) => db.collection("safe_zones").doc(`${uid}_home`);
+
+/**
  * POST /v1/safe-zone/save
  * Create or update a safe zone for the current user.
  */
@@ -61,6 +70,8 @@ router.post("/save", async (req: Request, res: Response) => {
     const owned = await db.runTransaction(async (t): Promise<boolean | "full"> => {
       const existing = await t.get(ref);
       if (existing.exists && existing.data()?.userId !== uid) return false;
+      // The home (PUT /home) is not a zone of the list: never turned into one here
+      if (existing.exists && existing.data()?.type === HOME_TYPE) return false;
       if (!existing.exists) {
         const count = (await t.get(db.collection("safe_zones").where("userId", "==", uid).count())).data().count;
         if (count >= MAX_SAFE_ZONES) return "full";
@@ -118,7 +129,8 @@ router.get("/", async (req: Request, res: Response) => {
       .where("isActive", "==", true)
       .get();
 
-    const zones = snapshot.docs.map((doc) => {
+    // Not the home: the phone keeps it apart (GET /home) and would watch it twice
+    const zones = snapshot.docs.filter((doc) => doc.data().type !== HOME_TYPE).map((doc) => {
       const data = doc.data();
       return {
         id: doc.id,
@@ -134,6 +146,93 @@ router.get("/", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("[SafeZone] fetch error:", error);
     res.status(500).json({ error: "Failed to fetch safe zones" });
+  }
+});
+
+/** The stored home as the app reads it, or null when there is none */
+function homeJson(data: admin.firestore.DocumentData | undefined, uid: string) {
+  if (!data || data.userId !== uid || data.type !== HOME_TYPE) return null;
+  const updated = data.updatedAt ?? data.createdAt;
+  return {
+    latitude: data.latitude,
+    longitude: data.longitude,
+    radius: data.radiusMeters,
+    enabled: data.enabled === true,
+    updatedAt: typeof updated?.toDate === "function" ? updated.toDate().toISOString() : null,
+  };
+}
+
+/**
+ * GET /v1/safe-zone/home → { home: null | { latitude, longitude, radius, enabled, updatedAt } }
+ */
+router.get("/home", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  try {
+    const doc = await homeRef(uid).get();
+    res.json({ home: doc.exists ? homeJson(doc.data(), uid) : null });
+  } catch (error) {
+    console.error("[SafeZone] home fetch error:", error);
+    res.status(500).json({ error: "Failed to fetch home" });
+  }
+});
+
+/**
+ * PUT /v1/safe-zone/home
+ * Body: { latitude, longitude, radius (100-1000 m), enabled } → { home }
+ */
+router.put("/home", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { latitude, longitude, radius, enabled } = req.body ?? {};
+
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    res.status(400).json({ error: "latitude must be -90..90, longitude must be -180..180" });
+    return;
+  }
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius < HOME_RADIUS_MIN || radius > HOME_RADIUS_MAX) {
+    res.status(400).json({ error: `radius must be ${HOME_RADIUS_MIN}-${HOME_RADIUS_MAX} metres` });
+    return;
+  }
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "enabled (boolean) is required" });
+    return;
+  }
+
+  try {
+    const ref = homeRef(uid);
+    const now = admin.firestore.Timestamp.now();
+    const existing = await ref.get();
+    const mine = existing.exists && homeJson(existing.data(), uid) !== null;
+    // Replaced whole (not merged): only the spot, no name or address text
+    await ref.set({
+      userId: uid,
+      type: HOME_TYPE,
+      latitude,
+      longitude,
+      radiusMeters: radius,
+      enabled,
+      isActive: enabled,
+      createdAt: mine ? existing.data()?.createdAt ?? now : now,
+      updatedAt: now,
+    });
+    res.json({ home: { latitude, longitude, radius, enabled, updatedAt: now.toDate().toISOString() } });
+  } catch (error) {
+    console.error("[SafeZone] home save error:", error);
+    res.status(500).json({ error: "Failed to save home" });
+  }
+});
+
+/**
+ * DELETE /v1/safe-zone/home → { success: true } (also when there was none)
+ */
+router.delete("/home", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  try {
+    await homeRef(uid).delete();
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[SafeZone] home delete error:", error);
+    res.status(500).json({ error: "Failed to delete home" });
   }
 });
 

@@ -101,6 +101,8 @@ final class AppCoordinator: ObservableObject {
     }
     /// Guardian side: an SOS push was opened — show its response screen.
     @Published var pendingAlertPersonId: String?
+    /// Guardian side: a "got home" push was opened — show that person's page (not the SOS screen).
+    @Published var pendingPersonDetailId: String?
     @Published var showFallConfirmation = false
     @Published var fallConfirmationDeadline: Date?
     /// The "Are you OK?" check after a detected fall / distress sound / voice command
@@ -372,6 +374,8 @@ final class AppCoordinator: ObservableObject {
 
         wireServices()
         restoreLocalState()
+        // Launched before the first unlock: home is read again once the phone is unlocked
+        watchProtectedDataForHomeArrival()
         observeAuthState()
         observeLanguageChange()
         // Start Live Activity after restoring local state (so we have cached user/guardian data)
@@ -755,6 +759,10 @@ final class AppCoordinator: ObservableObject {
         locationBatchUploader.stop()
         locationBatchUploader.clearAll()
         if !isDemo {
+            // Home and its arrivals are this account's: the next one starts without them
+            serverSafeZones = []
+            homeArrival.reset()
+            applyMonitoredZones()
             // Nobody is signed in: no background location, no trip for the next account
             locationManager.stop()
             autoTripsSignOut()
@@ -773,6 +781,7 @@ final class AppCoordinator: ObservableObject {
         guardianSOS = [:]
         ownSOSStatus = nil
         pendingAlertPersonId = nil
+        pendingPersonDetailId = nil
         sosDeliveryFailed = false
         if !isDemo {
             WidgetDataStore.clear()
@@ -1139,6 +1148,7 @@ final class AppCoordinator: ObservableObject {
         Task { @MainActor in storeKit.purchasedPlanId = "family" }
         isSOSScreenPresented = false
         pendingAlertPersonId = nil
+        pendingPersonDetailId = nil
         activeSOSEvent = nil
         ownSOSStatus = nil
         guardianSOS = [:]
@@ -1209,6 +1219,8 @@ final class AppCoordinator: ObservableObject {
             print("[Coordinator] safe zone fetch failed: \(error)")
             #endif
         }
+        // Home backup on the account (a new phone gets it back), and an arrival cut short
+        await syncHomeArrivalAfterSignIn()
     }
 
     // MARK: - Data Transfer Consent
@@ -1630,6 +1642,17 @@ final class AppCoordinator: ObservableObject {
             guard let self else { return }
             self.pendingAlertPersonId = personId
             Task { await self.fetchGuardianSOS(personId: personId) }
+        }
+        // "Got home": that person's page on the family side, with their latest status
+        pushService.onOpenPerson = { [weak self] personId in
+            guard let self, self.isGuardianSide else { return }
+            if self.userRole != .guardian { self.switchHome(to: .family) }
+            self.pendingPersonDetailId = personId
+            Task { await self.fetchProtectedPersons(force: true) }
+        }
+        pushService.onPersonStatusPush = { [weak self] in
+            guard let self, self.isGuardianSide else { return }
+            Task { await self.fetchProtectedPersons(force: true) }
         }
 
         // Escalation → Notifications

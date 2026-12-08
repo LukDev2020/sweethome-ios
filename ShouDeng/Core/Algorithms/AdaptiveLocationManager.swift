@@ -83,6 +83,9 @@ final class AdaptiveLocationManager: NSObject {
     private(set) var currentMode: LocationMode = .safe
     private var safeZones: [SafeZone] = []
     private var monitoredRegionIds: Set<String> = []
+    /// False for the demo coordinator's manager: monitoredRegions is shared by the whole
+    /// app, and demo zones must never replace the real ones (home included)
+    private var monitorsRegions = true
 
     // Buffer zone for geofence rebalancing
     private var bufferZoneCenter: CLLocation?
@@ -191,6 +194,9 @@ final class AdaptiveLocationManager: NSObject {
         for region in locationManager.monitoredRegions where Self.isOwnRegion(region.identifier) {
             locationManager.stopMonitoring(for: region)
         }
+        // Nothing is monitored now: the next zones register from scratch
+        monitoredRegionIds = []
+        bufferZoneCenter = nil
     }
 
     // MARK: - Mode Switching
@@ -428,8 +434,11 @@ final class AdaptiveLocationManager: NSObject {
 
     // MARK: - Safe Zone Management
 
-    func updateSafeZones(_ zones: [SafeZone]) {
+    /// `monitor` false: keep the zones in memory only (Explore Mode), no geofences
+    func updateSafeZones(_ zones: [SafeZone], monitor: Bool = true) {
         self.safeZones = zones
+        monitorsRegions = monitor
+        guard monitor else { return }
         bufferZoneCenter = nil // force a rebalance with the new set
         // Without a fix yet, rebalanceGeofences returns early; the first location
         // update registers the regions (see didUpdateLocations).
@@ -480,7 +489,7 @@ final class AdaptiveLocationManager: NSObject {
     //   4. Only rebalance when leaving the buffer zone
 
     func rebalanceGeofences(currentLocation: CLLocation?) {
-        guard let current = currentLocation else { return }
+        guard monitorsRegions, let current = currentLocation else { return }
 
         // Check if we're still inside the buffer zone — skip rebalancing if so
         if let bufferCenter = bufferZoneCenter,
@@ -512,10 +521,12 @@ final class AdaptiveLocationManager: NSObject {
             }
         }
 
-        let currentlyMonitored = Set(locationManager.monitoredRegions.map { $0.identifier })
+        let currentlyMonitored = Dictionary(locationManager.monitoredRegions.map { ($0.identifier, $0) },
+                                            uniquingKeysWith: { first, _ in first })
 
-        // Add new regions
-        for zone in toMonitor where !currentlyMonitored.contains(Self.regionIdentifier(for: zone)) {
+        // Add new regions, and again for a zone that moved or changed size (home keeps its
+        // id; starting a region with the same id replaces the old one)
+        for zone in toMonitor where Self.needsMonitoring(zone, current: currentlyMonitored[Self.regionIdentifier(for: zone)]) {
             let region = CLCircularRegion(
                 center: CLLocationCoordinate2D(latitude: zone.latitude, longitude: zone.longitude),
                 radius: zone.radius,
@@ -543,6 +554,16 @@ final class AdaptiveLocationManager: NSObject {
         bufferZoneCenter = current
 
         monitoredRegionIds = targetIds
+    }
+
+    /// Not monitored yet, or monitored with another center or radius
+    static func needsMonitoring(_ zone: SafeZone, current: CLRegion?) -> Bool {
+        guard let current else { return true }
+        guard let circle = current as? CLCircularRegion else { return true }
+        let center = CLLocation(latitude: circle.center.latitude, longitude: circle.center.longitude)
+        let target = CLLocation(latitude: zone.latitude, longitude: zone.longitude)
+        // A metre or so is float noise, not a change
+        return center.distance(from: target) > 5 || abs(circle.radius - zone.radius) > 1
     }
 
     // MARK: - Location Reporting with Deduplication

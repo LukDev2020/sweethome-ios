@@ -4,31 +4,44 @@ import CoreLocation
 
 // MARK: - "Arrived home → tell my family" switch
 //
-// One control, three looks, one setting (HomeArrivalStore): the simple home (large),
-// the rider home (card) and Settings (row) all show and change the same switch.
+// One control, four looks, one setting (HomeArrivalStore): the simple home (compact),
+// the rider home (card), Settings (row) and the old large card all show and change the
+// same switch.
 
 struct HomeArrivalControl: View {
-    enum Style { case large, card, row }
+    enum Style { case large, card, row, compact }
     var style: Style
+    /// Just after a manual "I'm home": ask whether to do it by itself next time
+    var offerSetup = false
     @EnvironmentObject var coordinator: AppCoordinator
 
     var body: some View {
-        HomeArrivalControlBody(style: style, store: coordinator.homeArrival)
+        HomeArrivalControlBody(style: style, offerSetup: offerSetup, store: coordinator.homeArrival)
     }
 }
 
 private struct HomeArrivalControlBody: View {
     let style: HomeArrivalControl.Style
+    let offerSetup: Bool
     @ObservedObject var store: HomeArrivalStore
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var lang = LanguageManager.shared
     @StateObject private var permission = HomeArrivalPermission()
     @State private var showSetup = false
+    @State private var showInvite = false
     /// Turn the switch on once home is saved from the sheet
     @State private var enableAfterSetup = false
 
     private var isLarge: Bool { style == .large }
-    private var tint: Color { style == .card ? RC.safe : SimpleColors.home }
+    private var isCompact: Bool { style == .compact }
+    /// Adaptive (readable on dark cards); the rider home keeps its own green
+    private var tint: Color { style == .card ? RC.safe : SimpleColors.homeText }
+
+    // The simple home's sizes: 17 pt and up
+    private var titleSize: CGFloat { isLarge ? 22 : isCompact ? 20 : 16 }
+    private var smallSize: CGFloat { isLarge ? 18 : isCompact ? 17 : 13 }
+    private var buttonSize: CGFloat { isLarge ? 18 : isCompact ? 17 : 14 }
+    private var iconSize: CGFloat { isLarge ? 26 : isCompact ? 24 : 18 }
 
     var body: some View {
         content
@@ -38,6 +51,9 @@ private struct HomeArrivalControlBody: View {
                     if home != nil, enableAfterSetup { turnOn() }
                 }
                 .environmentObject(coordinator)
+            }
+            .sheet(isPresented: $showInvite) {
+                InviteGuardianSheet(inviterRole: .protected_).environmentObject(coordinator)
             }
             .onAppear { permission.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -54,6 +70,17 @@ private struct HomeArrivalControlBody: View {
                 details
             }
             .padding(.vertical, 6)
+        case .compact:
+            // One row and one short line: it sits under I'm OK / I'm home and must not
+            // push the page into its scrolling layout
+            VStack(alignment: .leading, spacing: 6) {
+                toggle
+                compactDetails
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color(.secondarySystemGroupedBackground)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(store.isOn ? 0.5 : 0.2), lineWidth: 1.5))
         case .large, .card:
             VStack(alignment: .leading, spacing: isLarge ? 10 : 8) {
                 toggle
@@ -69,11 +96,12 @@ private struct HomeArrivalControlBody: View {
         Toggle(isOn: Binding(get: { store.isOn }, set: { on in on ? requestOn() : coordinator.setHomeArrivalEnabled(false) })) {
             Label {
                 Text(lang.localized("homeArrival.title"))
-                    .font(.scaled(size: isLarge ? 22 : 16, weight: .bold))
+                    .font(.scaled(size: titleSize, weight: .bold))
+                    .foregroundStyle(isLarge || isCompact ? Color.appInk : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: store.isOn ? "house.and.flag.fill" : "house")
-                    .font(.system(size: isLarge ? 26 : 18, weight: .semibold))
+                    .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(tint)
             }
         }
@@ -82,51 +110,121 @@ private struct HomeArrivalControlBody: View {
     }
 
     @ViewBuilder private var details: some View {
-        let small = Font.scaled(size: isLarge ? 18 : 13)
         Text(statusText)
-            .font(small)
-            .foregroundStyle(.secondary)
+            .font(.scaled(size: smallSize))
+            // The main on/off signal: full contrast on the simple home
+            .foregroundStyle(isLarge ? Color.appInk : Color.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        if store.isOn, !permission.isAlways {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(lang.localized("homeArrival.needsAlways"), systemImage: "exclamationmark.triangle.fill")
-                    .font(small)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(lang.localized("homeArrival.openSettings")) { permission.openSettings() }
-                    .font(.scaled(size: isLarge ? 18 : 14, weight: .semibold))
-                    .buttonStyle(.bordered).tint(.orange)
-            }
-        }
+        problems
         if store.settings.home != nil {
             Button {
                 enableAfterSetup = false
                 showSetup = true
             } label: {
                 Label(lang.localized("homeArrival.change"), systemImage: "mappin.and.ellipse")
-                    .font(.scaled(size: isLarge ? 18 : 14, weight: .semibold))
+                    .font(.scaled(size: buttonSize, weight: .semibold))
             }
+            // Borderless: in a Settings Form row only the button itself is tappable
             .buttonStyle(.borderless)
             .tint(tint)
             .accessibilityIdentifier("homeArrival.change")
         }
     }
 
+    @ViewBuilder private var compactDetails: some View {
+        if store.isOn {
+            if !coordinator.myGuardians.isEmpty {
+                Text(lang.localized("homeArrival.compact.on", count: coordinator.myGuardians.count))
+                    .font(.scaled(size: smallSize, weight: .semibold))
+                    .foregroundStyle(SimpleColors.okText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            problems
+        } else if offerSetup {
+            // Right after a manual "I'm home"
+            Text(lang.localized("homeArrival.offerAfterHome"))
+                .font(.scaled(size: smallSize + 1, weight: .semibold))
+                .foregroundStyle(Color.appInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                enableAfterSetup = true
+                showSetup = true
+            } label: {
+                Text(lang.localized("homeArrival.offerButton"))
+                    .font(.scaled(size: buttonSize + 1, weight: .bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(SimpleColors.home)
+            .accessibilityIdentifier("homeArrival.offer")
+        } else {
+            Text(lang.localized("homeArrival.compact.off"))
+                .font(.scaled(size: smallSize))
+                .foregroundStyle(Color.appInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What stops it from working right now, each with the way out
+    @ViewBuilder private var problems: some View {
+        if store.isOn {
+            if coordinator.myGuardians.isEmpty {
+                warning(lang.localized("homeArrival.noFamily"), icon: "person.crop.circle.badge.exclamationmark")
+                Button(lang.localized("homeArrival.invite")) { showInvite = true }
+                    .font(.scaled(size: buttonSize, weight: .semibold))
+                    .buttonStyle(.bordered).tint(tint)
+                    .accessibilityIdentifier("homeArrival.invite")
+            }
+            if let held = heldKey {
+                warning(lang.localized(held), icon: "pause.circle.fill")
+            }
+            if !permission.isAlways || !permission.isPrecise {
+                // Precise first only when Always is already there: one step at a time
+                warning(lang.localized(permission.isAlways ? "homeArrival.needsPrecise" : "homeArrival.needsAlways"),
+                        icon: "exclamationmark.triangle.fill")
+                Button(lang.localized("homeArrival.openSettings")) { permission.openSettings() }
+                    .font(.scaled(size: buttonSize, weight: .semibold))
+                    .buttonStyle(.bordered).tint(.orange)
+            }
+        }
+    }
+
+    private func warning(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.scaled(size: smallSize))
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Held for a while (the arrival is kept and sent after): say why
+    private var heldKey: String? {
+        switch coordinator.homeArrivalHeldReason {
+        case "paused": return "homeArrival.held.paused"
+        case "shift": return "homeArrival.held.shift"
+        case "role": return "homeArrival.held.role"
+        default: return nil
+        }
+    }
+
     private var statusText: String {
         guard let home = store.settings.home else { return lang.localized("homeArrival.off.noHome") }
         guard store.isOn else { return lang.localized("homeArrival.off") }
-        var text = String(format: lang.localized("homeArrival.on"), familyNames)
+        var lines: [String] = []
         if let label = home.label, !label.isEmpty {
-            text = String(format: lang.localized("homeArrival.homeIs"), label) + "\n" + text
+            lines.append(String(format: lang.localized("homeArrival.homeIs"), label))
+        }
+        // Nobody to tell: `problems` says so (with Invite) instead of "your family"
+        if !coordinator.myGuardians.isEmpty {
+            lines.append(String(format: lang.localized("homeArrival.on"), familyNames))
         }
         if let last = store.lastSentAt {
             let time = last.formatted(.relative(presentation: .named).locale(Locale(identifier: lang.current.rawValue)))
-            text += "\n" + String(format: lang.localized("homeArrival.lastSent"), time)
+            lines.append(String(format: lang.localized("homeArrival.lastSent"), time))
         }
-        return text
+        return lines.joined(separator: "\n")
     }
 
-    /// "Siya and Kevin" / "your family"
+    /// "Siya and Kevin"
     private var familyNames: String {
         let names = coordinator.myGuardians.map(\.user.displayName).filter { !$0.isEmpty }
         guard !names.isEmpty else { return lang.localized("homeArrival.family") }
@@ -152,10 +250,12 @@ private struct HomeArrivalControlBody: View {
     }
 }
 
-// MARK: - Location "Always"
+// MARK: - Location "Always" + Precise
 
 final class HomeArrivalPermission: NSObject, ObservableObject, CLLocationManagerDelegate, @unchecked Sendable {
     @Published private(set) var isAlways = true
+    /// Approximate location: no region monitoring and fixes kilometres off
+    @Published private(set) var isPrecise = true
     private let manager = CLLocationManager()
     private var waiter: CheckedContinuation<Void, Never>?
 
@@ -167,10 +267,14 @@ final class HomeArrivalPermission: NSObject, ObservableObject, CLLocationManager
 
     func refresh() {
         isAlways = manager.authorizationStatus == .authorizedAlways
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
     }
 
     @MainActor
     func requestAlways() async {
+        // Already asking (switch flipped on, off, on): the first request's wait covers it.
+        // Replacing the waiter would leave the first one never resumed.
+        guard waiter == nil else { return }
         switch manager.authorizationStatus {
         case .notDetermined, .authorizedWhenInUse:
             // The prompt may not appear at all (already answered): don't wait forever
@@ -202,8 +306,124 @@ final class HomeArrivalPermission: NSObject, ObservableObject, CLLocationManager
         }
     }
 
-    func openSettings() {
+    func openSettings() { Self.openSettings() }
+
+    static func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+}
+
+// MARK: - One fresh fix for "I'm at home now"
+
+/// The app's own position reports are throttled (minutes, or never in safe mode) and
+/// can be from somewhere else, so "use this spot" asks Core Location for its own fix:
+/// taken in the last minute and within 100 m, or it keeps waiting (up to 15 s).
+@MainActor
+final class HomeSetupLocator: NSObject, ObservableObject, CLLocationManagerDelegate {
+    enum Phase: Equatable { case idle, locating, denied, imprecise, failed }
+    @Published private(set) var phase: Phase = .idle
+    /// A fix good enough for home; the sheet takes it
+    @Published private(set) var found: CLLocation?
+
+    static let timeout: Duration = .seconds(15)
+
+    private let manager = CLLocationManager()
+    private var timeoutTask: Task<Void, Never>?
+    /// Waiting for the answer to the When In Use prompt (no timer while it is on screen)
+    private var awaitingAuth = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+    }
+
+    /// Taken in the last minute and within 100 m
+    nonisolated static func isGood(_ fix: CLLocation, now: Date = Date()) -> Bool {
+        fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= 100
+            && now.timeIntervalSince(fix.timestamp) <= 60
+    }
+
+    func start() {
+        guard phase != .locating else { return }
+        found = nil
+        switch manager.authorizationStatus {
+        case .denied, .restricted:
+            phase = .denied
+        case .notDetermined:
+            phase = .locating
+            awaitingAuth = true
+            manager.requestWhenInUseAuthorization()
+        default:
+            begin()
+        }
+    }
+
+    func stop() {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        manager.stopUpdatingLocation()
+    }
+
+    private func begin() {
+        guard manager.accuracyAuthorization == .fullAccuracy else {
+            phase = .imprecise
+            return
+        }
+        // The system's last fix may already do (taken a moment ago, close enough)
+        if let last = manager.location, Self.isGood(last) {
+            finish(last)
+            return
+        }
+        phase = .locating
+        timeoutTask?.cancel()
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.timeout)
+            guard !Task.isCancelled, let self, self.phase == .locating else { return }
+            self.stop()
+            self.phase = .failed
+        }
+        manager.startUpdatingLocation()
+    }
+
+    private func finish(_ fix: CLLocation) {
+        stop()
+        phase = .idle
+        found = fix
+    }
+
+    private func authorizationChanged() {
+        guard awaitingAuth else { return }
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            return
+        case .denied, .restricted:
+            awaitingAuth = false
+            phase = .denied
+        default:
+            awaitingAuth = false
+            begin()
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in self.authorizationChanged() }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let good = locations.last(where: { Self.isGood($0) }) else { return }   // keep waiting
+        Task { @MainActor in
+            if self.phase == .locating { self.finish(good) }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // "Location unknown" passes; only a refusal ends the wait early
+        guard (error as? CLError)?.code == .denied else { return }
+        Task { @MainActor in
+            self.stop()
+            self.phase = .denied
+        }
     }
 }
 
@@ -218,12 +438,15 @@ struct HomeSetupSheet: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var lang = LanguageManager.shared
+    @StateObject private var locator = HomeSetupLocator()
 
     @State private var home: HomePlace?
     @State private var camera: MapCameraPosition = .automatic
     @State private var query = ""
     @State private var results: [MKMapItem] = []
     @State private var searching = false
+    /// The last search found nothing (cleared when the text changes)
+    @State private var noResults = false
     @State private var confirmRemove = false
 
     static let radii: [Double] = [100, 150, 250]
@@ -234,31 +457,39 @@ struct HomeSetupSheet: View {
         _home = State(initialValue: initial)
     }
 
+    /// "Here" and map points are saved without a label (it would stay in the language
+    /// of the day it was set); they are named at display time
+    static func displayLabel(_ home: HomePlace, lang: LanguageManager) -> String {
+        if let label = home.label, !label.isEmpty { return label }
+        return lang.localized("homeArrival.setup.hereLabel")
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(lang.localized("homeArrival.setup.explain"))
-                        .font(.scaled(size: 15))
-                        .foregroundStyle(.secondary)
+                        .font(.scaled(size: 18))
+                        .foregroundStyle(Color.appInk)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Button { useMyLocation() } label: {
-                        Label(lang.localized("homeArrival.setup.here"), systemImage: "location.fill")
-                            .font(.scaled(size: 17, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SimpleColors.home)
-                    .accessibilityIdentifier("homeArrival.setup.here")
+                    hereButton
+                    locatorMessage
+                    if let home { chosenRow(home) }
 
                     searchField
+                    if noResults {
+                        Text(lang.localized("homeArrival.setup.noResults"))
+                            .font(.scaled(size: 15))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(results, id: \.self) { item in
                         Button { pick(item) } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "").font(.scaled(size: 15, weight: .semibold))
+                                Text(item.name ?? "").font(.scaled(size: 16, weight: .semibold))
                                 if let address = item.homeAddress {
-                                    Text(address).font(.scaled(size: 13)).foregroundStyle(.secondary)
+                                    Text(address).font(.scaled(size: 14)).foregroundStyle(.secondary)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -272,18 +503,20 @@ struct HomeSetupSheet: View {
                     if home != nil { radiusPicker }
 
                     Text(lang.localized("homeArrival.setup.privacy"))
-                        .font(.scaled(size: 12))
+                        .font(.scaled(size: 15))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if initial != nil {
                         Button(role: .destructive) { confirmRemove = true } label: {
-                            Text(lang.localized("homeArrival.setup.remove")).font(.scaled(size: 15))
+                            Text(lang.localized("homeArrival.setup.remove")).font(.scaled(size: 16))
                         }
                     }
                 }
                 .padding(16)
             }
+            // A big Save at the thumb, not only the small one at the top
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomSave }
             .navigationTitle(lang.localized("homeArrival.setup.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -291,12 +524,9 @@ struct HomeSetupSheet: View {
                     Button(lang.localized("common.cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.localized("homeArrival.setup.save")) {
-                        onSave(home)
-                        dismiss()
-                    }
-                    .disabled(home == nil)
-                    .accessibilityIdentifier("homeArrival.setup.save")
+                    Button(lang.localized("homeArrival.setup.save")) { save() }
+                        .disabled(home == nil)
+                        .accessibilityIdentifier("homeArrival.setup.save")
                 }
             }
             .confirmationDialog(lang.localized("homeArrival.setup.remove"), isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -307,13 +537,93 @@ struct HomeSetupSheet: View {
                 Button(lang.localized("common.cancel"), role: .cancel) {}
             }
             .onAppear { centre() }
+            .onDisappear { locator.stop() }
+            .onReceive(locator.$found) { fix in
+                if let fix { useHere(fix) }
+            }
+            .onChange(of: query) { _, _ in noResults = false }
         }
+    }
+
+    // MARK: Parts
+
+    private var hereButton: some View {
+        let locating = locator.phase == .locating
+        return Button { useMyLocation() } label: {
+            HStack(spacing: 10) {
+                if locating {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "location.fill")
+                }
+                Text(lang.localized(locating ? "homeArrival.setup.locating" : "homeArrival.setup.here"))
+                    .multilineTextAlignment(.center)
+            }
+            .font(.scaled(size: 18, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 56)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(SimpleColors.home)
+        .accessibilityIdentifier("homeArrival.setup.here")
+    }
+
+    /// Never a silent tap: say why no spot came back, and the way out
+    @ViewBuilder private var locatorMessage: some View {
+        switch locator.phase {
+        case .denied, .imprecise:
+            VStack(alignment: .leading, spacing: 8) {
+                Label(lang.localized(locator.phase == .denied ? "homeArrival.setup.locationOff" : "homeArrival.needsPrecise"),
+                      systemImage: "location.slash.fill")
+                    .font(.scaled(size: 16))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(lang.localized("homeArrival.openSettings")) { HomeArrivalPermission.openSettings() }
+                    .font(.scaled(size: 16, weight: .semibold))
+                    .buttonStyle(.bordered).tint(.orange)
+            }
+        case .failed:
+            Label(lang.localized("homeArrival.setup.notFound"), systemImage: "exclamationmark.triangle.fill")
+                .font(.scaled(size: 16))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        case .idle, .locating:
+            EmptyView()
+        }
+    }
+
+    /// "✓ Home set: …" so it is clear the tap worked (the map is further down)
+    private func chosenRow(_ home: HomePlace) -> some View {
+        Label {
+            Text(String(format: lang.localized("homeArrival.setup.chosen"), Self.displayLabel(home, lang: lang)))
+                .font(.scaled(size: 17, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "checkmark.circle.fill")
+        }
+        .foregroundStyle(SimpleColors.okText)
+        .accessibilityIdentifier("homeArrival.setup.chosen")
+    }
+
+    private var bottomSave: some View {
+        Button { save() } label: {
+            Text(lang.localized("homeArrival.setup.save"))
+                .font(.scaled(size: 20, weight: .bold))
+                .frame(maxWidth: .infinity, minHeight: 56)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(SimpleColors.home)
+        .disabled(home == nil)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .accessibilityIdentifier("homeArrival.setup.saveBottom")
     }
 
     private var searchField: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(lang.localized("homeArrival.setup.search"), text: $query)
+                .font(.scaled(size: 17))
                 .textContentType(.fullStreetAddress)
                 .submitLabel(.search)
                 .onSubmit { Task { await search() } }
@@ -342,19 +652,19 @@ struct HomeSetupSheet: View {
                 }
             }
             .onTapGesture { point in
-                // A tap on the map moves home there
+                // A tap on the map moves home there (map space → WGS-84)
                 guard let tapped = proxy.convert(point, from: .local) else { return }
                 let wgs = ChinaCoordinates.fromMap(tapped)
                 home = HomePlace(latitude: wgs.latitude, longitude: wgs.longitude,
                                  radius: home?.radius ?? HomePlace.defaultRadius,
-                                 label: lang.localized("homeArrival.setup.pinned"))
+                                 label: nil)
             }
         }
         .frame(height: 260)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .bottom) {
             Text(lang.localized("homeArrival.setup.tapHint"))
-                .font(.scaled(size: 12))
+                .font(.scaled(size: 15))
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(Capsule().fill(.thinMaterial))
                 .padding(8)
@@ -364,7 +674,7 @@ struct HomeSetupSheet: View {
 
     private var radiusPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(lang.localized("homeArrival.setup.radius")).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+            Text(lang.localized("homeArrival.setup.radius")).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(.secondary)
             Picker(lang.localized("homeArrival.setup.radius"), selection: Binding(
                 get: { home?.radius ?? HomePlace.defaultRadius },
                 set: { home?.radius = $0 }
@@ -377,11 +687,26 @@ struct HomeSetupSheet: View {
 
     // MARK: Actions
 
+    private func save() {
+        onSave(home)
+        dismiss()
+    }
+
     private func useMyLocation() {
-        guard let here = coordinator.currentHomeArrivalFix else { return }
+        // The demo's made-up position when it has one (its home is thrown away anyway);
+        // otherwise ask for a fix, so the tap is never silent
+        if coordinator.isDemo, let here = coordinator.currentHomeArrivalFix {
+            useHere(here)
+            return
+        }
+        locator.start()
+    }
+
+    /// A Core Location fix: already WGS-84
+    private func useHere(_ here: CLLocation) {
         home = HomePlace(latitude: here.coordinate.latitude, longitude: here.coordinate.longitude,
                          radius: home?.radius ?? HomePlace.defaultRadius,
-                         label: lang.localized("homeArrival.setup.hereLabel"))
+                         label: nil)
         centre()
     }
 
@@ -405,6 +730,7 @@ struct HomeSetupSheet: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         searching = true
+        noResults = false
         defer { searching = false }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
@@ -414,6 +740,7 @@ struct HomeSetupSheet: View {
                                                 latitudinalMeters: 50_000, longitudinalMeters: 50_000)
         }
         results = Array(((try? await MKLocalSearch(request: request).start())?.mapItems ?? []).prefix(5))
+        noResults = results.isEmpty
     }
 }
 

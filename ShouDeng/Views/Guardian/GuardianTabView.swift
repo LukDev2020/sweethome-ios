@@ -41,6 +41,10 @@ struct GuardianTabView: View {
                 .environmentObject(coordinator)
             }
         }
+        // A "got home" push was opened: Home shows that person's page (GuardianHomeView)
+        .onChange(of: coordinator.pendingPersonDetailId, initial: true) { _, id in
+            if id != nil { selectedTab = 0 }
+        }
         // The guardian's own SOS (floating button)
         .sheet(isPresented: $coordinator.isSOSScreenPresented) {
             SOSActiveView().environmentObject(coordinator)

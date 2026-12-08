@@ -110,7 +110,11 @@ extension AppCoordinator {
     }
 
     func endShift() async {
-        await MainActor.run { setRiderShift(nil) }
+        await MainActor.run {
+            setRiderShift(nil)
+            // Home already: the arrival held during the shift goes now
+            homeArrivalShiftEnded()
+        }
         do {
             let _: SuccessResponse = try await apiClient.post("/v1/crew/shift", body: ShiftRequest(onShift: false, plannedEnd: nil))
         } catch {

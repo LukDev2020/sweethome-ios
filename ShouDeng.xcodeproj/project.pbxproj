@@ -334,6 +334,7 @@
 		1ED8901BA2BB8793B1110389 /* AppCoordinator+HomeArrival.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590EDFB9AB40A980991FDC4F /* AppCoordinator+HomeArrival.swift */; };
 		252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */; };
 		E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */; };
+		A06967BD528B3BB4F080B621 /* GuardianArrivalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */; };
 		0D8B6C9FF119CB2D874273F8 /* HomeArrivalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */; };
 		DAA445A6F0382A45C7B32413 /* AutoTripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76201186900769D5C1688768 /* AutoTripSettingsView.swift */; };
 		FC282A10BD15CD0184633D60 /* AutoTripViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318D3D32C0C24B41063680E6 /* AutoTripViews.swift */; };
@@ -726,6 +727,7 @@
 		590EDFB9AB40A980991FDC4F /* AppCoordinator+HomeArrival.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+HomeArrival.swift"; sourceTree = "<group>"; };
 		F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogTests.swift; sourceTree = "<group>"; };
 		25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripTests.swift"; sourceTree = "<group>"; };
+		59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GuardianArrivalTests.swift"; sourceTree = "<group>"; };
 		0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeArrivalTests.swift"; sourceTree = "<group>"; };
 		76201186900769D5C1688768 /* AutoTripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripSettingsView.swift"; sourceTree = "<group>"; };
 		318D3D32C0C24B41063680E6 /* AutoTripViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoTripViews.swift"; sourceTree = "<group>"; };
@@ -1216,6 +1218,7 @@
 			children = (
 				F1E9C150510E437EB62458A1 /* DiagnosticLogTests.swift */,
 				25C4A5B6A26BC2DE521E7D2D /* AutoTripTests.swift */,
+				59A78B15638DBF593C2751AB /* GuardianArrivalTests.swift */,
 				0F642E49E21D5937BAFF6244 /* HomeArrivalTests.swift */,
 				19BF856E4785D6ABD573F691 /* AdaptiveLocationManagerTests.swift */,
 				C5D6E7F8A9B0C1D2E3F4A5B6 /* ReactiveLocationServiceTests.swift */,
@@ -1929,6 +1932,7 @@
 			files = (
 				252CC5469CDB416EB4430403 /* DiagnosticLogTests.swift in Sources */,
 				E398B872FFA87DC2A88AA5B7 /* AutoTripTests.swift in Sources */,
+				A06967BD528B3BB4F080B621 /* GuardianArrivalTests.swift in Sources */,
 				0D8B6C9FF119CB2D874273F8 /* HomeArrivalTests.swift in Sources */,
 				86888C2702D39D17F8B69BB2 /* ExploreModeTests.swift in Sources */,
 				64F29A9239D7FEBD1E5E4B41 /* EmergencyNumbersTests.swift in Sources */,
@@ -2190,7 +2194,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -2249,7 +2253,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -2455,7 +2459,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
