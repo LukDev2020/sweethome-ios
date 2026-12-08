@@ -19,6 +19,29 @@ final class EmergencyNumbersTests: XCTestCase {
         }
     }
 
+    /// "If you're in danger, also call %@": the country the phone was last located in
+    /// wins over the picked hotline, the profile country and the phone's region.
+    func testEmergencyCountryPrefersWhereThePhoneIs() {
+        XCTAssertEqual(AppCoordinator.emergencyCountry(located: "jp", picked: "US", profile: "CN", region: "CA"), "JP")
+        XCTAssertEqual(AppCoordinator.emergencyCountry(located: nil, picked: "US", profile: "CN", region: "CA"), "US")
+        XCTAssertEqual(AppCoordinator.emergencyCountry(located: "", picked: nil, profile: "CN", region: "CA"), "CN")
+        XCTAssertEqual(AppCoordinator.emergencyCountry(located: "not a code", picked: "", profile: "", region: "CA"), "CA")
+        XCTAssertEqual(AppCoordinator.emergencyCountry(located: nil, picked: nil, profile: nil, region: nil), "")
+        XCTAssertEqual(RegionalEmergencyInfo.forCountry(
+            AppCoordinator.emergencyCountry(located: "JP", picked: nil, profile: "US", region: "US")).primaryNumber, "119")
+    }
+
+    /// The SOS disclosure adds "Abroad? …112…" only when the number isn't from the location.
+    func testSOSDisclosureAddsTheAbroadHintOnlyWhenGiven() {
+        let hint = " " + LanguageManager.shared.localized("sos.abroadHint")
+        XCTAssertTrue(hint.contains("112"), hint)
+        let plain = DisclaimerCopy.FeatureDisclosure.sos.body(emergencyNumber: "911")
+        let abroad = DisclaimerCopy.FeatureDisclosure.sos.body(emergencyNumber: "911", abroadHint: hint)
+        XCTAssertTrue(plain.contains("911"))
+        XCTAssertFalse(plain.contains(hint))
+        XCTAssertEqual(abroad, plain + hint)
+    }
+
     func testUnknownRegionFallsBackTo112() {
         XCTAssertEqual(RegionalEmergencyInfo.forCountry("ZZ").numbers.first?.number, "112")
     }

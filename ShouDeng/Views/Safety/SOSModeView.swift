@@ -263,7 +263,7 @@ struct SOSActiveView: View {
     }
 
     private var nobodyReachedPanel: some View {
-        Text(String(format: lang.localized("sos.status.nobodyReached"), coordinator.localEmergencyNumber))
+        Text(String(format: lang.localized("sos.status.nobodyReached"), coordinator.localEmergencyNumber) + coordinator.emergencyAbroadHint)
             .font(.scaled(size: 14, weight: .semibold))
             .foregroundStyle(alert)
             .padding(12)
@@ -272,7 +272,7 @@ struct SOSActiveView: View {
     }
 
     private var noGuardiansPanel: some View {
-        Text(String(format: lang.localized("sos.status.noGuardians"), coordinator.localEmergencyNumber))
+        Text(String(format: lang.localized("sos.status.noGuardians"), coordinator.localEmergencyNumber) + coordinator.emergencyAbroadHint)
             .font(.scaled(size: 14, weight: .semibold))
             .foregroundStyle(alert)
             .padding(12)

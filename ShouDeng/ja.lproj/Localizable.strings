@@ -37,7 +37,7 @@
 "signup.role.protected" = "見守られる人";
 "signup.role.protected.desc" = "ひとり暮らしの高齢者、留学中の学生、旅行中の方などに。安全状態を見守り、緊急時には見守る人に自動でお知らせします。";
 "signup.role.guardian" = "見守る人";
-"signup.role.guardian.desc" = "大切な家族の安全を気にかけている方に。位置情報や安全に関するお知らせをリアルタイムで受け取り、必要なときは離れた場所からサポートできます。";
+"signup.role.guardian.desc" = "大切な家族の安全を気にかけている方に。最後に送られた位置（時刻つき）を確認でき、SOS などの通知を受け取れます。";
 "signup.finish" = "完了";
 "signup.back" = "戻る";
 
@@ -98,7 +98,7 @@
 
 /* SOS Alert */
 "sos.no.guardian.title" = "見守る人がまだいません";
-"sos.no.guardian.message" = "アプリ内で通知を受け取る人がいません。緊急連絡先を追加している場合は、SMSでお知らせします。危険な状況では、地域の緊急通報番号に電話してください。";
+"sos.no.guardian.message" = "誰にも通知されません。危険な場合は、今すぐ地域の緊急通報番号に電話してください。";
 "sos.send.anyway" = "このまま送信";
 "sos.invite.first" = "先に見守る人を招待";
 "sos.active" = "SOS発信中";
@@ -142,7 +142,7 @@
 
 /* Duress Code */
 "duress.title" = "強要時コード";
-"duress.warning" = "SOSを止めるよう強要されたら、このコードを入力してください。SOS画面は終了したように閉じますが、SOSはひそかに続きます。";
+"duress.warning" = "SOSを止めるよう強要されたら、このコードを入力してください。SOS画面は終了したように閉じますが、SOSはひそかに続きます。Face ID やパスコードで終了すると、SOS は本当に終了します。";
 "duress.new.code" = "新しい強要時コード";
 "duress.confirm.code" = "コードを確認";
 "duress.current" = "現在の強要時コード";
@@ -184,7 +184,7 @@
 "silent.alarm.miss" = "回";
 "silent.alarm.misses" = "回";
 "silent.alarm.escalation.title" = "通報されるとどうなりますか？";
-"silent.alarm.escalation.desc" = "猶予回数を超えると、見守る人に最後に確認された位置情報を含む緊急通知が送信されます。";
+"silent.alarm.escalation.desc" = "猶予回数を超えると、見守る人に緊急通知が届きます。位置を見られる見守る人は、最後に送られた位置をアプリで確認できます。";
 "silent.alarm.save" = "保存";
 "silent.alarm.minutes" = "%d分";
 
@@ -473,18 +473,15 @@
 "guardian.detail.sixHoursLater" = "6時間後";
 "guardian.detail.title" = "見守る人の詳細";
 "guardian.duty.city.time" = "%@時間";
-"guardian.duty.gap.handling" = "空き時間の対応";
-"guardian.duty.handoff.reminder" = "交代前のリマインダー";
 "guardian.duty.no.schedule" = "スケジュール未設定";
 "guardian.duty.no.shifts" = "予定されている担当はありません";
 "guardian.duty.person.day" = "%@の1日";
 "guardian.duty.protected.person" = "家族・友人";
-"guardian.duty.route.to.center" = "空き時間は対応センターへ転送";
 "guardian.duty.schedule" = "担当スケジュール";
 "guardian.duty.team.count" = "%d人の見守る人が担当中";
 "guardian.duty.today.shifts" = "今日の担当";
-"guardian.duty.upsell.text" = "午前2時から6時までは、家族全員が寝ている時間です。この4時間は対応センターがカバーします。これがサブスクリプションの価値です。";
-"guardian.duty.view.center.log" = "対応センターの記録を表示";
+"guardian.duty.upsell.text" = "午前 2 時〜6 時に担当者がいなくても、SOS はすべての見守る人に届きます。Beaconify には独自の対応センターはありません。";
+"guardian.duty.view.center.log" = "プランを見る";
 "guardian.home.add.person" = "家族・友人を追加";
 "guardian.home.all.normal" = "すべて正常";
 "guardian.home.at.limit" = "%d / %d — プランの上限に達しています";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "GPXを書き出す";
 "guardian.records.export.pdf" = "PDFを書き出す";
 "guardian.records.export.upgrade" = "アップグレードが必要です";
-"guardian.records.gap.handling" = "空き時間の対応";
 "guardian.records.guardians" = "見守る人";
-"guardian.records.handoff.reminder" = "交代前のリマインダー";
 "guardian.records.invite" = "招待";
 "guardian.records.invite.new" = "新しいメンバーを招待";
 "guardian.records.invite.subtitle" = "家族を招待しましょう";
@@ -580,12 +575,11 @@
 "guardian.records.protected.person" = "家族・友人";
 "guardian.records.remove" = "削除";
 "guardian.records.resend.invite" = "招待を再送信";
-"guardian.records.route.to.center" = "空き時間は対応センターへ転送";
 "guardian.records.title" = "記録";
 "guardian.records.today" = "今日";
 "guardian.records.today.shifts" = "今日の担当";
-"guardian.records.upsell.text" = "午前2時から6時は家族が寝ている時間です。この時間帯は対応センターがカバーします。これがサブスクリプションの価値です。";
-"guardian.records.view.center.log" = "対応センターの記録を表示";
+"guardian.records.upsell.text" = "午前 2 時〜6 時に担当者がいなくても、SOS はすべての見守る人に届きます。Beaconify には独自の対応センターはありません。";
+"guardian.records.view.center.log" = "プランを見る";
 "guardian.records.yesterday" = "昨日";
 "guardian.settings.alert.roleSwitch.message" = "見守る人から見守られる人に切り替わります";
 "guardian.settings.notification.checkInOverdue" = "無事報告の期限超過";
@@ -675,7 +669,7 @@
 "medical.dosage" = "用量";
 "medical.emergency" = "緊急";
 "medical.emergencyMedNote" = "緊急用に指定した薬は、SOS発信中に強調表示されます。";
-"medical.emergencyNote" = "緊急時には、このカードの情報が救急隊員に表示されます。";
+"medical.emergencyNote" = "許可した見守る人に表示されます。救急隊などほかの人が見られるのは、あなたや家族が見せたときだけです（選んだ場合は、SOS 中にロック画面カードにも表示されます）。";
 "medical.insurance" = "保険情報";
 "medical.insuranceProvider" = "保険会社";
 "medical.legacyMeds" = "過去の服薬";
@@ -842,7 +836,7 @@
 "protected.settings.sos.bluetooth" = "Bluetoothボタン";
 "protected.settings.sos.longPress" = "SOSボタンを長押し（3秒）";
 "protected.settings.sos.notPaired" = "未ペアリング";
-"protected.settings.sos.redundancyHint" = "複数の発信方法を用意しておくと、いざという時に確実にSOSを送れます";
+"protected.settings.sos.redundancyHint" = "SOS の送り方を増やしておけば、どれかが使えないときにも送れます";
 "protected.settings.sos.silentMode" = "サイレントモード";
 "protected.settings.sos.watch" = "Apple Watch";
 
@@ -916,7 +910,7 @@
 "claim.networkError" = "ネットワークエラーが発生しました。もう一度お試しください";
 "claim.referenceChecklist" = "参考チェックリスト：%@";
 "claim.sharePDF" = "PDFを共有";
-"claim.velaProvides" = "Beaconifyは、保険請求に使える検証済みの安全データを提供します";
+"claim.velaProvides" = "Beaconify は、保険請求の参考にスマホの記録を書き出します。判断するのは保険会社です。";
 
 // MARK: - Duress Code (additional)
 "duress.cancel" = "キャンセル";
@@ -1067,7 +1061,7 @@
 "tracker.notScanning" = "スキャン停止中";
 "tracker.start" = "スキャン開始";
 "tracker.stop" = "停止";
-"tracker.empty.title" = "追跡デバイスは検出されていません";
+"tracker.empty.title" = "今のところ見つかっていません";
 "tracker.empty.body" = "スキャンを開始すると、あなたを追跡している可能性のあるBluetooth追跡デバイスを確認できます。";
 "tracker.section.critical" = "重大 - ストーカー被害の可能性";
 "tracker.section.warning" = "警告 - 不審なデバイス";
@@ -1250,8 +1244,8 @@
 "settings.darkMode" = "ダークモード";
 "tracking.banner.justNow" = "たった今更新";
 "tracking.banner.minsAgo" = "%d分前に更新";
-"tracking.banner.on" = "リアルタイム追跡：オン";
-"tracking.banner.paused" = "リアルタイム追跡：一時停止中";
+"tracking.banner.on" = "位置の共有：オン";
+"tracking.banner.paused" = "位置の共有：一時停止中";
 "tracking.banner.sharing" = "%d人の見守る人と共有中";
 "weather_humidity" = "湿度";
 "weather_wind" = "風";
@@ -1381,7 +1375,7 @@
 "explore.notif.hint" = "通知を開きます";
 "explore.notif.sos.title" = "🆘 %@が助けを求めています";
 "explore.notif.sos.body" = "%@からのSOS · バッテリー %d%%";
-"explore.notif.homeSafe.title" = "%@が無事に帰宅しました";
+"explore.notif.homeSafe.title" = "%@が帰宅しました";
 "explore.notif.homeSafe.body" = "%@ · %@ — %@、%@、%@に送信しました";
 "explore.notif.battery.title" = "%@のバッテリー残量が少なくなっています";
 "explore.notif.battery.body" = "バッテリー残量は9%です。iPhoneとの通信が途絶えた場合はお知らせします。";
@@ -1681,7 +1675,7 @@
 "consent.transfer.checkbox" = "私のデータが米国（Google Cloud、Twilio）で保存・処理されることに同意します。";
 "consent.transfer.readPolicy" = "プライバシーポリシーを読む";
 "consent.transfer.title" = "データは米国に保存されます";
-"consent.transfer.body" = "SOS の送信、家族との位置共有、記録の保存のため、Beaconify はあなたのデータを米国の Google Cloud（us-central1）に保存します。緊急 SMS と電話は、同じく米国の Twilio を通じて送信されます。米国の個人情報保護制度はお住まいの国・地域と異なります。同意しますか？";
+"consent.transfer.body" = "SOS の送信、家族との位置共有、記録の保存のため、Beaconify はあなたのデータを米国の Google Cloud（us-central1）に保存します。緊急 SMS と電話は、オンになっている場合、同じく米国の Twilio を通じて送信されます（現在はオフ）。米国の個人情報保護制度はお住まいの国・地域と異なります。同意しますか？";
 "consent.transfer.agree" = "同意する";
 "consent.transfer.decline" = "同意しない";
 "consent.transfer.failed" = "保存できませんでした。接続を確認してもう一度お試しください。";
@@ -1708,7 +1702,7 @@
 "signup.start.protected" = "家族に見守ってもらう";
 "signup.start.protected.desc" = "位置情報を共有し、ワンタップで助けを呼べます";
 "signup.start.guardian" = "家族を見守る";
-"signup.start.guardian.desc" = "家族の無事を確認し、助けを求められたら通知を受け取ります";
+"signup.start.guardian.desc" = "家族が最後にいた場所を確認し、SOS を受け取ります";
 "signup.start.invite" = "招待コードを持っている";
 "signup.start.invite.desc" = "招待の内容に沿って参加します";
 "signup.verified.banner" = "%@ は認証済みです。この番号はまだ登録されていません。";
@@ -1898,7 +1892,7 @@
 "sosmode.callEmergency" = "%@ に電話";
 "sosmode.end" = "無事です — SOS を終了";
 "sosmode.end.title" = "SOS を終了しますか？";
-"sosmode.end.message" = "家族に無事であることが通知されます。Face ID またはパスコードで確認してください。";
+"sosmode.end.message" = "SOS を終了したことが家族に通知されます。Face ID またはパスコードで確認してください。";
 "sosmode.end.codePlaceholder" = "合言葉";
 "sosmode.end.confirm" = "確認して終了";
 "sosmode.end.useCode" = "合言葉を入力";
@@ -1961,7 +1955,7 @@
 "guardian.alert.headingTo" = "%@ へ向かっています";
 "guardian.alert.locationUpdated" = "位置情報の更新 %@";
 "sosmode.ended" = "SOS を終了しました";
-"sosmode.ended.detail" = "無事であることを家族に伝えました。";
+"sosmode.ended.detail" = "SOS を終了したことを家族に伝えました。";
 "weather.retry" = "再試行";
 
 /* Lock screen card settings */
@@ -2057,7 +2051,7 @@
 "rider.handsfree.siri.how" = "「Hey Siri、Beaconify SOS」と話しかけます。シフトの開始・終了も Siri でできます。";
 "rider.handsfree.medicalId" = "メディカル ID";
 "rider.handsfree.medicalId.how" = "ヘルスケア App でメディカル ID を入力すると、救急隊がロック画面から確認できます。";
-"rider.crew.why" = "クルーは互いに見守る数人のライダーです。誰かが SOS を出すと、近くのメンバーに最初に届きます。1 分の距離のことも多いです。";
+"rider.crew.why" = "クルーは互いに見守る数人のライダーです。誰かが SOS を出すと、近くのメンバーにすぐ通知されます。";
 "rider.crew.create" = "クルーを作る";
 "rider.crew.namePlaceholder" = "クルー名（例：都心の夜シフト）";
 "rider.crew.createButton" = "作成";
@@ -2082,7 +2076,7 @@
 "rider.crew.answers" = "クルーの応答";
 "rider.crewAlert.walk" = "%@ · 徒歩約 %d 分";
 "rider.crewAlert.callFirst" = "まず %@ に電話";
-"rider.crewAlert.safety" = "安全な場合のみ向かってください。誰にも詰め寄らず、傷口を押さえて救急車を待ちましょう。";
+"rider.crewAlert.safety" = "安全な場合のみ向かい、誰にも詰め寄らないでください。";
 "rider.crewAlert.ended" = "この SOS は終了しました。";
 "rider.answer.goingButton" = "向かう";
 "rider.answer.cantButton" = "行けない";
@@ -2381,7 +2375,7 @@
 
 /* Rider onboarding */
 "signup.start.rider" = "配達やライドシェアの仕事をしている";
-"signup.start.rider.desc" = "シフト、互いに見守るライダーのクルー、路上向けの SOS。ライダーは無料。";
+"signup.start.rider.desc" = "シフト、互いに見守るライダーのクルー、路上向けの SOS。";
 "login.rider.crew" = "ライダークルー %@ に招待されています。ログインまたは登録すると参加できます。";
 "login.rider.partner" = "ライダー向け Beaconify：ログインまたは登録して設定を始めましょう。";
 "rider.link.guardian.title" = "クルーはライダー向けです";
@@ -2428,15 +2422,15 @@
 "rider.setup.perm.motion.why" = "徒歩・自転車・車を見分けて、移動をより正確に、電池を節約して記録します。";
 "rider.setup.perm.allow" = "許可";
 "rider.setup.perm.settings" = "設定へ";
-"rider.setup.plan.title" = "ライダーは無料";
-"rider.setup.plan.why" = "安全に必要なものはすべて無料です。最初に 1 点だけ確認してください。";
-"rider.setup.plan.free" = "無料で含まれるもの";
+"rider.setup.plan.title" = "ライダー向けの機能";
+"rider.setup.plan.why" = "ライダーモードに含まれる機能です。最初に 1 点だけ確認してください。";
+"rider.setup.plan.free" = "含まれるもの";
 "rider.setup.plan.item.crew" = "クルーとクルー通知";
 "rider.setup.plan.item.shifts" = "見守り付きシフトと終了遅れの確認";
 "rider.setup.plan.item.sos" = "ボタン・ロック画面・Siri での SOS";
 "rider.setup.plan.item.lockCard" = "ロック画面のライダーカード";
 "rider.setup.plan.item.family" = "家族の見守り 1 人";
-"rider.setup.plan.more" = "見守る家族の追加や長い履歴は、いつでも設定からファミリープランで。";
+"rider.setup.plan.more" = "新しいアカウントは 3 日間無料です。その後も使い続けるにはプランが必要です。プランがなくても SOS は使えます。";
 "rider.duty.title" = "最初のシフトの前に";
 "rider.duty.volunteers" = "クルーはボランティアで、救急隊ではありません。忙しかったり遠かったりして助けられないこともあります。";
 "rider.duty.emergency" = "危険なときはまず %@ に電話してください。Beaconify は緊急通報サービスではありません。";
@@ -2462,7 +2456,7 @@
 "rider.finish.count" = "%d / %d";
 "rider.finish.noWatcher" = "まだ家の人が見守っていません。";
 "rider.suggest.title" = "仕事で走っていますか？";
-"rider.suggest.body" = "ライダーモードでは、近くのクルーが最初に SOS を受け取り、ロック画面から SOS できます。無料です。";
+"rider.suggest.body" = "ライダーモードでは、近くのクルーにすぐ SOS が届き、ロック画面から SOS できます。";
 "rider.suggest.yes" = "ライダーモードを試す";
 "rider.suggest.no" = "不要";
 "org.riders.title" = "ライダー";
@@ -2772,24 +2766,24 @@
 "report.trip.col.alt" = "標高";
 "report.trip.inProgress" = "記録中";
 "report.trip.export" = "PDF を書き出す";
-"live.title" = "ライブトラック";
+"live.title" = "進行中の移動";
 "live.finished" = "記録終了";
 "live.follow" = "自分を追従";
 "live.overview" = "ルート全体";
 "live.waiting" = "GPS を待っています…";
 "live.speedNow" = "現在の速度";
 "live.time" = "経過時間";
-"live.shared" = "見守る家族がこのルートをリアルタイムで見られます。";
-"live.open" = "ライブトラックを開く";
+"live.shared" = "見守る家族は、スマホが最後に送った地点まで（時刻つき）このルートを見られます。";
+"live.open" = "進行中の移動を開く";
 "live.exportFailed" = "レポートを保存できませんでした。もう一度お試しください。";
-"trip.detail.live" = "ライブ";
+"trip.detail.live" = "進行中";
 
 /* Guardian member page: live track + trip history */
 "guardian.member.liveTrack.on" = "記録中";
 "guardian.member.liveTrack.off" = "記録していません";
 "guardian.member.tripHistory.sub" = "表示・書き出し";
 "guardian.member.liveTrack.none.title" = "現在、移動の記録はありません";
-"guardian.member.liveTrack.none.body" = "%@さんは今、移動を記録していません。ホーム画面で「移動を記録」をタップすると、ここでルートがリアルタイムに表示されます。";
+"guardian.member.liveTrack.none.body" = "%@さんは今、移動を記録していません。ホーム画面で「移動を記録」をタップすると、スマホから送られるたびにここにルートが表示されます。";
 
 /* Guardian family page (the "Protecting N" pill) + hold-to-SOS countdown */
 "guardian.family.title" = "家族";
@@ -2827,7 +2821,7 @@
 "intro.family.b2" = "SOSを押すと、見守る家族全員に位置が届きます";
 "intro.family.b3" = "長く無事報告がないとき、家族に知らせます";
 "intro.rider.title" = "配達ライダーモード";
-"intro.rider.tagline" = "街のために設計 · ライダーは無料";
+"intro.rider.tagline" = "街のために設計";
 "intro.rider.b1" = "家族と同僚がシフトを見守り、時間内に終わらないと知らせます";
 "intro.rider.b2" = "クルーで助け合い：1人のSOSがクルー全員に届きます";
 "intro.rider.b3" = "ロック画面からSOS。ロック解除も画面を見る必要もありません";
@@ -2855,7 +2849,7 @@
 "intro.work.kind.rider" = "配達・宅配";
 "intro.work.kind.driver" = "ライドシェア運転手";
 "intro.guardian.title" = "家族を見守る";
-"intro.guardian.tagline" = "親や子どもの無事を確認し、SOSを受け取れます";
+"intro.guardian.tagline" = "親や子どもが最後にいた場所を確認し、SOSを受け取れます";
 "intro.guardian.for" = "こんな方に：離れて暮らす子ども、親、パートナー";
 "signup.start.careAndWork" = "ホームが2つになります：勤務中は「仕事」、それ以外は「自分の安全」。勤務の開始と終了で自動的に切り替わります。";
 "roles.switch.work" = "仕事";
@@ -2891,7 +2885,7 @@
 "seats.nav.title" = "人数";
 "seats.title" = "人数分だけのお支払い";
 "seats.manage.title" = "ご利用の人数";
-"seats.safetyFloor" = "SOS・サイレントSOS・追跡タグ検出はいつでも無料";
+"seats.safetyFloor" = "無料体験の終了後も、プランなしで SOS は使えます";
 "seats.period.monthly" = "月払い";
 "seats.period.yearly" = "年払い・2か月分お得";
 "seats.protected.title" = "見守りたい家族・友人";
@@ -2900,7 +2894,7 @@
 "seats.guardians.title" = "見守る人";
 "seats.guardians.desc" = "1人目 %@ · 2人目以降 +%@";
 "seats.perPerson" = "人数に応じた料金";
-"seats.included.guardian" = "家族ダッシュボード、緊急SOS通知（消音中も鳴る）、到着・低電池の通知";
+"seats.included.guardian" = "家族ダッシュボード、SOS 通知（タイムセンシティブ）、到着・低電池の通知";
 "seats.dual.title" = "自分も見守ってもらう";
 "seats.dual.desc" = "両方の役割：家族を見守り、自分も見守ってもらう";
 "seats.each" = "1人 %@";
@@ -2948,7 +2942,7 @@
 "plan.benefit.family" = "当番表と家族ダッシュボード";
 "plan.free.from" = "見守られる人 1 人 + 見守る人 1 人で月額 %@ から";
 "plan.free.cta" = "人数を選ぶ";
-"plan.free.floor" = "SOS・サイレント SOS・強要コード・安否報告はずっと無料";
+"plan.free.floor" = "無料体験の終了後も、プランなしで SOS は使えます";
 "plan.protected.title" = "家族がプランを始められます";
 "plan.protected.desc" = "ふつうは見守る家族が支払います。あなたを含め家族全員が使えます。";
 "plan.protected.invite" = "見守ってくれる人を招待";
@@ -3015,7 +3009,7 @@
 "tut.sample.onShift" = "勤務中・0.8 km";
 "tut.sample.offShift" = "勤務外";
 "tut.sample.displayLine" = "言語・文字サイズ・ダークモード";
-"tut.checkIn.push" = "幸子さんが無事に帰宅しました";
+"tut.checkIn.push" = "幸子さんが帰宅しました";
 "tut.crash.check1" = "道路から離れた";
 "tut.crash.check2" = "現場の写真を撮った";
 "tut.crash.note" = "メモを追加";
@@ -3032,7 +3026,7 @@
 "tut.sos.s2" = "5秒のカウントダウンが始まります。間違えたら「SOSをキャンセル」。それ以外は何もしなくて大丈夫です。";
 "tut.sos.s3" = "家族に位置付きで通知されました。「電話」で家族と話すか、緊急番号に電話できます。";
 "tut.sos.s4" = "安全になったら「無事です — SOS を終了」をタップします。";
-"tut.sos.s5" = "「確認して終了」をタップし、Face IDかパスコードで確認。家族に無事が伝わります。";
+"tut.sos.s5" = "「確認して終了」をタップし、Face IDかパスコードで確認。SOS を終了したことが家族に伝わります。";
 "tut.silentSOS.title" = "ロック画面からサイレントSOS";
 "tut.silentSOS.summary" = "話せない・スマホを見られたくないとき：ロック画面のカードを2回タップ。音も表示も出ません。";
 "tut.silentSOS.keywords" = "静か, こっそり, 隠れて, つけられている, 脅し";
@@ -3056,7 +3050,7 @@
 "tut.respond.title" = "家族からSOSが届いたら";
 "tut.respond.summary" = "通知が来たら：電話する、対応中と伝える、無事なら終了する。";
 "tut.respond.keywords" = "通知, アラート, 緊急, 母, 父, 対応";
-"tut.respond.s1" = "マナーモードでも緊急通知が届きます。タップして開きます。";
+"tut.respond.s1" = "緊急通知が届きます。集中モード中でも届くことがありますが、消音中は鳴りません。タップして開きます。";
 "tut.respond.s2" = "まず電話：「今すぐ電話」をタップ。地図に居場所が表示されます。";
 "tut.respond.s3" = "「対応します」をタップすると、他の見守る人にあなたが対応中だと伝わります。";
 "tut.respond.s4" = "無事が確認できたら、一番下のボタンでSOSを終了します。";
@@ -3101,7 +3095,7 @@
 "tut.fakeCall.s3" = "「偽の着信を予約」をタップしてスマホをしまいます。";
 "tut.fakeCall.s4" = "本物のように鳴ります。応答してその場を離れましょう。";
 "tut.location.title" = "家族の居場所を見る";
-"tut.location.summary" = "人を開くと、地図・ライブトラック・過去の移動が見られます。";
+"tut.location.summary" = "人を開くと、地図・進行中の移動・過去の移動が見られます。";
 "tut.location.keywords" = "どこ, 位置, 地図, 移動, 履歴, 追跡";
 "tut.location.s1" = "ホームでその人のカードをタップします。";
 "tut.location.s2" = "地図に今いる場所が出ます。「移動履歴」でこれまでの移動を確認できます。";
@@ -3153,11 +3147,11 @@
 "tut.lockCard.s2" = "「カードをカスタマイズ」で、テンプレート・ボタン・表示内容・文字サイズ・色を選べます。";
 "tut.lockCard.s3" = "カードはロック画面に表示され続け、見守ってくれている人がわかります。";
 "tut.lockCard.s4" = "ボタンはロック解除なしで使えます：SOS、サイレントSOS、フェイク着信、無事の報告。";
-"tut.medical.title" = "救急隊向け医療情報カード";
+"tut.medical.title" = "医療情報カード";
 "tut.medical.keywords" = "医療, 血液型, アレルギー, 薬, 医師, 救急, 健康";
 "tut.medical.s1" = "「設定」で「医療情報カード」をタップします。";
 "tut.medical.s2" = "血液型・アレルギー・持病・服薬を入力します。";
-"tut.medical.s3" = "「保存」をタップ。「プレビュー」で救急隊に見える内容を確認できます。";
+"tut.medical.s3" = "「保存」をタップ。「プレビュー」で、カードを見せたときに相手に見える内容を確認できます。";
 "tut.medical.s4" = "緊急時はこの画面を見せます。SOS画面とロック画面カードにも表示されます。";
 "tut.textSize.title" = "文字を大きく・言語を変える";
 "tut.textSize.summary" = "すべての画面を読みやすくしたり、アプリの言語を変えたりできます。";
@@ -3201,8 +3195,8 @@
 "nearby.dataUntil" = "%@ までのデータ";
 "nearby.here" = "現在地周辺";
 "nearby.away" = "%d km 先";
-"nearby.clear.disaster" = "%d km 以内に災害・気象の警報はありません";
-"nearby.clear.traffic" = "%d km 以内に事故や通行止めはありません";
+"nearby.clear.disaster" = "当社の情報源では、%d km 以内に災害・気象の警報は見つかりません";
+"nearby.clear.traffic" = "当社の情報源では、%d km 以内に事故や通行止めは見つかりません";
 "nearby.clear.crime" = "最近 1.6 km 以内に届け出はありません";
 "nearby.noData.disaster" = "災害情報を取得できません。地元のニュースや公式の情報をご確認ください。";
 "nearby.noData.traffic" = "この地域では交通情報が公開されていません。道路では気をつけてください。";
@@ -3551,7 +3545,7 @@
 "settings.logout.blocked.sos" = "SOS中です。先にSOSを終了してください。ログアウトすると家族への位置共有が止まります。";
 "settings.logout.blocked.network" = "ログアウトできませんでした。通信状況を確認してもう一度お試しください。";
 /* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
-"advisory.banner.label" = "大使館の安全情報";
+"advisory.banner.label" = "大使館の安全情報 · Beaconify が転載";
 "advisory.banner.more" = "詳細";
 "advisory.banner.count" = "ほか %d 件";
 "advisory.severity.info" = "お知らせ";
@@ -3796,9 +3790,9 @@
 /* Arrived home → tell my family (home screens, settings) */
 "homeArrival.title" = "帰宅したら家族に自動で知らせる";
 "homeArrival.zoneName" = "自宅";
-"homeArrival.off.noHome" = "まず自宅を一度設定してください。帰宅するたびに家族へ自動で知らせます。";
+"homeArrival.off.noHome" = "まず自宅を一度設定してください。帰宅するたびに家族へ自動で知らせます。位置情報がオフ、アプリを強制終了した、低電力モードのときは、遅れたり届かなかったりします。";
 "homeArrival.off" = "オフ。帰宅しても家族には知らせません。";
-"homeArrival.on" = "オン。帰宅すると%@に自動で知らせます。";
+"homeArrival.on" = "オン。帰宅すると%@に自動で知らせます（遅れたり届かなかったりすることがあります）。";
 "homeArrival.homeIs" = "自宅：%@";
 "homeArrival.lastSent" = "前回の通知：%@";
 "homeArrival.family" = "家族";
@@ -3809,7 +3803,7 @@
 "homeArrival.footer" = "Apple のジオフェンスを使うため、GPS を常時使いません。自宅はあなたのアカウントに保存されるので、新しい iPhone でも引き継げます。家族に住所は見えず、届くのは「帰宅しました」だけです。帰宅通知に位置情報は含まれません。SOS 中、勤務中、位置情報の共有を一時停止中は送信しません。";
 "homeArrival.timeline" = "帰宅 — 家族に自動で知らせました";
 "homeArrival.notice.title" = "おかえりなさい";
-"homeArrival.notice.body" = "無事に帰宅したことを家族に知らせました。";
+"homeArrival.notice.body" = "帰宅したことを家族に知らせました。";
 "homeArrival.setup.title" = "自宅を設定";
 "homeArrival.setup.explain" = "現在地を使う、住所を検索する、または地図をタップしてください。";
 "homeArrival.setup.here" = "いま自宅にいる — ここを使う";
@@ -3823,8 +3817,8 @@
 "homeArrival.setup.save" = "保存";
 "homeArrival.notice.queued" = "電波がありません。つながり次第、家族に知らせます。";
 "homeArrival.notice.nobody.body" = "帰宅しましたが、知らせられる家族がいません。アプリから招待してください。";
-"homeArrival.guardian.timeline" = "無事に帰宅しました";
-"homeArrival.guardian.timelineNamed" = "%@さんが無事に帰宅しました";
+"homeArrival.guardian.timeline" = "帰宅しました";
+"homeArrival.guardian.timelineNamed" = "%@さんが帰宅しました";
 "homeArrival.held.paused" = "位置情報の共有を一時停止中：再開するまで送信しません。";
 "homeArrival.held.shift" = "勤務中：勤務が終わってから家族に知らせます。";
 "homeArrival.held.role" = "このアカウントは見守る側だけなので、送信しません。";
@@ -3912,7 +3906,7 @@
 "places.go.eta" = "%@ ごろ到着予定";
 "places.go.explain" = "移動中は記録され、マップで道案内が始まります。";
 "places.go.tellFamily" = "家族に知らせる";
-"places.go.tellFamilyDetail" = "「…へ出発、…ごろ到着予定」、着いたら「到着」が届きます。大きく遅れると、様子を確かめるよう家族に知らせます。位置の共有を止めている間は、場所の名前だけを送ります。";
+"places.go.tellFamilyDetail" = "「…へ出発、…ごろ到着予定」、着いたら「到着」が届きます。予定より 20 分遅れると、様子を確かめるよう家族に知らせます。位置の共有を止めている間は、場所の名前だけを送ります。";
 "places.go.tellCrew" = "チームに知らせる";
 "places.go.tellCrewDetail" = "勤務中の仲間に行き先と到着予定時刻が見えます。";
 "places.go.demo" = "デモ：記録も送信もせず、次の行き先だけを設定します。";
@@ -3956,7 +3950,7 @@
 "watch.demo.simulate" = "デモ：12時間動きなし";
 "watch.explain.inactiveOnline" = "スマホはオンで通信もできていますが、歩行・動き・アプリの使用がありません。様子を確かめてください。";
 "watch.explain.inactiveOffline" = "スマホもオフラインのため、これ以上はわかりません。様子を確かめてください。";
-"watch.explain.offline" = "電源が切れている、電池切れ、または圏外かもしれません。何かあったとは限りませんが、確かめると安心です。";
+"watch.explain.offline" = "このスマホから約 30 分以上連絡がありません。電源オフ、電池切れ、圏外、機内モード、またはアプリの強制終了や「App のバックグラウンド更新」がオフになっていることが考えられます。何かあったとは限りませんが、確かめると安心です。";
 "watch.explain.late" = "%@ ごろ到着予定でしたが、まだ着いていません。";
 "watch.trip.arrived" = "%1$@ に到着・%2$@";
 "watch.trip.late" = "%1$@ へ移動中・%2$@ 到着予定、まだ未到着";
@@ -3977,7 +3971,7 @@
 "watch.settings.thresholdFooter" = "%@ さんにまず「大丈夫？」と届きます。返事がなければあなたに知らせ、6時間後にもう一度知らせます。SMSは送りません。";
 "watch.settings.realOnly" = "実際の活動だけを数える";
 "watch.settings.realOnlyFooter" = "歩行・動き・外出だけを数え、アプリを開く・「元気です」は数えません。他の人がスマホを使うかもしれない場合に。";
-"watch.settings.limits" = "常に見守ることはできません。最低限の備えです。万一のとき、数日ではなく数時間以内に家族が気づけるようにします。";
+"watch.settings.limits" = "常に見守ることはできません。選んだ時間（起きている時間で 6〜48 時間、睡眠時間は除く）活動の様子がなければ家族に知らせます。ただし、スマホが当社のサーバーにつながる必要があります。";
 "watch.settings.failed" = "保存できませんでした。通信を確認してもう一度お試しください。";
 "watch.settings.title" = "%@：動きなし";
 "watch.alert.hint" = "電話で確かめてください。対応中か、無事を確認したかを他の家族に知らせましょう。";
@@ -4016,3 +4010,19 @@
 "report.trip.arrived" = "到着";
 "report.trip.eta" = "到着予定";
 "report.trip.notArrived" = "到着の記録なし";
+
+/* Copy accuracy 2026-12-08: abroad hint, what to keep on */
+"sos.abroadHint" = "海外にいる場合は、現地の緊急番号に電話してください（多くの国で 112 が使えます）。";
+"keepOn.title" = "オンにしておくこと";
+"keepOn.footer" = "どれか一つでもオフだと、通知が遅れたり届かなかったりします。";
+"keepOn.charged" = "充電されていてネットにつながっている";
+"keepOn.charged.detail" = "Wi-Fi かモバイル通信。機内モードでは何も送れません。";
+"keepOn.location" = "位置情報：「常に」";
+"keepOn.location.detail" = "家族が最後の位置を見られ、アプリを閉じていても帰宅の通知が使えます。";
+"keepOn.notifications" = "通知はオン、消音にしない";
+"keepOn.notifications.detail" = "通知はタイムセンシティブです。集中モード中でも届くことがありますが、消音中は鳴りません。";
+"keepOn.refresh" = "App のバックグラウンド更新はオン";
+"keepOn.refresh.detail" = "設定 › 一般 › App のバックグラウンド更新。";
+"keepOn.noQuit" = "Beaconify を強制終了しない";
+"keepOn.noQuit.detail" = "App スイッチャーで上にスワイプして閉じると、次に開くまで位置情報やバックグラウンドの確認が止まることがあります。";
+"duty.point.keepOn" = "SOS が届くよう、通知はオンにして消音にしないでください。消音中は鳴りません。";

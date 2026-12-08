@@ -6,8 +6,7 @@ import SwiftUI
 //   - 24-hour coverage track (visual bar with guardian segments + gaps)
 //   - Hour labels 00-24
 //   - Today's shifts panel
-//   - Gap handling panel (toggle: route to response center, handoff reminders)
-//   - Upsell for response center coverage
+//   - Note: an SOS still alerts every guardian when nobody is on duty
 
 struct GuardianDutyScheduleView: View {
     @EnvironmentObject var coordinator: AppCoordinator
@@ -18,8 +17,6 @@ struct GuardianDutyScheduleView: View {
     private let lamp = Color(red: 232/255, green: 163/255, blue: 61/255)
     private let pro = Color(red: 107/255, green: 92/255, blue: 165/255)
 
-    @State private var routeToCenter = true
-    @State private var handoffReminder = true
 
     private var firstProtectedName: String {
         coordinator.protectedPersons.first?.user.displayName ?? langManager.localized("guardian.duty.protected.person")
@@ -65,8 +62,6 @@ struct GuardianDutyScheduleView: View {
                 // Today's shifts
                 todayShiftsPanel
 
-                // Gap handling
-                gapHandlingPanel
 
                 // Upsell
                 upsellCard
@@ -140,34 +135,6 @@ struct GuardianDutyScheduleView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color(red: 18/255, green: 32/255, blue: 58/255).opacity(0.13), lineWidth: 1)
         )
-    }
-
-    // MARK: - Gap Handling Panel
-
-    private var gapHandlingPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(langManager.localized("guardian.duty.gap.handling"))
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            toggleRow(langManager.localized("guardian.duty.route.to.center"), isOn: $routeToCenter)
-            toggleRow(langManager.localized("guardian.duty.handoff.reminder"), isOn: $handoffReminder)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(red: 18/255, green: 32/255, blue: 58/255).opacity(0.13), lineWidth: 1)
-        )
-    }
-
-    private func toggleRow(_ label: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(safe)
-        }
-        .padding(.vertical, 2)
     }
 
     // MARK: - Upsell

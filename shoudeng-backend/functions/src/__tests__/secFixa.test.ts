@@ -160,7 +160,7 @@ describe("typed-word end", () => {
       seedFamily();
       seedSOS();
       expect((await resolveAs("mom", { endedVia: via })).status).toBe(200);
-      expect(pushTo("tok-sarah")[0].payload.aps.alert.title).toBe("Mom is safe");
+      expect(pushTo("tok-sarah")[0].payload.aps.alert.title).toBe("Mom ended the SOS");
     }
   });
 });

@@ -31,6 +31,7 @@ struct TutorialCenterView: View {
                     if query.isEmpty {
                         TutorialEmergencyStrip(role: role, close: dismiss)
                         urgentGuides
+                        KeepOnChecklist()
                         ForEach(TutorialCategory.allCases.filter { $0 != .emergency }, id: \.self) { cat in
                             guideList(lang.localized(cat.titleKey), guides.filter { $0.category == cat })
                         }
@@ -630,5 +631,35 @@ struct TutorialHelpButton: View {
         .sheet(isPresented: $open) {
             TutorialCenterView(role: role).environmentObject(coordinator)
         }
+    }
+}
+
+// MARK: - What you need to keep on (both roles)
+
+/// The phone settings Beaconify depends on. Alerts can be late or missing when any of
+/// them is off; nothing here is checked, it is a list to read.
+struct KeepOnChecklist: View {
+    @ObservedObject private var lang = LanguageManager.shared
+
+    static let items: [(icon: String, key: String)] = [
+        ("battery.75percent", "keepOn.charged"),
+        ("location.fill", "keepOn.location"),
+        ("bell.badge.fill", "keepOn.notifications"),
+        ("arrow.clockwise", "keepOn.refresh"),
+        ("xmark.app.fill", "keepOn.noQuit"),
+    ]
+
+    var body: some View {
+        SettingsSection(lang.localized("keepOn.title"), footer: lang.localized("keepOn.footer")) {
+            ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
+                if i > 0 { SettingsDivider() }
+                SettingsRow(icon: item.icon, tint: SettingsTint.blue,
+                            title: lang.localized(item.key),
+                            subtitle: lang.localized(item.key + ".detail"),
+                            chevron: false)
+                    .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityIdentifier("help.keepOn")
     }
 }

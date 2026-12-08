@@ -37,7 +37,7 @@
 "signup.role.protected" = "被关注的家人朋友";
 "signup.role.protected.desc" = "适合独居长辈、留学生、出差旅行者。系统会监测你的安全状态，遇到紧急情况自动通知守护者。";
 "signup.role.guardian" = "守护者";
-"signup.role.guardian.desc" = "适合子女、家属、关心家人安全的人。你会实时收到你要关注的家人朋友的位置和安全信号，必要时可远程协助。";
+"signup.role.guardian.desc" = "适合子女、家属、关心家人安全的人。你能看到你要关注的家人朋友最近一次上报的位置（附时间），并收到他们的求助和其他提醒。";
 "signup.finish" = "完成注册";
 "signup.back" = "返回";
 
@@ -98,7 +98,7 @@
 
 /* SOS Alert */
 "sos.no.guardian.title" = "还没有守护者";
-"sos.no.guardian.message" = "应用内没有人会收到通知。若你添加了紧急联系人，我们会短信通知他们——遇到危险请拨打当地紧急电话。";
+"sos.no.guardian.message" = "不会通知任何人。如有危险，请立即拨打当地紧急电话。";
 "sos.send.anyway" = "仍然发送";
 "sos.invite.first" = "先邀请守护者";
 "sos.active" = "紧急求助中";
@@ -138,11 +138,11 @@
 "signup.age.restricted.title" = "年龄限制";
 "signup.age.restricted.message" = "你必须年满 13 岁才能使用本应用。家长或监护人可代为创建账户。";
 "signup.age.restricted.ok" = "好的";
-"signup.minor.parental.notice" = "未满 18 岁用户：请确保家长或监护人知晓你对本应用的使用。";
+"signup.minor.parental.notice" = "未满 18 岁用户：请让家长或监护人知道你在使用本应用。";
 
 /* 胁迫密码 */
 "duress.title" = "胁迫密码";
-"duress.warning" = "如果有人逼你结束求助，输入此密码：求助画面会像已结束一样关闭，而你的 SOS 仍在后台悄悄继续。";
+"duress.warning" = "如果有人逼你结束求助，输入此密码：求助画面会像已结束一样关闭，而你的 SOS 仍在后台悄悄继续。用面容 ID 或锁屏密码结束，求助就会真的结束。";
 "duress.new.code" = "新胁迫密码";
 "duress.confirm.code" = "确认密码";
 "duress.current" = "当前胁迫密码";
@@ -169,22 +169,22 @@
 "duress.saved.message" = "请保密。只在有人逼你结束 SOS 或打开 App 时使用。";
 "duress.error.short" = "至少需要 4 位数字";
 
-/* 沉默即报警 */
-"silent.alarm.title" = "沉默即报警";
+/* 沉默警报 */
+"silent.alarm.title" = "沉默警报";
 "silent.alarm.subtitle" = "定时签到 — 如果连续错过签到，系统将自动通知守护者。";
 "silent.alarm.enabled" = "已启用";
 "silent.alarm.not.enabled" = "未启用";
-"silent.alarm.toggle" = "启用沉默即报警";
+"silent.alarm.toggle" = "启用沉默警报";
 "silent.alarm.times" = "签到时间";
 "silent.alarm.add.time" = "添加时间";
 "silent.alarm.window" = "确认窗口";
 "silent.alarm.window.desc" = "收到通知后允许确认的时间";
 "silent.alarm.grace" = "容错次数";
-"silent.alarm.grace.desc" = "触发报警前允许连续错过的次数";
+"silent.alarm.grace.desc" = "发出警报前允许连续错过的次数";
 "silent.alarm.miss" = "次";
 "silent.alarm.misses" = "次";
-"silent.alarm.escalation.title" = "触发报警后会怎样？";
-"silent.alarm.escalation.desc" = "超过容错次数后，你的守护者将收到紧急通知，附带你的最后已知位置。";
+"silent.alarm.escalation.title" = "发出警报后会怎样？";
+"silent.alarm.escalation.desc" = "超过容错次数后，你的守护者会收到紧急通知。能看到你位置的守护者，可在应用里查看你最后一次上报的位置。";
 "silent.alarm.save" = "保存";
 "silent.alarm.minutes" = "%d 分钟";
 
@@ -195,7 +195,7 @@
 "ble.tracker.scan" = "扫描并配对新设备";
 "ble.tracker.scanning" = "正在扫描附近的蓝牙设备...";
 "ble.tracker.no.devices" = "未发现设备";
-"ble.tracker.ensure.on" = "请确保蓝牙设备已开启且在附近";
+"ble.tracker.ensure.on" = "请确认蓝牙设备已开启且在附近";
 "ble.tracker.rescan" = "重新扫描";
 "ble.tracker.device.name" = "设备名称（如：妈妈的手环）";
 "ble.tracker.type" = "设备类型";
@@ -205,7 +205,7 @@
 "ble.tracker.beacon.uuid" = "iBeacon UUID（可选）";
 "ble.tracker.pair" = "配对";
 "ble.tracker.unpair.title" = "取消配对？";
-"ble.tracker.unpair.message" = "取消配对后将停止监控此设备。";
+"ble.tracker.unpair.message" = "取消配对后，此设备不再与守灯连接。";
 "ble.tracker.unpair" = "取消配对";
 "ble.tracker.how.title" = "使用方法";
 "ble.tracker.how.panic" = "紧急按钮模式：按下按钮立即触发 SOS，通知所有守护者";
@@ -239,7 +239,7 @@
 "ble.justOnline" = "刚刚上线";
 "ble.minutesAgo" = "%d 分钟前";
 "ble.noDevices" = "未发现设备";
-"ble.noDevicesHint" = "请确保蓝牙设备已开启并在附近";
+"ble.noDevicesHint" = "请确认蓝牙设备已开启并在附近";
 "ble.notDetected" = "未检测到";
 "ble.pair" = "配对";
 "ble.pairTitle" = "配对新设备";
@@ -258,7 +258,7 @@
 "ble.unknownDevice" = "未知设备";
 "ble.unpair" = "取消配对";
 "ble.unpairConfirmTitle" = "取消配对？";
-"ble.unpairMessage" = "此设备将不再被监控。";
+"ble.unpairMessage" = "此设备将不再与守灯连接。";
 
 "claim.allergies" = "过敏信息";
 "claim.back" = "返回";
@@ -473,18 +473,15 @@
 "guardian.detail.sixHoursLater" = "6 小时后";
 "guardian.detail.title" = "守护者详情";
 "guardian.duty.city.time" = "%@时间";
-"guardian.duty.gap.handling" = "缺口处理";
-"guardian.duty.handoff.reminder" = "交接前提醒";
 "guardian.duty.no.schedule" = "尚未设置排班";
 "guardian.duty.no.shifts" = "暂无班次安排";
 "guardian.duty.person.day" = "%@的一天";
 "guardian.duty.protected.person" = "家人朋友";
-"guardian.duty.route.to.center" = "无人时段转响应中心";
 "guardian.duty.schedule" = "值班排程";
 "guardian.duty.team.count" = "%d 位守护者参与排班";
 "guardian.duty.today.shifts" = "今日班次";
-"guardian.duty.upsell.text" = "凌晨两点到六点三地家人都在睡。这四小时目前由专员补上——订阅的价值就是这块空缺。";
-"guardian.duty.view.center.log" = "查看响应中心记录";
+"guardian.duty.upsell.text" = "凌晨两点到六点没人值班？求助仍会通知每一位守护者。守灯没有自己的响应中心。";
+"guardian.duty.view.center.log" = "查看方案";
 "guardian.home.add.person" = "添加家人朋友";
 "guardian.home.all.normal" = "全部正常";
 "guardian.home.at.limit" = "%d / %d — 已达套餐上限";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "导出 GPX";
 "guardian.records.export.pdf" = "导出 PDF";
 "guardian.records.export.upgrade" = "需升级";
-"guardian.records.gap.handling" = "缺口处理";
 "guardian.records.guardians" = "守护者";
-"guardian.records.handoff.reminder" = "交接前提醒";
 "guardian.records.invite" = "邀请";
 "guardian.records.invite.new" = "邀请新成员";
 "guardian.records.invite.subtitle" = "邀请家人加入";
@@ -580,12 +575,11 @@
 "guardian.records.protected.person" = "家人朋友";
 "guardian.records.remove" = "移除";
 "guardian.records.resend.invite" = "重新发送邀请";
-"guardian.records.route.to.center" = "无人时段转响应中心";
 "guardian.records.title" = "记录";
 "guardian.records.today" = "今天";
 "guardian.records.today.shifts" = "今日班次";
-"guardian.records.upsell.text" = "凌晨两点到六点三地家人都在睡。这四小时目前由专员补上——订阅的价值就是这块空缺。";
-"guardian.records.view.center.log" = "查看响应中心记录";
+"guardian.records.upsell.text" = "凌晨两点到六点没人值班？求助仍会通知每一位守护者。守灯没有自己的响应中心。";
+"guardian.records.view.center.log" = "查看方案";
 "guardian.records.yesterday" = "昨天";
 "guardian.settings.alert.roleSwitch.message" = "切换后将从守护者变为被关注的家人朋友";
 "guardian.settings.notification.checkInOverdue" = "报平安逾期";
@@ -675,7 +669,7 @@
 "medical.dosage" = "剂量";
 "medical.emergency" = "紧急";
 "medical.emergencyMedNote" = "标记为紧急药物将在 SOS 时突出显示";
-"medical.emergencyNote" = "紧急情况下，此卡片信息将展示给急救人员";
+"medical.emergencyNote" = "你允许的守护者可以看到。急救人员等其他人，只有在你或家人出示时才能看到；如果你选择了，SOS 期间也会显示在锁屏卡片上。";
 "medical.insurance" = "保险信息";
 "medical.insuranceProvider" = "保险公司";
 "medical.legacyMeds" = "历史用药";
@@ -719,7 +713,7 @@
 "protected.coverage.downloaded" = "已下载";
 "protected.coverage.embassyLine" = "大使馆热线";
 "protected.coverage.embassyLineValue" = "12308";
-"protected.coverage.footer" = "以上为示例数据，实际数据根据地区实时更新";
+"protected.coverage.footer" = "以上为示例数据，实际数据因地区而异";
 "protected.coverage.localNumber" = "当地紧急号码";
 "protected.coverage.localNumberValue" = "110 / 120 / 119";
 "protected.coverage.lowPowerSaving" = "低电量节能";
@@ -842,7 +836,7 @@
 "protected.settings.sos.bluetooth" = "蓝牙按钮";
 "protected.settings.sos.longPress" = "按住 SOS 按钮（3 秒）";
 "protected.settings.sos.notPaired" = "未配对";
-"protected.settings.sos.redundancyHint" = "多种触发方式确保紧急时能够求助";
+"protected.settings.sos.redundancyHint" = "多几种求助方式，以防某一种用不了";
 "protected.settings.sos.silentMode" = "静默模式";
 "protected.settings.sos.watch" = "Apple Watch";
 
@@ -916,7 +910,7 @@
 "claim.networkError" = "网络错误，请重试";
 "claim.referenceChecklist" = "参考清单：%@";
 "claim.sharePDF" = "分享PDF";
-"claim.velaProvides" = "守灯提供经过验证的安全数据用于保险理赔";
+"claim.velaProvides" = "守灯可导出你手机上的记录，用来支持保险理赔。是否理赔由保险公司决定。";
 
 // MARK: - Duress Code (additional)
 "duress.cancel" = "取消";
@@ -1029,7 +1023,7 @@
 "fakecall.caller.name" = "来电人名";
 "fakecall.caller.placeholder" = "妈妈、老板、医生...";
 "fakecall.delay" = "响铃延迟";
-"fakecall.autoSOS" = "挂断后自动报警";
+"fakecall.autoSOS" = "挂断后自动求助";
 "fakecall.autoSOS.desc" = "假来电结束后悄悄触发SOS";
 "fakecall.trigger" = "预约假来电";
 "fakecall.how.title" = "使用方法";
@@ -1067,7 +1061,7 @@
 "tracker.notScanning" = "扫描未启动";
 "tracker.start" = "开始扫描";
 "tracker.stop" = "停止";
-"tracker.empty.title" = "未检测到追踪器";
+"tracker.empty.title" = "目前没有发现追踪器";
 "tracker.empty.body" = "开始扫描以检测可能跟踪你的蓝牙追踪器。";
 "tracker.section.critical" = "严重 - 疑似跟踪";
 "tracker.section.warning" = "警告 - 可疑设备";
@@ -1151,7 +1145,7 @@
 "consulate.globalHotline" = "全球领事保护热线";
 "consulate.hotline12308" = "12308 热线";
 "consulate.pin" = "置顶";
-"consulate.police" = "报警";
+"consulate.police" = "警察";
 "consulate.unpin" = "取消置顶";
 "coverage_advisory" = "安全提示";
 "coverage_emergency" = "紧急黄页";
@@ -1250,8 +1244,8 @@
 "settings.darkMode" = "深色模式";
 "tracking.banner.justNow" = "刚刚更新";
 "tracking.banner.minsAgo" = "%d 分钟前更新";
-"tracking.banner.on" = "实时位置：开启";
-"tracking.banner.paused" = "实时位置：已暂停";
+"tracking.banner.on" = "位置共享：开启";
+"tracking.banner.paused" = "位置共享：已暂停";
 "tracking.banner.sharing" = "正与 %d 位守护者共享";
 "weather_humidity" = "湿度";
 "weather_wind" = "风";
@@ -1381,7 +1375,7 @@
 "explore.notif.hint" = "打开提醒";
 "explore.notif.sos.title" = "🆘 %@ 正在求助";
 "explore.notif.sos.body" = "求助位置 %@ · 电量 %d%%";
-"explore.notif.homeSafe.title" = "%@ 已平安到家";
+"explore.notif.homeSafe.title" = "%@ 已到家";
 "explore.notif.homeSafe.body" = "%@ · %@ —— 已通知 %@、%@ 和 %@";
 "explore.notif.battery.title" = "%@ 手机电量低";
 "explore.notif.battery.body" = "剩余 9%——手机失联时会提醒你。";
@@ -1395,12 +1389,12 @@
 "explore.feature.permissions" = "权限请求";
 "explore.feature.biometrics" = "面容 ID / 密码锁";
 "explore.feature.bluetooth" = "蓝牙";
-"explore.feature.location" = "位置追踪";
+"explore.feature.location" = "位置共享";
 "explore.feature.motion" = "运动传感器";
 "explore.feature.deadManSwitch" = "安全计时器";
 "explore.feature.fakeCall" = "假来电";
 "explore.feature.disguise" = "伪装模式";
-"explore.feature.silentAlarm" = "沉默报警";
+"explore.feature.silentAlarm" = "沉默警报";
 "explore.feature.deviceHealth" = "设备检查";
 "explore.feature.feature" = "此功能";
 "explore.sos.practiceBanner" = "练习求助 · 不会通知任何人。真实求助就是这样。";
@@ -1508,11 +1502,11 @@
 "home.arrivalReport" = "到达报告";
 
 /* Emergency numbers by region */
-"emergency.svc.all" = "报警 · 消防 · 急救";
+"emergency.svc.all" = "警察 · 消防 · 急救";
 "emergency.svc.ambulance" = "急救";
 "emergency.svc.ambulanceFire" = "急救、消防";
-"emergency.svc.ambulancePolice" = "报警、急救";
-"emergency.svc.police" = "报警";
+"emergency.svc.ambulancePolice" = "警察、急救";
+"emergency.svc.police" = "警察";
 "emergency.svc.fire" = "消防";
 "emergency.svc.poison" = "中毒急救";
 "emergency.svc.policeNonEmergency" = "警察（非紧急）";
@@ -1645,7 +1639,7 @@
 "claim.provides.flight_delay" = "共享行程中的航班号与实际起落时间";
 "claim.provides.lost_luggage" = "行程记录\n附件拍照时间";
 "claim.provides.traffic_accident" = "使领馆联系记录\n事发位置";
-"claim.disclaimer.full" = "本导出内容来源于用户设备记录与守灯服务器日志，仅供用户自行参考使用。守灯不对记录的准确性、完整性或适用性作任何明示或暗示的保证，不对使用本内容产生的任何后果承担责任。";
+"claim.disclaimer.full" = "本导出内容来源于用户设备记录与守灯服务器日志，仅供用户自行参考使用。守灯不对记录的准确性、完整性或适用性作任何明示或暗示的担保，不对使用本内容产生的任何后果承担责任。";
 "claim.disclaimer.pdfHeader" = "本文件由守灯 App 自动导出，内容为用户设备记录，仅供参考，不构成任何证明或法律文件。";
 "claim.disclaimer.checklistNote" = "此清单仅供参考，具体要求以您的保险合同为准。";
 "claim.disclaimer.limitations" = "定位精度受设备硬件与环境影响，坐标可能存在偏差\n记录时间基于设备时钟，未经第三方时间戳机构认证\n本内容不能替代医疗机构、警方、航空公司等出具的正式文件\n用户可在导出前选择包含或排除特定记录";
@@ -1681,7 +1675,7 @@
 "consent.transfer.checkbox" = "我同意我的数据存储在美国并在美国处理（Google Cloud、Twilio）。";
 "consent.transfer.readPolicy" = "查看隐私政策";
 "consent.transfer.title" = "你的数据存储在美国";
-"consent.transfer.body" = "为了发送求助、与家人共享位置并保存记录，守灯把你的数据存储在美国的 Google Cloud（us-central1）。紧急短信和电话通过同样位于美国的 Twilio 发送。美国的隐私法律与你所在地不同。你是否同意？";
+"consent.transfer.body" = "为了发送求助、与家人共享位置并保存记录，守灯把你的数据存储在美国的 Google Cloud（us-central1）。紧急短信和电话如果开启，会通过同样位于美国的 Twilio 发送（目前未开启）。美国的隐私法律与你所在地不同。你是否同意？";
 "consent.transfer.agree" = "同意";
 "consent.transfer.decline" = "不同意";
 "consent.transfer.failed" = "保存失败，请检查网络后重试。";
@@ -1708,7 +1702,7 @@
 "signup.start.protected" = "让家人守护我";
 "signup.start.protected.desc" = "我会分享位置，可以一键求助";
 "signup.start.guardian" = "我来守护家人";
-"signup.start.guardian.desc" = "查看家人是否平安，接收求助";
+"signup.start.guardian.desc" = "查看家人最近的位置，接收他们的求助";
 "signup.start.invite" = "我收到了邀请码";
 "signup.start.invite.desc" = "按邀请自动加入";
 "signup.verified.banner" = "%@ 已验证，这个号码还没有注册";
@@ -1898,7 +1892,7 @@
 "sosmode.callEmergency" = "拨打 %@";
 "sosmode.end" = "我已安全 — 结束 SOS";
 "sosmode.end.title" = "结束 SOS？";
-"sosmode.end.message" = "家人会收到你已安全的通知。请用面容 ID 或锁屏密码确认。";
+"sosmode.end.message" = "家人会收到你结束了求助的通知。请用面容 ID 或锁屏密码确认。";
 "sosmode.end.codePlaceholder" = "平安暗号";
 "sosmode.end.confirm" = "确认并结束";
 "sosmode.end.useCode" = "改用平安暗号";
@@ -1961,7 +1955,7 @@
 "guardian.alert.headingTo" = "正在前往 %@";
 "guardian.alert.locationUpdated" = "位置更新于 %@";
 "sosmode.ended" = "SOS 已结束";
-"sosmode.ended.detail" = "已告诉家人你平安。";
+"sosmode.ended.detail" = "已告诉家人你结束了求助。";
 "weather.retry" = "重试";
 
 /* Lock screen card settings */
@@ -2027,7 +2021,7 @@
 "rider.sos.hint" = "按住 3 秒 · 或按车把上的按钮";
 "rider.quick" = "快捷操作";
 "rider.bike.title" = "车被人动了？";
-"rider.bike.short" = "不要上前对峙——记下来并报警";
+"rider.bike.short" = "不要上前对峙——记下来并联系警方";
 "rider.local.title" = "添加一位附近的联系人";
 "rider.local.detail" = "你的守护者都在国外——添加一位几分钟内能赶到的人。";
 "rider.crewAlert.title" = "%@需要帮助";
@@ -2057,7 +2051,7 @@
 "rider.handsfree.siri.how" = "说“嘿 Siri，守灯 SOS”。也可以说“在守灯开始班次”“在守灯结束班次”。";
 "rider.handsfree.medicalId" = "医疗急救卡";
 "rider.handsfree.medicalId.how" = "在“健康”App 中填写医疗急救卡：急救人员可以在锁屏上看到。";
-"rider.crew.why" = "车队是几位互相照应的骑手。有人求助时，附近的成员最先收到提醒——往往只有一分钟路程。";
+"rider.crew.why" = "车队是几位互相照应的骑手。有人求助时，附近的成员会马上收到提醒。";
 "rider.crew.create" = "创建车队";
 "rider.crew.namePlaceholder" = "车队名称，如：市中心夜班";
 "rider.crew.createButton" = "创建";
@@ -2082,7 +2076,7 @@
 "rider.crew.answers" = "车队回应";
 "rider.crewAlert.walk" = "%@ · 步行约 %d 分钟";
 "rider.crewAlert.callFirst" = "先拨打 %@";
-"rider.crewAlert.safety" = "确保安全再过去。不要与任何人对峙——按住伤口，等待救护车。";
+"rider.crewAlert.safety" = "只有安全时才过去，不要与任何人对峙。";
 "rider.crewAlert.ended" = "这次求助已结束。";
 "rider.answer.goingButton" = "我去";
 "rider.answer.cantButton" = "去不了";
@@ -2093,7 +2087,7 @@
 "rider.bike.logDetail" = "保存到你的记录，并作为今晚的注意地点提醒车队。";
 "rider.bike.logged" = "已记录。车队能在地图上看到。";
 "rider.bike.photo" = "远距离拍照";
-"rider.bike.photoDetail" = "用相机拍，不要靠近。可用于报警和保险。";
+"rider.bike.photoDetail" = "用相机拍，不要靠近。可用于报案和保险。";
 "rider.bike.police" = "拨打警务协助电话 %@";
 "rider.bike.policeDetail" = "用于非紧急情况。";
 "rider.bike.threat" = "如果有人威胁你：拨打 %@";
@@ -2177,7 +2171,7 @@
 "risk_factor_isolated" = "偏僻路段";
 "risk_factor_lighting" = "照明";
 "risk_factor_traffic" = "车流";
-"tip_night_travel" = "夜间出行——把实时位置分享给家人。";
+"tip_night_travel" = "夜间出行——把位置分享给家人。";
 "tip_well_lit_roads" = "尽量走灯光明亮的大路。";
 "tip_dusk_dawn" = "黄昏或清晨——走大路，并分享你的路线。";
 "tip_isolated_walking" = "路段较偏僻——人多的人行道可能更安全。";
@@ -2215,9 +2209,9 @@
 "protected.settings.detection.fallDesc" = "摔倒后一动不动时，会先询问“你还好吗？”60 秒，然后通知守护者。iPhone 只能在守灯打开时检测。";
 "protected.settings.detection.fallSensitive" = "灵敏摔倒检测（老年人）";
 "protected.settings.detection.fallSensitiveDesc" = "也能察觉缓慢瘫倒在地和较轻的摔倒。选择“简洁版”首页时自动开启。可能会稍多询问“你还好吗？”。";
-"report.entry" = "报警材料";
+"report.entry" = "报案材料";
 "report.entry.subtitle" = "所选时段的位置、地图、活动和求助记录——可直接交给警方";
-"report.sheet.title" = "报警材料";
+"report.sheet.title" = "报案材料";
 "report.sheet.intro" = "生成带地图的 PDF，以及 GPX、CSV 和数据文件。只交给警方或急救人员。每个文件都可以用核验码核对。";
 "report.field.person" = "家人朋友";
 "report.field.purpose" = "用途";
@@ -2310,9 +2304,9 @@
 "report.event.trackingPaused" = "暂停位置共享";
 "report.event.trackingResumed" = "恢复位置共享";
 "report.event.ble_separation" = "蓝牙标签离身";
-"report.event.silent_alarm_confirmed" = "静默报警：已确认安全";
-"report.event.silent_alarm_missed" = "静默报警：未回应";
-"report.event.silent_alarm_escalated" = "静默报警：已通知守护者";
+"report.event.silent_alarm_confirmed" = "沉默警报：已确认安全";
+"report.event.silent_alarm_missed" = "沉默警报：未回应";
+"report.event.silent_alarm_escalated" = "沉默警报：已通知守护者";
 "report.h.activity" = "活动";
 "report.col.from" = "开始";
 "report.col.to" = "结束";
@@ -2381,7 +2375,7 @@
 
 /* Rider onboarding */
 "signup.start.rider" = "我做外卖或网约车";
-"signup.start.rider.desc" = "班次、互相照应的骑手车队，以及为街头设计的求助。骑手免费使用。";
+"signup.start.rider.desc" = "班次、互相照应的骑手车队，以及为街头设计的求助。";
 "login.rider.crew" = "你被邀请加入骑手车队 %@。登录或注册后即可加入。";
 "login.rider.partner" = "守灯骑手版：登录或注册后开始设置。";
 "rider.link.guardian.title" = "骑手车队只供骑手使用";
@@ -2428,15 +2422,15 @@
 "rider.setup.perm.motion.why" = "分辨步行、骑车和开车，让行程记录更准、更省电。";
 "rider.setup.perm.allow" = "允许";
 "rider.setup.perm.settings" = "去设置";
-"rider.setup.plan.title" = "骑手免费";
-"rider.setup.plan.why" = "骑手安全所需的一切都免费。开始前请先确认一件事。";
-"rider.setup.plan.free" = "免费包含";
+"rider.setup.plan.title" = "骑手可用的功能";
+"rider.setup.plan.why" = "以下是骑手模式包含的功能。开始前请先确认一件事。";
+"rider.setup.plan.free" = "包含";
 "rider.setup.plan.item.crew" = "车队和车队提醒";
 "rider.setup.plan.item.shifts" = "带关注人的班次和超时提醒";
 "rider.setup.plan.item.sos" = "按键、锁屏和 Siri 求助";
 "rider.setup.plan.item.lockCard" = "锁屏骑手卡片";
 "rider.setup.plan.item.family" = "一位家人关注";
-"rider.setup.plan.more" = "更多家人关注和更长的记录可随时在设置中升级家庭版获得。";
+"rider.setup.plan.more" = "新账号可免费使用 3 天。之后需要方案才能继续使用守灯；没有方案也能发送求助。";
 "rider.duty.title" = "第一次上班前";
 "rider.duty.volunteers" = "队友是志愿者，不是急救人员，他们可能正忙、离得远或无法帮忙。";
 "rider.duty.emergency" = "遇到危险请先拨打 %@。守灯不是紧急救援服务。";
@@ -2462,7 +2456,7 @@
 "rider.finish.count" = "已完成 %d / %d";
 "rider.finish.noWatcher" = "还没有家人关注你的班次。";
 "rider.suggest.title" = "在跑单吗？";
-"rider.suggest.body" = "骑手模式会加上附近的骑手车队——他们最先收到你的求助——以及锁屏求助。骑手免费使用。";
+"rider.suggest.body" = "骑手模式会加上附近的骑手车队——他们会马上收到你的求助——以及锁屏求助。";
 "rider.suggest.yes" = "试试骑手模式";
 "rider.suggest.no" = "不需要";
 "org.riders.title" = "骑手";
@@ -2565,11 +2559,11 @@
 "rider.crash.step.safe" = "把自己和车移到安全的地方";
 "rider.crash.step.photos" = "拍下现场、损坏情况和车牌";
 "rider.crash.step.details" = "与对方交换姓名、电话和保险信息";
-"rider.crash.step.police" = "有人受伤或对方逃逸时报警";
+"rider.crash.step.police" = "有人受伤或对方逃逸时联系警方";
 "rider.crash.note" = "发生了什么？（可选）";
 "rider.crash.notifyCrew" = "同时告诉正在上班的队友";
 "rider.crash.send" = "告诉关注我的人";
-"rider.crash.sendNote" = "对方会收到你的位置。记录会保存，可用于保险和报警材料。";
+"rider.crash.sendNote" = "对方会收到你的位置。记录会保存，可用于保险和报案材料。";
 "rider.crash.sent" = "已发送";
 "rider.crash.sentCount" = "已告诉 %d 人你的位置。";
 "rider.crash.queued" = "现在没有网络——有网络后会自动发送。";
@@ -2772,24 +2766,24 @@
 "report.trip.col.alt" = "海拔";
 "report.trip.inProgress" = "进行中";
 "report.trip.export" = "导出 PDF";
-"live.title" = "实时轨迹";
+"live.title" = "当前行程";
 "live.finished" = "行程已结束";
 "live.follow" = "跟随我";
 "live.overview" = "查看全程";
 "live.waiting" = "正在等待 GPS…";
 "live.speedNow" = "当前速度";
 "live.time" = "用时";
-"live.shared" = "你的守护者可以实时查看这条路线。";
-"live.open" = "打开实时轨迹";
+"live.shared" = "你的守护者能看到这条路线，直到你手机最后上报的位置（附时间）。";
+"live.open" = "打开当前行程";
 "live.exportFailed" = "报告无法保存，请重试。";
-"trip.detail.live" = "实时";
+"trip.detail.live" = "进行中";
 
 /* Guardian member page: live track + trip history */
 "guardian.member.liveTrack.on" = "正在记录";
 "guardian.member.liveTrack.off" = "未在记录";
 "guardian.member.tripHistory.sub" = "查看与导出";
 "guardian.member.liveTrack.none.title" = "现在没有行程";
-"guardian.member.liveTrack.none.body" = "%@ 目前没有在记录行程。对方在主页点“记录行程”后，你就能在这里实时看到路线。";
+"guardian.member.liveTrack.none.body" = "%@ 目前没有在记录行程。对方在主页点“记录行程”后，你就能在这里看到手机陆续上报的路线。";
 
 /* Guardian family page (the "Protecting N" pill) + hold-to-SOS countdown */
 "guardian.family.title" = "我的家人";
@@ -2827,7 +2821,7 @@
 "intro.family.b2" = "按下 SOS，所有守护者同时收到你的位置";
 "intro.family.b3" = "很久没报平安时，提醒家人关心你";
 "intro.rider.title" = "外卖骑手模式";
-"intro.rider.tagline" = "为街头设计的守护 · 骑手免费";
+"intro.rider.tagline" = "为街头设计的守护";
 "intro.rider.b1" = "开工时请家人和同事照看，超时未收工会提醒他们";
 "intro.rider.b2" = "骑手车队互相照应，一人求助全队知道";
 "intro.rider.b3" = "锁屏卡片一键求助，不用解锁、不用看手机";
@@ -2855,7 +2849,7 @@
 "intro.work.kind.rider" = "外卖 / 快递骑手";
 "intro.work.kind.driver" = "网约车司机";
 "intro.guardian.title" = "守护家人";
-"intro.guardian.tagline" = "知道父母或孩子是否平安，接收他们的求助";
+"intro.guardian.tagline" = "查看父母或孩子最近的位置，接收他们的求助";
 "intro.guardian.for" = "适合：在外的子女、父母、伴侣";
 "signup.start.careAndWork" = "首页会有两边：上班时是「工作」，其余时间是「我的安全」。开始和结束班次时会自动切换。";
 "roles.switch.work" = "工作";
@@ -2891,7 +2885,7 @@
 "seats.nav.title" = "席位";
 "seats.title" = "按人数付费，用多少付多少";
 "seats.manage.title" = "你的席位";
-"seats.safetyFloor" = "SOS、静默求救、追踪器检测永远免费";
+"seats.safetyFloor" = "免费试用结束后，没有方案也能发送求助";
 "seats.period.monthly" = "按月";
 "seats.period.yearly" = "按年 · 送 2 个月";
 "seats.protected.title" = "我要关注的家人朋友";
@@ -2900,7 +2894,7 @@
 "seats.guardians.title" = "守护的人";
 "seats.guardians.desc" = "第 1 位 %@ · 之后每位 +%@";
 "seats.perPerson" = "按人数计价";
-"seats.included.guardian" = "家人看板、紧急求助提醒（静音也响）、到家和低电量通知";
+"seats.included.guardian" = "家人看板、紧急求助提醒（时效性通知）、到家和低电量通知";
 "seats.dual.title" = "我自己也需要被关注";
 "seats.dual.desc" = "双身份：照看家人，也让家人照看你";
 "seats.each" = "每位 %@";
@@ -2948,7 +2942,7 @@
 "plan.benefit.family" = "值班表和家庭看板";
 "plan.free.from" = "1 位家人 + 1 位守护者，每月 %@ 起";
 "plan.free.cta" = "选择人数";
-"plan.free.floor" = "SOS、静默求助、胁迫密码和报平安永久免费";
+"plan.free.floor" = "免费试用结束后，没有方案也能发送求助";
 "plan.protected.title" = "让家人为你开通守护方案";
 "plan.protected.desc" = "一般由守护你的家人付费，开通后全家都能用，包括你。";
 "plan.protected.invite" = "邀请家人守护你";
@@ -3015,7 +3009,7 @@
 "tut.sample.onShift" = "在班 · 0.8 公里";
 "tut.sample.offShift" = "下班";
 "tut.sample.displayLine" = "语言、字体大小、深色模式";
-"tut.checkIn.push" = "秀兰已平安到家";
+"tut.checkIn.push" = "秀兰已到家";
 "tut.crash.check1" = "我已离开车道";
 "tut.crash.check2" = "拍了现场照片";
 "tut.crash.note" = "补充说明";
@@ -3032,7 +3026,7 @@
 "tut.sos.s2" = "开始 5 秒倒计时。按错了？点“取消求助”。否则什么都不用做。";
 "tut.sos.s3" = "家人已收到警报和你的位置。点“拨打”和他们通话，或拨打急救电话。";
 "tut.sos.s4" = "安全以后，点“我已安全 — 结束 SOS”。";
-"tut.sos.s5" = "点“确认并结束”，再用面容 ID 或密码确认。家人会收到你已安全的消息。";
+"tut.sos.s5" = "点“确认并结束”，再用面容 ID 或密码确认。家人会收到你结束了求助的消息。";
 "tut.silentSOS.title" = "在锁屏上静默求助";
 "tut.silentSOS.summary" = "不方便说话、也不想被人看到用手机时：在锁屏卡片上点两下，没有声音，屏幕上也看不出来。";
 "tut.silentSOS.keywords" = "静音, 偷偷, 隐蔽, 被跟踪, 威胁, 不出声";
@@ -3056,7 +3050,7 @@
 "tut.respond.title" = "有人发出了求助";
 "tut.respond.summary" = "收到警报后：先打电话，告诉其他守护者你在处理，对方安全后结束求助。";
 "tut.respond.keywords" = "警报, 通知, 紧急, 妈妈, 爸爸, 处理";
-"tut.respond.s1" = "紧急警报会响起，静音时也一样。点开它。";
+"tut.respond.s1" = "紧急提醒到达。它可以穿过专注模式，但手机静音时不会响。点开它。";
 "tut.respond.s2" = "先打电话：点“立即拨打”。地图会显示对方的位置。";
 "tut.respond.s3" = "点“我来处理”，让其他守护者知道你在处理。";
 "tut.respond.s4" = "对方安全后，用最下面的按钮结束求助。";
@@ -3101,7 +3095,7 @@
 "tut.fakeCall.s3" = "点“预约假来电”，然后把手机收起来。";
 "tut.fakeCall.s4" = "它会像真的来电一样响。接起来，然后离开。";
 "tut.location.title" = "查看家人在哪里";
-"tut.location.summary" = "打开一个人，可以看到地图、实时轨迹和过去的行程。";
+"tut.location.summary" = "打开一个人，可以看到地图、当前行程和过去的行程。";
 "tut.location.keywords" = "在哪, 位置, 地图, 行程, 轨迹, 历史, 找人";
 "tut.location.s1" = "在首页点这个人的卡片。";
 "tut.location.s2" = "地图显示对方现在的位置。点“行程历史”看去过哪里。";
@@ -3114,7 +3108,7 @@
 "tut.shift.s3" = "首页会显示你在班，以及谁在关注你。";
 "tut.shift.s4" = "收工了？点“结束班次”并确认。";
 "tut.bike.title" = "车被人动了怎么办";
-"tut.bike.summary" = "记下时间地点，远远拍张照片，有人威胁你就报警。";
+"tut.bike.summary" = "记下时间地点，远远拍张照片，有人威胁你就联系警方。";
 "tut.bike.keywords" = "电动车, 车, 被偷, 被破坏, 被动, 偷窃";
 "tut.bike.s1" = "在首页点“车被人动了？”。";
 "tut.bike.s2" = "先点“记录时间和地点”。保持距离；有人威胁你就打电话。";
@@ -3153,11 +3147,11 @@
 "tut.lockCard.s2" = "“自定义卡片”里可以选模板、按钮、显示的内容、字体大小和颜色。";
 "tut.lockCard.s3" = "卡片会一直显示在锁屏上，告诉你谁在守护你。";
 "tut.lockCard.s4" = "上面的按钮不用解锁就能用：求助、静默求助、假来电，还有报平安。";
-"tut.medical.title" = "给急救人员看的医疗卡";
+"tut.medical.title" = "医疗卡";
 "tut.medical.keywords" = "医疗, 血型, 过敏, 药物, 医生, 急救, 健康";
 "tut.medical.s1" = "在“设置”里点“医疗卡”。";
 "tut.medical.s2" = "填写血型、过敏、病史和用药。";
-"tut.medical.s3" = "点“保存”。“预览”可以看到急救人员看到的样子。";
+"tut.medical.s3" = "点“保存”。“预览”可以看到你出示卡片时别人看到的样子。";
 "tut.medical.s4" = "紧急时给对方看这个页面。求助画面和锁屏卡片上也有。";
 "tut.textSize.title" = "放大字体和切换语言";
 "tut.textSize.summary" = "让每个页面都更容易看清，或者切换应用语言。";
@@ -3201,8 +3195,8 @@
 "nearby.dataUntil" = "数据截至 %@";
 "nearby.here" = "你所在地区";
 "nearby.away" = "%d 公里外";
-"nearby.clear.disaster" = "%d 公里内没有灾害或天气预警";
-"nearby.clear.traffic" = "%d 公里内没有交通事故或封路";
+"nearby.clear.disaster" = "我们的信息来源中，%d 公里内没有灾害或天气预警";
+"nearby.clear.traffic" = "我们的信息来源中，%d 公里内没有交通事故或封路";
 "nearby.clear.crime" = "近期周围 1.6 公里内没有报案记录";
 "nearby.noData.disaster" = "暂时无法获取灾害信息，请留意当地新闻和官方通知。";
 "nearby.noData.traffic" = "当地没有公开的交通事故信息，出行请注意安全。";
@@ -3295,7 +3289,7 @@
 "lsc.button.callFamily" = "打给家人";
 "lsc.button.callFamily.desc" = "打电话给第一位留了电话的守护者";
 "lsc.button.callEmergency" = "拨打急救电话";
-"lsc.button.callEmergency.desc" = "拨打当地的急救/报警电话（需要你再点一下“呼叫”）";
+"lsc.button.callEmergency.desc" = "拨打当地的急救/警察电话（需要你再点一下“呼叫”）";
 "lsc.buttonSize" = "按钮大小";
 "lsc.buttonSize.regular" = "标准";
 "lsc.buttonSize.large" = "大";
@@ -3348,7 +3342,7 @@
 "sos.followup.hint" = "求助发给家人后马上打开这一步。打电话或发短信前，iPhone 会请你点一下确认。";
 "sos.followup.none" = "不做其他";
 "sos.followup.callCarer" = "打给照护人";
-"sos.followup.callEmergency" = "拨打报警 / 急救电话";
+"sos.followup.callEmergency" = "拨打警察 / 急救电话";
 "sos.followup.textLocation" = "短信把位置发给照护人";
 "sosmode.textLocation" = "短信发送我的位置";
 
@@ -3502,7 +3496,7 @@
 /* Overseas edition in mainland China */
 "china.notice.title" = "你在中国大陆";
 "china.notice.body" = "本 App 是海外版，所用的服务器在中国大陆可能无法连接：地图、位置共享和通知家人等功能可能无法正常使用。紧急情况请直接拨打当地电话。";
-"china.notice.police" = "报警";
+"china.notice.police" = "警察";
 "china.notice.ambulance" = "急救";
 
 /* Report and block (family feed, rider crew) — App Store guideline 1.2 */
@@ -3551,7 +3545,7 @@
 "settings.logout.blocked.sos" = "求助正在进行。请先结束求助，退出登录会停止向家人共享你的位置。";
 "settings.logout.blocked.network" = "退出登录失败，请检查网络后重试。";
 /* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
-"advisory.banner.label" = "使馆安全提醒";
+"advisory.banner.label" = "使馆发布的安全提醒 · 守灯转发";
 "advisory.banner.more" = "查看详情";
 "advisory.banner.count" = "另有 %d 条";
 "advisory.severity.info" = "提示";
@@ -3615,7 +3609,7 @@
 "safecheck.guide.1" = "有人来电说%@被绑架？先别挂断，但不要付任何钱。";
 "safecheck.guide.2" = "点下面的按钮，%@会用平安暗号回答。";
 "safecheck.guide.3" = "用你原有的号码亲自打给%@。";
-"safecheck.guide.4" = "报警，或拨打 12308（外交部领事保护热线），说明这可能是针对%@的诈骗。";
+"safecheck.guide.4" = "联系警方，或拨打 12308（外交部领事保护热线），说明这可能是针对%@的诈骗。";
 "safecheck.guardian.window" = "回答时限";
 "safecheck.guardian.minutes" = "%d 分钟";
 "safecheck.guardian.ask" = "请%@确认平安";
@@ -3630,14 +3624,14 @@
 "safecheck.detail.confirmed" = "已用平安暗号回答。";
 "safecheck.detail.proactive" = "对方主动报平安，已用平安暗号确认。";
 "safecheck.detail.noCodeword" = "用面容 ID 或锁屏密码确认，未使用平安暗号，可信度较低。";
-"safecheck.detail.duress" = "对方可能被胁迫，已静默发出 SOS。不要用可能暴露对方的方式联系，请报警。";
-"safecheck.detail.overdue" = "请打电话给对方。不要向任何人付款。请报警或拨打 12308。";
+"safecheck.detail.duress" = "对方可能被胁迫，已静默发出 SOS。不要用可能暴露对方的方式联系，请联系警方。";
+"safecheck.detail.overdue" = "请打电话给对方。不要向任何人付款。请联系警方或拨打 12308。";
 "safecheck.action.call" = "打给%@";
 "safecheck.action.call12308" = "拨打 12308";
 "safecheck.action.escalate" = "通知其他守护者";
 "safecheck.escalate.done" = "已通知其他守护者。";
 "safecheck.escalate.sent" = "已通知 %d 位守护者";
-"safecheck.escalate.nobody" = "没有其他守护者。请先打电话给对方，再报警。";
+"safecheck.escalate.nobody" = "没有其他守护者。请先打电话给对方，再联系警方。";
 "safecheck.guardian.sent" = "已发送。%@有几分钟时间回答。";
 "safecheck.guardian.rateLimited" = "这一小时内已经问了 3 次。请直接打电话。";
 "safecheck.guardian.notLinked" = "你已不再关注这位家人。";
@@ -3675,7 +3669,7 @@
 "rec.delete.confirm.title" = "删除这段录音？";
 "rec.delete.confirm.message" = "录音会从服务器删除，你和守护者都将无法再收听。此操作无法撤销。";
 "rec.consent.title" = "录音前请了解";
-"rec.consent.law" = "各国家和地区的录音法律不同，部分地区要求所有被录音者同意。你需自行确保在所在地合法录音。";
+"rec.consent.law" = "各国家和地区的录音法律不同，部分地区要求所有被录音者同意。你需自行确认在所在地录音是合法的。";
 "rec.consent.how" = "录音按 10 秒分段，在手机上加密后边录边上传，即使手机被抢走，已上传的部分也会保留。离线时会暂存在手机上，联网后再上传。";
 "rec.consent.who" = "只有你和你允许的守护者（守护者 › 可查看我的紧急录音录像）能收听或观看。";
 "rec.consent.retention" = "录音保存 30 天后删除。你可以随时删除任何录音。";
@@ -3733,7 +3727,7 @@
 "sfa.code.invalid" = "这个密码不能使用，请换一个。";
 "sfa.guardian.turnedOff" = "%@关闭了你发来的「确认平安」请求。请直接打电话。";
 "sfa.guardian.dailyLimit" = "今天的平安确认次数已用完。请直接打电话。";
-"sfa.escalate.limited" = "你今天已经通知过其他家人两次了。请打电话给对方，或报警。";
+"sfa.escalate.limited" = "你今天已经通知过其他家人两次了。请打电话给对方，或联系警方。";
 "sfa.status.unverified" = "%1$@ 于 %2$@ 回复了，但未经验证";
 "sfa.status.recentWord" = "%@ 已确认（暗号刚更改过）";
 "sfa.detail.unverified" = "对方手机未设锁屏密码也未设平安暗号：任何拿着手机的人都能点这一下。请打电话确认。";
@@ -3796,9 +3790,9 @@
 /* Arrived home → tell my family (home screens, settings) */
 "homeArrival.title" = "到家自动告诉家人";
 "homeArrival.zoneName" = "家";
-"homeArrival.off.noHome" = "先设一次你的家。以后每次到家，都会自动告诉家人。";
+"homeArrival.off.noHome" = "先设一次你的家。以后每次到家，都会自动告诉家人。如果定位关闭、应用被强制退出或开了低电量模式，通知可能延迟或漏发。";
 "homeArrival.off" = "已关闭。到家时不会通知家人。";
-"homeArrival.on" = "已开启。到家时会自动告诉%@。";
+"homeArrival.on" = "已开启。到家时会自动告诉%@，但可能延迟或漏发。";
 "homeArrival.homeIs" = "家：%@";
 "homeArrival.lastSent" = "上次通知：%@";
 "homeArrival.family" = "家人";
@@ -3809,7 +3803,7 @@
 "homeArrival.footer" = "使用 Apple 的地理围栏，不会一直开 GPS 耗电。家的位置保存在你的账号里，换新手机也能找回。家人看不到地址，只会收到「已到家」；到家通知不发送位置。求救中、上班中或暂停共享位置时不会发送。";
 "homeArrival.timeline" = "到家了 — 已自动告诉家人";
 "homeArrival.notice.title" = "到家了";
-"homeArrival.notice.body" = "已告诉家人你平安到家。";
+"homeArrival.notice.body" = "已告诉家人你到家了。";
 "homeArrival.setup.title" = "设置我的家";
 "homeArrival.setup.explain" = "用现在的位置、搜索地址，或在地图上点一下。";
 "homeArrival.setup.here" = "我现在在家 — 用这里";
@@ -3823,8 +3817,8 @@
 "homeArrival.setup.save" = "保存";
 "homeArrival.notice.queued" = "现在没有信号，恢复网络后会告诉家人。";
 "homeArrival.notice.nobody.body" = "到家了，但没有家人能收到 — 请在 App 里邀请家人。";
-"homeArrival.guardian.timeline" = "平安到家";
-"homeArrival.guardian.timelineNamed" = "%@ 平安到家";
+"homeArrival.guardian.timeline" = "已到家";
+"homeArrival.guardian.timelineNamed" = "%@ 已到家";
 "homeArrival.held.paused" = "已暂停共享位置：恢复前不会发送。";
 "homeArrival.held.shift" = "上班中：下班后才会告诉家人。";
 "homeArrival.held.role" = "这个账号只守护别人，不会发送。";
@@ -3912,7 +3906,7 @@
 "places.go.eta" = "预计 %@ 到";
 "places.go.explain" = "路上会记录这段行程，并打开苹果地图逐步导航。";
 "places.go.tellFamily" = "告诉家人";
-"places.go.tellFamilyDetail" = "家人会收到“出发去…，预计…到”，到了会收到“已到达”。比预计晚很多时，会提醒他们问问你。暂停共享位置时，只发地点名称。";
+"places.go.tellFamilyDetail" = "家人会收到“出发去…，预计…到”，到了会收到“已到达”。比预计时间晚 20 分钟还没到时，会提醒他们问问你。暂停共享位置时，只发地点名称。";
 "places.go.tellCrew" = "告诉车队同事";
 "places.go.tellCrewDetail" = "上班中的同事能看到你要去哪里、预计几点到。";
 "places.go.demo" = "演示模式：不会记录也不会发送，只设置下一站。";
@@ -3956,7 +3950,7 @@
 "watch.demo.simulate" = "模拟：12 小时没有动静";
 "watch.explain.inactiveOnline" = "手机开着也有网络，但一直没有走路、活动或用手机。请联系一下。";
 "watch.explain.inactiveOffline" = "手机也离线了，所以无法知道更多。请联系一下。";
-"watch.explain.offline" = "手机可能关机、没电或没有网络。不一定出了事，但值得问一下。";
+"watch.explain.offline" = "这部手机已经约 30 分钟以上没有连上守灯。可能是关机、没电、没有网络、开了飞行模式，或者应用被强制退出、关闭了后台 App 刷新。不一定出了事，但值得问一下。";
 "watch.explain.late" = "预计 %@ 左右到，还没到。";
 "watch.trip.arrived" = "已到达 %1$@ · %2$@";
 "watch.trip.late" = "去 %1$@ · 预计 %2$@ 到，还没到";
@@ -3977,7 +3971,7 @@
 "watch.settings.thresholdFooter" = "%@ 会先收到“还好吗？”。没有回答才告诉你，6 小时后再提醒一次。不发短信。";
 "watch.settings.realOnly" = "只看真实活动";
 "watch.settings.realOnlyFooter" = "只算走路、活动和出门；打开 App 或点“我很好”不算。适合手机可能被别人拿着用的情况。";
-"watch.settings.limits" = "这不能时时刻刻看着一个人。它是一个底线：万一出事，保证家人在几小时内知道，而不是几天后。";
+"watch.settings.limits" = "这不能时时刻刻看着一个人。如果在设定的时间内（6–48 个清醒小时，睡眠时段不计）没有任何活动迹象，就会告诉家人——前提是手机还能连上我们的服务器。";
 "watch.settings.failed" = "没能保存，检查网络后再试一次。";
 "watch.settings.title" = "%@：没有动静";
 "watch.alert.hint" = "请打个电话问问。告诉其他家人你在处理，或者已经确认平安。";
@@ -4016,3 +4010,19 @@
 "report.trip.arrived" = "到达时间";
 "report.trip.eta" = "预计到达";
 "report.trip.notArrived" = "未记录到达";
+
+/* Copy accuracy 2026-12-08: abroad hint, what to keep on */
+"sos.abroadHint" = "在国外？请拨打当地的紧急号码（很多国家都能拨 112）。";
+"keepOn.title" = "需要一直开着的设置";
+"keepOn.footer" = "其中任何一项关闭，提醒都可能延迟或收不到。";
+"keepOn.charged" = "手机有电、能上网";
+"keepOn.charged.detail" = "Wi-Fi 或移动数据都可以。飞行模式下什么都发不出去。";
+"keepOn.location" = "定位：“始终”";
+"keepOn.location.detail" = "这样家人才能看到你最近的位置，应用关着时到家通知也能用。";
+"keepOn.notifications" = "通知已开启、没有静音";
+"keepOn.notifications.detail" = "提醒是时效性通知：可以穿过专注模式，但手机静音时不会响。";
+"keepOn.refresh" = "后台 App 刷新已开启";
+"keepOn.refresh.detail" = "设置 › 通用 › 后台 App 刷新。";
+"keepOn.noQuit" = "不要强制退出守灯";
+"keepOn.noQuit.detail" = "在多任务界面把它划掉，定位和后台检查可能会停，直到你再次打开。";
+"duty.point.keepOn" = "请保持通知开启、手机不要静音，求助才能找到你。手机静音时不会响。";

@@ -120,6 +120,32 @@ final class LocalizationCompletenessTests: XCTestCase {
         XCTAssertEqual(offenders, [])
     }
 
+    /// No promise words (DisclaimerCopy.bannedWords: 实时, 确保, 保证, 监控 …) in any
+    /// Localizable.strings of the repo (app and lock-screen camera extension). Allowed:
+    /// names that only contain one (追踪器 is the Bluetooth tracker device; 实时活动 is
+    /// Apple's own name for Live Activities), negated uses, and search keywords.
+    func testNoBannedWordsInAnyStringsFile() throws {
+        let allowedPhrases = ["追踪器", "实时活动", "不保证", "无法保证", "不能保证"]
+        let allowedKeySuffixes = [".keywords"]
+        let files = FileManager.default.enumerator(at: repoRoot, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }
+            .filter { $0.lastPathComponent == "Localizable.strings" && $0.deletingLastPathComponent().pathExtension == "lproj" }
+            .filter { !$0.path.contains("/node_modules/") && !$0.path.contains("/prototype/") && !$0.path.contains("/.build/") }
+        XCTAssertGreaterThanOrEqual(files.count, 5, "found too few Localizable.strings — wrong root?")
+        var offenders: [String] = []
+        for file in files {
+            let table = try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String], file.path)
+            let where_ = file.pathComponents.suffix(3).joined(separator: "/")
+            for (key, value) in table where !allowedKeySuffixes.contains(where: { key.hasSuffix($0) }) {
+                let checked = allowedPhrases.reduce(value) { $0.replacingOccurrences(of: $1, with: "") }
+                for word in DisclaimerCopy.bannedWords where checked.contains(word) {
+                    offenders.append("\(where_) \(key): \(word)")
+                }
+            }
+        }
+        XCTAssertEqual(offenders.sorted(), [])
+    }
+
     func testFormattedKeysRenderWithoutRawPlaceholders() {
         let lm = LanguageManager.shared
         let battery = String(format: lm.localized("protected.home.battery"), 82)

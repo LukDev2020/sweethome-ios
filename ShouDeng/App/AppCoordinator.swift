@@ -1291,8 +1291,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// Number to call when nobody else can be reached.
-    /// One source of truth: RegionalEmergencyInfo (ambulance first). The region is the
-    /// one picked in the consulate screen, else the profile country, else the device region.
+    /// One source of truth: RegionalEmergencyInfo (ambulance first). The country is the
+    /// one the phone was last located in, else the one picked in the consulate screen,
+    /// else the profile country, else the device region (see `emergencyCountryCode`).
     var localEmergencyNumber: String {
         RegionalEmergencyInfo.forCountry(emergencyCountryCode).primaryNumber
     }
@@ -1303,12 +1304,34 @@ final class AppCoordinator: ObservableObject {
         RegionalEmergencyInfo.forCountry(emergencyCountryCode).policeNumber
     }
 
-    /// The country whose emergency numbers apply: the hotline the person picked, else
-    /// their profile country, else the phone's region.
+    /// The country whose emergency numbers apply: where the phone was last located
+    /// (DeviceCountryResolver, from the location reports), else the hotline the person
+    /// picked, else their profile country, else the phone's region.
     var emergencyCountryCode: String {
-        let picked = selectedHotline?.countryCode ?? ""
-        let profile = currentUser?.countryCode ?? ""
-        return !picked.isEmpty ? picked : (!profile.isEmpty ? profile : (Locale.current.region?.identifier ?? ""))
+        Self.emergencyCountry(located: deviceCountry.answer?.countryCode,
+                              picked: selectedHotline?.countryCode,
+                              profile: currentUser?.countryCode,
+                              region: Locale.current.region?.identifier)
+    }
+
+    /// The emergency number comes from where the phone is, not from a setting: no
+    /// "Abroad?" hint is needed next to it.
+    var emergencyNumberIsFromLocation: Bool {
+        DeviceCountryResolver.normalized(deviceCountry.answer?.countryCode) != nil
+    }
+
+    /// " Abroad? Call the local number (112 works in many countries)." when the number
+    /// isn't from the current location, else "".
+    var emergencyAbroadHint: String {
+        emergencyNumberIsFromLocation ? "" : " " + LanguageManager.shared.localized("sos.abroadHint")
+    }
+
+    static func emergencyCountry(located: String?, picked: String?, profile: String?, region: String?) -> String {
+        if let located = DeviceCountryResolver.normalized(located) { return located }
+        for code in [picked, profile, region] {
+            if let code, !code.isEmpty { return code }
+        }
+        return ""
     }
 
     // MARK: - Explore Mode personas

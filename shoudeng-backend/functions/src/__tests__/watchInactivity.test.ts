@@ -107,7 +107,7 @@ describe("repeated offline alerts", () => {
 
     await run(4 * H + M);
     const l2 = pushes("device_offline", "sarah").find((p) => p.data.level === "2")!;
-    expect(l2.body).toBe("秀兰的手机已经 4 小时没有连线（可能关机、没电或没网）");
+    expect(l2.body).toBe("秀兰的手机已经 4 小时没有连线（可能关机、没电、没网、开了飞行模式，或应用被强制退出、关闭了后台 App 刷新）");
     expect(l2.data).toMatchObject({ type: "device_offline", action: "device_offline", protectedId: "mom", hours: "4",
       offlineSince: new Date(last).toISOString() });
     expect(JSON.stringify(l2)).not.toMatch(/31\.2|121\.4/);
