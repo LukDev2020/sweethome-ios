@@ -671,3 +671,71 @@ final class SOSEndCoordinatorTests: XCTestCase {
         XCTAssertNil(coordinator.activeSOSEvent)
     }
 }
+
+/// A silent / duress / disguise SOS raised while sharing is paused: sharing runs again
+/// (guardians see the person) but the phone shows the pause as before — no "resumed"
+/// timeline entry, banner and countdown unchanged — until the pause would have run out.
+final class SOSConcealedPauseTests: XCTestCase {
+
+    private func resumedEntries(_ c: AppCoordinator) -> Int {
+        c.timeline.filter { $0.type == .trackingResumed }.count
+    }
+
+    func testQuietResumeRestartsSharingWithoutATrace() {
+        let c = AppCoordinator()
+        c.pauseTracking()
+        let shownUntil = c.trackingPauseExpiresAt
+        let resumedBefore = resumedEntries(c)
+
+        c.resumeTrackingQuietly()
+
+        XCTAssertFalse(c.isTrackingPaused, "sharing runs again")
+        XCTAssertFalse(c.locationManager.isTrackingPaused)
+        XCTAssertTrue(c.showsTrackingPaused, "the phone still shows the pause")
+        XCTAssertEqual(c.concealedPauseExpiresAt, shownUntil)
+        XCTAssertGreaterThan(c.trackingPauseRemainingMinutes, 200, "the countdown goes on as before")
+        XCTAssertEqual(resumedEntries(c), resumedBefore, "no 'sharing resumed' entry")
+        XCTAssertEqual(c.homeArrivalHeldReason, "paused", "home arrival behaves as while paused")
+
+        // When the pause would have run out: the entry its own timer would have written
+        c.concealedPauseRanOut()
+        XCTAssertFalse(c.showsTrackingPaused)
+        XCTAssertEqual(resumedEntries(c), resumedBefore + 1)
+        c.concealedPauseRanOut()
+        XCTAssertEqual(resumedEntries(c), resumedBefore + 1, "only once")
+    }
+
+    func testResumingAnOverriddenPauseLooksLikeAnyResume() {
+        let c = AppCoordinator()
+        c.pauseTracking()
+        c.resumeTrackingQuietly()
+        let resumedBefore = resumedEntries(c)
+
+        c.resumeTracking()   // the person taps "resume" on the banner they still see
+        XCTAssertFalse(c.showsTrackingPaused)
+        XCTAssertNil(c.concealedPauseExpiresAt)
+        XCTAssertEqual(resumedEntries(c), resumedBefore + 1)
+        c.concealedPauseRanOut()
+        XCTAssertEqual(resumedEntries(c), resumedBefore + 1, "the old timer does nothing more")
+    }
+
+    func testPausingAgainReplacesTheOverriddenPause() {
+        let c = AppCoordinator()
+        c.pauseTracking()
+        c.resumeTrackingQuietly()
+        c.pauseTracking()
+        XCTAssertTrue(c.isTrackingPaused)
+        XCTAssertNil(c.concealedPauseExpiresAt)
+        XCTAssertTrue(c.showsTrackingPaused)
+        c.resumeTracking()
+    }
+
+    func testAVisibleResumeStillLeavesItsEntry() {
+        let c = AppCoordinator()
+        c.pauseTracking()
+        let resumedBefore = resumedEntries(c)
+        c.resumeTracking()
+        XCTAssertFalse(c.showsTrackingPaused)
+        XCTAssertEqual(resumedEntries(c), resumedBefore + 1)
+    }
+}

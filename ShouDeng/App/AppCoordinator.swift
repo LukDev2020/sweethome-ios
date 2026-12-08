@@ -172,6 +172,13 @@ final class AppCoordinator: ObservableObject {
     @Published var isOnSatellite = false
     @Published var trackingPauseExpiresAt: Date?
     private var trackingPauseTimer: Timer?
+    /// A pause a silent / duress / disguise SOS overrode: sharing runs again (safety
+    /// first) but the phone goes on showing the pause until it would have run out — an
+    /// overridden pause is a sign someone holding the phone could notice. Not stored,
+    /// like the pause itself.
+    @Published private(set) var concealedPauseExpiresAt: Date?
+    /// What the person's screens show: paused, or an overridden pause still shown
+    var showsTrackingPaused: Bool { isTrackingPaused || concealedPauseExpiresAt != nil }
 
     // MARK: - Infrastructure
 
@@ -389,8 +396,9 @@ final class AppCoordinator: ObservableObject {
         // An SOS or a sharing pause ended (shift end calls it itself): an arrival held
         // at home goes now
         if !environment.isDemo {
-            Publishers.CombineLatest($activeSOSEvent.map { $0 != nil }, $isTrackingPaused)
-                .map { $0 || $1 }
+            Publishers.CombineLatest3($activeSOSEvent.map { $0 != nil }, $isTrackingPaused,
+                                      $concealedPauseExpiresAt.map { $0 != nil })
+                .map { $0 || $1 || $2 }
                 .removeDuplicates()
                 .dropFirst()
                 .filter { !$0 }
@@ -787,6 +795,7 @@ final class AppCoordinator: ObservableObject {
         pendingCheckInConfirmation = false
         isTrackingPaused = false
         trackingPauseExpiresAt = nil
+        concealedPauseExpiresAt = nil
         trackingPauseTimer?.invalidate()
         trackingPauseTimer = nil
         locationManager.isTrackingPaused = false
@@ -2088,8 +2097,12 @@ final class AppCoordinator: ObservableObject {
         localStore.saveActiveSOSEvent(sosEvent)
         syncWidgetState()
 
-        // If tracking was paused, auto-resume — safety overrides privacy
-        if isTrackingPaused {
+        // If tracking was paused, auto-resume — safety overrides privacy. A silent /
+        // duress / disguise SOS does it without a trace on this phone.
+        // (A visible SOS after a silent one also ends the pause still shown.)
+        if isSilent {
+            if isTrackingPaused { resumeTrackingQuietly() }
+        } else if showsTrackingPaused {
             resumeTracking()
         }
 
@@ -2640,6 +2653,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func pauseTracking() {
+        concealedPauseExpiresAt = nil
         let expiry = Date().addingTimeInterval(Self.maxPauseDurationHours * 3600)
         isTrackingPaused = true
         trackingPauseExpiresAt = expiry
@@ -2662,13 +2676,39 @@ final class AppCoordinator: ObservableObject {
     }
 
     func resumeTracking() {
+        // The person resuming an overridden pause themselves: it looks like any resume
+        concealedPauseExpiresAt = nil
+        restartSharing()
+        addTimelineEntry(type: .trackingResumed, description: LanguageManager.shared.localized("timeline.resumed"))
+    }
+
+    /// Sharing runs again (guardians see the person, the server's pause ends) while the
+    /// phone shows the pause as before: no "resumed" timeline entry, banner unchanged.
+    /// When the pause would have run out, `concealedPauseRanOut` writes the entry the
+    /// pause's own timer would have written.
+    func resumeTrackingQuietly() {
+        let shownUntil = trackingPauseExpiresAt ?? Date().addingTimeInterval(Self.maxPauseDurationHours * 3600)
+        restartSharing()
+        concealedPauseExpiresAt = shownUntil
+        trackingPauseTimer = Timer.scheduledTimer(withTimeInterval: max(1, shownUntil.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+            DispatchQueue.main.async { self?.concealedPauseRanOut() }
+        }
+    }
+
+    func concealedPauseRanOut() {
+        guard concealedPauseExpiresAt != nil else { return }
+        concealedPauseExpiresAt = nil
+        trackingPauseTimer?.invalidate()
+        trackingPauseTimer = nil
+        addTimelineEntry(type: .trackingResumed, description: LanguageManager.shared.localized("timeline.resumed"))
+    }
+
+    private func restartSharing() {
         isTrackingPaused = false
         trackingPauseExpiresAt = nil
         locationManager.isTrackingPaused = false
         trackingPauseTimer?.invalidate()
         trackingPauseTimer = nil
-
-        addTimelineEntry(type: .trackingResumed, description: LanguageManager.shared.localized("timeline.resumed"))
 
         // Notify server
         if let userId = currentUser?.id {
@@ -2680,7 +2720,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     var trackingPauseRemainingMinutes: Int {
-        guard let expiry = trackingPauseExpiresAt else { return 0 }
+        guard let expiry = trackingPauseExpiresAt ?? concealedPauseExpiresAt else { return 0 }
         return max(0, Int(expiry.timeIntervalSinceNow / 60))
     }
 

@@ -5,7 +5,7 @@ import { PLANS, paidPlanOf, SUBSCRIPTION_OWNERS } from "./payment";
 import { leaveCrew } from "./crew";
 import { eraseIncidentReportsOf, incidentReportsFor } from "./incidentReport";
 import { EVIDENCE_PREFIX } from "./storage";
-import { visibleToSelf, sosEventForSelf, sosShownToSelf, safetyCheckForSelf } from "./timelinePrivacy";
+import { visibleToSelf, sosEventForSelf, sosShownToSelf, safetyCheckForSelf, telemetryForSelf } from "./timelinePrivacy";
 
 // Account data rights: export, erasure, and per-plan retention.
 // The in-app privacy policy (iOS LegalView.swift) describes exactly what this does —
@@ -742,7 +742,7 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     exportedAt: new Date().toISOString(),
     userId: uid,
     profile, medicalCard, emergencyContacts, homeTimer, silentAlarm,
-    lastKnownLocation: telemetry, selectedHotline: hotline,
+    lastKnownLocation: telemetryForSelf(telemetry), selectedHotline: hotline,
     guardianLinks: {
       asGuardian: await where("guardian_links", "guardianId"),
       asProtected: await where("guardian_links", "protectedPersonId"),
