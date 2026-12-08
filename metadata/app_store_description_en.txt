@@ -12,13 +12,15 @@ CHECK-INS
 One tap to say you're fine. If a check-in is missed, your guardians are told. Families can also be told if a phone shows no activity for the waking hours they choose, or stops reaching our servers.
 
 FOR DIFFICULT MOMENTS
+- Silent SOS: tap "Silent SOS" on the lock-screen card, then tap again within 5 seconds. Your phone shows no SOS screen, cancel countdown or sound and gets no notifications about it afterwards; the button just changes to "Sent". Your guardians are alerted as usual
 - Lock-screen card with SOS, silent SOS, fake call and check-in
+- Duress code: if you're forced to end an SOS, enter it and the SOS screen closes as if it ended, while your SOS quietly keeps alerting your guardians. Face ID or your passcode ends an SOS for real
+- Fake incoming call to help you leave a situation, with an optional silent SOS when the call ends
+- Disguise mode: the app opens as a calculator, weather or notes screen, with an optional silent SOS when you open the real app with your secret code, triple tap or phrase
 - Optional emergency recording (audio or video), encrypted on your phone and kept 30 days
-- Duress code: the SOS screen closes as if it ended, while your SOS keeps alerting your guardians
-- Fake incoming call and discreet modes
 
 MORE
-- Medical card (blood type, allergies, medications) for the guardians you allow, and a link you can share
+- Medical card (blood type, allergies, medications) for the guardians you allow, and optionally on your lock-screen card for whoever finds your phone in an SOS
 - Trip recording with route and export
 - Embassy travel advisories for the country your phone is in
 - Private family feed for photos and updates
@@ -36,7 +38,7 @@ FREE FOR 3 DAYS, THEN A PLAN
 Every new account gets 3 days free: no payment needed, nothing to cancel. After that, keep using Beaconify by choosing a plan, priced per person, or a family member's plan covers you. SOS keeps working without a plan. Plans are auto-renewing monthly or yearly subscriptions; the price is shown in the app before you pay. Payment is charged to your Apple Account, and the subscription renews automatically unless cancelled at least 24 hours before the end of the period. Manage or cancel in your Apple Account settings.
 
 IMPORTANT
-Beaconify is not an emergency service and does not contact 911 or other emergency numbers. In danger, call your local emergency number first.
+Beaconify is not an emergency service and never contacts 911 or other emergency numbers on its own. In danger, call your local emergency number first.
 
 Privacy Policy: https://omni-webb.web.app/beaconify/privacy
 Terms of Use: https://omni-webb.web.app/beaconify/terms
