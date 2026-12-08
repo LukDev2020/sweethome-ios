@@ -473,13 +473,10 @@
 "guardian.detail.sixHoursLater" = "6時間後";
 "guardian.detail.title" = "見守る人の詳細";
 "guardian.duty.city.time" = "%@時間";
-"guardian.duty.gap.handling" = "空き時間の対応";
-"guardian.duty.handoff.reminder" = "交代前のリマインダー";
 "guardian.duty.no.schedule" = "スケジュール未設定";
 "guardian.duty.no.shifts" = "予定されている担当はありません";
 "guardian.duty.person.day" = "%@の1日";
 "guardian.duty.protected.person" = "家族・友人";
-"guardian.duty.route.to.center" = "空き時間は対応センターへ転送";
 "guardian.duty.schedule" = "担当スケジュール";
 "guardian.duty.team.count" = "%d人の見守る人が担当中";
 "guardian.duty.today.shifts" = "今日の担当";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "GPXを書き出す";
 "guardian.records.export.pdf" = "PDFを書き出す";
 "guardian.records.export.upgrade" = "アップグレードが必要です";
-"guardian.records.gap.handling" = "空き時間の対応";
 "guardian.records.guardians" = "見守る人";
-"guardian.records.handoff.reminder" = "交代前のリマインダー";
 "guardian.records.invite" = "招待";
 "guardian.records.invite.new" = "新しいメンバーを招待";
 "guardian.records.invite.subtitle" = "家族を招待しましょう";
@@ -580,7 +575,6 @@
 "guardian.records.protected.person" = "家族・友人";
 "guardian.records.remove" = "削除";
 "guardian.records.resend.invite" = "招待を再送信";
-"guardian.records.route.to.center" = "空き時間は対応センターへ転送";
 "guardian.records.title" = "記録";
 "guardian.records.today" = "今日";
 "guardian.records.today.shifts" = "今日の担当";

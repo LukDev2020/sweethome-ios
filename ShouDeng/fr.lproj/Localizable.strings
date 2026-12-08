@@ -473,13 +473,10 @@
 "guardian.detail.sixHoursLater" = "Après 6 heures";
 "guardian.detail.title" = "Détails du gardien";
 "guardian.duty.city.time" = "Heure de %@";
-"guardian.duty.gap.handling" = "Gestion des créneaux";
-"guardian.duty.handoff.reminder" = "Rappel de relève";
 "guardian.duty.no.schedule" = "Aucun planning";
 "guardian.duty.no.shifts" = "Aucun créneau";
 "guardian.duty.person.day" = "Journée de %@";
 "guardian.duty.protected.person" = "Proche";
-"guardian.duty.route.to.center" = "Transférer au centre";
 "guardian.duty.schedule" = "Planning de service";
 "guardian.duty.team.count" = "%d gardiens planifiés";
 "guardian.duty.today.shifts" = "Créneaux du jour";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "Exporter GPX";
 "guardian.records.export.pdf" = "Exporter PDF";
 "guardian.records.export.upgrade" = "Mise à niveau requise";
-"guardian.records.gap.handling" = "Gestion des créneaux";
 "guardian.records.guardians" = "Gardiens";
-"guardian.records.handoff.reminder" = "Rappel de relève";
 "guardian.records.invite" = "Inviter";
 "guardian.records.invite.new" = "Inviter un nouveau membre";
 "guardian.records.invite.subtitle" = "Inviter la famille";
@@ -580,7 +575,6 @@
 "guardian.records.protected.person" = "Proche";
 "guardian.records.remove" = "Retirer";
 "guardian.records.resend.invite" = "Renvoyer l'invitation";
-"guardian.records.route.to.center" = "Transférer au centre";
 "guardian.records.title" = "Enregistrements";
 "guardian.records.today" = "Aujourd'hui";
 "guardian.records.today.shifts" = "Créneaux du jour";

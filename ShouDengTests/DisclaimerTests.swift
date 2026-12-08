@@ -36,6 +36,11 @@ final class DisclaimerTests: XCTestCase {
 
         d.set(DisclaimerCopy.GuardianDuty.version, forKey: "guardian_duty_version")
         XCTAssertFalse(ComplianceGateView.isNeeded(role: .guardian, isDemo: false))
+        // v1.1 added "keep notifications on": a guardian who confirmed v1.0 sees the sheet once more
+        d.set("v1.0", forKey: "guardian_duty_version")
+        XCTAssertNotEqual(DisclaimerCopy.GuardianDuty.version, "v1.0")
+        XCTAssertTrue(ComplianceGateView.isNeeded(role: .guardian, isDemo: false), "older duty version")
+        d.set(DisclaimerCopy.GuardianDuty.version, forKey: "guardian_duty_version")
 
         d.set("2000-01-01", forKey: "terms_accepted_version")
         XCTAssertTrue(ComplianceGateView.isNeeded(role: .protected_, isDemo: false), "older Terms version")

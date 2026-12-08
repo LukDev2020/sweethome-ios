@@ -141,7 +141,8 @@ enum DisclaimerCopy {
 
     /// One screen a guardian confirms once per version (texts in Localizable "duty.*").
     enum GuardianDuty {
-        static let version = "v1.0"
+        /// v1.1 (2026-12-08): adds "keep notifications on and not muted" (duty.point.keepOn)
+        static let version = "v1.1"
         static let consentKey = "guardian.duty"
     }
 

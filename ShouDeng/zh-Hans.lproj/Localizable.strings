@@ -473,13 +473,10 @@
 "guardian.detail.sixHoursLater" = "6 小时后";
 "guardian.detail.title" = "守护者详情";
 "guardian.duty.city.time" = "%@时间";
-"guardian.duty.gap.handling" = "缺口处理";
-"guardian.duty.handoff.reminder" = "交接前提醒";
 "guardian.duty.no.schedule" = "尚未设置排班";
 "guardian.duty.no.shifts" = "暂无班次安排";
 "guardian.duty.person.day" = "%@的一天";
 "guardian.duty.protected.person" = "家人朋友";
-"guardian.duty.route.to.center" = "无人时段转响应中心";
 "guardian.duty.schedule" = "值班排程";
 "guardian.duty.team.count" = "%d 位守护者参与排班";
 "guardian.duty.today.shifts" = "今日班次";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "导出 GPX";
 "guardian.records.export.pdf" = "导出 PDF";
 "guardian.records.export.upgrade" = "需升级";
-"guardian.records.gap.handling" = "缺口处理";
 "guardian.records.guardians" = "守护者";
-"guardian.records.handoff.reminder" = "交接前提醒";
 "guardian.records.invite" = "邀请";
 "guardian.records.invite.new" = "邀请新成员";
 "guardian.records.invite.subtitle" = "邀请家人加入";
@@ -580,7 +575,6 @@
 "guardian.records.protected.person" = "家人朋友";
 "guardian.records.remove" = "移除";
 "guardian.records.resend.invite" = "重新发送邀请";
-"guardian.records.route.to.center" = "无人时段转响应中心";
 "guardian.records.title" = "记录";
 "guardian.records.today" = "今天";
 "guardian.records.today.shifts" = "今日班次";

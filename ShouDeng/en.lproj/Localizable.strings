@@ -473,13 +473,10 @@
 "guardian.detail.sixHoursLater" = "After 6 hours";
 "guardian.detail.title" = "Guardian Details";
 "guardian.duty.city.time" = "%@ time";
-"guardian.duty.gap.handling" = "Gap Handling";
-"guardian.duty.handoff.reminder" = "Handoff Reminder";
 "guardian.duty.no.schedule" = "No schedule set";
 "guardian.duty.no.shifts" = "No shifts scheduled";
 "guardian.duty.person.day" = "%@'s Day";
 "guardian.duty.protected.person" = "Family or friend";
-"guardian.duty.route.to.center" = "Route gap to response center";
 "guardian.duty.schedule" = "Duty Schedule";
 "guardian.duty.team.count" = "%d guardians on schedule";
 "guardian.duty.today.shifts" = "Today's Shifts";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "Export GPX";
 "guardian.records.export.pdf" = "Export PDF";
 "guardian.records.export.upgrade" = "Upgrade Required";
-"guardian.records.gap.handling" = "Gap Handling";
 "guardian.records.guardians" = "Guardians";
-"guardian.records.handoff.reminder" = "Handoff Reminder";
 "guardian.records.invite" = "Invite";
 "guardian.records.invite.new" = "Invite New Member";
 "guardian.records.invite.subtitle" = "Invite family to join";
@@ -580,7 +575,6 @@
 "guardian.records.protected.person" = "Family or friend";
 "guardian.records.remove" = "Remove";
 "guardian.records.resend.invite" = "Resend Invite";
-"guardian.records.route.to.center" = "Route gap to response center";
 "guardian.records.title" = "Records";
 "guardian.records.today" = "Today";
 "guardian.records.today.shifts" = "Today's Shifts";
