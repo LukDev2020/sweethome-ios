@@ -34,7 +34,7 @@ import { exportAccount } from "../services/accountData";
 import {
   pushSafeName, MAX_CHECKS_PER_DAY, MAX_CHECKS_PER_PERSON_PER_DAY, MAX_ESCALATIONS_PER_DAY, PUSH_NAME_MAX,
 } from "../services/safetyCheck";
-import { sosEventForSelf, safetyCheckForSelf } from "../services/timelinePrivacy";
+import { sosEventForSelf, safetyCheckForSelf, telemetryForSelf } from "../services/timelinePrivacy";
 
 const { app } = require("../app");
 const auth = (uid: string) => ({ Authorization: `Bearer ${tokenFor(uid)}` });
@@ -447,5 +447,18 @@ describe("turning off one guardian's 'Are you safe?' requests", () => {
     expect((await sc("sarah").put("/requests", { guardianId: "sarah", allowed: true })).status).toBe(400);
     expect((await sc("kevin").put("/requests", { guardianId: "sarah", allowed: true })).status).toBe(404);
     expect((await sc("mom").put("/requests", { guardianId: "sarah" })).status).toBe(400);
+  });
+});
+
+describe("the person's own export of their telemetry", () => {
+  it("leaves out the open-SOS bookkeeping (it outlives an SOS 'ended' with the duress code)", () => {
+    const tel = {
+      latitude: 30.66, longitude: 104.06, batteryLevel: 0.5, guardianCount: 2,
+      activeSosId: "sos-1", activeSosVerifiedAt: new Date(0),
+    };
+    expect(telemetryForSelf(tel)).toEqual({ latitude: 30.66, longitude: 104.06, batteryLevel: 0.5, guardianCount: 2 });
+    expect(tel.activeSosId).toBe("sos-1");
+    expect(telemetryForSelf(null)).toBeNull();
+    expect(telemetryForSelf(undefined)).toBeNull();
   });
 });

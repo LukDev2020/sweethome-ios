@@ -341,7 +341,7 @@ struct FamilyStatusBar: View {
             return Status(level: .urgent, icon: "sos", text: lang.localized("status.protected.sos"),
                           action: { coordinator.isSOSScreenPresented = true })
         }
-        if coordinator.isTrackingPaused {
+        if coordinator.showsTrackingPaused {
             return Status(level: .attention, icon: "location.slash.fill", text: lang.localized("status.protected.paused"))
         }
         let count = coordinator.myGuardians.count

@@ -226,7 +226,7 @@ extension AppCoordinator {
 
     /// Why an arrival is not sent now (nil = send). The arrival is kept, not used up.
     var homeArrivalHeldReason: String? {
-        if isTrackingPaused { return "paused" }
+        if showsTrackingPaused { return "paused" }
         if activeSOSEvent != nil { return "sos" }
         // Both roles: protections follow the protected side, not the side on screen
         if !isProtectedSide { return "role" }
