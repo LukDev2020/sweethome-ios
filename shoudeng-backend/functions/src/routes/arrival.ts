@@ -9,6 +9,7 @@ import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { timelineEntry } from "../services/timelineEntry";
 import { noteCheckIn } from "../services/telemetryState";
 import { retentionFields } from "../services/accountData";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -236,6 +237,7 @@ router.post("/", arrivalLimit, async (req: Request, res: Response) => {
       ...(stale ? { skipped: "stale" } : {}),
     });
   } catch (error) {
+    if (answerContention(res, error, "arrival")) return;
     console.error("[Arrival] report error:", error);
     res.status(500).json({ error: "Failed to send arrival report" });
   }
@@ -314,6 +316,7 @@ router.get("/recent", async (req: Request, res: Response) => {
     );
     res.json(reports);
   } catch (error) {
+    if (answerContention(res, error, "arrival")) return;
     console.error("[Arrival] recent error:", error);
     res.status(500).json({ error: "Failed to fetch recent reports" });
   }

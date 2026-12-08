@@ -16,6 +16,7 @@ import { addAwakeMs, personInactivitySettingsOf } from "../services/watch";
 import { cleanBatteryLevel, cleanBatteryState } from "../services/deviceFields";
 import { endGuardianAlertActivity, sendAttentionAck } from "../services/watchPush";
 import { guardiansToTell } from "../services/dueAt";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -70,11 +71,33 @@ router.get(
 
       res.json(result);
     } catch (error) {
+      if (answerContention(res, error, "guardian")) return;
       console.error("[Guardian] fetch protected persons error:", error);
       res.status(500).json({ error: "Failed to fetch protected persons" });
     }
   }
 );
+
+/**
+ * The person's open SOS for the dashboard, from user_telemetry.activeSosId (kept by
+ * the SOS code and the sos_events trigger, telemetryState.ts) instead of a query per
+ * person: null = none; an id = that SOS, read by id (one document) and checked to be
+ * still open. Missing field, or an id whose SOS has closed (another may have opened):
+ * the query, as before.
+ */
+export async function openSOSDocOf(
+  personId: string,
+  telemetry: admin.firestore.DocumentData | null
+): Promise<admin.firestore.DocumentSnapshot | null> {
+  const id = telemetry && "activeSosId" in telemetry ? telemetry.activeSosId : undefined;
+  if (id === null) return null;
+  if (typeof id === "string" && id) {
+    const doc = await db.collection("sos_events").doc(id).get();
+    const d = doc.data();
+    if (d && d.protectedPersonId === personId && !d.resolvedAt) return doc;
+  }
+  return activeSOSDoc(personId);
+}
 
 /** People whose dashboard rows are built at once */
 const DASHBOARD_PARALLELISM = 8;
@@ -93,7 +116,7 @@ async function loadPersonStatus(
   const [protectionLayers, lastCheckIn, sosDoc] = await Promise.all([
     guardianCountOf(personId, telemetry),
     lastCheckInIso(personId, telemetry),
-    activeSOSDoc(personId),
+    openSOSDocOf(personId, telemetry),
   ]);
   // Location and battery during the SOS follow this guardian's permissions (same as /sos/active)
   const activeSOS = sosDoc ? sosFor(link, await sosStatus(sosDoc)) : null;
@@ -148,6 +171,7 @@ router.get("/watch/:protectedId", async (req: Request, res: Response) => {
     }
     res.json(await watchFor(uid, personId, access.link));
   } catch (error) {
+    if (answerContention(res, error, "guardian")) return;
     console.error("[Guardian] watch error:", error);
     res.status(500).json({ error: "Failed to load the watch status" });
   }
@@ -213,6 +237,7 @@ router.post("/watch/:protectedId/ack", async (req: Request, res: Response) => {
     ]);
     res.json(await watchFor(uid, personId, access.link));
   } catch (error) {
+    if (answerContention(res, error, "guardian")) return;
     console.error("[Guardian] watch ack error:", error);
     res.status(500).json({ error: "Failed to save the acknowledgement" });
   }
@@ -249,6 +274,7 @@ router.put("/watch/:protectedId/settings", async (req: Request, res: Response) =
     const link = (await linkRef.get()).data();
     res.json(await watchFor(uid, personId, link));
   } catch (error) {
+    if (answerContention(res, error, "guardian")) return;
     console.error("[Guardian] watch settings error:", error);
     res.status(500).json({ error: "Failed to save the settings" });
   }
@@ -274,6 +300,7 @@ router.get("/circle", async (req: Request, res: Response) => {
     }
     res.json(await guardiansOf(personId));
   } catch (error) {
+    if (answerContention(res, error, "guardian")) return;
     console.error("[Guardian] circle error:", error);
     res.status(500).json({ error: "Failed to fetch the guardian circle" });
   }
@@ -306,6 +333,7 @@ router.get("/sos/active", async (req: Request, res: Response) => {
     // Location and battery are shared during an SOS only if the person allows this guardian
     res.json({ active: true, sos: sosFor(link.data(), await sosStatus(doc)) });
   } catch (error) {
+    if (answerContention(res, error, "guardian")) return;
     console.error("[Guardian] active SOS error:", error);
     res.status(500).json({ error: "Failed to load SOS" });
   }

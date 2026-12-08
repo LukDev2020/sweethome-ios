@@ -561,7 +561,7 @@ describe("Act 6: SOS Flow", () => {
     expect(res.body.success).toBe(true);
   });
 
-  it("6.6 Resolving already-resolved SOS returns 409", async () => {
+  it("6.6 Resolving an already-resolved SOS is idempotent (200, alreadyResolved)", async () => {
     const res = await authed(GUARDIAN.uid)
       .post("/v1/sos/resolve")
       .send({
@@ -569,7 +569,8 @@ describe("Act 6: SOS Flow", () => {
         resolution: "guardianConfirmedSafe",
       });
 
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
+    expect(res.body.alreadyResolved).toBe(true);
   });
 });
 

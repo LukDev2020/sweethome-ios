@@ -26,6 +26,7 @@ import {
   activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
 } from "../services/telemetryState";
 import { timelineEntry } from "../services/timelineEntry";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -531,6 +532,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
     // lastCheckInAt + the overdue-check deadline (scheduled check-in job) move with the check-in
     await noteCheckIn(userId, now);
   } catch (error) {
+    if (answerContention(res, error, "telemetry")) return;
     console.error("[Telemetry] checkin error:", error);
     res.status(500).json({ error: "Failed to record check-in" });
     return;
@@ -626,6 +628,7 @@ router.post("/location/pause", authMiddleware, telemetryLimit, async (req: Reque
     });
     res.json({ success: true, pausedUntil: until ? until.toISOString() : null });
   } catch (error) {
+    if (answerContention(res, error, "telemetry")) return;
     console.error("[Telemetry] location pause error:", error);
     res.status(500).json({ error: "Failed to update tracking pause" });
   }

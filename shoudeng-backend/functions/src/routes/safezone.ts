@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { authMiddleware } from "../middleware/auth";
 import { syntheticTag } from "../services/synthetic";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -129,6 +130,7 @@ router.post("/save", async (req: Request, res: Response) => {
       isAutoSuggested: false,
     });
   } catch (error) {
+    if (answerContention(res, error, "safezone")) return;
     console.error("[SafeZone] save error:", error);
     res.status(500).json({ error: "Failed to save safe zone" });
   }
@@ -164,6 +166,7 @@ router.get("/", async (req: Request, res: Response) => {
 
     res.json(zones);
   } catch (error) {
+    if (answerContention(res, error, "safezone")) return;
     console.error("[SafeZone] fetch error:", error);
     res.status(500).json({ error: "Failed to fetch safe zones" });
   }
@@ -192,6 +195,7 @@ router.get("/home", async (req: Request, res: Response) => {
     const doc = await homeRef(uid).get();
     res.json({ home: doc.exists ? homeJson(doc.data(), uid) : null });
   } catch (error) {
+    if (answerContention(res, error, "safezone")) return;
     console.error("[SafeZone] home fetch error:", error);
     res.status(500).json({ error: "Failed to fetch home" });
   }
@@ -240,6 +244,7 @@ router.put("/home", async (req: Request, res: Response) => {
     });
     res.json({ home: { latitude, longitude, radius, radiusMeters: radius, enabled, updatedAt: now.toDate().toISOString() } });
   } catch (error) {
+    if (answerContention(res, error, "safezone")) return;
     console.error("[SafeZone] home save error:", error);
     res.status(500).json({ error: "Failed to save home" });
   }
@@ -254,6 +259,7 @@ router.delete("/home", async (req: Request, res: Response) => {
     await homeRef(uid).delete();
     res.json({ success: true });
   } catch (error) {
+    if (answerContention(res, error, "safezone")) return;
     console.error("[SafeZone] home delete error:", error);
     res.status(500).json({ error: "Failed to delete home" });
   }

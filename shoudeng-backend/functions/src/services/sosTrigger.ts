@@ -7,6 +7,7 @@ import { syntheticTag } from "./synthetic";
 import { markActiveSos } from "./telemetryState";
 import { GUARDIANS_ONLY, SILENT_TRIGGER_METHODS } from "./timelinePrivacy";
 import { cleanBatteryLevel } from "./deviceFields";
+import { RateLimitConfig, rateLimitRef, storedCount, countWrite, retryAfterSeconds } from "../middleware/rateLimit";
 
 // ---------------------------------------------------------------------------
 // Creating an SOS
@@ -93,6 +94,20 @@ export interface SOSTriggerInput {
    * acknowledged (see createSOSEvent).
    */
   serverRaised?: boolean;
+  /**
+   * Count a NEW SOS against this limit (the phone's POST /v1/sos/trigger:
+   * RATE_LIMITS.sosTrigger, keyed by the person). Checked inside the trigger's
+   * transaction after the join check: joining the open SOS never counts.
+   */
+  rateLimit?: RateLimitConfig;
+}
+
+/** The person opened too many new SOS in this window (createSOSEvent with `rateLimit`) */
+export class SOSRateLimitedError extends Error {
+  constructor(public readonly retryAfter: number) {
+    super("Too many SOS triggers");
+    this.name = "SOSRateLimitedError";
+  }
 }
 
 /** A guardian said "I've got it": the escalation stopped, nobody is being alerted. */
@@ -119,6 +134,9 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
   // Outside the transaction; never throws (an SOS must not fail because of it)
   const lastVehicleExit = await vehicleExitForSOS(personId, input.lastVehicleExit, now.toMillis());
 
+  const limit = input.rateLimit;
+  const limitRef = limit ? rateLimitRef(limit, `uid:${personId}`, now.toMillis()) : null;
+
   const existing = await db.runTransaction(async (tx) => {
     const active = await tx.get(
       db.collection("sos_events")
@@ -141,6 +159,17 @@ export async function createSOSEvent(input: SOSTriggerInput): Promise<SOSTrigger
         }
         return { sosEventId: doc.id, escalationState: data.escalationState as string };
       }
+    }
+    // A new SOS: only now does the limit apply (read before any write). Check, then
+    // count, in this same transaction: the first new SOS of a window always passes.
+    if (limit && limitRef) {
+      if (storedCount(await tx.get(limitRef)) >= limit.maxRequests) {
+        throw new SOSRateLimitedError(retryAfterSeconds(limit, now.toMillis()));
+      }
+      tx.set(limitRef, countWrite(limit, now.toMillis()), { merge: true });
+    }
+    if (!active.empty) {
+      const doc = active.docs[0];
       // An old SOS nobody closed (escalation finished, or a guardian said
       // "I've got it" long ago): a new press is a new emergency and must alert
       // everyone again, so close the old one and fall through to a fresh SOS.

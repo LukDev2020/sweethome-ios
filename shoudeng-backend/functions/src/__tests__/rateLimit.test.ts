@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe("createRateLimiter (Firestore store)", () => {
-  it("allows requests under the limit and counts them with a blind increment", async () => {
+  it("allows requests under the limit and counts them", async () => {
     const limiter = createRateLimiter({ name: "test", windowMs: 60_000, maxRequests: 5 });
     const { res, next } = await hit(limiter);
     expect(next).toHaveBeenCalled();
@@ -56,11 +56,24 @@ describe("createRateLimiter (Firestore store)", () => {
     expect(docs[0].data.expiresAt.toMillis()).toBe((Math.floor(Date.now() / 60_000) + 1) * 60_000);
   });
 
-  it("never opens a transaction (no contention between parallel requests)", async () => {
+  it("checks, then counts, in one transaction; a rejected request is not counted", async () => {
     const spy = jest.spyOn(fakeDb, "runTransaction");
-    const limiter = createRateLimiter({ name: "test", windowMs: 60_000, maxRequests: 5 });
-    await Promise.all([hit(limiter), hit(limiter), hit(limiter)]);
-    expect(spy).not.toHaveBeenCalled();
+    const limiter = createRateLimiter({ name: "test", windowMs: 60_000, maxRequests: 2 });
+    await hit(limiter);
+    await hit(limiter);
+    const third = await hit(limiter);
+    expect(spy).toHaveBeenCalledTimes(3);
+    expect(third.res.status).toHaveBeenCalledWith(429);
+    expect(listDocs("rate_limits")[0].data.count).toBe(2);
+  });
+
+  it("when the transaction can't get through (contention), counts by increment + read instead", async () => {
+    const aborted = Object.assign(new Error("10 ABORTED: Transaction lock timeout."), { code: 10 });
+    jest.spyOn(fakeDb, "runTransaction").mockRejectedValue(aborted);
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    const limiter = createRateLimiter({ name: "test", windowMs: 60_000, maxRequests: 2 });
+    const results = [await hit(limiter), await hit(limiter), await hit(limiter)];
+    expect(results.map((r) => r.next.mock.calls.length)).toEqual([1, 1, 0]);
     expect(listDocs("rate_limits")[0].data.count).toBe(3);
   });
 
@@ -77,12 +90,14 @@ describe("createRateLimiter (Firestore store)", () => {
     expect(retryAfter).toBeLessThanOrEqual(60);
   });
 
-  it("parallel requests cannot all slip under the limit", async () => {
+  it("a burst of parallel requests lets exactly the limit through, the first included", async () => {
     const limiter = createRateLimiter({ name: "test", windowMs: 60_000, maxRequests: 3 });
     const results = await Promise.all(Array.from({ length: 8 }, () => hit(limiter)));
-    // Each read includes its own increment: never more than the limit get through
-    expect(results.filter((r) => r.next.mock.calls.length > 0).length).toBeLessThanOrEqual(3);
-    expect(listDocs("rate_limits")[0].data.count).toBe(8);
+    // Check-then-increment: exactly the limit gets through (a burst can't reject
+    // everyone, the first included), and the rejected ones aren't counted
+    expect(results.filter((r) => r.next.mock.calls.length > 0).length).toBe(3);
+    expect(results[0].next).toHaveBeenCalled();
+    expect(listDocs("rate_limits")[0].data.count).toBe(3);
   });
 
   it("keys by user when signed in, by IP otherwise", async () => {

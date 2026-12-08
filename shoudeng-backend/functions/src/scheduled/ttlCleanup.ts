@@ -5,6 +5,8 @@ import { PUSH_SECRETS } from "../config/params";
 import { cleanupExpiredEvidence } from "../services/storage";
 import { continuePendingRetentionRecomputes } from "../services/retentionRecompute";
 import { purgeSyntheticData } from "../services/synthetic";
+import { clearActiveSos } from "../services/telemetryState";
+import { mapLimit } from "../services/concurrency";
 import {
   applyBigQueryRetention, applyFirestoreRetention, applyPlaceVisitRetention, cleanupAutoTripRequests,
   cleanupExpiredCautions, cleanupOperationalLogs, processPendingDeletions,
@@ -174,6 +176,10 @@ export async function runTtlCleanup(clock: () => number = Date.now): Promise<voi
       resolvedAt: at, resolvedBy: "system", resolution: "timeout",
       escalationNextStep: null, escalationNextAt: null, escalationLeaseUntil: null,
     }));
+    // user_telemetry.activeSosId (the guardian dashboard reads it) is cleared now, not
+    // only by the sos_events trigger (never throws)
+    const owned = stale.docs.filter((d) => typeof d.data().protectedPersonId === "string" && d.data().protectedPersonId);
+    await mapLimit(owned, 10, (d) => clearActiveSos(d.data().protectedPersonId as string, d.id));
     console.log(`[TTL] Closed ${stale.size} SOS open for over ${STALE_SOS_HOURS} h`);
   });
 
