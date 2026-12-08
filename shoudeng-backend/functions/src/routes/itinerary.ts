@@ -2,6 +2,8 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { getDocsById } from "../services/batchRead";
+import { timelineEntry } from "../services/timelineEntry";
+import { syntheticTag } from "../services/synthetic";
 
 const router = Router();
 const db = admin.firestore();
@@ -51,6 +53,7 @@ router.post("/", async (req: Request, res: Response) => {
       note: note || null,
       status: "scheduled",
       createdAt: now,
+      ...syntheticTag(uid),
     });
 
     // Add timeline entry
@@ -59,13 +62,18 @@ router.post("/", async (req: Request, res: Response) => {
       train: "列车",
       bus: "大巴",
     };
-    await db.collection("timeline_entries").add({
+    await db.collection("timeline_entries").add(timelineEntry({
       userId: uid,
       timestamp: now,
       type: "itineraryAdded",
       description: `添加了${typeLabels[type] || "行程"}：${departureCity} → ${arrivalCity}`,
       detail: carrierCode && flightNumber ? `${carrierCode}${flightNumber}` : null,
-    });
+      params: {
+        kind: typeof type === "string" && typeLabels[type] ? type : "other",
+        from: typeof departureCity === "string" ? departureCity : undefined,
+        to: typeof arrivalCity === "string" ? arrivalCity : undefined,
+      },
+    }));
 
     res.status(201).json({
       id: docRef.id,

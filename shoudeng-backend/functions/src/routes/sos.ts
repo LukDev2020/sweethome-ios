@@ -20,10 +20,11 @@ import {
 } from "../services/escalation";
 import { createSOSEvent } from "../services/sosTrigger";
 import { sameSyntheticWorld } from "../services/synthetic";
+import { timelineEntry } from "../services/timelineEntry";
 import { cancelActiveCalls } from "../services/twilio";
 import { appendLog, logLength } from "../services/escalationStore";
 import { clearActiveSos } from "../services/telemetryState";
-import { GUARDIANS_ONLY, DURESS_ESCALATION_AT_END } from "../services/timelinePrivacy";
+import { GUARDIANS_ONLY, DURESS_ESCALATION_AT_END, sosHiddenFromPerson } from "../services/timelinePrivacy";
 
 /** Ends that prove the owner is holding the phone (Face ID / Touch ID / device passcode) */
 const STRONG_END_METHODS: readonly EndMethod[] = ["biometric", "passcode", "deviceAuth"];
@@ -241,12 +242,13 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
 
     const now = admin.firestore.Timestamp.now();
     // The same entry as a real end: the person's own timeline must give nothing away
-    const timelineEntry = {
-      userId: sosData.protectedPersonId,
+    const resolvedEntry = {
+      userId: sosData.protectedPersonId as string,
       timestamp: now,
       type: "sosResolved",
       description: `SOS resolved (${resolution})`,
       detail: null,
+      params: { resolution },
     };
 
     if (endedVia === "duress") {
@@ -262,7 +264,7 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
           // What had been sent so far: all the person's own copy (export) ever shows
           [DURESS_ESCALATION_AT_END]: { escalationSent: d.escalationSent ?? {}, escalationSms: d.escalationSms ?? {} },
         });
-        tx.set(db.collection("timeline_entries").doc(), timelineEntry);
+        tx.set(db.collection("timeline_entries").doc(), timelineEntry(resolvedEntry));
         return "marked" as const;
       });
       if (marked === "resolved") {
@@ -301,9 +303,11 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
     const cancelling = cancelActiveCalls(sosRef.id);
 
     // After a duress "end" the person's phone already shows the SOS as over (and
-    // already has its "resolved" entry): this second one is for the guardians only
+    // already has its "resolved" entry), and a silent SOS never showed on it at all:
+    // this entry is then for the guardians only
+    const hidden = sosHiddenFromPerson(sosData);
     await db.collection("timeline_entries").add(
-      sosData.duressCancelled === true ? { ...timelineEntry, audience: GUARDIANS_ONLY } : timelineEntry);
+      timelineEntry(hidden ? { ...resolvedEntry, audience: GUARDIANS_ONLY } : resolvedEntry));
 
     // The person ended it themselves: tell the family she is safe — unless it was ended
     // with only a typed word (no Face ID / passcode on that phone): then "check on them"
@@ -316,15 +320,15 @@ router.post("/resolve", authMiddleware, async (req: Request, res: Response) => {
           .catch((e) => console.warn("[SOS] safe notice failed:", e))));
     }
 
-    // Tell the protected person a guardian closed it (silently after a duress cancel:
-    // their phone already shows it as over)
+    // Tell the protected person a guardian closed it (silently after a duress cancel
+    // or for a silent SOS: the app drops its hidden copy, no banner on the phone)
     if (!isProtected) {
       const resolverDoc = await db.collection("users").doc(uid).get();
       await sendSOSResolvedNotification(
         sosData.protectedPersonId,
         resolverDoc.exists ? resolverDoc.data()!.displayName : "Guardian",
         sosRef.id,
-        sosData.duressCancelled === true
+        hidden
       );
     }
 

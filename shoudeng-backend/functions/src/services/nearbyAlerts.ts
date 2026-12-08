@@ -142,7 +142,10 @@ export async function fetchEarthquakes(fetchFn: Fetch, lat: number, lng: number,
     + `&latitude=${lat}&longitude=${lng}&maxradiuskm=${radiusKm}`
     + `&starttime=${isoDaysAgo(7).slice(0, 10)}&minmagnitude=2.5&orderby=time&limit=20`;
   const data = await getJSON(fetchFn, url);
-  return (data.features ?? []).map((f: any) => {
+  return (data.features ?? []).filter((f: any) => {
+    const [lng2, lat2] = f.geometry?.coordinates ?? [];
+    return Number.isFinite(distanceKm(lat, lng, lat2, lng2));
+  }).map((f: any) => {
     const [lng2, lat2] = f.geometry.coordinates;
     const mag = Number(f.properties.mag);
     return {
@@ -193,7 +196,9 @@ export async function fetchGdacs(fetchFn: Fetch, lat: number, lng: number, radiu
     if (!kind || f.geometry?.type !== "Point") continue;
     const [lng2, lat2] = f.geometry.coordinates;
     const d = distanceKm(lat, lng, lat2, lng2);
-    if (d > Math.max(radiusKm, GDACS_REACH_KM[p.eventtype] ?? 0)) continue;
+    // A feed item without usable coordinates (NaN distance) is skipped: it would go
+    // out as distanceKm null and the app's list decode would drop the whole answer
+    if (!Number.isFinite(d) || d > Math.max(radiusKm, GDACS_REACH_KM[p.eventtype] ?? 0)) continue;
     out.push({
       id: `gdacs-${p.eventtype}-${p.eventid}`,
       category: "disaster",
@@ -247,7 +252,7 @@ export async function fetchTraffic(fetchFn: Fetch, key: string, lat: number, lng
     if (!coords.length) continue;
     const [lng2, lat2] = coords[0];
     const d = distanceKm(lat, lng, lat2, lng2);
-    if (d > radiusKm) continue;
+    if (!Number.isFinite(d) || d > radiusKm) continue;
     const kind = TOMTOM_KIND[p.iconCategory] ?? "hazard";
     // Accidents and closures matter; a small jam is minor
     const severity = kind === "accident" || kind === "closure" ? Math.max(2, Math.min(3, p.magnitudeOfDelay ?? 2)) : Math.max(1, Math.min(2, p.magnitudeOfDelay ?? 1));

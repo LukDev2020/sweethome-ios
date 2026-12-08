@@ -9,9 +9,9 @@ import {
 import { cancelActiveCalls } from "./twilio";
 import { localTime, onDutyAt } from "./localTime";
 import { toIso } from "./time";
-import { GUARDIANS_ONLY } from "./timelinePrivacy";
+import { GUARDIANS_ONLY, sosHiddenFromPerson } from "./timelinePrivacy";
 import { sosVehicleExitOut } from "./autoTrips";
-import { sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
+import { sameSyntheticWorld, sameWorldRecipients, syntheticTag } from "./synthetic";
 import { getDocsById } from "./batchRead";
 import { pLimit as pLimitLocal } from "./concurrency";
 import { enqueue } from "./taskDispatch";
@@ -659,7 +659,7 @@ export async function acknowledgeSOS(
 ): Promise<AckResult> {
   const ref = db.collection("sos_events").doc(sosId);
 
-  const result = await db.runTransaction(async (tx): Promise<AckResult & { personId?: string; duressCancelled?: boolean }> => {
+  const result = await db.runTransaction(async (tx): Promise<AckResult & { personId?: string; hidden?: boolean }> => {
     const snap = await tx.get(ref);
     if (!snap.exists) return { status: "not_found" };
     const d = snap.data()!;
@@ -690,7 +690,8 @@ export async function acknowledgeSOS(
     });
     return {
       status: "acknowledged", acknowledgedBy: guardianId, alreadyAcknowledged: false,
-      personId: d.protectedPersonId, duressCancelled: d.duressCancelled === true,
+      // Silent SOS or a duress "end": nothing about it may reach the person's phone
+      personId: d.protectedPersonId, hidden: sosHiddenFromPerson(d),
     };
   });
 
@@ -711,16 +712,19 @@ export async function acknowledgeSOS(
         type: "guardianAlert",
         description: `${guardianName} is handling the SOS`,
         detail: via,
-        // After a duress "end" the person's phone shows the SOS as over: this entry
-        // would tell whoever holds it that it never was (guardians still see it)
-        ...(result.duressCancelled ? { audience: GUARDIANS_ONLY } : {}),
+        params: { guardianName, via },
+        // After a duress "end" the person's phone shows the SOS as over (a silent SOS
+        // never showed on it): this entry would tell whoever holds it that it never
+        // was (guardians still see it)
+        ...(result.hidden ? { audience: GUARDIANS_ONLY } : {}),
+        ...syntheticTag(personId),
       });
       const others = (await activeGuardianIds(personId)).filter((g) => g !== guardianId);
       await Promise.all([
         ...others.map((g) => sendSOSAcknowledgedToGuardian(g, guardianName, personName, sosId, personId)),
-        // Not after a duress cancel: the phone shows the SOS as ended, and "Sarah is
-        // responding" on it would tell whoever holds it that it never was
-        ...(result.duressCancelled ? [] : [sendSOSAcknowledgedToProtected(personId, guardianName, sosId)]),
+        // Not after a duress cancel or for a silent SOS: the phone shows no SOS, and
+        // "Sarah is responding" on it would tell whoever holds it that there is one
+        ...(result.hidden ? [] : [sendSOSAcknowledgedToProtected(personId, guardianName, sosId)]),
       ]);
     } catch (err) {
       console.error(`[Escalation] ack notifications for ${sosId} failed:`, err);

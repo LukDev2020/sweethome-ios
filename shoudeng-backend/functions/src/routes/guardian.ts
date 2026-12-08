@@ -12,6 +12,8 @@ import { guardianAccess } from "../services/access";
 import {
   ACK_ACTIONS, ACK_KINDS, AckAction, AckKind, WatchStatus, buildWatch, inactivityOpen, parseGuardianWatchSettings, periodFor,
 } from "../services/watch";
+import { addAwakeMs, personInactivitySettingsOf } from "../services/watch";
+import { cleanBatteryLevel, cleanBatteryState } from "../services/deviceFields";
 import { endGuardianAlertActivity, sendAttentionAck } from "../services/watchPush";
 import { guardiansToTell } from "../services/dueAt";
 
@@ -360,14 +362,17 @@ export async function buildPersonStatus(input: {
   const locationTimestamp =
     toIso(telemetry?.locationTimestamp) ?? (lat != null ? lastHeartbeat : null);
   const accuracy = num(telemetry?.accuracy) ?? num(heartbeat?.accuracy);
-  const batteryLevel = num(telemetry?.batteryLevel) ?? num(heartbeat?.battery_level);
+  // Cleaned on the way out too: values stored before validation (80, -1, "melting")
+  const batteryLevel = cleanBatteryLevel(telemetry?.batteryLevel) ?? cleanBatteryLevel(heartbeat?.battery_level);
   const batteryState =
-    (telemetry?.batteryState as string) ?? (heartbeat?.battery_state as string) ?? "unknown";
+    cleanBatteryState(telemetry?.batteryState) ?? cleanBatteryState(heartbeat?.battery_state) ?? "unknown";
 
+  const inactivity = personInactivitySettingsOf(user);
   const status = computeSafetyStatus(
     input.lastCheckIn ? new Date(input.lastCheckIn) : null,
     lastHeartbeat ? new Date(lastHeartbeat) : null,
-    input.now
+    input.now,
+    { sleepStart: inactivity.sleepStart, sleepEnd: inactivity.sleepEnd, timeZone: user.timeZone }
   );
 
   const showLocation = canSeeLocation && lat != null && lng != null;
@@ -401,13 +406,28 @@ export async function buildPersonStatus(input: {
   };
 }
 
+/** The person's sleep window, so hours asleep don't make a check-in look overdue */
+export interface SleepWindow {
+  sleepStart: string;
+  sleepEnd: string;
+  timeZone: string | null | undefined;
+}
+
+/** A check-in this many awake hours old: "overdue" / "pendingCheckIn" */
+export const CHECKIN_OVERDUE_AWAKE_MS = 8 * 60 * 60 * 1000;
+export const CHECKIN_PENDING_AWAKE_MS = 6 * 60 * 60 * 1000;
+
 /**
  * Compute safety status based on check-in and heartbeat recency.
+ * With `sleep`, the check-in age counts awake time only (the same clock as the
+ * inactivity watch, services/watch.ts addAwakeMs): a check-in at 23:00 is not
+ * "overdue" at 08:00 after a night asleep.
  */
 export function computeSafetyStatus(
   lastCheckIn: Date | null,
   lastHeartbeat: Date | null,
-  nowDate?: Date
+  nowDate?: Date,
+  sleep?: SleepWindow | null
 ): string {
   const now = (nowDate ?? new Date()).getTime();
 
@@ -423,9 +443,12 @@ export function computeSafetyStatus(
 
   // Check check-in recency
   if (lastCheckIn) {
-    const checkinAge = now - lastCheckIn.getTime();
-    if (checkinAge > 8 * 60 * 60 * 1000) return "overdue"; // 8 hours
-    if (checkinAge > 6 * 60 * 60 * 1000) return "pendingCheckIn"; // 6 hours
+    const at = lastCheckIn.getTime();
+    const due = (needMs: number) => sleep
+      ? addAwakeMs(at, needMs, sleep.sleepStart, sleep.sleepEnd, sleep.timeZone)
+      : at + needMs;
+    if (now > due(CHECKIN_OVERDUE_AWAKE_MS)) return "overdue"; // 8 awake hours
+    if (now > due(CHECKIN_PENDING_AWAKE_MS)) return "pendingCheckIn"; // 6 awake hours
   } else {
     // Never checked in
     return "pendingCheckIn";

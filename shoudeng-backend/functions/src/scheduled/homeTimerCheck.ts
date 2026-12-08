@@ -9,6 +9,7 @@ import {
   startBudget, tsOf,
 } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
+import { timelineEntry } from "../services/timelineEntry";
 
 const db = () => admin.firestore();
 const timers = () => db().collection("home_timers");
@@ -129,14 +130,15 @@ function deliverHomeTimer(timerId: string, now: Date) {
     // The timeline entry once (deterministic id), after the guardians were told
     finish: async (tx, timer, outbox) => {
       const userId = timer.userId as string;
-      tx.set(db().collection("timeline_entries").doc(`homeTimerExpired_${timerId}_${outbox.window}`), {
+      tx.set(db().collection("timeline_entries").doc(`homeTimerExpired_${timerId}_${outbox.window}`), timelineEntry({
         userId,
         timestamp: tsOf(now.getTime()),
         type: "homeTimerExpired",
         description: `回家计时超时：${timer.label}`,
         detail: null,
+        params: { label: typeof timer.label === "string" ? timer.label : undefined },
         ...(await retentionFields(userId, "checkin", now.getTime())),
-      });
+      }));
       return { escalationState: "notified" };
     },
   });

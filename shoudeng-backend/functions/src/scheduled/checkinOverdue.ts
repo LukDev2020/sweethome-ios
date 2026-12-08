@@ -8,6 +8,7 @@ import {
   telemetryRef, tsOf,
 } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
+import { timelineEntry } from "../services/timelineEntry";
 
 export { CHECKIN_OVERDUE_HOURS };
 
@@ -123,14 +124,14 @@ export function deliverCheckinReminder(userId: string, now: Date) {
     finish: async (tx, _data, outbox, told) => {
       if (told === 0) return;
       const keep = await retentionFields(userId, "checkin", now.getTime());
-      tx.set(db().collection("timeline_entries").doc(`missedCheckIn_${userId}_${outbox.window}`), {
+      tx.set(db().collection("timeline_entries").doc(`missedCheckIn_${userId}_${outbox.window}`), timelineEntry({
         userId,
         timestamp: tsOf(now.getTime()),
         type: "missedCheckIn",
         description: "超时未报平安",
         detail: null,
         ...keep,
-      });
+      }));
     },
   });
 }

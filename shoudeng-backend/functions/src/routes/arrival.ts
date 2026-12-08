@@ -5,7 +5,8 @@ import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { getDocsById } from "../services/batchRead";
-import { deliverableTo } from "../services/synthetic";
+import { deliverableTo, syntheticTag } from "../services/synthetic";
+import { timelineEntry } from "../services/timelineEntry";
 import { noteCheckIn } from "../services/telemetryState";
 import { retentionFields } from "../services/accountData";
 
@@ -116,6 +117,7 @@ router.post("/", arrivalLimit, async (req: Request, res: Response) => {
         guardians,
         ...(stale ? { skipped: "stale" } : {}),
         ...keep,
+        ...syntheticTag(uid),
       });
       // An automatic home arrival is not a sign of life the person gave: no check-in,
       // so it never pushes the "missed check-in" alert back
@@ -126,10 +128,14 @@ router.post("/", arrivalLimit, async (req: Request, res: Response) => {
           latitude,
           longitude,
           note: `到达报告：${placeName || "当前位置"}`,
+          // Not a check-in the person tapped: it came with an arrival report
+          source: "arrival",
+          arrivalReportId: reportId,
           ...keep,
+          ...syntheticTag(uid),
         });
       }
-      t.set(db.collection("timeline_entries").doc(), {
+      t.set(db.collection("timeline_entries").doc(), timelineEntry({
         userId: uid,
         timestamp: at,
         type: "arrivalReport",
@@ -138,13 +144,15 @@ router.post("/", arrivalLimit, async (req: Request, res: Response) => {
         ...(isHome ? { kind: "home", description: "已安全到家" } :
           { description: `已安全到达${placeName ? "「" + placeName + "」" : ""}` }),
         detail: null,
+        params: { placeName: isHome ? undefined : placeName || undefined },
         ...keep,
-      });
+      }));
       if (isHome && push) {
         // lastHomeArrivalNotified: null until the pushes are out (see below)
         t.set(telemetryRef, {
           lastHomeArrivalPushAt: admin.firestore.Timestamp.fromMillis(nowMs),
           lastHomeArrivalNotified: null,
+          ...syntheticTag(uid),
         }, { merge: true });
       }
       return { state: "stored", push, ...(recent ? { recent: tel } : {}) };

@@ -58,6 +58,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "homeTimerSet",
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
+      ...(typeof label === "string" && label ? { params: { label: label.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
@@ -233,6 +234,7 @@ router.post("/expire", async (req: Request, res: Response) => {
       type: "homeTimerExpired",
       description: "回家计时器已超时",
       detail: destination || null,
+      ...(typeof destination === "string" && destination ? { params: { destination: destination.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });

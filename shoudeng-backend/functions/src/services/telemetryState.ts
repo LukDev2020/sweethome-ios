@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import { toIso } from "./time";
 import { checkinDueFields } from "./dueAt";
 import { activityFields } from "./watch";
+import { syntheticTag } from "./synthetic";
 
 /**
  * Denormalised state on user_telemetry/{personId}, so the per-request hot paths
@@ -75,7 +76,7 @@ export function newestOpenSosId(docs: admin.firestore.QueryDocumentSnapshot[]): 
  */
 export async function markActiveSos(personId: string, sosId: string, now = new Date()): Promise<void> {
   try {
-    await telemetryRef(personId).set(activeSosFields(sosId, now), { merge: true });
+    await telemetryRef(personId).set({ ...activeSosFields(sosId, now), ...syntheticTag(personId) }, { merge: true });
   } catch (error) {
     console.warn("[Telemetry] activeSosId mark failed:", (error as Error).message);
   }
@@ -168,7 +169,9 @@ export async function noteCheckIn(
       const prev = millis(tel.data()?.lastCheckInAt);
       if (prev !== null && prev >= at.getTime()) return;
       // A check-in is also activity (source "checkin"; "real activity only" guardians ignore it)
-      t.set(ref, { ...checkinDueFields(at), ...activityFields(tel.data(), at, "checkin", Date.now()) }, { merge: true });
+      t.set(ref, {
+        ...checkinDueFields(at), ...activityFields(tel.data(), at, "checkin", Date.now()), ...syntheticTag(personId),
+      }, { merge: true });
     });
   } catch (error) {
     if (opts.throwOnError) throw error;
