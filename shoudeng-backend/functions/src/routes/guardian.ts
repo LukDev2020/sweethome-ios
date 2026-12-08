@@ -81,16 +81,17 @@ router.get(
 /**
  * The person's open SOS for the dashboard, from user_telemetry.activeSosId (kept by
  * the SOS code and the sos_events trigger, telemetryState.ts) instead of a query per
- * person: null = none; an id = that SOS, read by id (one document) and checked to be
- * still open. Missing field, or an id whose SOS has closed (another may have opened):
- * the query, as before.
+ * person when it names one: that SOS is read by id (one document) and checked to be
+ * still open. A null or missing field, or an id whose SOS has closed: the query, as
+ * before — a stale null must never hide an open SOS from a guardian.
  */
 export async function openSOSDocOf(
   personId: string,
   telemetry: admin.firestore.DocumentData | null
 ): Promise<admin.firestore.DocumentSnapshot | null> {
   const id = telemetry && "activeSosId" in telemetry ? telemetry.activeSosId : undefined;
-  if (id === null) return null;
+  // A null id is not trusted on its own: a missed SOS on the guardian's screen costs far
+  // more than one query, so fall through to the query unless an open SOS was found.
   if (typeof id === "string" && id) {
     const doc = await db.collection("sos_events").doc(id).get();
     const d = doc.data();

@@ -292,11 +292,11 @@ describe("P5: the SOS limit counts only a new SOS", () => {
 // P7
 // ---------------------------------------------------------------------------
 
-describe("P7: the dashboard's open SOS comes from user_telemetry.activeSosId", () => {
-  it("null: no query at all", async () => {
-    const spy = jest.spyOn(db, "collection");
+describe("P7: the dashboard's open SOS uses user_telemetry.activeSosId when it names one", () => {
+  it("null is not trusted on its own: an open SOS is still found by the query", async () => {
     expect(await openSOSDocOf("mom", { activeSosId: null })).toBeNull();
-    expect(spy).not.toHaveBeenCalledWith("sos_events");
+    seed("sos_events/s9", { protectedPersonId: "mom", resolvedAt: null, triggeredAt: ts(new Date()) });
+    expect((await openSOSDocOf("mom", { activeSosId: null }))!.id).toBe("s9");
   });
 
   it("an id: read by id; a closed one (or a missing field) falls back to the query", async () => {
