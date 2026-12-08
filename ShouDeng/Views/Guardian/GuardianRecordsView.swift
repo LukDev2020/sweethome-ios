@@ -81,6 +81,7 @@ struct GuardianRecordsView: View {
             .onChange(of: coordinator.guardianSOS.keys.sorted()) { Task { await loadPersonEntries() } }
             // Someone checked in or got home (push, pull to refresh): show it here too
             .onChange(of: coordinator.protectedPersons.map(\.lastCheckIn)) { Task { await loadPersonEntries() } }
+            .onChange(of: coordinator.personStatusVersion) { Task { await loadPersonEntries() } }
             .sheet(isPresented: $showInviteSheet) {
                 InviteGuardianSheet()
                     .environmentObject(coordinator)

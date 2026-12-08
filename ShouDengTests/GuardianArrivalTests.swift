@@ -110,10 +110,8 @@ final class GuardianArrivalTests: XCTestCase {
         XCTAssertEqual(reply["notified"] as? Int, guardians)
         XCTAssertNil(reply["duplicate"])
 
-        // Mom's card: just checked in, all fine
-        let last = try XCTUnwrap(store.dataset.momPerson.lastCheckIn)
-        XCTAssertTrue(before == nil || last > before!)
-        XCTAssertEqual(store.dataset.momPerson.status, .normal)
+        // Like the server: getting home is not a check-in (Mom's card is unchanged)
+        XCTAssertEqual(store.dataset.momPerson.lastCheckIn, before)
         if case .arrivedHome(let personId, _)? = events.last {
             XCTAssertEqual(personId, DemoDataset.momId)
         } else {

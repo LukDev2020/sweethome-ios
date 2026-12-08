@@ -292,7 +292,8 @@ router.get("/recent", async (req: Request, res: Response) => {
           displayName,
           latitude: hide ? null : data.latitude,
           longitude: hide ? null : data.longitude,
-          placeName: hide ? null : data.placeName,
+          // Home: the sender's own word for it — each client words "got home" itself
+          placeName: hide || data.kind === "home" ? null : data.placeName,
           ...(data.kind === "home" ? { kind: "home" } : {}),
           timestamp: data.timestamp.toDate().toISOString(),
         });

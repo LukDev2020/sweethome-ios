@@ -295,12 +295,7 @@ final class DemoStore {
         let result: (Int, Bool) = lock.withLock {
             let guardians = guardiansUnlocked(of: userId).count
             if let clientId, !arrivalClientIds.insert(clientId).inserted { return (guardians, true) }
-            checkIns.append((userId, date))
-            if userId == DemoDataset.momId {
-                dataset.momPerson.lastCheckIn = date
-                dataset.momPerson.status = sos[userId] == nil ? .normal : .alert
-            }
-            if let i = dataset.addedPersons.firstIndex(where: { $0.id == userId }) { dataset.addedPersons[i].lastCheckIn = date }
+            // Like the server: getting home is not a check-in
             noteOnTimeline(userId, .arrivalReport, LanguageManager.shared.localized("homeArrival.timeline"), at: date, kind: "home")
             return (guardians, false)
         }

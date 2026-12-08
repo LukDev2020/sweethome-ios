@@ -163,12 +163,18 @@ final class HomeArrivalStore: ObservableObject {
     /// Read before the first unlock after a reboot (UserDefaults came back empty):
     /// read again once the phone is unlocked. Not saved.
     var readBeforeUnlock = false
+    /// Arrivals whose direct send is running now (this launch only)
+    var inFlight = Set<String>()
+    /// A home change not yet on the account (PUT/DELETE failed or still running). On
+    /// disk: sign-in sends it again rather than restoring the account's older copy.
+    private(set) var backupUnsent: Bool
 
     private let defaults: UserDefaults
     static let settingsKey = "home_arrival_settings_v1"
     static let detectorKey = "home_arrival_detector_v1"
     static let lastSentKey = "home_arrival_last_sent"
     static let pendingKey = "home_arrival_pending"
+    static let backupUnsentKey = "home_arrival_backup_unsent"
     /// Region id of home in AdaptiveLocationManager's safe zones
     static let zoneId = "home-arrival"
 
@@ -179,6 +185,7 @@ final class HomeArrivalStore: ObservableObject {
         detector = saved.detector
         lastSentAt = saved.lastSentAt
         pending = saved.pending
+        backupUnsent = defaults.bool(forKey: Self.backupUnsentKey)
     }
 
     private static func read(_ defaults: UserDefaults) -> (settings: HomeArrivalSettings, detector: HomeArrivalDetector,
@@ -200,6 +207,12 @@ final class HomeArrivalStore: ObservableObject {
         detector = saved.detector
         lastSentAt = saved.lastSentAt
         pending = saved.pending
+        backupUnsent = defaults.bool(forKey: Self.backupUnsentKey)
+    }
+
+    func setBackupUnsent(_ unsent: Bool) {
+        backupUnsent = unsent
+        defaults.set(unsent, forKey: Self.backupUnsentKey)
     }
 
     /// Signed out: the next account on this phone starts with nothing
@@ -208,7 +221,9 @@ final class HomeArrivalStore: ObservableObject {
         detector = HomeArrivalDetector()
         lastSentAt = nil
         pending = nil
-        for key in [Self.settingsKey, Self.detectorKey, Self.lastSentKey, Self.pendingKey] {
+        inFlight = []
+        backupUnsent = false
+        for key in [Self.settingsKey, Self.detectorKey, Self.lastSentKey, Self.pendingKey, Self.backupUnsentKey] {
             defaults.removeObject(forKey: key)
         }
     }

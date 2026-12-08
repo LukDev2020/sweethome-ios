@@ -231,6 +231,26 @@ final class HomeArrivalTests: XCTestCase {
         XCTAssertNil(HomeArrivalStore(defaults: defaults).pending)
     }
 
+    func testAnUnsentBackupIsRememberedUntilSentOrSignedOut() {
+        let suite = "HomeArrivalTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeArrivalStore(defaults: defaults)
+        XCTAssertFalse(store.backupUnsent)
+        // Home removed offline: the next launch must send the removal, not restore
+        store.setHome(nil, current: nil)
+        store.setBackupUnsent(true)
+        XCTAssertTrue(HomeArrivalStore(defaults: defaults).backupUnsent)
+        store.setBackupUnsent(false)
+        XCTAssertFalse(HomeArrivalStore(defaults: defaults).backupUnsent)
+        store.setBackupUnsent(true)
+        store.inFlight.insert("abc")
+        store.reset()
+        XCTAssertFalse(store.backupUnsent)
+        XCTAssertTrue(store.inFlight.isEmpty)
+        XCTAssertNil(defaults.object(forKey: HomeArrivalStore.backupUnsentKey))
+    }
+
     func testRestoringTheBackupSetsHomeAndSwitch() {
         let suite = "HomeArrivalTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

@@ -142,6 +142,9 @@ final class AdaptiveLocationManager: NSObject {
     /// Every exit iOS reports for a safe zone, before the hysteresis check (which needs a
     /// recent fix — after a background relaunch the last one can be hours old)
     var onSafeZoneRegionExit: ((SafeZone) -> Void)?
+    /// iOS's answer to requestRegionState, and the state it reports by itself for a
+    /// zone (after monitoring starts, on crossings)
+    var onSafeZoneState: ((SafeZone, CLRegionState) -> Void)?
     /// A zone that always gets one of iOS's 20 regions, however far away (home)
     var priorityZoneId: String?
     var onDwellPointDiscovered: ((DwellPoint) -> Void)?
@@ -680,6 +683,22 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
 
         // Report with deduplication
         reportIfNeeded(location)
+    }
+
+    /// Ask iOS whether the phone is in a zone's region now. False when the zone isn't
+    /// registered (no fix yet, Explore Mode).
+    @discardableResult
+    func requestRegionState(forZoneId id: String) -> Bool {
+        guard monitorsRegions,
+              let region = locationManager.monitoredRegions.first(where: { $0.identifier == Self.safeZoneRegionPrefix + id })
+        else { return false }
+        locationManager.requestState(for: region)
+        return true
+    }
+
+    func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+        guard region is CLCircularRegion, let zone = zone(forRegion: region.identifier) else { return }
+        onSafeZoneState?(zone, state)
     }
 
     private func zone(forRegion identifier: String) -> SafeZone? {

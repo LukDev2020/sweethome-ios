@@ -140,7 +140,7 @@ struct GuardianMemberDetailView: View {
                 // Timeline
                 timelineSection
                     // Again when they check in or get home (push, pull to refresh)
-                    .task(id: "\(personId)-\(person.lastCheckIn?.timeIntervalSince1970 ?? 0)") {
+                    .task(id: "\(personId)-\(person.lastCheckIn?.timeIntervalSince1970 ?? 0)-\(coordinator.personStatusVersion)") {
                         MemberCardTip().invalidate(reason: .actionPerformed)
                         personTimeline = await coordinator.fetchTimeline(of: personId)
                     }

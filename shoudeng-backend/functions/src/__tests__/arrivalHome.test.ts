@@ -56,6 +56,16 @@ describe("arrival report: kind home", () => {
     expect(timeline).toEqual([expect.objectContaining({ type: "arrivalReport", kind: "home", userId: "mom" })]);
   });
 
+  it("recent reports leave out the sender's word for home, keep a tapped place", async () => {
+    expect((await post("mom", { kind: "home", placeName: "家", clientId: "h1" })).status).toBe(201);
+    expect((await post("mom", { placeName: "Library" })).status).toBe(201);
+    const res = await request(app).get("/v1/arrival-report/recent").set(auth("kevin"));
+    expect(res.status).toBe(200);
+    const home = res.body.find((r: { kind?: string }) => r.kind === "home");
+    expect(home).toEqual(expect.objectContaining({ userId: "mom", placeName: null }));
+    expect(res.body.find((r: { kind?: string }) => !r.kind)).toEqual(expect.objectContaining({ placeName: "Library" }));
+  });
+
   it("a tapped report keeps the place name and the arrival wording", async () => {
     expect((await post("mom", { placeName: "Library" })).status).toBe(201);
     expect(alertTo("tok-kevin")).toEqual([expect.objectContaining({ title: "Arrived", body: "秀兰 arrived safely at Library" })]);

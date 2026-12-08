@@ -461,7 +461,12 @@ final class ExploreModeController: ObservableObject {
             notify(String(format: lm.localized("explore.notif.homeSafe.title"), t.momName),
                    String(format: lm.localized("explore.notif.homeSafe.body"), t.chengdu, time, t.sarahName, t.kevinName, t.lucyName),
                    .none)
-            if role == .sarah { Task { await refreshCurrentPhone() } }
+            if role == .sarah {
+                Task {
+                    await refreshCurrentPhone()
+                    await MainActor.run { coordinator?.personStatusVersion += 1 }
+                }
+            }
         }
     }
 

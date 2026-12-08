@@ -23,7 +23,8 @@ extension AppCoordinator {
         }
         // Launched in the background before the first unlock after a reboot: settings
         // and zones read as empty, and applying that would drop home. The unlock
-        // re-applies (homeArrivalDataBecameReadable).
+        // re-applies (homeArrivalDataBecameReadable). Locked after the first unlock is
+        // fine: UserDefaults is readable then (no data-protection entitlement).
         guard homeArrivalDataReadable else {
             homeArrival.readBeforeUnlock = true
             return
@@ -34,9 +35,13 @@ extension AppCoordinator {
         locationManager.updateSafeZones(zones)
     }
 
-    /// UserDefaults can be read (false only before the first unlock after a reboot)
+    /// UserDefaults can be read: false only before the first unlock after a reboot.
+    /// isProtectedDataAvailable alone is false whenever the phone is locked — the usual
+    /// state for a region wake-up — so a key every signed-in phone has decides: before
+    /// the first unlock UserDefaults reads it as missing.
     private var homeArrivalDataReadable: Bool {
-        !Thread.isMainThread || UIApplication.shared.isProtectedDataAvailable
+        if UserDefaults.standard.bool(forKey: "onboardingComplete") { return true }
+        return !Thread.isMainThread || UIApplication.shared.isProtectedDataAvailable
     }
 
     /// Once at launch: every unlock checks whether home was read too early
@@ -77,31 +82,82 @@ extension AppCoordinator {
     func setHomeArrivalEnabled(_ on: Bool) {
         homeArrival.setEnabled(on, current: currentHomeArrivalFix)
         applyMonitoredZones()
+        askWhetherHome()
         backUpHome()
     }
 
     func setHome(_ home: HomePlace?) {
-        homeArrival.setHome(home, current: currentHomeArrivalFix)
+        // Save with the same home: keep what the detector knows (away or home)
+        if home != homeArrival.settings.home {
+            homeArrival.setHome(home, current: currentHomeArrivalFix)
+        }
         if home == nil { homeArrival.setEnabled(false, current: nil) }
         applyMonitoredZones()
+        askWhetherHome()
         backUpHome()
+    }
+
+    /// Ask iOS whether the phone is inside the home circle now (the answer comes as
+    /// homeRegionState). Needed after the switch goes on or home moves — iOS sends no
+    /// exit for a circle the phone is already outside, so the first arrival would not
+    /// count — and when a hold ends at home (nothing else wakes the app then).
+    /// False when home isn't watched as a region yet.
+    @discardableResult
+    func askWhetherHome() -> Bool {
+        guard !isDemo, homeArrival.isOn else { return false }
+        return locationManager.requestRegionState(forZoneId: HomeArrivalStore.zoneId)
+    }
+
+    /// iOS's answer to askWhetherHome (and the state it reports by itself)
+    func homeRegionState(_ state: CLRegionState) {
+        switch state {
+        case .inside: homeRegionEntered()
+        case .outside: homeRegionLeft()
+        case .unknown: break
+        @unknown default: break
+        }
+    }
+
+    /// SOS ended, sharing resumed, shift ended: an arrival held at home goes now
+    func homeArrivalHoldEnded() {
+        guard homeArrival.isOn, homeArrivalHeldReason == nil else { return }
+        if askWhetherHome() { return }
+        // Not watched as a region (no fix yet): go by a fresh fix
+        guard let home = homeArrival.settings.home, let here = currentHomeArrivalFix,
+              here.distance(from: home.location) <= home.radius else { return }
+        let now = Date()
+        if homeArrival.update({ $0.didArrive(at: now) }) { sendHomeArrival(at: now) }
     }
 
     // MARK: Backup on the account (a new phone gets home back)
 
     /// PUT (or DELETE when there is no home) /v1/safe-zone/home. Best effort: the
     /// phone stays the source of truth, and sign-in uploads it again if it's missing.
+    ///
+    /// Until the server has it, the change is marked unsent (on disk): sign-in sends it
+    /// again instead of restoring the account's older copy — a home removed offline
+    /// must not come back.
     private func backUpHome() {
         guard !isDemo, currentUser != nil else { return }
         let api = apiClient
-        guard let home = homeArrival.settings.home else {
-            Task { let _: SuccessResponse? = try? await api.delete("/v1/safe-zone/home") }
-            return
+        let store = homeArrival
+        store.setBackupUnsent(true)
+        let settings = store.settings
+        Task {
+            let ok: Bool
+            if let home = settings.home {
+                let body = HomeBackupRequest(latitude: home.latitude, longitude: home.longitude,
+                                             radius: min(1000, max(HomePlace.minRadius, home.radius)),
+                                             enabled: settings.enabled)
+                let reply: HomeBackupResponse? = try? await api.put("/v1/safe-zone/home", body: body)
+                ok = reply != nil
+            } else {
+                let reply: SuccessResponse? = try? await api.delete("/v1/safe-zone/home")
+                ok = reply != nil
+            }
+            // Only if nothing changed meanwhile (a newer backup is on its way)
+            await MainActor.run { if ok, store.settings == settings { store.setBackupUnsent(false) } }
         }
-        let body = HomeBackupRequest(latitude: home.latitude, longitude: home.longitude,
-                                     radius: min(1000, max(HomePlace.minRadius, home.radius)),
-                                     enabled: homeArrival.settings.enabled)
-        Task { let _: HomeBackupResponse? = try? await api.put("/v1/safe-zone/home", body: body) }
     }
 
     /// After sign-in (fetchSafeZones): a phone without a home gets the account's back;
@@ -109,6 +165,11 @@ extension AppCoordinator {
     func syncHomeArrivalAfterSignIn() async {
         guard !isDemo else { return }
         await MainActor.run { resendPendingHomeArrival() }
+        // A change this phone made never reached the account: send it, don't restore
+        if await MainActor.run(body: { homeArrival.backupUnsent }) {
+            await MainActor.run { backUpHome() }
+            return
+        }
         let backup: HomeBackupResponse? = try? await apiClient.get("/v1/safe-zone/home")
         guard let backup else { return }   // offline, or an older server
         await MainActor.run {
@@ -117,6 +178,7 @@ extension AppCoordinator {
                                      radius: max(HomePlace.minRadius, saved.radius), label: nil)
                 homeArrival.restore(home: home, enabled: saved.enabled, current: currentHomeArrivalFix)
                 applyMonitoredZones()
+                askWhetherHome()
             } else if backup.home == nil, homeArrival.settings.home != nil {
                 backUpHome()
             }
@@ -158,12 +220,7 @@ extension AppCoordinator {
 
     /// A rider's arrival waits while on shift (working, not home). Ended at home:
     /// tell the family now.
-    func homeArrivalShiftEnded() {
-        guard homeArrival.isOn, let home = homeArrival.settings.home, homeArrivalHeldReason == nil,
-              let here = currentHomeArrivalFix, here.distance(from: home.location) <= home.radius else { return }
-        let now = Date()
-        if homeArrival.update({ $0.didArrive(at: now) }) { sendHomeArrival(at: now) }
-    }
+    func homeArrivalShiftEnded() { homeArrivalHoldEnded() }
 
     // MARK: Sending
 
@@ -210,17 +267,21 @@ extension AppCoordinator {
             if task != .invalid { app.endBackgroundTask(task); task = .invalid }
         }
         task = app.beginBackgroundTask(withName: "home-arrival") { endTask() }
+        // While this send runs, a sign-in resync must not queue a second copy
+        homeArrival.inFlight.insert(arrival.clientId)
         let api = apiClient
         let body = arrival.request(placeName: LanguageManager.shared.localized("homeArrival.zoneName"))
         Task {
             do {
                 let response: ArrivalReportResponse = try await api.post("/v1/arrival-report", body: body)
                 await MainActor.run {
+                    self.homeArrival.inFlight.remove(arrival.clientId)
                     self.homeArrivalDelivered(arrival, response: response)
                     endTask()
                 }
             } catch {
                 await MainActor.run {
+                    self.homeArrival.inFlight.remove(arrival.clientId)
                     // The queue owns it now (it survives the app being closed)
                     if self.homeArrival.pending == arrival { self.homeArrival.setPending(nil) }
                     api.postQueued("/v1/arrival-report", body: body, onResult: { delivered in
@@ -243,9 +304,8 @@ extension AppCoordinator {
         // Held by the server (sharing paused there, or too late to be news): nobody told
         if response.skipped != nil { return }
         homeArrival.noteSent(at: arrival.arrivedAt)
-        // Already there from an earlier try: that one told the person
-        if response.duplicate == true { return }
-        // An older server sends no count: assume it went
+        // A duplicate is a copy of this same arrival (sent once by the server); the
+        // person is told here either way. An older server sends no count: assume it went
         let told = (response.notified ?? 1) > 0
         postHomeArrivalNotice(arrival, bodyKey: told ? "homeArrival.notice.body" : "homeArrival.notice.nobody.body")
     }
@@ -253,7 +313,8 @@ extension AppCoordinator {
     /// An arrival whose request was cut short (the app was suspended mid-send): it goes
     /// to the queue now, quietly — the moment has passed
     func resendPendingHomeArrival() {
-        guard !isDemo, currentUser != nil, let arrival = homeArrival.pending else { return }
+        guard !isDemo, currentUser != nil, let arrival = homeArrival.pending,
+              !homeArrival.inFlight.contains(arrival.clientId) else { return }
         homeArrival.setPending(nil)
         let arrivedAt = arrival.arrivedAt
         apiClient.postQueued("/v1/arrival-report",
