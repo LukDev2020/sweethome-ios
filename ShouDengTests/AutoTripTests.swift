@@ -1000,7 +1000,8 @@ final class AutoTripDecodingTests: XCTestCase {
         let json = #"{"latitude":30.65,"longitude":104.08,"time":"2026-12-03T08:56:12.345Z"}"#
         let exit = try decoder.decode(VehicleExit.self, from: Data(json.utf8))
         XCTAssertEqual(exit.precision, .approximate)
-        XCTAssertEqual(exit.confidence, .high)
+        // A copy without confidence must never look certain
+        XCTAssertEqual(exit.confidence, .low)
         XCTAssertFalse(exit.parked)
         XCTAssertFalse(exit.likelyOwnVehicle)
         XCTAssertNil(exit.tripId)

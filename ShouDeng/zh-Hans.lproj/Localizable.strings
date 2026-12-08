@@ -4052,5 +4052,5 @@
 "gt.timeline.voiceNoteFrom" = "%@ 的语音留言";
 "gt.timeline.crashHurt" = "已报告车祸：受伤，已发出求助";
 "gt.timeline.crashOk" = "已报告车祸：未受伤";
-"gt.timeline.incidentReportBy" = "%@ 生成了报警报告";
-"gt.timeline.incidentReport" = "已生成报警报告";
+"gt.timeline.incidentReportBy" = "%@ 生成了报案材料";
+"gt.timeline.incidentReport" = "已生成报案材料";
