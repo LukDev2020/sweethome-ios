@@ -4016,3 +4016,32 @@
 "report.trip.arrived" = "Arrived";
 "report.trip.eta" = "Expected";
 "report.trip.notArrived" = "no arrival recorded";
+
+/* gt-datafix */
+"sos.method.lockScreenSilent" = "silent SOS (lock screen)";
+"sos.method.disguiseReveal" = "disguise unlock";
+"sos.method.fakeCall" = "end of a fake call";
+"sos.method.other" = "other";
+"gt.timeline.sosSilent" = "Silent SOS (%@)";
+"gt.timeline.sosResolvedHow" = "SOS ended — %@";
+"gt.sos.resolution.guardianConfirmedSafe" = "a guardian confirmed they're safe";
+"gt.sos.resolution.protectedCancelled" = "ended on their phone";
+"gt.sos.resolution.responderHandled" = "handled by responders";
+"gt.sos.resolution.falseAlarm" = "false alarm";
+"gt.sos.resolution.timeout" = "closed automatically";
+"gt.timeline.guardianHandling" = "%@ is handling the SOS";
+"gt.timeline.checkInNote" = "Checked in safe: %@";
+"gt.timeline.arrivedAt" = "Arrived safely at “%@”";
+"gt.timeline.arrived" = "Arrived safely";
+"gt.timeline.homeTimerSetLabel" = "Home timer set: %@";
+"gt.timeline.homeTimerExpiredLabel" = "Home timer ran out: %@";
+"gt.timeline.itinerary.flight" = "Added a flight: %@ → %@";
+"gt.timeline.itinerary.train" = "Added a train: %@ → %@";
+"gt.timeline.itinerary.bus" = "Added a bus: %@ → %@";
+"gt.timeline.itinerary.other" = "Added a trip: %@ → %@";
+"gt.timeline.silentAlarmMissedCount" = "Silent alarm: no answer (%@/%@)";
+"gt.timeline.voiceNoteFrom" = "Voice message from %@";
+"gt.timeline.crashHurt" = "Crash reported — hurt, SOS sent";
+"gt.timeline.crashOk" = "Crash reported — not hurt";
+"gt.timeline.incidentReportBy" = "%@ created a police report";
+"gt.timeline.incidentReport" = "Police report created";

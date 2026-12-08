@@ -4016,3 +4016,32 @@
 "report.trip.arrived" = "到着";
 "report.trip.eta" = "到着予定";
 "report.trip.notArrived" = "到着の記録なし";
+
+/* gt-datafix */
+"sos.method.lockScreenSilent" = "ロック画面のサイレントSOS";
+"sos.method.disguiseReveal" = "偽装画面の解除";
+"sos.method.fakeCall" = "偽着信の終了";
+"sos.method.other" = "その他";
+"gt.timeline.sosSilent" = "サイレントSOS（%@）";
+"gt.timeline.sosResolvedHow" = "SOS終了：%@";
+"gt.sos.resolution.guardianConfirmedSafe" = "家族が無事を確認";
+"gt.sos.resolution.protectedCancelled" = "本人のスマホで終了";
+"gt.sos.resolution.responderHandled" = "救助隊が対応";
+"gt.sos.resolution.falseAlarm" = "誤報";
+"gt.sos.resolution.timeout" = "自動で終了";
+"gt.timeline.guardianHandling" = "%@ がSOSに対応中";
+"gt.timeline.checkInNote" = "無事を報告：%@";
+"gt.timeline.arrivedAt" = "「%@」に無事到着";
+"gt.timeline.arrived" = "無事到着";
+"gt.timeline.homeTimerSetLabel" = "帰宅タイマーを設定：%@";
+"gt.timeline.homeTimerExpiredLabel" = "帰宅タイマーが時間切れ：%@";
+"gt.timeline.itinerary.flight" = "フライトを追加：%@ → %@";
+"gt.timeline.itinerary.train" = "列車を追加：%@ → %@";
+"gt.timeline.itinerary.bus" = "バスを追加：%@ → %@";
+"gt.timeline.itinerary.other" = "旅程を追加：%@ → %@";
+"gt.timeline.silentAlarmMissedCount" = "サイレントアラーム：応答なし（%@/%@）";
+"gt.timeline.voiceNoteFrom" = "%@ からのボイスメッセージ";
+"gt.timeline.crashHurt" = "事故を報告 — けがあり、SOS送信済み";
+"gt.timeline.crashOk" = "事故を報告 — けがなし";
+"gt.timeline.incidentReportBy" = "%@ が警察用レポートを作成";
+"gt.timeline.incidentReport" = "警察用レポートを作成";

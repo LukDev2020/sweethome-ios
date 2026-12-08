@@ -420,6 +420,7 @@ struct GuardianRecordsView: View {
         case .silentAlarmMissed, .silentAlarmEscalated: return "bell.badge.fill"
         case .voiceNote: return "waveform"
         case .crashReported: return "car.side.rear.and.collision.and.car.side.front"
+        case .incidentReport: return "doc.text.fill"
         case .other: return "circle.fill"
         }
     }
@@ -433,10 +434,14 @@ struct GuardianRecordsView: View {
         }
     }
 
-    /// A home arrival is worded here, in my language: the server's text isn't
+    /// Worded here, in my language (TimelineText): the server's text isn't. Someone
+    /// else's entry is named, so it's clear whose it is.
     private func eventText(_ entry: TimelineEntry) -> String {
-        guard entry.isHomeArrival else { return entry.description }
-        if let name = personEntryNames[entry.id], !name.isEmpty {
+        let name = personEntryNames[entry.id] ?? ""
+        guard entry.isHomeArrival else {
+            return name.isEmpty ? entry.displayText : "\(name) · \(entry.displayText)"
+        }
+        if !name.isEmpty {
             return String(format: langManager.localized("homeArrival.guardian.timelineNamed"), name)
         }
         return langManager.localized("homeArrival.guardian.timeline")
@@ -1012,12 +1017,10 @@ struct GuardianRecordsView: View {
         var names: [String: String] = [:]
         for person in coordinator.protectedPersons {
             let name = person.user.displayName
+            // Worded at display time (eventText), with the name
             entries += await coordinator.fetchTimeline(of: person.id, limit: 30).map {
                 names[$0.id] = name
-                // A home arrival is worded at display time (eventText), with the name
-                let named = name.isEmpty || $0.isHomeArrival ? $0.description : "\(name) · \($0.description)"
-                return TimelineEntry(id: $0.id, timestamp: $0.timestamp, type: $0.type,
-                                     description: named, detail: $0.detail, kind: $0.kind)
+                return $0
             }
         }
         personEntryNames = names

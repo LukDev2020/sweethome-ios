@@ -4016,3 +4016,32 @@
 "report.trip.arrived" = "到达时间";
 "report.trip.eta" = "预计到达";
 "report.trip.notArrived" = "未记录到达";
+
+/* gt-datafix */
+"sos.method.lockScreenSilent" = "锁屏静默求助";
+"sos.method.disguiseReveal" = "伪装解锁";
+"sos.method.fakeCall" = "假来电结束";
+"sos.method.other" = "其他方式";
+"gt.timeline.sosSilent" = "静默求助（%@）";
+"gt.timeline.sosResolvedHow" = "求助已结束：%@";
+"gt.sos.resolution.guardianConfirmedSafe" = "家人确认已安全";
+"gt.sos.resolution.protectedCancelled" = "在本人手机上结束";
+"gt.sos.resolution.responderHandled" = "已由救援人员处理";
+"gt.sos.resolution.falseAlarm" = "误报";
+"gt.sos.resolution.timeout" = "自动结束";
+"gt.timeline.guardianHandling" = "%@ 正在处理求助";
+"gt.timeline.checkInNote" = "报平安：%@";
+"gt.timeline.arrivedAt" = "已安全到达「%@」";
+"gt.timeline.arrived" = "已安全到达";
+"gt.timeline.homeTimerSetLabel" = "设置了回家计时：%@";
+"gt.timeline.homeTimerExpiredLabel" = "回家计时已超时：%@";
+"gt.timeline.itinerary.flight" = "添加了航班：%@ → %@";
+"gt.timeline.itinerary.train" = "添加了列车：%@ → %@";
+"gt.timeline.itinerary.bus" = "添加了大巴：%@ → %@";
+"gt.timeline.itinerary.other" = "添加了行程：%@ → %@";
+"gt.timeline.silentAlarmMissedCount" = "静默警报：未回应（%@/%@）";
+"gt.timeline.voiceNoteFrom" = "%@ 的语音留言";
+"gt.timeline.crashHurt" = "已报告车祸：受伤，已发出求助";
+"gt.timeline.crashOk" = "已报告车祸：未受伤";
+"gt.timeline.incidentReportBy" = "%@ 生成了报警报告";
+"gt.timeline.incidentReport" = "已生成报警报告";

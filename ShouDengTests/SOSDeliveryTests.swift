@@ -570,7 +570,7 @@ final class SafetyPathTests: XCTestCase {
         service.setSilentSOSOnReveal(true)
         service.activateDisguise(type: .calculator)
         service.handleSecretGestureDetected()
-        XCTAssertEqual(spy.methods, [.duressPassword], "opted in: the unlock also alerts")
+        XCTAssertEqual(spy.methods, [.disguiseReveal], "opted in: the unlock also alerts (its own silent method)")
     }
 
     /// The demo can try disguise, but never saves it and never sends an SOS
@@ -728,7 +728,7 @@ final class SafetyPathTests: XCTestCase {
         XCTAssertFalse(service.showsInAppScreen)
         XCTAssertEqual(service.callState, .ended)
         await Task.yield(); await Task.yield()
-        XCTAssertEqual(sent, [.duressPassword])
+        XCTAssertEqual(sent, [.fakeCall])
 
         // The demo: same screen, never an SOS
         ExploreModeController.shared.start(role: .mom)
@@ -738,7 +738,7 @@ final class SafetyPathTests: XCTestCase {
         service.endCall()
         ExploreModeController.shared.exit()
         await Task.yield(); await Task.yield()
-        XCTAssertEqual(sent, [.duressPassword], "nothing more from the demo")
+        XCTAssertEqual(sent, [.fakeCall], "nothing more from the demo")
         XCTAssertEqual(FakeCallService.voiceLineKeys.count, 4)
     }
 

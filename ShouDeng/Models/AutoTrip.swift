@@ -107,7 +107,8 @@ struct VehicleExit: Codable, Equatable, Identifiable {
         accuracy = try c.decodeIfPresent(Double.self, forKey: .accuracy) ?? 0
         time = try c.decode(Date.self, forKey: .time)
         precision = (try? c.decodeIfPresent(ExitPrecision.self, forKey: .precision)) ?? .approximate
-        confidence = (try? c.decodeIfPresent(ExitConfidence.self, forKey: .confidence)) ?? .high
+        // Missing (older server / SOS copy): the lowest confidence, never a guessed "high"
+        confidence = (try? c.decodeIfPresent(ExitConfidence.self, forKey: .confidence)) ?? .low
         address = try c.decodeIfPresent(String.self, forKey: .address)
         placeName = try c.decodeIfPresent(String.self, forKey: .placeName)
         parked = try c.decodeIfPresent(Bool.self, forKey: .parked) ?? false
@@ -256,9 +257,12 @@ struct SOSVehicleExit: Codable, Equatable {
     let address: String?
     let precision: ExitPrecision
     let parked: Bool
+    /// Sent so the guardians' copy keeps it (the server stores "low" when it is missing)
+    var confidence: ExitConfidence? = nil
 
     init(_ exit: VehicleExit) {
         latitude = exit.latitude; longitude = exit.longitude; accuracy = exit.accuracy
         time = exit.time; address = exit.displayName; precision = exit.precision; parked = exit.parked
+        confidence = exit.confidence
     }
 }

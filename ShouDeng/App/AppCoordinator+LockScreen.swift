@@ -49,7 +49,7 @@ extension AppCoordinator {
     /// (someone may be watching). Guardians get it like any other SOS.
     func sendSilentSOSFromLockScreen() {
         guard isProtectedSide else { return }
-        triggerSOS(method: .widgetTap, clientSOSId: nil, silent: true)
+        triggerSOS(method: .lockScreenSilent, clientSOSId: nil, silent: true)
         liveActivityManager.markSilentSOSSent(Date())
     }
 
