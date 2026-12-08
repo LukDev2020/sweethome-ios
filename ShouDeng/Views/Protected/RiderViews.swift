@@ -138,7 +138,11 @@ struct RiderHomeView: View {
         shiftCard
         // After the shift: arriving home tells the family by itself. Hidden during a
         // shift so SOS stays high on the screen (it is held until the shift ends anyway)
-        if coordinator.riderShift == nil { HomeArrivalControl(style: .card) }
+        if coordinator.riderShift == nil {
+            HomeArrivalControl(style: .card)
+            // Home, a second place (the pick-up point…), the way since leaving, directions
+            PlacesMapCard(style: .rider)
+        }
         if !coordinator.isDemo && !coordinator.riderChecklist.essentialsDone { finishSetupCard }
     }
 

@@ -229,6 +229,11 @@ struct ProtectedSettingsView: View {
                             footer: langManager.localized("homeArrival.footer")) {
                 HomeArrivalControl(style: .row)
             }
+            // Home map: show it, home and a second place (same as the card's menu)
+            SettingsSection(langManager.localized("places.settings.section"),
+                            footer: langManager.localized("places.settings.footer")) {
+                PlacesSettingsRows()
+            }
             // Automatic trips, where I got out, places (only the person turns it on)
             if SafetyFeatures.autoTrips {
                 AutoTripSettingsSection()

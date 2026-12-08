@@ -33,6 +33,13 @@ struct RiderSettingsView: View {
                 } footer: {
                     Text(L("homeArrival.footer"))
                 }
+                Section {
+                    PlacesSettingsRows()
+                } header: {
+                    Text(L("places.settings.section"))
+                } footer: {
+                    Text(L("places.settings.footer"))
+                }
                 templatesSection
                 sosSection
                 lockCardSection

@@ -190,6 +190,8 @@ final class AppCoordinator: ObservableObject {
     let locationManager = AdaptiveLocationManager()
     /// "Arrived home → tell my family" (home is kept on this phone only)
     lazy var homeArrival = HomeArrivalStore(defaults: defaults)
+    /// The second place and the way since leaving a place (home map; this phone only)
+    lazy var places = PlacesStore(defaults: defaults)
     /// Safe zones from the server; home (when on) is added to them for monitoring
     var serverSafeZones: [SafeZone] = []
     /// Which country the phone is in (Apple's geocoder), sent with each location report
@@ -778,6 +780,7 @@ final class AppCoordinator: ObservableObject {
             // Home and its arrivals are this account's: the next one starts without them
             serverSafeZones = []
             homeArrival.reset()
+            places.reset()
             applyMonitoredZones()
             // Nobody is signed in: no background location, no trip for the next account
             locationManager.stop()
@@ -1525,6 +1528,7 @@ final class AppCoordinator: ObservableObject {
         locationManager.onLocationReport = { [weak self] location in
             self?.heartbeatService.recordBeat(source: .significantLocation, location: location)
             self?.homeFixReported(location)
+            self?.placeFixReported(location)
             self?.handleLocationUpdate(location)
         }
         // A first or different country: the last report goes again with it, so the
