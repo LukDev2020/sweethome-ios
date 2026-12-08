@@ -410,7 +410,10 @@ export function buildWatch(input: {
     : null;
 
   const trip = tel?.activeTrip as Data | undefined;
-  const canSeeLocation = link?.permissions?.canSeeLocation !== false && !trackingPaused(tel, nowMs);
+  // Place names follow the link permission only (as the trip pushes, tripShare.ts);
+  // a pause hides coordinates but keeps "where to" (the person chose to share the trip)
+  const mayKnowPlaces = link?.permissions?.canSeeLocation !== false;
+  const canSeeLocation = mayKnowPlaces && !trackingPaused(tel, nowMs);
   const dest = (trip?.destination ?? {}) as Data;
   // A trip still listed long past the phone's 12 h limit was never closed (the phone
   // was killed or lost): not shown; the server closes it (services/tripFinalize.ts)
@@ -418,8 +421,8 @@ export function buildWatch(input: {
   const stale = startedMs !== null && nowMs - startedMs > ACTIVE_TRIP_SHOWN_MS;
   const activeTrip = trip && typeof trip.tripId === "string" && !stale ? {
     tripId: trip.tripId as string,
-    // Where to: only for a guardian who may see the location now (as the arrival push)
-    destinationName: canSeeLocation && typeof dest.name === "string" ? dest.name : null,
+    // Where to: not for a guardian the person hides their location from (as the arrival push)
+    destinationName: mayKnowPlaces && typeof dest.name === "string" ? dest.name : null,
     eta: iso(trip.eta),
     startedAt: iso(trip.startedAt),
     mode: legacyTripMode(trip.mode),

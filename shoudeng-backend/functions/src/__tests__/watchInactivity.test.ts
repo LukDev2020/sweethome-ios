@@ -276,10 +276,10 @@ describe("watch status in GET /v1/guardian/protected-persons", () => {
     const forTom = (await watchOf("tom")).activeTrip;
     expect(forTom).not.toHaveProperty("latitude");
     expect(forTom).toMatchObject({ tripId: "t1", destinationName: null, eta: new Date(now + H).toISOString() });
-    // Paused for everyone: neither
+    // Paused: the place name stays (the trip was shared), coordinates go
     seed("user_telemetry/mom", { ...readDoc("user_telemetry/mom"), trackingPaused: true, trackingPausedUntil: ts(now + H) });
     const paused = (await watchOf("sarah")).activeTrip;
-    expect(paused.destinationName).toBeNull();
+    expect(paused.destinationName).toBe("超市");
     expect(paused).not.toHaveProperty("latitude");
     expect(paused).not.toHaveProperty("longitude");
   });
