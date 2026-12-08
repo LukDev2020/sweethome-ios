@@ -315,6 +315,7 @@ router.post("/ble-separation", createRateLimiter(RATE_LIMITS.bleSeparation), asy
       type: "ble_separation",
       description: own.bleSeparationBody(tag),
       detail: null,
+      params: { tag },
       latitude: typeof latitude === "number" ? latitude : null,
       longitude: typeof longitude === "number" ? longitude : null,
       timestamp: admin.firestore.Timestamp.now(),

@@ -399,6 +399,9 @@ final class EscalationEngine {
         case .widgetTap: methodDesc = "小组件一键触发"
         case .deadManSwitch: methodDesc = "安全计时器触发"
         case .crashReport: methodDesc = "骑手报告车祸（受伤）"
+        case .lockScreenSilent: methodDesc = "锁屏静默求助"
+        case .disguiseReveal: methodDesc = "伪装解锁静默求助"
+        case .fakeCall: methodDesc = "假来电结束后静默求助"
         }
         parts.append(methodDesc)
 

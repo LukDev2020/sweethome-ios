@@ -127,7 +127,9 @@ describe("SOS trigger / resolve", () => {
     // The offline queue replays the old cancel
     const stale = await request(app).post("/v1/sos/resolve").set(auth("mom"))
       .send({ sosEventId: "local-old-0001", resolution: "protectedCancelled" });
-    expect(stale.status).toBe(409);
+    // Idempotent: the old one is closed already (200 alreadyResolved), the new one untouched
+    expect(stale.status).toBe(200);
+    expect(stale.body).toMatchObject({ sosEventId: "old", alreadyResolved: true });
     expect(readDoc(`sos_events/${fresh.body.sosEventId}`)!.resolvedAt).toBeNull();
     // An unknown local id doesn't fall back to "whatever is active"
     const unknown = await request(app).post("/v1/sos/resolve").set(auth("mom"))

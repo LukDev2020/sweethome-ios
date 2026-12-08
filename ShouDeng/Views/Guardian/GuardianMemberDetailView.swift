@@ -479,7 +479,7 @@ struct GuardianMemberDetailView: View {
                     ForEach(Array(personEntries)) { entry in
                         // A home arrival is worded here, in my language: the server's text isn't
                         timelineRow(time: formatTime(entry.timestamp),
-                                    event: entry.isHomeArrival ? langManager.localized("homeArrival.guardian.timeline") : entry.description,
+                                    event: entry.isHomeArrival ? langManager.localized("homeArrival.guardian.timeline") : entry.displayText,
                                     icon: entry.isHomeArrival ? "house.fill" : nil)
                     }
                 }

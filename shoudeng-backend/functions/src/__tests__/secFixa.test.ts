@@ -132,7 +132,9 @@ describe("duress resolve — check and set together", () => {
     expect((await resolveAs("sarah", { resolution: "guardianConfirmedSafe" })).status).toBe(200);
     sentMessages.length = 0;
     const r = await resolveAs("mom", { endedVia: "duress" });
-    expect(r.status).toBe(409);
+    // The same plain "done" as any end (idempotent), but nothing marked or sent
+    expect(r.status).toBe(200);
+    expect(r.body.alreadyResolved).toBe(true);
     const d = readDoc("sos_events/sos1")!;
     expect(d.duressCancelled).toBeUndefined();
     expect(d.endedVia).toBeNull();

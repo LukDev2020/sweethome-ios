@@ -6,6 +6,7 @@ import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { retentionFields } from "../services/accountData";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -58,6 +59,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "homeTimerSet",
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
+      ...(typeof label === "string" && label ? { params: { label: label.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
@@ -67,6 +69,7 @@ router.post("/", async (req: Request, res: Response) => {
       deadline: deadlineDate.toISOString(),
     });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] create error:", error);
     res.status(500).json({ error: "Failed to create home timer" });
   }
@@ -95,6 +98,7 @@ router.get("/", async (req: Request, res: Response) => {
       createdAt: data.createdAt.toDate().toISOString(),
     });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] get error:", error);
     res.status(500).json({ error: "Failed to get home timer" });
   }
@@ -128,6 +132,7 @@ router.post("/extend", async (req: Request, res: Response) => {
     }
     res.json({ success: true, deadline: deadline.toISOString() });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] extend error:", error);
     res.status(500).json({ error: "Failed to extend home timer" });
   }
@@ -199,6 +204,7 @@ router.post("/dismiss", async (req: Request, res: Response) => {
       res.status(404).json({ error: "No active timer" });
       return;
     }
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] dismiss error:", error);
     res.status(500).json({ error: "Failed to dismiss timer" });
   }
@@ -233,6 +239,7 @@ router.post("/expire", async (req: Request, res: Response) => {
       type: "homeTimerExpired",
       description: "回家计时器已超时",
       detail: destination || null,
+      ...(typeof destination === "string" && destination ? { params: { destination: destination.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
@@ -276,6 +283,7 @@ router.post("/expire", async (req: Request, res: Response) => {
 
     res.json({ success: true });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] expire error:", error);
     res.status(500).json({ error: "Failed to expire timer" });
   }
@@ -316,6 +324,7 @@ router.get("/guardian", async (req: Request, res: Response) => {
 
     res.json(timers);
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] guardian get error:", error);
     res.status(500).json({ error: "Failed to get timers" });
   }

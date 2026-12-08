@@ -16,10 +16,19 @@ const PLACE_FREE_TEXT: Record<string, { description: string; keepDetail: boolean
   itineraryAdded: { description: "添加了行程", keepDetail: false }, // detail = flight number
 };
 
-export function withoutPlaces<T extends { type: string; description: string; detail: unknown }>(entry: T): T {
+/** `params` keys (timelineEntry) that name a place: dropped with the description */
+const PLACE_PARAM_KEYS = ["placeName", "label", "destination", "from", "to", "zoneName"];
+
+export function withoutPlaces<T extends { type: string; description: string; detail: unknown; params?: Record<string, string> }>(entry: T): T {
   const safe = PLACE_FREE_TEXT[entry.type];
   if (!safe) return entry;
-  return { ...entry, description: safe.description, detail: safe.keepDetail ? entry.detail : null };
+  const out: T = { ...entry, description: safe.description, detail: safe.keepDetail ? entry.detail : null };
+  if (entry.params) {
+    const params = Object.fromEntries(Object.entries(entry.params).filter(([k]) => !PLACE_PARAM_KEYS.includes(k)));
+    if (Object.keys(params).length) out.params = params;
+    else delete out.params;
+  }
+  return out;
 }
 
 /**
@@ -126,13 +135,39 @@ export function sosEventForSelf<T extends Doc>(sos: T): T {
 }
 
 /**
+ * Trigger methods whose SOS shows nothing on the person's own phone: the duress code
+ * (disguise calculator, "Are you safe?"), the lock-screen silent SOS, the disguise
+ * reveal gesture and the end of a fake call. The phone also sends `silent: true` with
+ * them; the server goes by either, so an app that sends only one is still covered.
+ */
+export const SILENT_TRIGGER_METHODS: readonly string[] = ["duressPassword", "lockScreenSilent", "disguiseReveal", "fakeCall"];
+
+/** A silent / duress SOS: nothing about it may show on (or reach) the person's phone */
+export function isSilentSOS(sos: object | null | undefined): boolean {
+  if (!sos) return false;
+  const s = sos as { silent?: unknown; triggerMethod?: unknown };
+  return s.silent === true || (typeof s.triggerMethod === "string" && SILENT_TRIGGER_METHODS.includes(s.triggerMethod));
+}
+
+/**
+ * The person's phone must not learn anything more about this SOS: it was silent from
+ * the start, or "ended" with the duress code (the phone shows it as over). Every push
+ * to the person about it is then content-available only (or not sent), and every
+ * timeline entry about it is GUARDIANS_ONLY. Guardians get everything as usual.
+ */
+export function sosHiddenFromPerson(sos: object | null | undefined): boolean {
+  if (!sos) return false;
+  return (sos as { duressCancelled?: unknown }).duressCancelled === true || isSilentSOS(sos);
+}
+
+/**
  * Whether the person's own copy (data export, their own incident report or claim
- * materials) lists this SOS at all. One raised by a duress answer ("duressPassword")
- * never shows on the person's phone — its timeline entry is for the guardians only
- * (sosTrigger.ts) — so their own copies leave it out too.
+ * materials) lists this SOS at all. A silent or duress SOS never shows on the
+ * person's phone — its timeline entries are for the guardians only (sosTrigger.ts) —
+ * so their own copies leave it out too.
  */
 export function sosShownToSelf(sos: object): boolean {
-  return (sos as { triggerMethod?: unknown }).triggerMethod !== "duressPassword";
+  return !isSilentSOS(sos);
 }
 
 /**

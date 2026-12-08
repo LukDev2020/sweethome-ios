@@ -221,9 +221,11 @@ describe("M3: duty decides who is woken first; guardians race to acknowledge", (
     expect((await as(EVE).post("/v1/sos/resolve").send({ sosEventId: momSOS, resolution: "guardianConfirmedSafe" })).status).toBe(403);
   });
 
-  it("M3.6 Sarah closes it; a second close is refused", async () => {
+  it("M3.6 Sarah closes it; a second close changes nothing (200, alreadyResolved)", async () => {
     expect((await as(SARAH).post("/v1/sos/resolve").send({ sosEventId: momSOS, resolution: "guardianConfirmedSafe" })).status).toBe(200);
-    expect((await as(LUCY).post("/v1/sos/resolve").send({ sosEventId: momSOS, resolution: "guardianConfirmedSafe" })).status).toBe(409);
+    const again = await as(LUCY).post("/v1/sos/resolve").send({ sosEventId: momSOS, resolution: "guardianConfirmedSafe" });
+    expect(again.status).toBe(200);
+    expect(again.body.alreadyResolved).toBe(true);
   });
 });
 

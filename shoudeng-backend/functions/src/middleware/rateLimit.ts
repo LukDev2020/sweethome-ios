@@ -5,7 +5,7 @@ import { Timestamp, FieldValue } from "firebase-admin/firestore";
 const db = admin.firestore();
 const RATE_LIMIT_COLLECTION = "rate_limits";
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   /** Namespace for the counter — limits never share a bucket. */
   name: string;
   windowMs: number;     // Time window in milliseconds
@@ -19,9 +19,12 @@ interface RateLimitConfig {
   failClosed?: boolean;
   /**
    * Where the counter lives:
-   *  - "firestore" (default): shared by every instance. One blind increment plus
-   *    one read per request (no transaction, so concurrent requests never retry
-   *    against each other). For limits that guard a secret or cost money.
+   *  - "firestore" (default): shared by every instance. Check-then-increment in one
+   *    transaction: a burst over the limit lets exactly maxRequests through (the
+   *    first ones), and rejected requests don't count. When the transaction can't
+   *    get through (contention on one bucket), the request is counted by a blind
+   *    increment + read instead (never lets more through than the limit).
+   *    For limits that guard a secret or cost money.
    *  - "memory": per server instance, no I/O. For high-volume keys (telemetry) and
    *    per-IP limits, where one Firestore document per carrier-NAT address would be
    *    a hot spot. With N instances a caller can reach up to N × maxRequests.
@@ -68,9 +71,12 @@ export const RATE_LIMITS = {
   // Joining a crew by code: a guessed code shows riders' live positions
   crewJoin: { name: "crewJoin", windowMs: 10 * 60 * 1000, maxRequests: 10 },
 
-  // SOS trigger: its own generous bucket. Trigger is idempotent while an SOS is
-  // active, so this only bounds trigger→resolve→trigger loops (Twilio cost);
-  // a second real emergency in the same hour must still go through.
+  // SOS trigger: its own generous bucket. Not a middleware: counted inside the
+  // trigger's own transaction (services/sosTrigger.ts), and only when a press opens
+  // a NEW SOS — joining the open one never counts, so a burst of presses (or
+  // offline-queue replays) can't use it up, and the first SOS always goes through.
+  // It only bounds trigger→resolve→trigger loops (Twilio cost); a second real
+  // emergency in the same hour must still go through.
   sosTrigger: { name: "sosTrigger", windowMs: 60 * 60 * 1000, maxRequests: 20 },
 
   // Client-requested voice calls (each one costs money and rings a phone)
@@ -149,17 +155,66 @@ export function __resetMemoryRateLimits(): void {
   memoryCounts.clear();
 }
 
-/** Count this request in the shared Firestore bucket; returns the count including it. */
-async function countInFirestore(id: string, windowEndMs: number): Promise<number> {
-  const ref = db.collection(RATE_LIMIT_COLLECTION).doc(id);
-  // A blind increment can't conflict with other requests (a transaction on the
-  // same bucket would serialise and retry them); the read afterwards always
-  // includes this request's own increment, so parallel requests can't all slip
-  // under the limit together. expiresAt drives the collection's TTL policy.
-  await ref.set({ count: FieldValue.increment(1), expiresAt: Timestamp.fromMillis(windowEndMs) }, { merge: true });
-  const snap = await ref.get();
+/** The Firestore document of a bucket */
+export function rateLimitRef(config: RateLimitConfig, key: string, now = Date.now()) {
+  return db.collection(RATE_LIMIT_COLLECTION).doc(rateLimitDocId(config, key, now));
+}
+
+/** End of the window `now` falls in (expiresAt of its bucket) */
+export function windowEndOf(config: RateLimitConfig, now = Date.now()): number {
+  return (Math.floor(now / config.windowMs) + 1) * config.windowMs;
+}
+
+/** Seconds until the window ends (at least 1) */
+export function retryAfterSeconds(config: RateLimitConfig, now = Date.now()): number {
+  return Math.max(1, Math.ceil((windowEndOf(config, now) - now) / 1000));
+}
+
+/** The count stored in a bucket snapshot (0 when there is none yet) */
+export function storedCount(snap: admin.firestore.DocumentSnapshot): number {
   const count = snap.data()?.count;
-  return typeof count === "number" ? count : 1;
+  return typeof count === "number" ? count : 0;
+}
+
+/** The write that counts one request in a bucket (expiresAt drives the TTL policy) */
+export function countWrite(config: RateLimitConfig, now = Date.now()) {
+  return { count: FieldValue.increment(1), expiresAt: Timestamp.fromMillis(windowEndOf(config, now)) };
+}
+
+/** Blind increment, then read; returns the count including this request. */
+async function countByIncrement(ref: admin.firestore.DocumentReference, config: RateLimitConfig, now: number): Promise<number> {
+  // A blind increment can't conflict with other requests; the read afterwards
+  // always includes this request's own increment, so parallel requests can't all
+  // slip under the limit together (but a burst can all land over it).
+  await ref.set(countWrite(config, now), { merge: true });
+  return Math.max(1, storedCount(await ref.get()));
+}
+
+/**
+ * Check, then count, in one transaction: returns the count including this request
+ * when it is allowed, or maxRequests + 1 when the bucket is already full (a rejected
+ * request is not counted, so it doesn't push later windows' callers out).
+ */
+async function countByTransaction(ref: admin.firestore.DocumentReference, config: RateLimitConfig, now: number): Promise<number> {
+  return db.runTransaction(async (tx) => {
+    const count = storedCount(await tx.get(ref));
+    if (count >= config.maxRequests) return config.maxRequests + 1;
+    tx.set(ref, countWrite(config, now), { merge: true });
+    return count + 1;
+  });
+}
+
+/** Count this request in the shared Firestore bucket; returns the count including it. */
+async function countInFirestore(config: RateLimitConfig, key: string, now: number): Promise<number> {
+  const ref = rateLimitRef(config, key, now);
+  try {
+    return await countByTransaction(ref, config, now);
+  } catch (error) {
+    // Too many requests on this bucket at once for the transaction to get through:
+    // count the conservative way (never lets more through than the limit)
+    console.warn(`[RateLimit] ${config.name} transaction failed, counting by increment:`, (error as Error).message);
+    return countByIncrement(ref, config, now);
+  }
 }
 
 /**
@@ -173,12 +228,12 @@ export function createRateLimiter(
     const key = keyFn ? keyFn(req) : defaultRateLimitKey(req);
     const now = Date.now();
     const window = Math.floor(now / config.windowMs);
-    const windowEndMs = (window + 1) * config.windowMs;
+    const windowEndMs = windowEndOf(config, now);
     const id = rateLimitDocId(config, key, now);
 
     let count: number;
     try {
-      count = config.store === "memory" ? countInMemory(id, window) : await countInFirestore(id, windowEndMs);
+      count = config.store === "memory" ? countInMemory(id, window) : await countInFirestore(config, key, now);
     } catch (error) {
       if (config.failClosed) {
         console.error(`[RateLimit] ${config.name} check failed, rejecting (fail-closed):`, error);
@@ -198,7 +253,7 @@ export function createRateLimiter(
 
     if (count > config.maxRequests) {
       // Seconds until this window ends (not a whole window): the client may come back then
-      const retryAfter = Math.max(1, Math.ceil((windowEndMs - now) / 1000));
+      const retryAfter = retryAfterSeconds(config, now);
       res.set("Retry-After", String(retryAfter));
       res.status(429).json({
         error: "Too many requests",

@@ -98,6 +98,44 @@ struct SOSStatus: Codable, Equatable {
     var endFailedAttempts: Int? = nil
 }
 
+extension SOSStatus {
+    /// Tolerant: only the ids are required. A malformed sub-object (one bad trail
+    /// point, crew answer, route or vehicle exit) is dropped on its own instead of
+    /// failing the whole SOS — which would blank the SOS screen and the dashboard card.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sosEventId = try c.decode(String.self, forKey: .sosEventId)
+        protectedPersonId = try c.decode(String.self, forKey: .protectedPersonId)
+        personName = c.lossy(String.self, .personName) ?? ""
+        triggeredAt = c.lossy(Date.self, .triggeredAt)
+        triggerMethod = c.lossy(String.self, .triggerMethod)
+        latitude = c.lossy(Double.self, .latitude)
+        longitude = c.lossy(Double.self, .longitude)
+        batteryLevel = c.lossy(Double.self, .batteryLevel)
+        escalationState = c.lossy(EscalationState.self, .escalationState) ?? .unknown
+        nextStep = c.lossy(String.self, .nextStep)
+        nextStepAt = c.lossy(Date.self, .nextStepAt)
+        guardiansNotified = c.lossy(Int.self, .guardiansNotified) ?? 0
+        notifiedGuardianIds = c.lossy(LossyArray<String>.self, .notifiedGuardianIds)?.elements
+        callsPlaced = c.lossy(Int.self, .callsPlaced) ?? 0
+        shareLinkSent = c.lossy(Bool.self, .shareLinkSent) ?? false
+        noGuardians = c.lossy(Bool.self, .noGuardians) ?? false
+        emergencyContactsNotified = c.lossy(Int.self, .emergencyContactsNotified) ?? 0
+        acknowledgedBy = c.lossy(String.self, .acknowledgedBy)
+        acknowledgedByName = c.lossy(String.self, .acknowledgedByName)
+        acknowledgedAt = c.lossy(Date.self, .acknowledgedAt)
+        elapsedSeconds = c.lossy(Int.self, .elapsedSeconds) ?? 0
+        locationUpdatedAt = c.lossy(Date.self, .locationUpdatedAt)
+        trail = c.lossy(LossyArray<SOSTrailPoint>.self, .trail)?.elements
+        route = c.lossy(SOSSharedRoute.self, .route)
+        lastVehicleExit = c.lossy(VehicleExit.self, .lastVehicleExit)
+        crewNotified = c.lossy(Int.self, .crewNotified)
+        crewResponses = c.lossy(LossyArray<CrewResponseEntry>.self, .crewResponses)?.elements
+        duressCancelled = c.lossy(Bool.self, .duressCancelled)
+        endFailedAttempts = c.lossy(Int.self, .endFailedAttempts)
+    }
+}
+
 struct SOSTrailPoint: Codable, Equatable {
     let latitude: Double
     let longitude: Double

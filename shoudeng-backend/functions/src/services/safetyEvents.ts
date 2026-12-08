@@ -4,8 +4,10 @@ import { activeGuardianIds } from "./sosTracking";
 import { sendFallDismissed, sendCrashReported } from "./fcm";
 import { watchersOf, currentWatchers, crewIdOf } from "./crew";
 import { getDocsById } from "./batchRead";
-import { sameWorldRecipients } from "./synthetic";
+import { sameWorldRecipients, syntheticTag } from "./synthetic";
+import { cleanBatteryLevel } from "./deviceFields";
 import { Budget, Stats, forEachDue, logStats, startBudget } from "./dueAt";
+import { timelineEntry } from "./timelineEntry";
 
 // ---------------------------------------------------------------------------
 // Safety events: detected falls
@@ -105,12 +107,13 @@ export async function reportFall(uid: string, body: FallReport): Promise<{ outco
         latitude: num(body.latitude, -90, 90),
         longitude: num(body.longitude, -180, 180),
         accuracy: num(body.accuracy, 0, 100_000),
-        batteryLevel: num(body.batteryLevel, 0, 1),
+        batteryLevel: cleanBatteryLevel(body.batteryLevel),
         metrics: cleanMetrics(body.metrics),
         outcome,
         respondedAfterSec: outcome === "pending" ? null : num(body.respondedAfterSec, 0, 3600),
         sosEventId: typeof body.sosEventId === "string" ? body.sosEventId.slice(0, 64) : null,
         updatedAt: now,
+        ...syntheticTag(uid),
       });
       return { outcome: outcome as FallOutcome, sosEventId: null, firstReport: true, wasPending: false };
     }
@@ -141,13 +144,14 @@ export async function reportFall(uid: string, body: FallReport): Promise<{ outco
 
 /** "Fall detected — they said they're OK": on the timeline, and a quiet push to guardians. */
 async function noteDismissedFall(uid: string, afterSec: number | null): Promise<void> {
-  await db().collection("timeline_entries").add({
+  await db().collection("timeline_entries").add(timelineEntry({
     userId: uid,
     timestamp: admin.firestore.Timestamp.now(),
     type: "fallDetected",
     description: "Fall detected — confirmed OK",
     detail: afterSec != null ? `respondedAfterSec=${Math.round(afterSec)}` : null,
-  });
+    params: { outcome: "dismissed", ...(afterSec != null ? { respondedAfterSec: String(Math.round(afterSec)) } : {}) },
+  }));
   try {
     const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
     for (const g of await activeGuardianIds(uid)) await sendFallDismissed(g, name).catch(() => undefined);
@@ -274,12 +278,14 @@ export async function reportCrash(uid: string, body: Record<string, unknown>): P
     outcome: body.hurt ? "sos" : "reported",
     sosEventId,
     updatedAt: now,
+    ...syntheticTag(uid),
   });
-  await db().collection("timeline_entries").add({
+  await db().collection("timeline_entries").add(timelineEntry({
     userId: uid, timestamp: now, type: "crashReported",
     description: body.hurt ? "Crash reported — hurt, SOS sent" : "Crash reported — not hurt",
     detail: note,
-  });
+    params: { hurt: body.hurt ? "true" : "false" },
+  }));
   if (body.hurt) return { id: docRef.id, notified: 0 };   // the SOS does the alerting
 
   // Saved watchers re-checked now: an ex-guardian or ex-crew mate is not told

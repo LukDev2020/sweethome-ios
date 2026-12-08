@@ -12,7 +12,9 @@ import {
 } from "../services/bigquery";
 import { v4 as uuidv4 } from "uuid";
 import { sendHomeSafeNotification } from "../services/fcm";
-import { hhmm } from "../services/localTime";
+import { cleanBatteryLevel, cleanBatteryState } from "../services/deviceFields";
+import { pushClockTime } from "../services/pushTime";
+import { getDocsById } from "../services/batchRead";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { heartbeatDueFields } from "../services/dueAt";
 import { activityFields, moveActivityFields, isActivitySource } from "../services/watch";
@@ -23,6 +25,8 @@ import { queueArrivalDelivery } from "../services/advisories";
 import {
   activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
 } from "../services/telemetryState";
+import { timelineEntry } from "../services/timelineEntry";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
@@ -145,6 +149,7 @@ async function storeFixIfNewer(
       // country itself is recorded after the arrival push is queued
       ...(deviceCountry && { deviceCountry, deviceCountryAt: admin.firestore.Timestamp.now() }),
       ...sosFields,
+      ...syntheticTag(userId),
     }, { merge: true });
     return { current: true, activeSosId, addressAt, country, countryRetryAtMs, deviceCountryAtMs };
   });
@@ -346,14 +351,18 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
     ? { at: new Date(activeMs), source: isActivitySource(activitySource) ? activitySource : "app" as const }
     : null;
 
+  // 0…1 (a whole percent is converted), one of BATTERY_STATES; garbage → null
+  const battery = cleanBatteryLevel(batteryLevel);
+  const batteryStateClean = cleanBatteryState(batteryState);
+
   // The BigQuery history insert starts first and runs alongside the Firestore
   // write below; neither waits for the other.
   const bigQueryInsert = insertHeartbeat({
     userId,
     timestamp,
     source: source || "unknown",
-    batteryLevel,
-    batteryState,
+    batteryLevel: battery ?? undefined,
+    batteryState: batteryStateClean ?? undefined,
     latitude,
     longitude,
     accuracy,
@@ -375,8 +384,8 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
       const current = (await t.get(ref)).data();
       const hasReportFix = millisOf(current?.fixAt) !== null;
       t.set(ref, {
-        ...(typeof batteryLevel === "number" && { batteryLevel }),
-        ...(batteryState && { batteryState }),
+        ...(battery !== null && { batteryLevel: battery }),
+        ...(batteryStateClean !== null && { batteryState: batteryStateClean }),
         ...(!hasReportFix && isCoordinatePair(latitude, longitude) && {
           latitude,
           longitude,
@@ -386,6 +395,7 @@ router.post("/heartbeat", authMiddleware, telemetryLimit, async (req: Request, r
         lastHeartbeat: admin.firestore.Timestamp.now(),
         ...heartbeatDueFields(new Date(), current),
         ...(activity && activityFields(current, activity.at, activity.source, Date.now(), true)),
+        ...syntheticTag(userId),
       }, { merge: true });
     });
   } catch (error) {
@@ -514,12 +524,15 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
         latitude: latitude || null,
         longitude: longitude || null,
         note: note || null,
+        // The person tapped "报平安" (arrival reports write source "arrival")
+        source: "manual",
         ...syntheticTag(userId),
         ...(await retentionFields(userId, "checkin", now.getTime())),
       });
     // lastCheckInAt + the overdue-check deadline (scheduled check-in job) move with the check-in
     await noteCheckIn(userId, now);
   } catch (error) {
+    if (answerContention(res, error, "telemetry")) return;
     console.error("[Telemetry] checkin error:", error);
     res.status(500).json({ error: "Failed to record check-in" });
     return;
@@ -543,15 +556,15 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
     }).catch((bqError) => {
       console.warn("[Telemetry] BigQuery insertCheckin failed (non-fatal):", bqError);
     }),
-    db.collection("timeline_entries").add({
+    db.collection("timeline_entries").add(timelineEntry({
       userId,
       timestamp: admin.firestore.Timestamp.fromDate(now),
       type: "checkIn",
       description: note || "报平安",
       detail: null,
-      ...syntheticTag(userId),
+      params: { source: "manual", note: typeof note === "string" && note.trim() && note.trim() !== "报平安" ? note.trim() : undefined },
       ...(await retentionFields(userId, "checkin", now.getTime())),
-    }).catch((timelineError) => {
+    })).catch((timelineError) => {
       console.error("[Telemetry] check-in timeline entry failed (non-fatal):", timelineError);
     }),
     // A check-in also answers a rider's "Still OK?"
@@ -600,6 +613,7 @@ router.post("/location/pause", authMiddleware, telemetryLimit, async (req: Reque
       {
         trackingPaused: paused,
         trackingPausedUntil: until ? admin.firestore.Timestamp.fromDate(until) : null,
+        ...syntheticTag(userId),
       },
       { merge: true }
     );
@@ -614,6 +628,7 @@ router.post("/location/pause", authMiddleware, telemetryLimit, async (req: Reque
     });
     res.json({ success: true, pausedUntil: until ? until.toISOString() : null });
   } catch (error) {
+    if (answerContention(res, error, "telemetry")) return;
     console.error("[Telemetry] location pause error:", error);
     res.status(500).json({ error: "Failed to update tracking pause" });
   }
@@ -652,15 +667,17 @@ export async function notifyGuardiansOfCheckin(userId: string, now: Date, note?:
   const user = userDoc.data() ?? {};
   const name = user.displayName || "";
   const city = user.cityName || "";
-  const time = hhmm(now, user.timeZone);
   const cleanNote = typeof note === "string" && note.trim() && note.trim() !== "报平安" ? note.trim().slice(0, 80) : undefined;
 
   const guardianIds = links.docs
     .map((link) => link.data().guardianId as string)
     .filter((guardianId) => deliverableTo(userId, guardianId, "check-in"));
+  // The time in each guardian's own zone (with the zone's name when Mom's differs)
+  const guardians = await getDocsById("users", guardianIds);
   // A few at a time: one slow guardian (APNs, many devices) doesn't hold up the rest
   const sent = await mapLimit(guardianIds, CHECKIN_PUSH_PARALLELISM, (guardianId) =>
-    sendHomeSafeNotification(guardianId, userId, name, city, time, cleanNote).catch((error) => {
+    sendHomeSafeNotification(guardianId, userId, name, city,
+      pushClockTime(now, guardians.get(guardianId)?.timeZone, user.timeZone), cleanNote).catch((error) => {
       console.error(`[Telemetry] check-in push to ${guardianId} failed:`, error);
       return false;
     }));

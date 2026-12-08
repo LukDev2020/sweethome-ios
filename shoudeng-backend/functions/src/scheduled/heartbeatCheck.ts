@@ -16,7 +16,29 @@ const db = () => admin.firestore();
 const PREFIX = "heartbeatOutbox";
 /** Function timeout; the run stops starting new work well before it */
 const TIMEOUT_SECONDS = 300;
-const BUDGET_MS = 240_000;
+/** Every step stops starting work by then (room left for in-flight sends to finish) */
+export const RUN_DEADLINE_MS = (TIMEOUT_SECONDS - 30) * 1000;
+/** Most of the run for the heartbeat alerts, never more than this */
+const HEARTBEAT_MAX_MS = 200_000;
+/** Late shared trips, at most this */
+const TRIP_LATE_MAX_MS = 50_000;
+/** Kept back from earlier steps for the later ones */
+const RESERVE_FOR_TRIPS_MS = 40_000;
+const RESERVE_FOR_ADVISORIES_MS = 10_000;
+/** A step with less than this left is skipped (the next run picks its work up) */
+const MIN_STEP_MS = 2_000;
+const BUDGET_MS = HEARTBEAT_MAX_MS;
+
+/**
+ * Time for one step of the run: what is left before RUN_DEADLINE_MS, minus what the
+ * later steps keep back, at most `capMs` (0 = skip it). Derived from the time
+ * actually left, so the three steps together never run past the function timeout.
+ */
+export function stepBudgetMs(startedMs: number, nowMs: number, capMs: number, reserveMs: number): number {
+  const left = startedMs + RUN_DEADLINE_MS - nowMs - reserveMs;
+  const ms = Math.min(capMs, left);
+  return ms >= MIN_STEP_MS ? ms : 0;
+}
 
 /**
  * Every 5 minutes: people whose phone has been silent for more than 30 minutes —
@@ -37,12 +59,41 @@ export const checkHeartbeatMissing = onSchedule({
   // A failed run is simply the next run's work (claims make overlap safe)
   retryCount: 0,
 }, async () => {
-  const started = Date.now();
-  await runHeartbeatCheck();
-  await runTripLateCheck().catch((error) => console.error("[Heartbeat] trip late check failed:", error));
-  const left = Math.max(20_000, BUDGET_MS + 30_000 - (Date.now() - started));
-  await runAdvisoryBackstop({ budgetMs: left }).catch((error) => console.error("[Heartbeat] advisory backstop failed:", error));
+  await runHeartbeatSteps();
 });
+
+/** The scheduled run's three steps, each on the time left (see stepBudgetMs) */
+export async function runHeartbeatSteps(deps: {
+  clock?: () => number;
+  heartbeat?: (budget: Budget) => Promise<unknown>;
+  tripLate?: (budget: Budget) => Promise<unknown>;
+  advisories?: (budgetMs: number) => Promise<unknown>;
+} = {}): Promise<{ heartbeatMs: number; tripLateMs: number; advisoriesMs: number }> {
+  const clock = deps.clock ?? Date.now;
+  const heartbeat = deps.heartbeat ?? ((b: Budget) => runHeartbeatCheck(new Date(), b));
+  // runTripLateCheck(now, budget) takes its budget (a deadline) already
+  const tripLate = deps.tripLate ?? ((b: Budget) => runTripLateCheck(new Date(), b));
+  const advisories = deps.advisories ?? ((ms: number) => runAdvisoryBackstop({ budgetMs: ms }));
+  const started = clock();
+
+  const heartbeatMs = stepBudgetMs(started, clock(), HEARTBEAT_MAX_MS, RESERVE_FOR_TRIPS_MS + RESERVE_FOR_ADVISORIES_MS);
+  if (heartbeatMs > 0) await heartbeat(startBudget(heartbeatMs, clock));
+
+  const tripLateMs = stepBudgetMs(started, clock(), TRIP_LATE_MAX_MS, RESERVE_FOR_ADVISORIES_MS);
+  if (tripLateMs > 0) {
+    await tripLate(startBudget(tripLateMs, clock)).catch((error) => console.error("[Heartbeat] trip late check failed:", error));
+  } else {
+    console.warn("[Heartbeat] trip late check skipped: no time left in this run");
+  }
+
+  const advisoriesMs = stepBudgetMs(started, clock(), Number.POSITIVE_INFINITY, 0);
+  if (advisoriesMs > 0) {
+    await advisories(advisoriesMs).catch((error) => console.error("[Heartbeat] advisory backstop failed:", error));
+  } else {
+    console.warn("[Heartbeat] advisory backstop skipped: no time left in this run");
+  }
+  return { heartbeatMs, tripLateMs, advisoriesMs };
+}
 
 export async function runHeartbeatCheck(now: Date = new Date(), budget: Budget = startBudget(BUDGET_MS)): Promise<Stats> {
   const stats: Stats = {};

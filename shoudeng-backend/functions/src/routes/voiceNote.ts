@@ -80,6 +80,7 @@ router.post("/:sosId/voice-notes", createRateLimiter(RATE_LIMITS.general), async
       type: "voiceNote",
       description: `${senderName}: voice message`,
       detail: text ? text.substring(0, 100) : null,
+      ...(typeof senderName === "string" && senderName ? { params: { senderName: senderName.slice(0, 200) } } : {}),
       // Who said it: erased with their account (accountData.eraseAccount)
       senderId: uid,
       ...syntheticTag(sosData.protectedPersonId),

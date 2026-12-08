@@ -2135,7 +2135,8 @@ final class AppCoordinator: ObservableObject {
         switch method {
         case .longPress, .widgetTap, .bluetoothButton, .watchQuickAction:
             return 5
-        case .duressPassword, .fallDetection, .voiceWakeWord, .audioDistress, .voiceCommand, .deadManSwitch, .crashReport:
+        case .duressPassword, .fallDetection, .voiceWakeWord, .audioDistress, .voiceCommand, .deadManSwitch, .crashReport,
+             .lockScreenSilent, .disguiseReveal, .fakeCall:
             return 0
         }
     }
@@ -2334,8 +2335,9 @@ final class AppCoordinator: ObservableObject {
         )
         // From the phone (works offline); the server falls back to its own copy
         triggerRequest.lastVehicleExit = Self.vehicleExitForSOS(engine: autoTripEngine, isDemo: isDemo, at: now)
-        // The server keeps a silent SOS off the person's own timeline too
-        if silent { triggerRequest.silent = true }
+        // Every silent path (lock screen, duress, disguise, fake call): the server keeps
+        // it off the person's own timeline and sends their phone no banner about it
+        if isSilent { triggerRequest.silent = true }
         let api = apiClient
         // Keep the app running until the request is out: a fall, duress code, voice
         // command or safety timer may fire while the app is in the background

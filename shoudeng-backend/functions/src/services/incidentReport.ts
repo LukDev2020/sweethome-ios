@@ -6,9 +6,10 @@ import { distanceMeters, fullSOSTrail, TrailPoint } from "./sosTracking";
 import { fallsBetween } from "./safetyEvents";
 import { sendIncidentReportCreated } from "./fcm";
 import { toIso } from "./time";
-import { deliverableTo } from "./synthetic";
+import { deliverableTo, syntheticTag } from "./synthetic";
 import { guardianAccess, Capability } from "./access";
 import { sosEventForSelf, sosShownToSelf, visibleToSelf } from "./timelinePrivacy";
+import { timelineEntry } from "./timelineEntry";
 
 // ---------------------------------------------------------------------------
 // Incident reports for police (docs/police-incident-report.md)
@@ -454,18 +455,20 @@ export async function createIncidentReport(uid: string, body: Record<string, unk
     files: null,
     sealedAt: null,
     createdAt: now,
+    ...syntheticTag(req.personId),
   });
   await audit(reportId, "create", uid);
 
   // The person always learns about a report someone else made
   if (role === "guardian") {
-    await db().collection("timeline_entries").add({
+    await db().collection("timeline_entries").add(timelineEntry({
       userId: req.personId,
       timestamp: now,
       type: "incidentReport",
       description: `${reporterName ?? ""} created a police report`.trim(),
       detail: `${req.start.toISOString()} – ${req.end.toISOString()}`,
-    });
+      params: { reporterName: reporterName ?? undefined, from: req.start.toISOString(), to: req.end.toISOString() },
+    }));
     if (deliverableTo(uid, req.personId, "incident report")) {
       await sendIncidentReportCreated(req.personId, reporterName ?? "").catch(() => undefined);
     }

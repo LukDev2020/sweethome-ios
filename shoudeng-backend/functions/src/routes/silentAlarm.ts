@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { armSilentAlarm } from "../services/dueAt";
+import { timelineEntry } from "../services/timelineEntry";
 
 const router = Router();
 const db = admin.firestore();
@@ -69,12 +70,12 @@ router.post("/confirm", authMiddleware, async (req: Request, res: Response) => {
     });
 
     // Log the check-in to timeline
-    await db.collection("timeline_entries").add({
+    await db.collection("timeline_entries").add(timelineEntry({
       userId,
       type: "silent_alarm_confirmed",
       description: "Safety check-in confirmed",
       timestamp: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    }));
 
     return res.json({ success: true });
   } catch (error) {

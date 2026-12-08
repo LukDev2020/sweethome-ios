@@ -463,13 +463,10 @@ final class AdaptiveLocationManager: NSObject {
         }
     }
 
-    /// Uses hysteresis: enter at radius, exit at radius + hysteresis buffer
-    private func isExitingSafeZone(location: CLLocation) -> Bool {
-        !safeZones.contains { zone in
-            let center = CLLocation(latitude: zone.latitude, longitude: zone.longitude)
-            return location.distance(from: center) <= (zone.radius + config.safeZoneHysteresisMeters)
-        }
-    }
+    /// Exits iOS reported that wait for a fresh fix to confirm them (see PendingZoneExits)
+    private(set) var pendingZoneExits = PendingZoneExits()
+    /// Seconds between the bounded re-checks of a pending exit
+    static let zoneExitRecheckDelay: TimeInterval = 60
 
     /// The safe zone a point is in (automatic trips name visits after it)
     func safeZone(at coordinate: CLLocationCoordinate2D) -> SafeZone? {
@@ -676,6 +673,18 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
         // Auto mode selection
         autoSelectMode(for: location)
 
+        // A region exit waiting for a fresh fix: confirm it, or ask again a bit later
+        if !pendingZoneExits.isEmpty {
+            confirmZoneExits(with: location)
+            if !pendingZoneExits.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.zoneExitRecheckDelay) { [weak self] in
+                    guard let self, !self.pendingZoneExits.isEmpty else { return }
+                    self.pendingZoneExits.expire(now: Date())
+                    self.requestZoneExitFix()
+                }
+            }
+        }
+
         // Safe zones arrived before the first fix: register their geofences now
         if !safeZones.isEmpty && monitoredRegionIds.isEmpty {
             rebalanceGeofences(currentLocation: location)
@@ -708,6 +717,7 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         guard let circularRegion = region as? CLCircularRegion else { return }
         if let zone = zone(forRegion: circularRegion.identifier) {
+            pendingZoneExits.cancel(zoneId: zone.id)   // back in before the exit was confirmed
             onSafeZoneEnter?(zone)
             // Never downgrade tracking during an SOS
             if currentMode != .sos { switchMode(.safe) }
@@ -732,12 +742,29 @@ extension AdaptiveLocationManager: CLLocationManagerDelegate {
 
         if let zone = zone(forRegion: circularRegion.identifier) {
             onSafeZoneRegionExit?(zone)
-            // Use hysteresis — only fire exit if truly outside the buffer
-            if let lastLocation = lastReportedLocation, isExitingSafeZone(location: lastLocation) {
-                onSafeZoneExit?(zone)
-                if currentMode != .sos { switchMode(.unknown) }
-            }
+            // Hysteresis against a FRESH fix, for THIS zone only: the last throttled
+            // report can be hours old, and being inside another zone says nothing about
+            // leaving this one. Not confirmed yet → re-checked on the next fixes (bounded).
+            pendingZoneExits.begin(zone, at: Date())
+            if let last = lastReportedLocation { confirmZoneExits(with: last) }
+            if !pendingZoneExits.isEmpty { requestZoneExitFix() }
         }
+    }
+
+    /// Fires onSafeZoneExit for every pending exit `fix` confirms (drops expired ones)
+    private func confirmZoneExits(with fix: CLLocation) {
+        guard !pendingZoneExits.isEmpty else { return }
+        let left = pendingZoneExits.evaluate(fix: fix, hysteresis: config.safeZoneHysteresisMeters, now: Date())
+        for zone in left { onSafeZoneExit?(zone) }
+        // Left a zone but still inside another: stays in safe mode
+        if !left.isEmpty, currentMode != .sos, !isInAnySafeZone(location: fix) { switchMode(.unknown) }
+    }
+
+    /// One more fix for a pending exit, at most PendingZoneExits.maxRequests times
+    private func requestZoneExitFix() {
+        guard monitorsRegions, !ExploreMode.isActive, pendingZoneExits.takeRequest(now: Date()) else { return }
+        if locationManager.delegate == nil { locationManager.delegate = self }
+        locationManager.requestLocation()
     }
 
     func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
@@ -975,5 +1002,74 @@ extension AdaptiveLocationManager {
         case .notDetermined: return "notAsked"
         @unknown default: return "unknown"
         }
+    }
+}
+
+// MARK: - Confirming a safe-zone exit
+
+/// Region exits iOS reported, each waiting for a fresh fix that shows the phone outside
+/// THAT zone's radius + hysteresis. A fix older than the exit (the last throttled
+/// report) never decides; a fix still inside keeps the exit pending, and it is checked
+/// again on later fixes until `window` passes (then it is dropped: the phone stayed at
+/// the edge). Being inside another zone does not hide the exit.
+struct PendingZoneExits {
+    struct Pending {
+        let zone: SafeZone
+        let since: Date
+    }
+
+    /// How long an exit may wait for a confirming fix
+    static let window: TimeInterval = 10 * 60
+    /// Extra fixes asked for one batch of pending exits
+    static let maxRequests = 3
+    /// A fix up to this long before iOS reported the exit still counts as fresh
+    static let freshSlack: TimeInterval = 30
+    /// Fixes vaguer than this decide nothing
+    static let maxAccuracy: CLLocationAccuracy = 200
+
+    private(set) var pending: [String: Pending] = [:]
+    private(set) var requests = 0
+
+    var isEmpty: Bool { pending.isEmpty }
+
+    mutating func begin(_ zone: SafeZone, at now: Date) {
+        if pending.isEmpty { requests = 0 }
+        pending[zone.id] = Pending(zone: zone, since: now)
+    }
+
+    mutating func cancel(zoneId: String) {
+        pending[zoneId] = nil
+    }
+
+    mutating func expire(now: Date) {
+        pending = pending.filter { now.timeIntervalSince($0.value.since) <= Self.window }
+    }
+
+    /// May another fix be requested? Counts the request.
+    mutating func takeRequest(now: Date) -> Bool {
+        expire(now: now)
+        guard !pending.isEmpty, requests < Self.maxRequests else { return false }
+        requests += 1
+        return true
+    }
+
+    /// The zones `fix` shows the phone has left (removed from pending). Expired exits
+    /// are dropped first; a stale or vague fix confirms nothing.
+    mutating func evaluate(fix: CLLocation, hysteresis: Double, now: Date) -> [SafeZone] {
+        expire(now: now)
+        guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= Self.maxAccuracy else { return [] }
+        var left: [SafeZone] = []
+        for (id, p) in pending where fix.timestamp >= p.since.addingTimeInterval(-Self.freshSlack) {
+            if Self.isOutside(p.zone, fix: fix, hysteresis: hysteresis) {
+                left.append(p.zone)
+                pending[id] = nil
+            }
+        }
+        return left.sorted { $0.id < $1.id }
+    }
+
+    /// Outside this zone's radius plus the hysteresis buffer
+    static func isOutside(_ zone: SafeZone, fix: CLLocation, hysteresis: Double) -> Bool {
+        fix.distance(from: CLLocation(latitude: zone.latitude, longitude: zone.longitude)) > zone.radius + hysteresis
     }
 }
