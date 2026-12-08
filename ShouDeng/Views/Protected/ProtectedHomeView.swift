@@ -871,7 +871,7 @@ struct ProtectedHomeView: View {
     // MARK: - Live Tracking Banner (loc-banner from prototype)
 
     private var liveTrackingBanner: some View {
-        let isPaused = coordinator.isTrackingPaused
+        let isPaused = coordinator.showsTrackingPaused
         let deviceLocation = coordinator.locationManager.bestAvailableLocation
         let guardianCount = coordinator.myGuardians.count
 
@@ -975,7 +975,7 @@ struct ProtectedHomeView: View {
     // MARK: - Tracking Pause Toggle
 
     private var trackingPauseToggle: some View {
-        let isPaused = coordinator.isTrackingPaused
+        let isPaused = coordinator.showsTrackingPaused
 
         return Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
