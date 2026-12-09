@@ -3368,3 +3368,11 @@
 "moderation.sent.message" = "你的檢舉已寄給守燈客服，我們會在 24 小時內處理。";
 "moderation.hiddenCount" = "已隱藏 %d 項";
 "moderation.showHidden" = "重新顯示";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "誰能看到我";
+"settings.whoSeesMe.footer" = "這裡的每個人都能看到你分享給他們的內容。點名字可以改他們能看到什麼，或把他們移除。";
+"settings.whoSeesMe.none" = "還沒有人";
+"settings.whoSeesMe.row" = "能看到什麼 · 移除";
+"simple.family.manageHint" = "查看他能看到什麼，也可以移除他";

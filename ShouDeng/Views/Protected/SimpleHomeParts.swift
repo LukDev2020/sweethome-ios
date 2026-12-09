@@ -126,6 +126,8 @@ struct WhoIsOnlineRow: View {
     }
 
     @State private var showAll = false
+    /// Tapping a name: what they can see, and Remove
+    @State private var detailFor: Guardian?
     private static let shown = 3
 
     var body: some View {
@@ -180,6 +182,17 @@ struct WhoIsOnlineRow: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color(.separator).opacity(0.5), lineWidth: 1))
         .coachMark(CoachAnchor.guardiansGlobe)
         .accessibilityIdentifier("simple.online")
+        .sheet(item: $detailFor) { g in
+            NavigationStack {
+                ProtectedGuardianDetailView(guardianId: g.id)
+                    .environmentObject(coordinator)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(lang.localized("common.done")) { detailFor = nil }
+                        }
+                    }
+            }
+        }
     }
 
     /// Face, name, "● Online now" / "45 min ago" in words, and a large Call button
@@ -187,6 +200,9 @@ struct WhoIsOnlineRow: View {
         let online = Self.isOnline(g)
         let phone = (g.user.phone ?? "").filter { $0.isNumber || $0 == "+" }
         return HStack(spacing: 12) {
+            // Face and name: opens what they can see, and Remove
+            Button { detailFor = g } label: {
+            HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
                 AvatarView(user: g.user, size: 52)
                 if online {
@@ -208,6 +224,16 @@ struct WhoIsOnlineRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.appInk.opacity(0.45))
+                .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(lang.localized("simple.family.manageHint"))
+            .accessibilityIdentifier("simple.guardian.\(g.id)")
             if !phone.isEmpty {
                 Button {
                     if let url = URL(string: "tel:\(phone)") { ExternalURL.open(url) }

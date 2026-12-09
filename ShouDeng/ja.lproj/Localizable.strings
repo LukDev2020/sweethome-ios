@@ -3368,3 +3368,11 @@
 "moderation.sent.message" = "通報を Beaconify サポートに送りました。24時間以内に確認します。";
 "moderation.hiddenCount" = "非表示：%d件";
 "moderation.showHidden" = "再表示する";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "私を見られる人";
+"settings.whoSeesMe.footer" = "ここにいる人は、あなたが共有している内容を見られます。名前をタップすると、見られる内容の変更や削除ができます。";
+"settings.whoSeesMe.none" = "まだいません";
+"settings.whoSeesMe.row" = "見られる内容 · 削除";
+"simple.family.manageHint" = "見られる内容を確認し、削除することもできます";

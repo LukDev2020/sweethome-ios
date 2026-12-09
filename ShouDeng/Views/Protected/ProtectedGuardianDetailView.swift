@@ -11,6 +11,7 @@ import SwiftUI
 struct ProtectedGuardianDetailView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @ObservedObject private var langManager = LanguageManager.shared
+    @Environment(\.dismiss) private var dismiss
     let guardianId: String
 
     private let ink = Color.appInk
@@ -143,6 +144,8 @@ struct ProtectedGuardianDetailView: View {
         isRemoving = true
         do {
             try await coordinator.removeGuardian(guardianId: guardianId)
+            // Gone: back to where they came from, not a "not found" page
+            dismiss()
         } catch {
             #if DEBUG
             print("[GuardianDetail] Remove failed: \(error)")
@@ -299,6 +302,7 @@ struct ProtectedGuardianDetailView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("guardian.detail.remove")
         }
         .padding(12)
         .background(

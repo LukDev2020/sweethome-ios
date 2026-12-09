@@ -3368,3 +3368,11 @@
 "moderation.sent.message" = "Your report is on its way to Beaconify support. We review reports within 24 hours.";
 "moderation.hiddenCount" = "Hidden items: %d";
 "moderation.showHidden" = "Show them again";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "Who can see me";
+"settings.whoSeesMe.footer" = "Everyone here can see what you share with them. Tap a name to change what they see, or to remove them.";
+"settings.whoSeesMe.none" = "No one yet";
+"settings.whoSeesMe.row" = "What they see · Remove";
+"simple.family.manageHint" = "Shows what they can see, and lets you remove them";

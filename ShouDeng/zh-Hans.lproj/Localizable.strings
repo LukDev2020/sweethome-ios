@@ -3368,3 +3368,11 @@
 "moderation.sent.message" = "你的举报已发送给守灯客服，我们会在 24 小时内处理。";
 "moderation.hiddenCount" = "已隐藏 %d 项";
 "moderation.showHidden" = "重新显示";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "谁能看到我";
+"settings.whoSeesMe.footer" = "这里的每个人都能看到你分享给他们的内容。点名字可以改他们能看到什么，或把他们移除。";
+"settings.whoSeesMe.none" = "还没有人";
+"settings.whoSeesMe.row" = "能看到什么 · 移除";
+"simple.family.manageHint" = "查看他能看到什么，也可以移除他";
