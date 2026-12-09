@@ -369,7 +369,12 @@ final class DemoStore {
         let iso = ISO8601DateFormatter()
         func ago(_ h: Double) -> String { iso.string(from: Date().addingTimeInterval(-h * 3600)) }
         var alerts: [[String: Any]] = []
-        if me != DemoDataset.kaiId {
+        if me != DemoDataset.kaiId && DemoShots.global {
+            // London: a flood warning on the Thames, from 12 km
+            alerts.append(["id": "demo-flood-1", "category": "disaster", "kind": "flood", "severity": 1,
+                           "distanceKm": 12.0, "occurredAt": ago(3), "place": "Flood alert, River Thames",
+                           "source": "GDACS"])
+        } else if me != DemoDataset.kaiId {
             alerts.append(["id": "demo-quake-1", "category": "disaster", "kind": "earthquake", "severity": 1,
                            "distanceKm": 21.4, "occurredAt": ago(5), "place": "20 km E of Chengdu, China",
                            "magnitude": 3.1, "source": "USGS"])
@@ -599,7 +604,7 @@ final class DemoStore {
         case DemoDataset.weiId: return DemoDataset.weiSpot
         case DemoDataset.ahmedId: return DemoDataset.ahmedSpot
         case DemoDataset.linaId: return DemoDataset.linaSpot
-        default: return CLLocationCoordinate2D(latitude: 30.6586, longitude: 104.0647)
+        default: return DemoShots.momHome
         }
     }
 

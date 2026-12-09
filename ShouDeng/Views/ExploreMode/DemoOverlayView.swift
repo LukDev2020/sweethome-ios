@@ -12,6 +12,19 @@ struct DemoOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if DEBUG
+        // `-storeShots`: App Store screenshots without tips, rings or demo banners
+        if ProcessInfo.processInfo.arguments.contains("-storeShots") {
+            Color.clear.allowsHitTesting(false)
+        } else {
+            overlay
+        }
+        #else
+        overlay
+        #endif
+    }
+
+    private var overlay: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 if explore.showHandoff {

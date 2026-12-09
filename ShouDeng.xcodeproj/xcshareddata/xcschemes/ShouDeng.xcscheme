@@ -40,6 +40,17 @@
                ReferencedContainer = "container:ShouDeng.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5AFE7E5700000000000000A8"
+               BuildableName = "ShouDengUITests.xctest"
+               BlueprintName = "ShouDengUITests"
+               ReferencedContainer = "container:ShouDeng.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

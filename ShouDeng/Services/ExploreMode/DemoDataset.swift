@@ -13,6 +13,27 @@ import CoreLocation
 //   Kevin (guardian)  — Shanghai
 //   Lucy  (guardian)  — Paris
 
+/// DEBUG `-shotsGlobal YES` (English only): the sample family lives in London, with
+/// guardians in Toronto, Sydney and New York — App Store screenshots for a worldwide
+/// listing. Off in Release and without the flag: the Chen family as before.
+enum DemoShots {
+    #if DEBUG
+    static let global = UserDefaults.standard.bool(forKey: "shotsGlobal")
+    #else
+    static let global = false
+    #endif
+    static var momHome: CLLocationCoordinate2D {
+        global ? CLLocationCoordinate2D(latitude: 51.5465, longitude: -0.1030)
+               : CLLocationCoordinate2D(latitude: 30.6586, longitude: 104.0647)
+    }
+    static var dadSpot: CLLocationCoordinate2D {
+        global ? CLLocationCoordinate2D(latitude: 51.5313, longitude: -0.1570)
+               : CLLocationCoordinate2D(latitude: 30.6705, longitude: 104.0435)
+    }
+    static var homeTZ: String { global ? "Europe/London" : "Asia/Shanghai" }
+    static var homeCC: String { global ? "GB" : "CN" }
+}
+
 enum DemoRole: String, CaseIterable, Identifiable {
     case mom      // protected person's phone
     case sarah    // guardian's phone
@@ -33,7 +54,7 @@ enum DemoRole: String, CaseIterable, Identifiable {
     /// Where the persona's phone "is" (Chengdu / Toronto / Melbourne) — the demo never reads GPS.
     var homeCoordinate: CLLocationCoordinate2D {
         switch self {
-        case .mom: return CLLocationCoordinate2D(latitude: 30.6586, longitude: 104.0647)
+        case .mom: return DemoShots.momHome
         case .sarah: return CLLocationCoordinate2D(latitude: 43.6532, longitude: -79.3832)
         case .kai: return DemoDataset.kaiSpot
         }
@@ -101,13 +122,14 @@ struct DemoDataset {
                  cityName: city, createdAt: ago(60 * 24 * 90))
         }
 
-        let mom   = user(momId,   t.momName,   .protected_, "Asia/Shanghai",   "CN", t.chengdu,  "+8613800000001")
-        let dad   = user(dadId,   t.dadName,   .protected_, "Asia/Shanghai",   "CN", t.chengdu,  "+8613800000002")
+        let g = DemoShots.global
+        let mom   = user(momId,   t.momName,   .protected_, DemoShots.homeTZ, DemoShots.homeCC, t.chengdu,  g ? "+447700900001" : "+8613800000001")
+        let dad   = user(dadId,   t.dadName,   .protected_, DemoShots.homeTZ, DemoShots.homeCC, t.chengdu,  g ? "+447700900002" : "+8613800000002")
         // "Who's online" on Mom's home: Sarah just now, Kevin a while ago, Lucy asleep in Paris
         func active(_ u: User, _ minutesAgo: Double) -> User { var u = u; u.lastActiveAt = ago(minutesAgo); return u }
         let sarah = active(user(sarahId, t.sarahName, .guardian,   "America/Toronto", "CA", t.toronto,  "+14165550101"), 2)
-        let kevin = active(user(kevinId, t.kevinName, .guardian,   "Asia/Shanghai",   "CN", t.shanghai, "+8613900000003"), 45)
-        let lucy  = active(user(lucyId,  t.lucyName,  .guardian,   "Europe/Paris",    "FR", t.paris,    "+33600000004"), 60 * 7)
+        let kevin = active(user(kevinId, t.kevinName, .guardian,   g ? "Australia/Sydney" : "Asia/Shanghai", g ? "AU" : "CN", t.shanghai, g ? "+61400000003" : "+8613900000003"), 45)
+        let lucy  = active(user(lucyId,  t.lucyName,  .guardian,   g ? "America/New_York" : "Europe/Paris",  g ? "US" : "FR", t.paris,    g ? "+12125550104" : "+33600000004"), 60 * 7)
 
         // Duty hours are in the protected person's (Chengdu) time zone
         func guardian(_ u: User, slots: [(Int, Int)], rt: Double) -> Guardian {
@@ -137,11 +159,11 @@ struct DemoDataset {
 
         let momPerson = ProtectedPerson(
             id: mom.id, user: mom, guardians: guardiansOfMom, protectionLayers: 3,
-            lastCheckIn: ago(38), lastKnownLocation: loc(30.6586, 104.0647, 6, t.momAddress, zone: t.home),
+            lastCheckIn: ago(38), lastKnownLocation: loc(DemoShots.momHome.latitude, DemoShots.momHome.longitude, 6, t.momAddress, zone: t.home),
             batteryLevel: 0.82, batteryState: .unplugged, lastPhoneActivity: ago(4), status: .normal)
         let dadPerson = ProtectedPerson(
             id: dad.id, user: dad, guardians: guardiansOfDad, protectionLayers: 2,
-            lastCheckIn: ago(60 * 3.5), lastKnownLocation: loc(30.6705, 104.0435, 22, t.dadAddress, act: .walking),
+            lastCheckIn: ago(60 * 3.5), lastKnownLocation: loc(DemoShots.dadSpot.latitude, DemoShots.dadSpot.longitude, 22, t.dadAddress, act: .walking),
             batteryLevel: 0.17, batteryState: .unplugged, lastPhoneActivity: ago(22), status: .pendingCheckIn)
 
         func entry(_ m: Double, _ type: TimelineEntryType, _ d: String, _ detail: String? = nil) -> TimelineEntry {
@@ -155,7 +177,7 @@ struct DemoDataset {
             FamilyPost(id: "demo-p1", authorId: mom.id, authorName: mom.displayName, authorInitial: mom.avatarInitial,
                        authorAvatarPath: nil, text: t.post1, mediaURLs: [], createdAt: ago(55),
                        comments: [comment("demo-c1", sarah, t.comment1, 40), comment("demo-c2", lucy, t.comment2, 31)],
-                       commentCount: 2, latitude: 30.6586, longitude: 104.0647, locationName: t.chengdu),
+                       commentCount: 2, latitude: DemoShots.momHome.latitude, longitude: DemoShots.momHome.longitude, locationName: t.chengdu),
             FamilyPost(id: "demo-p2", authorId: lucy.id, authorName: lucy.displayName, authorInitial: lucy.avatarInitial,
                        authorAvatarPath: nil, text: t.post2, mediaURLs: [], createdAt: ago(60 * 5),
                        comments: [], commentCount: 0, latitude: nil, longitude: nil, locationName: t.paris),
@@ -190,7 +212,7 @@ struct DemoDataset {
         gMei.isOnDuty = true
         let guardiansOfKai = [gMei]
 
-        let safeZones = [SafeZone(id: "demo-z1", name: t.home, latitude: 30.6586, longitude: 104.0647, radius: 150,
+        let safeZones = [SafeZone(id: "demo-z1", name: t.home, latitude: DemoShots.momHome.latitude, longitude: DemoShots.momHome.longitude, radius: 150,
                                   isAutoSuggested: false, visitFrequency: 30, typicalHours: 19...23)]
 
         var allTimelines = timelines
@@ -210,11 +232,26 @@ struct DemoText {
     private var zh: Bool { language.isChinese }
     private var fr: Bool { language == .french }
     private func pick(_ en: String, _ zh: String, _ fr: String) -> String {
+        if DemoShots.global && language == .english { return Self.global[en] ?? en }
         if language == .japanese { return Self.japanese[en] ?? en }
         guard self.zh else { return self.fr ? fr : en }
         return language == .traditionalChinese
             ? (zh.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? zh) : zh
     }
+
+    /// `-shotsGlobal`: the London family, keyed by the English text
+    private static let global: [String: String] = [
+        "Xiulan Chen": "Helen Carter", "Jianguo Chen": "Peter Carter", "Sarah Chen": "Sarah Carter",
+        "Kevin Chen": "Daniel Carter", "Lucy Chen": "Lucy Carter",
+        "Chengdu": "London", "Shanghai": "Sydney", "Paris": "New York",
+        "Jinjiang District, Chengdu": "Islington, London", "People's Park, Chengdu": "Regent's Park, London",
+        "Chengdu East Station": "King's Cross Station",
+        "Morning tai chi done ☀️ The plum blossoms by the river are out.": "Morning walk done ☀️ The daffodils in the park are out.",
+        "So pretty! Don't forget your jacket, Mom.": "So pretty! Don't forget your coat, Mom.",
+        "Exam week in Paris 📚 Video call this Sunday?": "Exam week in New York 📚 Video call this Sunday?",
+        "Booked the train to Chengdu for the holiday — home on the 1st!": "Booked my flight to London for the holidays — home on the 20th!",
+        "PICC Health": "HealthPlus",
+    ]
 
     /// Japanese copy keyed by the English text (names stay in English, as in French).
     private static let japanese: [String: String] = [

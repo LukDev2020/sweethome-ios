@@ -305,6 +305,13 @@
 			remoteGlobalIDString = 736F0647B4E0CF06F425D172;
 			remoteInfo = ShouDengWidgets;
 		};
+		5AFE7E5700000000000000A6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4117B4ADC58A2AA990F72F0A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8D420AC1EF30AD969CAA73E9;
+			remoteInfo = ShouDeng;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -605,7 +612,16 @@
 		7A11C0DE0000000000000A11 /* NearbyAlertsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyAlertsService.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A12 /* NearbyAlertsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyAlertsCard.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A13 /* SimpleHomeParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimpleHomeParts.swift; sourceTree = "<group>"; };
+		5AFE7E5700000000000000A1 /* ShouDengUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ShouDengUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5AFE7E5700000000000000A2 /* ShouDengUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ShouDengUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		C14CF5236DF4F977C44E8F1A /* Frameworks */ = {
@@ -614,6 +630,13 @@
 			files = (
 				200345B07833AF52AF83CBD3 /* FirebaseAuth in Frameworks */,
 				93BA4DE34CFDE143A5CD3DF2 /* FirebaseCrashlytics in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5AFE7E5700000000000000A4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -993,6 +1016,7 @@
 			children = (
 				F19D2204A1EC532BE980B3A4 /* ShouDeng.app */,
 				5F68D8D02E8E13BB676F2194 /* ShouDengTests.xctest */,
+				5AFE7E5700000000000000A1 /* ShouDengUITests.xctest */,
 				E2D380787D5C7576D1DF4B6C /* ShouDengWidgets.appex */,
 			);
 			name = Products;
@@ -1027,6 +1051,7 @@
 				02824A70A93F7EFA69ABCE4E /* Shared */,
 				D0C7B1DB75D360A8488FB5AB /* ShouDeng */,
 				B20E3F0D68214D5E2E1BC2CA /* ShouDengTests */,
+				5AFE7E5700000000000000A2 /* ShouDengUITests */,
 				E0A162A65941B6B63B555FBA /* ShouDengWidgets */,
 				945AF55BCB541D240DB491D4 /* Products */,
 			);
@@ -1380,6 +1405,29 @@
 			productReference = 5F68D8D02E8E13BB676F2194 /* ShouDengTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		5AFE7E5700000000000000A8 /* ShouDengUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5AFE7E5700000000000000A9 /* Build configuration list for PBXNativeTarget "ShouDengUITests" */;
+			buildPhases = (
+				5AFE7E5700000000000000A3 /* Sources */,
+				5AFE7E5700000000000000A4 /* Frameworks */,
+				5AFE7E5700000000000000A5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5AFE7E5700000000000000A7 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5AFE7E5700000000000000A2 /* ShouDengUITests */,
+			);
+			name = ShouDengUITests;
+			packageProductDependencies = (
+			);
+			productName = ShouDengUITests;
+			productReference = 5AFE7E5700000000000000A1 /* ShouDengUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -1394,6 +1442,11 @@
 					};
 					8D420AC1EF30AD969CAA73E9 = {
 						ProvisioningStyle = Automatic;
+					};
+					5AFE7E5700000000000000A8 = {
+						CreatedOnToolsVersion = 27.2;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 8D420AC1EF30AD969CAA73E9;
 					};
 				};
 			};
@@ -1421,6 +1474,7 @@
 				8D420AC1EF30AD969CAA73E9 /* ShouDeng */,
 				736F0647B4E0CF06F425D172 /* ShouDengWidgets */,
 				EEBF3F50CC8C08255B17FF06 /* ShouDengTests */,
+				5AFE7E5700000000000000A8 /* ShouDengUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -1447,6 +1501,13 @@
 			files = (
 				DD44EE0100000007 /* WidgetAssets.xcassets in Resources */,
 				D2758235CBC178C8FF34FE01 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5AFE7E5700000000000000A5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1741,6 +1802,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5AFE7E5700000000000000A3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1753,6 +1821,11 @@
 			isa = PBXTargetDependency;
 			target = 736F0647B4E0CF06F425D172 /* ShouDengWidgets */;
 			targetProxy = 74AFAA1F6160550C96D9A6C3 /* PBXContainerItemProxy */;
+		};
+		5AFE7E5700000000000000A7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8D420AC1EF30AD969CAA73E9 /* ShouDeng */;
+			targetProxy = 5AFE7E5700000000000000A6 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -2140,6 +2213,63 @@
 			};
 			name = Release;
 		};
+		5AFE7E5700000000000000AA /* Beta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ShouDeng;
+			};
+			name = Beta;
+		};
+		5AFE7E5700000000000000AB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ShouDeng;
+			};
+			name = Debug;
+		};
+		5AFE7E5700000000000000AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shoudeng.app.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ShouDeng;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2179,6 +2309,16 @@
 				2F4C48C41A888088F97C39D4 /* Beta */,
 				EBCE5213DB0E9564826AE518 /* Debug */,
 				2E4F41EBCD1982D9BB95C042 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Beta;
+		};
+		5AFE7E5700000000000000A9 /* Build configuration list for PBXNativeTarget "ShouDengUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5AFE7E5700000000000000AA /* Beta */,
+				5AFE7E5700000000000000AB /* Debug */,
+				5AFE7E5700000000000000AC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Beta;
