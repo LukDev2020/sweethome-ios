@@ -262,14 +262,28 @@ describe("P5: the SOS limit counts only a new SOS", () => {
     expect(again.body.sosEventId).toBe(id);
   });
 
-  it("a new SOS past the limit is refused with 429 + Retry-After (nothing created)", async () => {
+  // Safety invariant R4 (docs/safety-test-plan.md): a real emergency is never refused.
+  it("a new SOS past the limit is still created (201), only marked triggerLimited", async () => {
     seed(`rate_limits/${rateLimitDocId(RATE_LIMITS.sosTrigger, "uid:mom")}`, { count: RATE_LIMITS.sosTrigger.maxRequests });
     const r = await trigger();
-    expect(r.status).toBe(429);
-    expect(r.body.code).toBe("rate_limited");
-    expect(Number(r.headers["retry-after"])).toBeGreaterThanOrEqual(1);
-    expect(listDocs("sos_events")).toHaveLength(0);
+    expect(r.status).toBe(201);
+    const docs = listDocs("sos_events");
+    expect(docs).toHaveLength(1);
+    expect(r.body.sosEventId).toBeTruthy();
+    expect(readDoc(`sos_events/${r.body.sosEventId}`)!.triggerLimited).toBe(true);
     expect(bucket()!.count).toBe(RATE_LIMITS.sosTrigger.maxRequests);
+  });
+
+  it("the 21st SOS of an hour (20 trigger→cancel loops first) still goes through", async () => {
+    for (let i = 0; i < RATE_LIMITS.sosTrigger.maxRequests; i++) {
+      const id = (await trigger()).body.sosEventId as string;
+      expect(readDoc(`sos_events/${id}`)!.triggerLimited).toBeUndefined();
+      await resolve("mom", id, "protectedCancelled", "biometric");
+    }
+    const r = await trigger();
+    expect(r.status).toBe(201);
+    expect(readDoc(`sos_events/${r.body.sosEventId}`)!.triggerLimited).toBe(true);
+    expect(readDoc(`sos_events/${r.body.sosEventId}`)!.resolvedAt).toBeNull();
   });
 
   it("trigger → resolve loops: each new SOS counts once, up to the limit", async () => {

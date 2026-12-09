@@ -442,6 +442,10 @@ final class ExploreModeController: ObservableObject {
                 // Let the SOS screen sink in, then hand off to Toronto
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
                     guard let self, self.isActive, self.role == .mom else { return }
+                    #if DEBUG
+                    // UI tests stay on Mom's SOS screen (the handoff covers it)
+                    if UITestHooks.isActive { return }
+                    #endif
                     self.isTourVisible = false
                     self.showHandoff = true
                 }

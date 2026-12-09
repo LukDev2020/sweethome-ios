@@ -75,8 +75,9 @@ export const RATE_LIMITS = {
   // trigger's own transaction (services/sosTrigger.ts), and only when a press opens
   // a NEW SOS — joining the open one never counts, so a burst of presses (or
   // offline-queue replays) can't use it up, and the first SOS always goes through.
-  // It only bounds trigger→resolve→trigger loops (Twilio cost); a second real
-  // emergency in the same hour must still go through.
+  // It only bounds trigger→resolve→trigger loops (Twilio cost): past it the SOS is
+  // still created and pushed to every guardian, it just loses the forced paid floor
+  // (first fallback text / first call). A real emergency is never refused.
   sosTrigger: { name: "sosTrigger", windowMs: 60 * 60 * 1000, maxRequests: 20 },
 
   // Client-requested voice calls (each one costs money and rings a phone)

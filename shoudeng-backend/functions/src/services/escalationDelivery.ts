@@ -272,7 +272,8 @@ export async function handleSosSmsTask(task: SosSmsTask, attempt: Attempt = LAST
 
   const gid = task.guardianId!;
   // The guardian's only way to hear of this SOS (fallback) and not texted yet: past the allowance
-  const floor = task.kind === "fallback" && !sos.escalationSms?.[gid];
+  // (no floor for an SOS opened past the per-hour trigger limit: its pushes still went out)
+  const floor = task.kind === "fallback" && !sos.escalationSms?.[gid] && sos.triggerLimited !== true;
   const reserved = await reserveSms(personId, 1, now);
   if (!reserved && !floor) {
     await markFairUseLimited(task.sosId);
@@ -403,9 +404,10 @@ export async function handleSosCallTask(task: SosCallTask, attempt: Attempt = LA
   const remind = () => sendSOSAlert(gid, personName, task.sosId, alertDetailsFor(personId, sos, link.data()), guardian);
   const entry = { hop: 3, round: task.round, targetId: gid };
 
-  // First round always rings (safety floor); later rounds within the allowance
+  // First round always rings (safety floor); later rounds within the allowance.
+  // An SOS opened past the per-hour trigger limit has no floor (pushes instead).
   const reservation = (await reserveVoiceMinute(personId, now))
-    ?? (task.round === 1 ? await forceVoiceMinute(personId, now) : null);
+    ?? (task.round === 1 && sos.triggerLimited !== true ? await forceVoiceMinute(personId, now) : null);
   if (!reservation) {
     // Monthly call minutes used up: remind by push instead of calling
     await markFairUseLimited(task.sosId);

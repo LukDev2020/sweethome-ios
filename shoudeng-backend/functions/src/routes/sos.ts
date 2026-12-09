@@ -18,7 +18,7 @@ import {
   MAX_END_FAILURES,
   sosStatus,
 } from "../services/escalation";
-import { createSOSEvent, SOSRateLimitedError } from "../services/sosTrigger";
+import { createSOSEvent } from "../services/sosTrigger";
 import { sameSyntheticWorld } from "../services/synthetic";
 import { timelineEntry } from "../services/timelineEntry";
 import { answerContention } from "../services/contention";
@@ -89,11 +89,6 @@ router.post("/trigger", authMiddleware, async (req: Request, res: Response) => {
     }
     res.status(201).json({ sosEventId: result.sosEventId, escalationState: "initiated" });
   } catch (error) {
-    if (error instanceof SOSRateLimitedError) {
-      res.set("Retry-After", String(error.retryAfter));
-      res.status(429).json({ error: "Too many requests", code: "rate_limited", retryAfter: error.retryAfter });
-      return;
-    }
     if (answerContention(res, error, "SOS trigger")) return;
     console.error("[SOS] trigger error:", error);
     res.status(500).json({ error: "Failed to trigger SOS" });

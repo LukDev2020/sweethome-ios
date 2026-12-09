@@ -4054,3 +4054,11 @@
 "gt.timeline.crashOk" = "Accident signalé — pas de blessure";
 "gt.timeline.incidentReportBy" = "%@ a créé un rapport pour la police";
 "gt.timeline.incidentReport" = "Rapport pour la police créé";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "Qui peut me voir";
+"settings.whoSeesMe.footer" = "Chaque personne ici voit ce que vous partagez avec elle. Touchez un nom pour changer ce qu’elle voit, ou pour la retirer.";
+"settings.whoSeesMe.none" = "Personne pour l’instant";
+"settings.whoSeesMe.row" = "Ce qu’il voit · Retirer";
+"simple.family.manageHint" = "Montre ce que cette personne voit et permet de la retirer";

@@ -19,6 +19,8 @@ final class DemoStore {
         var acknowledgedBy: String?
         var acknowledgedAt: Date?
         var triggerMethod = "longPress"
+        /// Silent / duress SOS: like the server, nothing about it on the person's own timeline
+        var silent = false
     }
 
     /// Falls the demo detected ("Try fall detection"), for the police report
@@ -224,18 +226,22 @@ final class DemoStore {
     }
 
     @discardableResult
-    func triggerSOS(personId: String, at date: Date = Date(), method: String = "longPress") -> SOSState {
+    func triggerSOS(personId: String, at date: Date = Date(), method: String = "longPress", silent: Bool = false) -> SOSState {
         let state: SOSState = lock.withLock {
             if let existing = sos[personId] { return existing }
             let new = SOSState(sosEventId: "demo-sos-\(Int(date.timeIntervalSince1970))", personId: personId,
                                triggeredAt: date, batteryLevel: personId == DemoDataset.dadId ? 0.17 : 0.82,
-                               triggerMethod: method)
+                               triggerMethod: method, silent: silent)
             sos[personId] = new
             if personId == DemoDataset.momId { dataset.momPerson.status = .alert }
             if let i = dataset.addedPersons.firstIndex(where: { $0.id == personId }) { dataset.addedPersons[i].status = .alert }
-            let lm = LanguageManager.shared
-            noteOnTimeline(personId, .sosTriggered, String(format: lm.localized("timeline.sosTriggered"),
-                                                           lm.localized("sos.method.\(method)")), at: date)
+            // A silent SOS stays off the timeline (the demo has one timeline for both
+            // phones; the server keeps it for the guardians only)
+            if !silent {
+                let lm = LanguageManager.shared
+                noteOnTimeline(personId, .sosTriggered, String(format: lm.localized("timeline.sosTriggered"),
+                                                               lm.localized("sos.method.\(method)")), at: date)
+            }
             return new
         }
         onEvent?(.sosTriggered(personId: personId))
@@ -532,6 +538,15 @@ final class DemoStore {
             }
             return (200, encode(guardians))
 
+        case ("DELETE", let p) where p.hasPrefix("/v1/protected/guardians/"):
+            // "Remove guardian" really removes the link for the rest of the demo (it came
+            // back on the next refresh, so the removal looked like it did nothing)
+            let gid = String(p.dropFirst("/v1/protected/guardians/".count))
+            lock.withLock {
+                if me == DemoDataset.momId { dataset.guardiansOfMom.removeAll { $0.id == gid } }
+            }   // (Kai's one guardian is fixed: his rider demo needs her)
+            return (200, json(["success": true]))
+
         case ("GET", "/v1/crew"), ("POST", "/v1/crew"), ("POST", "/v1/crew/join"), ("POST", "/v1/crew/leave"), ("POST", "/v1/crew/watch-back"),
              ("POST", "/v1/crew/shift"), ("POST", "/v1/crew/caution"), ("GET", "/v1/crew/alerts"), ("POST", "/v1/crew/respond"):
             return crewRoute(method: method, path: path, me: me, body: body)
@@ -603,7 +618,9 @@ final class DemoStore {
             return homeRoute(method: method, me: me, body: body)
 
         case ("POST", "/v1/sos/trigger"):
-            let s = triggerSOS(personId: me, method: (bodyObject(body)["triggerMethod"] as? String) ?? "longPress")
+            let b = bodyObject(body)
+            let s = triggerSOS(personId: me, method: (b["triggerMethod"] as? String) ?? "longPress",
+                               silent: (b["silent"] as? Bool) == true)
             return (201, json(["sosEventId": s.sosEventId, "escalationState": "initiated"]))
 
         case ("POST", "/v1/sos/acknowledge"):

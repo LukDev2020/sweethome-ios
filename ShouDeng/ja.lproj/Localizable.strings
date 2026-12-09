@@ -4054,3 +4054,11 @@
 "gt.timeline.crashOk" = "事故を報告 — けがなし";
 "gt.timeline.incidentReportBy" = "%@ が警察用レポートを作成";
 "gt.timeline.incidentReport" = "警察用レポートを作成";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "私を見られる人";
+"settings.whoSeesMe.footer" = "ここにいる人は、あなたが共有している内容を見られます。名前をタップすると、見られる内容の変更や削除ができます。";
+"settings.whoSeesMe.none" = "まだいません";
+"settings.whoSeesMe.row" = "見られる内容 · 削除";
+"simple.family.manageHint" = "見られる内容を確認し、削除することもできます";

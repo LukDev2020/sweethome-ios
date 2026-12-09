@@ -4054,3 +4054,11 @@
 "gt.timeline.crashOk" = "已报告车祸：未受伤";
 "gt.timeline.incidentReportBy" = "%@ 生成了报案材料";
 "gt.timeline.incidentReport" = "已生成报案材料";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "谁能看到我";
+"settings.whoSeesMe.footer" = "这里的每个人都能看到你分享给他们的内容。点名字可以改他们能看到什么，或把他们移除。";
+"settings.whoSeesMe.none" = "还没有人";
+"settings.whoSeesMe.row" = "能看到什么 · 移除";
+"simple.family.manageHint" = "查看他能看到什么，也可以移除他";
