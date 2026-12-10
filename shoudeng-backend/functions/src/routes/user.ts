@@ -12,6 +12,7 @@ import { identitiesOf } from "../services/identity";
 import { revokeAppleSignIn } from "../services/appleSignIn";
 
 import { riderProfileUpdates, riderProfileView, ProfileFieldError } from "../services/riderProfile";
+import { firstCharacter } from "../services/text";
 
 const router = Router();
 const db = admin.firestore();
@@ -105,7 +106,7 @@ router.put("/me", authMiddleware, async (req: Request, res: Response) => {
       return;
     }
     updates.displayName = displayName;
-    updates.avatarInitial = displayName.charAt(0);
+    updates.avatarInitial = firstCharacter(displayName);
   }
   if (email !== undefined) {
     if (typeof email !== "string" || email.length > 200 || (email.length > 0 && !email.includes("@"))) {

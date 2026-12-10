@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from "uuid";
 import { guardianAccess } from "../services/access";
 import { retentionFields } from "../services/accountData";
 import { syntheticTag } from "../services/synthetic";
+import { GUARDIANS_ONLY, sosHiddenFromPerson } from "../services/timelinePrivacy";
 
 const router = Router();
 const db = admin.firestore();
@@ -38,6 +39,12 @@ router.post("/:sosId/voice-notes", createRateLimiter(RATE_LIMITS.general), async
     }
 
     const sosData = sosDoc.data()!;
+    // Notes are for an active SOS (as acknowledge / respond): a late one after the
+    // end used to be accepted and added to the timeline
+    if (sosData.resolvedAt) {
+      res.status(409).json({ error: "SOS already resolved" });
+      return;
+    }
 
     // Check authorization: must be the protected person or a linked guardian
     const isProtected = sosData.protectedPersonId === uid;
@@ -83,6 +90,9 @@ router.post("/:sosId/voice-notes", createRateLimiter(RATE_LIMITS.general), async
       ...(typeof senderName === "string" && senderName ? { params: { senderName: senderName.slice(0, 200) } } : {}),
       // Who said it: erased with their account (accountData.eraseAccount)
       senderId: uid,
+      // A silent / duress SOS leaves no trace on the person's own phone: a guardian's
+      // note about it is for guardians only (timelinePrivacy.ts)
+      ...(!isProtected && sosHiddenFromPerson(sosData) && { audience: GUARDIANS_ONLY }),
       ...syntheticTag(sosData.protectedPersonId),
       ...(await retentionFields(sosData.protectedPersonId, "checkin", now.toMillis())),
     });
@@ -141,7 +151,10 @@ router.get("/:sosId/voice-notes", async (req: Request, res: Response) => {
 
     const fromPerson = (d: FirebaseFirestore.DocumentData) =>
       d.senderRole === "protected" || d.senderId === sosData.protectedPersonId;
-    const shown = notesSnap.docs.filter((doc) => hearsPerson || !fromPerson(doc.data()));
+    // The person's own phone never shows a silent SOS: not the guardians' notes either
+    const hiddenFromSelf = isProtected && sosHiddenFromPerson(sosData);
+    const shown = notesSnap.docs.filter((doc) =>
+      (hearsPerson || !fromPerson(doc.data())) && !(hiddenFromSelf && !fromPerson(doc.data())));
     const notes = shown.map((doc) => ({
       id: doc.id,
       ...doc.data(),

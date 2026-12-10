@@ -10,6 +10,7 @@ import { timelineEntry } from "../services/timelineEntry";
 import { noteCheckIn } from "../services/telemetryState";
 import { retentionFields } from "../services/accountData";
 import { answerContention } from "../services/contention";
+import { parseDate } from "../services/autoTrips";
 
 const router = Router();
 const db = admin.firestore();
@@ -64,9 +65,11 @@ router.post("/", arrivalLimit, async (req: Request, res: Response) => {
     res.status(400).json({ error: "clientId must be 1-64 letters, digits or dashes" });
     return;
   }
-  const arrivedMs = typeof arrivedAt === "string" ? new Date(arrivedAt).getTime() : NaN;
+  // With a zone, as every trip route (autoTrips.parseDate): "14:25" with no zone was
+  // read in the server's zone (UTC), hours off for the family
+  const arrivedMs = parseDate(arrivedAt)?.getTime() ?? NaN;
   if (arrivedAt !== undefined && arrivedAt !== null && !Number.isFinite(arrivedMs)) {
-    res.status(400).json({ error: "arrivedAt must be an ISO-8601 time" });
+    res.status(400).json({ error: "arrivedAt must be an ISO-8601 time with a time zone" });
     return;
   }
 

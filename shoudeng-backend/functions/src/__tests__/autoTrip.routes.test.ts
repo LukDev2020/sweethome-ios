@@ -194,6 +194,16 @@ describe("POST /v1/trip/auto", () => {
     expect(listDocs("trips")).toHaveLength(0);
   });
 
+  it("a ride from the future (a phone clock far ahead) is refused; a few minutes of skew is fine", async () => {
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const r = ride("future-exit-0001");
+    const exitAhead = await as("mom").post("/v1/trip/auto", { ...r, exit: { ...r.exit, time: future(30 * 24 * HOUR) } });
+    expect([exitAhead.status, exitAhead.body.error]).toEqual([400, "exit time is in the future"]);
+    const allAhead = await as("mom").post("/v1/trip/auto", ride("future-all-0001", -30 * 24 * HOUR));
+    expect([allAhead.status, allAhead.body.error]).toEqual([400, "endTime is in the future"]);
+    expect((await as("mom").post("/v1/trip/auto", ride("skewed-ride-0001", -5 * 60_000))).status).toBe(201);
+  });
+
   it("caps long text instead of refusing the ride", async () => {
     const body = ride("ride-0005-abcd");
     body.exit.address = "A".repeat(500);

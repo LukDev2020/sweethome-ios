@@ -123,7 +123,16 @@ router.get(
         res.json(null);
         return;
       }
-      res.json(doc.data());
+      // Text for the four the apps require, even for pins saved before validation
+      const d = doc.data()!;
+      const text = (v: unknown) => (typeof v === "string" ? v : "");
+      res.json({
+        ...d,
+        countryCode: typeof d.countryCode === "string" ? d.countryCode : String(d.countryCode ?? ""),
+        countryName: text(d.countryName), flag: text(d.flag), emergency: text(d.emergency), embassy: text(d.embassy),
+        selectedPhone: typeof d.selectedPhone === "string" ? d.selectedPhone : null,
+        selectedLabel: typeof d.selectedLabel === "string" ? d.selectedLabel : null,
+      });
     } catch (error) {
       console.error("[Consulate] get selected error:", error);
       res.status(500).json({ error: "Failed to get selected hotline" });
@@ -143,8 +152,21 @@ router.put(
     const { countryCode, countryName, flag, emergency, embassy, selectedPhone, selectedLabel } =
       req.body;
 
-    if (!countryCode) {
-      res.status(400).json({ error: "countryCode is required" });
+    if (typeof countryCode !== "string" || !/^[A-Za-z]{2,3}$/.test(countryCode)) {
+      res.status(400).json({ error: "countryCode is required (ISO 3166 code)" });
+      return;
+    }
+    // Both apps decode the four as text, never null: a number or a null stored here
+    // made the pinned hotline vanish from the home screen with no error.
+    const text = (v: unknown, max: number) => (v === undefined || v === null ? "" : typeof v === "string" && v.length <= max ? v : undefined);
+    const fields = {
+      countryName: text(countryName, 100), flag: text(flag, 20), emergency: text(emergency, 200), embassy: text(embassy, 200),
+    };
+    const optional = (v: unknown) => (v === undefined || v === null || v === "" ? null : typeof v === "string" && v.length <= 200 ? v : undefined);
+    const phone = optional(selectedPhone);
+    const label = optional(selectedLabel);
+    if (Object.values(fields).includes(undefined) || phone === undefined || label === undefined) {
+      res.status(400).json({ error: "countryName, flag, emergency, embassy, selectedPhone and selectedLabel must be text" });
       return;
     }
 
@@ -155,13 +177,10 @@ router.put(
         .set(
           {
             userId: uid,
-            countryCode,
-            countryName: countryName || null,
-            flag: flag || null,
-            emergency: emergency || null,
-            embassy: embassy || null,
-            selectedPhone: selectedPhone || null,
-            selectedLabel: selectedLabel || null,
+            countryCode: countryCode.toUpperCase(),
+            ...fields,
+            selectedPhone: phone,
+            selectedLabel: label,
             updatedAt: admin.firestore.Timestamp.now(),
           },
           { merge: true }

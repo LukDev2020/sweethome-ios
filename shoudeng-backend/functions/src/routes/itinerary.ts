@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { getDocsById } from "../services/batchRead";
 import { timelineEntry } from "../services/timelineEntry";
 import { syntheticTag } from "../services/synthetic";
+import { optionalText, parseDate } from "../services/autoTrips";
 
 const router = Router();
 const db = admin.firestore();
@@ -34,23 +35,39 @@ router.post("/", async (req: Request, res: Response) => {
     });
     return;
   }
+  // Both apps decode every field as text (and the times as dates): one number or
+  // object here made the whole list fail to decode for the person and their family.
+  // A bad date used to reach Timestamp.fromDate and answer 500.
+  const city = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 100) : undefined);
+  const from = city(departureCity);
+  const to = city(arrivalCity);
+  const kind = typeof type === "string" && /^[a-z_]{1,20}$/.test(type) ? type : undefined;
+  const carrier = optionalText(carrierCode, 10);
+  const number = optionalText(flightNumber, 20);
+  const noteText = optionalText(note, 500);
+  if (!kind || !from || !to || carrier === undefined || number === undefined || noteText === undefined) {
+    res.status(400).json({ error: "type, cities, carrierCode, flightNumber and note must be text" });
+    return;
+  }
+  const departure = parseDate(departureTime);
+  const arrival = arrivalTime === undefined || arrivalTime === null ? null : parseDate(arrivalTime);
+  if (!departure || arrival === undefined) {
+    res.status(400).json({ error: "departureTime and arrivalTime must be ISO 8601 dates with a time zone" });
+    return;
+  }
 
   try {
     const now = admin.firestore.Timestamp.now();
     const docRef = await db.collection("itineraries").add({
       userId: uid,
-      type: type || "flight",
-      carrierCode: carrierCode || null,
-      flightNumber: flightNumber || null,
-      departureCity,
-      arrivalCity,
-      departureTime: admin.firestore.Timestamp.fromDate(
-        new Date(departureTime)
-      ),
-      arrivalTime: arrivalTime
-        ? admin.firestore.Timestamp.fromDate(new Date(arrivalTime))
-        : null,
-      note: note || null,
+      type: kind,
+      carrierCode: carrier || null,
+      flightNumber: number || null,
+      departureCity: from,
+      arrivalCity: to,
+      departureTime: admin.firestore.Timestamp.fromDate(departure),
+      arrivalTime: arrival ? admin.firestore.Timestamp.fromDate(arrival) : null,
+      note: noteText || null,
       status: "scheduled",
       createdAt: now,
       ...syntheticTag(uid),
@@ -66,12 +83,12 @@ router.post("/", async (req: Request, res: Response) => {
       userId: uid,
       timestamp: now,
       type: "itineraryAdded",
-      description: `添加了${typeLabels[type] || "行程"}：${departureCity} → ${arrivalCity}`,
-      detail: carrierCode && flightNumber ? `${carrierCode}${flightNumber}` : null,
+      description: `添加了${typeLabels[kind] || "行程"}：${from} → ${to}`,
+      detail: carrier && number ? `${carrier}${number}` : null,
       params: {
-        kind: typeof type === "string" && typeLabels[type] ? type : "other",
-        from: typeof departureCity === "string" ? departureCity : undefined,
-        to: typeof arrivalCity === "string" ? arrivalCity : undefined,
+        kind: typeLabels[kind] ? kind : "other",
+        from,
+        to,
       },
     }));
 
@@ -137,21 +154,24 @@ router.get("/", async (req: Request, res: Response) => {
 
       for (const doc of snapshot.docs) {
         const data = doc.data();
+        // Text only, even for rows stored before validation: one odd value used to
+        // make the app throw the whole list away
+        const text = (v: unknown) => (typeof v === "string" ? v : null);
         results.push({
           id: doc.id,
           userId: personId,
           displayName,
-          type: data.type,
-          carrierCode: data.carrierCode,
-          flightNumber: data.flightNumber,
-          departureCity: data.departureCity,
-          arrivalCity: data.arrivalCity,
+          type: text(data.type) ?? "other",
+          carrierCode: text(data.carrierCode),
+          flightNumber: text(data.flightNumber),
+          departureCity: text(data.departureCity) ?? "",
+          arrivalCity: text(data.arrivalCity) ?? "",
           departureTime: data.departureTime.toDate().toISOString(),
           arrivalTime: data.arrivalTime
             ? data.arrivalTime.toDate().toISOString()
             : null,
-          note: data.note,
-          status: data.status,
+          note: text(data.note),
+          status: text(data.status) ?? "scheduled",
         });
       }
     }

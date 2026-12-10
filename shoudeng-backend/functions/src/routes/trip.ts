@@ -120,6 +120,9 @@ interface RideInput {
   totalDistanceMeters: number | null;
 }
 
+/** How far ahead of the server a phone's clock may be for a ride it uploads */
+const RIDE_CLOCK_SLACK_MS = 15 * 60_000;
+
 /** Validates POST /v1/trip/auto; returns the error message or the cleaned ride. */
 function parseRide(body: Record<string, unknown>): string | RideInput {
   const { clientTripId, startTime, endTime, start, exit, segments, points, totalDistanceMeters } = body;
@@ -128,6 +131,10 @@ function parseRide(body: Record<string, unknown>): string | RideInput {
   const endAt = parseDate(endTime);
   if (!startAt || !endAt) return "startTime and endTime must be ISO-8601 dates";
   if (endAt.getTime() < startAt.getTime()) return "endTime is before startTime";
+  // A ride from the future (a phone clock far ahead) became the guardian's "last
+  // exit" and hid every real ride until that date passed
+  const latest = Date.now() + RIDE_CLOCK_SLACK_MS;
+  if (endAt.getTime() > latest) return "endTime is in the future";
 
   if (!start || typeof start !== "object") return "start is required";
   const s = start as Record<string, unknown>;
@@ -141,6 +148,7 @@ function parseRide(body: Record<string, unknown>): string | RideInput {
   if (!isLatitude(e.latitude) || !isLongitude(e.longitude) || !isNonNegative(e.accuracy)) return "Invalid exit location";
   const exitAt = parseDate(e.time);
   if (!exitAt) return "Invalid exit time";
+  if (exitAt.getTime() > latest) return "exit time is in the future";
   if (!(EXIT_PRECISIONS as readonly string[]).includes(e.precision as string)) return "Invalid exit precision";
   if (!(EXIT_CONFIDENCES as readonly string[]).includes(e.confidence as string)) return "Invalid exit confidence";
   const eAddress = optionalText(e.address, ADDRESS_MAX);

@@ -26,7 +26,8 @@ export async function recordDataTransferConsent(uid: string, version: string, so
 export interface ConsentRecordInput {
   item: string;
   copyVersion: string;
-  action: "granted" | "denied" | "revoked";
+  /** "granted" / "denied" / "revoked", or another tap the app logs ("skipped", "enabled", "paired_beacon", …). */
+  action: string;
   at: string;
   appVersion: string;
   locale: string;
@@ -34,6 +35,13 @@ export interface ConsentRecordInput {
 }
 
 const ITEM = /^[a-z0-9_.]{1,64}$/;
+/**
+ * The apps log more than granted/denied/revoked (1.0: "skipped", "enabled", "removed",
+ * "paired_<type>"; 1.1 adds "share_guardians", "only_me", "disabled_delete", …).
+ * One unknown action used to reject the whole batch, so the phone's queue never drained.
+ * Any short word is kept as sent; only "granted" moves the user doc's versions.
+ */
+const ACTION = /^[A-Za-z0-9_.-]{1,40}$/;
 const short = (v: unknown, max: number): string | null =>
   typeof v === "string" && v.length > 0 && v.length <= max ? v : null;
 
@@ -46,7 +54,7 @@ export function parseConsentRecords(raw: unknown[]): ConsentRecordInput[] | null
     const o = r as Record<string, unknown>;
     const item = typeof o.item === "string" && ITEM.test(o.item) ? o.item : null;
     const copyVersion = short(o.copyVersion, 20);
-    const action = o.action === "granted" || o.action === "denied" || o.action === "revoked" ? o.action : null;
+    const action = typeof o.action === "string" && ACTION.test(o.action) ? o.action : null;
     const at = typeof o.at === "string" && !Number.isNaN(Date.parse(o.at)) ? new Date(o.at).toISOString() : null;
     if (!item || !copyVersion || !action || !at) return null;
     out.push({

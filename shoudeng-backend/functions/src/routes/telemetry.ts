@@ -498,7 +498,16 @@ router.post("/location/report", authMiddleware, telemetryLimit, async (req: Requ
  * Written to both Firestore (for real-time) and BigQuery (for history).
  */
 router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res: Response) => {
-  const { userId, latitude, longitude, note } = req.body;
+  const { userId } = req.body;
+  // A check-in must never be refused for a bad extra: an unusable position is left
+  // out (0 is a real coordinate; 999 or "abc" is not) and the note is text of at most
+  // 500 characters (an object note used to reach the timeline and the family's push).
+  const coord = (v: unknown, limit: number) =>
+    typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= limit ? v : null;
+  let latitude = coord(req.body.latitude, 90);
+  let longitude = coord(req.body.longitude, 180);
+  if (latitude === null || longitude === null) latitude = longitude = null;
+  const note = typeof req.body.note === "string" && req.body.note.trim() ? req.body.note.trim().slice(0, 500) : null;
 
   if (!userId) {
     res.status(400).json({ error: "userId is required" });
@@ -521,9 +530,9 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
       .set({
         userId,
         timestamp: admin.firestore.Timestamp.fromDate(now),
-        latitude: latitude || null,
-        longitude: longitude || null,
-        note: note || null,
+        latitude,
+        longitude,
+        note,
         // The person tapped "报平安" (arrival reports write source "arrival")
         source: "manual",
         ...syntheticTag(userId),
@@ -550,9 +559,9 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
     insertCheckin({
       userId,
       timestamp: now.toISOString(),
-      latitude,
-      longitude,
-      note,
+      latitude: latitude ?? undefined,
+      longitude: longitude ?? undefined,
+      note: note ?? undefined,
     }).catch((bqError) => {
       console.warn("[Telemetry] BigQuery insertCheckin failed (non-fatal):", bqError);
     }),
@@ -562,7 +571,7 @@ router.post("/checkin", authMiddleware, telemetryLimit, async (req: Request, res
       type: "checkIn",
       description: note || "报平安",
       detail: null,
-      params: { source: "manual", note: typeof note === "string" && note.trim() && note.trim() !== "报平安" ? note.trim() : undefined },
+      params: { source: "manual", note: note && note !== "报平安" ? note : undefined },
       ...(await retentionFields(userId, "checkin", now.getTime())),
     })).catch((timelineError) => {
       console.error("[Telemetry] check-in timeline entry failed (non-fatal):", timelineError);

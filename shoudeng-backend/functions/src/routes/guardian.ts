@@ -12,7 +12,7 @@ import { guardianAccess } from "../services/access";
 import {
   ACK_ACTIONS, ACK_KINDS, AckAction, AckKind, WatchStatus, buildWatch, inactivityOpen, parseGuardianWatchSettings, periodFor,
 } from "../services/watch";
-import { addAwakeMs, personInactivitySettingsOf } from "../services/watch";
+import { addAwakeMs, personInactivitySettingsOf, trackingPaused } from "../services/watch";
 import { cleanBatteryLevel, cleanBatteryState } from "../services/deviceFields";
 import { endGuardianAlertActivity, sendAttentionAck } from "../services/watchPush";
 import { guardiansToTell } from "../services/dueAt";
@@ -404,7 +404,10 @@ export async function buildPersonStatus(input: {
     { sleepStart: inactivity.sleepStart, sleepEnd: inactivity.sleepEnd, timeZone: user.timeZone }
   );
 
-  const showLocation = canSeeLocation && lat != null && lng != null;
+  // A pause (POST /v1/location/pause) hides where she is here too, as on the watch
+  // card and the trip list; an SOS still shows it (activeSOS, its own permissions)
+  const paused = trackingPaused(telemetry, (input.now ?? new Date()).getTime());
+  const showLocation = canSeeLocation && !paused && lat != null && lng != null;
   let address: string | null = null;
   if (showLocation) {
     try {

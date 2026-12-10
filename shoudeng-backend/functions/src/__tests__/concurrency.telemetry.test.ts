@@ -317,11 +317,14 @@ describe("reverseGeocode: a cell with no answer is cached briefly", () => {
     expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Bangkok");
     expect(geo.countryCodeAt(13.75, 100.5)).toBe("TH");
     expect(readDoc(`geocoding_cache/${key}`)).toMatchObject({ countryCode: "TH" });
-    // Another instance: served from the cache, no second call
+    // Outside the Chinese-speaking regions: asked once more, in the place's language
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toContain("language=en");
+    // Another instance: served from the cache, no further call
     geo.__clearGeocodeMemoryCache();
     expect(await geo.reverseGeocode(13.75, 100.5)).toBe("Bangkok");
     expect(geo.countryCodeAt(13.75, 100.5)).toBe("TH");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("if that one lookup fails, the cached address is kept and the cell is not asked again", async () => {

@@ -200,10 +200,10 @@ describe("Cross-Border — Geocoding Provider", () => {
     expect(geocodingSource).toContain("maps.googleapis.com");
   });
 
-  it("FINDING F-012: Geocoding hardcoded to zh-CN language", () => {
-    // Geocoding always returns Chinese results, even for non-Chinese users
-    expect(geocodingSource).toContain("language=zh-CN");
-    // No user locale parameter
+  it("F-012 (fixed 2026-12-10): asked in Chinese first, then in the place's own language", () => {
+    expect(geocodingSource).toContain('ask("zh-CN")');
+    expect(geocodingSource).toContain("languageForCountry");
+    // Per place, not per viewer: the cell's cache is shared by everyone
     expect(geocodingSource).not.toMatch(/userLocale|userLang|guardianLocale/i);
   });
 
@@ -222,8 +222,8 @@ describe("Cross-Border — Geocoding Provider", () => {
     expect(geocodingSource).toMatch(/CACHE_TTL_DAYS\s*=\s*30/);
   });
 
-  it("formatChineseAddress produces concise Chinese addresses", () => {
-    expect(geocodingSource).toContain("formatChineseAddress");
+  it("formatAddress: concise Chinese addresses in China, comma-separated elsewhere", () => {
+    expect(geocodingSource).toContain("export function formatAddress");
   });
 });
 
