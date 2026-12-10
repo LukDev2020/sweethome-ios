@@ -249,15 +249,29 @@ final class SafetyInvariantUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// SwiftUI scroll views aren't scrolled by tap(). Drag from just above the tab bar on
-    /// the left: clear of the globe (a map takes drags) and of the floating SOS button.
-    private func scrollUntilHittable(_ e: XCUIElement, maxDrags: Int = 8) {
+    /// SwiftUI scroll views aren't scrolled by tap(). Drag up from the left page margin
+    /// (clear of the floating SOS button), starting at a height with no map: a drag that
+    /// starts level with the family globe turns the globe instead of scrolling the page,
+    /// even in the margin beside it. On iPhone 17 Pro (CI) the globe sat where a fixed
+    /// start point landed, and 8 drags only spun it.
+    private func scrollUntilHittable(_ e: XCUIElement, maxDrags: Int = 10) {
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let height = app.frame.height
         var drags = 0
         while !(e.exists && e.isHittable) && drags < maxDrags {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.86))
-            from.press(forDuration: 0.01, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.45)))
+            let y = dragStartY(height: height)
+            origin.withOffset(CGVector(dx: 8, dy: y))
+                .press(forDuration: 0.01, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: max(60, y - height * 0.35))))
             drags += 1
         }
+    }
+
+    /// Low on the screen (above the tab bar), but not level with any map on screen
+    private func dragStartY(height: CGFloat) -> CGFloat {
+        let maps = app.maps.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        let clear: (CGFloat) -> Bool = { y in maps.allSatisfy { y < $0.minY - 12 || y > $0.maxY + 12 } }
+        let candidates = [height * 0.80] + maps.flatMap { [$0.maxY + 16, $0.minY - 16] }
+        return candidates.first { $0 > height * 0.25 && $0 < height * 0.85 && clear($0) } ?? height * 0.80
     }
 
     /// The demo's "Share your location" prompt can come up over the page: "Not now"
