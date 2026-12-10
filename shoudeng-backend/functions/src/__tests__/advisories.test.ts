@@ -571,7 +571,7 @@ describe("current country from the location report", () => {
   it("learns the country of someone who has not moved (currentCountry unknown), without touching the address", async () => {
     seed("users/home", { displayName: "H" });
     // Looked up before countries were stored: address known, no country, same place
-    seed("user_telemetry/home", { address: "Sukhumvit", addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
+    seed("user_telemetry/home", { address: "Sukhumvit", addressFormat: 2, addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
     mockGeo.address = "Somewhere else";
     expect((await report("home")).status).toBe(200);
     await new Promise((r) => setTimeout(r, 20));
@@ -580,7 +580,7 @@ describe("current country from the location report", () => {
 
   it("while no country can be found at the same place, tries again only every ADDRESS_RETRY_MS", async () => {
     seed("users/sea2", { displayName: "S" });
-    seed("user_telemetry/sea2", { address: "Pier", addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
+    seed("user_telemetry/sea2", { address: "Pier", addressFormat: 2, addressLat: 13.75, addressLng: 100.5, addressAt: ts(now - DAY) });
     mockGeo.country = null;
     await report("sea2");
     await new Promise((r) => setTimeout(r, 20));

@@ -190,7 +190,7 @@ interface GeocodeResult {
 }
 
 /** Bumped when formatAddress changes; older cells outside CHINESE_REGIONS are asked again. */
-const ADDRESS_FORMAT = 2;
+export const ADDRESS_FORMAT = 2;
 /** Addresses read biggest-first with no spaces ("北京市朝阳区建国路"), asked in Chinese. */
 const CHINESE_REGIONS = new Set(["CN", "HK", "MO", "TW"]);
 

@@ -20,7 +20,7 @@ import { heartbeatDueFields } from "../services/dueAt";
 import { activityFields, moveActivityFields, isActivitySource } from "../services/watch";
 import { retentionFields } from "../services/accountData";
 import { mapLimit } from "../services/concurrency";
-import { reverseGeocode, countryCodeAt } from "../services/geocoding";
+import { reverseGeocode, countryCodeAt, ADDRESS_FORMAT } from "../services/geocoding";
 import { queueArrivalDelivery } from "../services/advisories";
 import {
   activeSosFromTelemetry, activeSosFields, openSosQuery, newestOpenSosId, ADDRESS_REFRESH_METERS, metersBetween, noteCheckIn,
@@ -93,6 +93,8 @@ interface StoredAddress {
   missing: boolean;
   /** …and may be tried again from this time (ms) */
   retryAtMs: number | null;
+  /** Written in the current address format (geocoding.ts ADDRESS_FORMAT) */
+  currentFormat: boolean;
 }
 
 /**
@@ -124,6 +126,7 @@ async function storeFixIfNewer(
         longitude: data.addressLng as number,
         missing: typeof data.address !== "string",
         retryAtMs: millisOf(data.addressRetryAt),
+        currentFormat: data.addressFormat === ADDRESS_FORMAT,
       }
       : null;
 
@@ -188,7 +191,9 @@ async function refreshAddressIfMoved(
   nowMs = Date.now(),
   decideCountry = true,
 ): Promise<void> {
-  const moved = !addressAt ||
+  // An address written before ADDRESS_FORMAT ("TorontoOld TorontoCynthia Pass") is
+  // looked up again once, as if she had moved (the cell's answer is usually cached)
+  const moved = !addressAt || (!addressAt.missing && !addressAt.currentFormat) ||
     metersBetween(addressAt.latitude, addressAt.longitude, fix.latitude, fix.longitude) >= ADDRESS_REFRESH_METERS;
   const retryDue = !!addressAt?.missing && (addressAt.retryAtMs === null || addressAt.retryAtMs <= nowMs);
   const countryDue = decideCountry && knownCountry === null && (countryRetryAtMs === null || countryRetryAtMs <= nowMs);
@@ -205,6 +210,7 @@ async function refreshAddressIfMoved(
     if (arrived) await queueArrivalDelivery(userId, country, nowMs);
     const update: Record<string, unknown> = countryOnly ? {} : {
       address: address ?? null,
+      addressFormat: ADDRESS_FORMAT,
       addressLat: fix.latitude,
       addressLng: fix.longitude,
       addressAt: admin.firestore.Timestamp.now(),

@@ -231,6 +231,15 @@ describe("address at write time", () => {
     expect(readDoc("user_telemetry/mom")!.addressLat).toBe(30.663);
   });
 
+  it("an address stored in the old format is looked up again once without moving (2026-12-10)", async () => {
+    seed("user_telemetry/mom", { address: "TorontoOld TorontoCynthia Pass", addressLat: 30.66, addressLng: 104.07, addressAt: ts(Date.now() - 60_000) });
+    await report(30.66, 104.07);
+    expect(mockGeocode).toHaveBeenCalledTimes(1);
+    expect(readDoc("user_telemetry/mom")).toMatchObject({ address: "Jinjiang District", addressFormat: 2 });
+    await report(30.6601, 104.07);
+    expect(mockGeocode).toHaveBeenCalledTimes(1);
+  });
+
   it("a failed lookup is recorded where it was made and not retried on every report", async () => {
     mockGeocode.mockResolvedValueOnce(null);
     await report(30.66);
@@ -407,7 +416,7 @@ describe("GET /v1/guardian/protected-persons (denormalised)", () => {
     seed("user_telemetry/mom", {
       lastHeartbeat: ts(Date.now() - 60_000), latitude: 30.66, longitude: 104.07, locationTimestamp: ts(Date.now() - 60_000),
       guardianCount: 5, lastCheckInAt: ts(Date.now() - 3600_000),
-      address: "Jinjiang District", addressLat: 30.6601, addressLng: 104.0701,
+      address: "Jinjiang District", addressFormat: 2, addressLat: 30.6601, addressLng: 104.0701,
       activeSosId: null, activeSosVerifiedAt: ts(Date.now()),
     });
     queryLog.length = 0;
@@ -429,6 +438,16 @@ describe("GET /v1/guardian/protected-persons (denormalised)", () => {
     expect(res.body[0]).toMatchObject({ protectionLayers: 2, locationAddress: "Jinjiang District" });
     expect(res.body[0].lastCheckIn).not.toBeNull();
     expect(mockGeocode).toHaveBeenCalledTimes(1);
+  });
+
+  it("an address stored in the old run-together format is looked up again (2026-12-10)", async () => {
+    seed("user_telemetry/mom", {
+      lastHeartbeat: ts(Date.now()), latitude: 30.66, longitude: 104.07,
+      address: "TorontoOld TorontoCynthia Pass", addressLat: 30.66, addressLng: 104.07,
+    });
+    mockGeocode.mockResolvedValueOnce("Cynthia Pass, Old Toronto, Toronto");
+    const res = await as("sarah").get("/v1/guardian/protected-persons");
+    expect(res.body[0].locationAddress).toBe("Cynthia Pass, Old Toronto, Toronto");
   });
 
   it("an address looked up far from the shown position is not used", async () => {

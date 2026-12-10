@@ -3,6 +3,7 @@ import { toIso } from "./time";
 import { checkinDueFields } from "./dueAt";
 import { activityFields } from "./watch";
 import { syntheticTag } from "./synthetic";
+import { ADDRESS_FORMAT } from "./geocoding";
 
 /**
  * Denormalised state on user_telemetry/{personId}, so the per-request hot paths
@@ -207,7 +208,9 @@ export async function addressFor(
 ): Promise<string | null> {
   const near = typeof tel?.addressLat === "number" && typeof tel?.addressLng === "number" &&
     metersBetween(tel.addressLat, tel.addressLng, latitude, longitude) <= ADDRESS_REFRESH_METERS * 1.25;
-  if (near && typeof tel?.address === "string") return tel.address;
+  // Only in the current format: an older one is looked up again (geocoding.ts
+  // caches each cell, so this is usually a cache read), until her next report stores it
+  if (near && typeof tel?.address === "string" && tel.addressFormat === ADDRESS_FORMAT) return tel.address;
   if (near && tel?.address === null && (millis(tel.addressRetryAt) ?? 0) > nowMs) return null;
   return fallback(latitude, longitude);
 }
