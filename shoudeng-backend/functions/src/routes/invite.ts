@@ -8,6 +8,7 @@ import { checkNewLinkFor } from "../services/household";
 import { DEFAULT_LINK_PERMISSIONS } from "../services/guardianList";
 import { sameSyntheticWorld } from "../services/synthetic";
 import { recomputeRetentionForNewLink } from "../services/retentionRecompute";
+import { firstCharacter } from "../services/text";
 
 const router = Router();
 const db = admin.firestore();
@@ -237,6 +238,21 @@ router.get("/preview", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, asy
     if (!creatorDoc.exists) throw new InviteError("NOT_FOUND");
     const creator = creatorDoc.data()!;
 
+    // A code the accept would refuse (her code from before she removed this
+    // guardian) is not found here either: the app used to show her name and an
+    // "Accept" button, then "invalid or expired"
+    if (invite.createdBy !== uid) {
+      const inviterRole = inviterRoleOf(invite, creator);
+      const guardianId = inviterRole === "protected" ? uid : invite.createdBy;
+      const protectedPersonId = inviterRole === "protected" ? invite.createdBy : uid;
+      const link = await db.collection("guardian_links").doc(`${guardianId}_${protectedPersonId}`).get();
+      const previous = link.exists ? link.data()! : null;
+      if (previous?.status === "revoked" && (previous.revokedBy ?? protectedPersonId) === protectedPersonId
+          && uid !== protectedPersonId && !invitedAfterRemoval(invite, previous, protectedPersonId)) {
+        throw new InviteError("NOT_FOUND");
+      }
+    }
+
     const status = effectiveStatus(invite);
     // The inviter's name is only shown for an invite that can still be accepted
     const showInviter = status === "pending";
@@ -245,7 +261,7 @@ router.get("/preview", createRateLimiter(RATE_LIMITS.invite), inviteIpLimit, asy
     res.json({
       code,
       inviterName: showInviter ? displayName : null,
-      avatarInitial: showInviter ? (creator.avatarInitial ?? displayName.charAt(0)) : null,
+      avatarInitial: showInviter ? (creator.avatarInitial ?? firstCharacter(displayName)) : null,
       inviterRole: inviterRoleOf(invite, creator),
       expiresAt: invite.expiresAt?.toDate ? invite.expiresAt.toDate().toISOString() : null,
       status,

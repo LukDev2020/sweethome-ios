@@ -3,12 +3,15 @@ import cors from "cors";
 import { UPLOAD_JSON_LIMIT } from "./routes/family";
 import { RECORDING_JSON_LIMIT } from "./routes/recordings";
 import { trustProxy, clientIpSampler } from "./config/relay";
+import { idGuard } from "./middleware/idGuard";
 
 // The Express API, separate from index.ts so tests can mount the full app
 // (exact production middleware order) without the Cloud Functions wrappers.
 
 // --- Express App ---
 export const app = express();
+// No framework fingerprint in every response (X-Powered-By: Express)
+app.disable("x-powered-by");
 // iOS-only app: no web origins needed in production.
 // Allow all origins only in emulator for local testing.
 app.use(
@@ -44,6 +47,8 @@ app.use(express.urlencoded({ extended: false }));
 app.set("trust proxy", trustProxy);
 // A sampled log line of req.ip vs X-Forwarded-For (deploy check; LOG_CLIENT_IP_SAMPLE=off disables)
 app.use(clientIpSampler());
+// Ids Firestore can't use ("a/b", "__x__", …): 404 / 400 here, not a 500 in the route
+app.use(idGuard);
 
 // --- Route Imports ---
 import authRoutes from "./routes/auth";

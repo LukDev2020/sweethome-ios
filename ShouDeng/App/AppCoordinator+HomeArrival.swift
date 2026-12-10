@@ -89,7 +89,12 @@ extension AppCoordinator {
     func setHome(_ home: HomePlace?) {
         // Save with the same home: keep what the detector knows (away or home)
         if home != homeArrival.settings.home {
+            let old = homeArrival.settings.home
             homeArrival.setHome(home, current: currentHomeArrivalFix)
+            places.homeChanged(from: old, to: home)
+            #if DEBUG
+            seedSamplePlacesForDebug()
+            #endif
         }
         if home == nil { homeArrival.setEnabled(false, current: nil) }
         applyMonitoredZones()

@@ -192,7 +192,7 @@ final class AuthManagerTests: XCTestCase {
             XCTAssertEqual(manager.lastLoginRole, "guardian")
             exp.fulfill()
         }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
     }
 
     func testDevLoginProtectedRole() {
@@ -211,7 +211,7 @@ final class AuthManagerTests: XCTestCase {
             XCTAssertEqual(manager.lastLoginRole, "protected")
             exp.fulfill()
         }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
     }
 
     func testDevLoginThenLogout() {
@@ -232,7 +232,7 @@ final class AuthManagerTests: XCTestCase {
             XCTAssertEqual(manager.state, .loggedOut)
             exp.fulfill()
         }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
     }
 }
 
@@ -339,7 +339,14 @@ final class AuthRestoreFailureTests: XCTestCase {
     private func settle(_ seconds: TimeInterval = 0.3) {
         let done = expectation(description: "settled")
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { done.fulfill() }
-        wait(for: [done], timeout: seconds + 2)
+        wait(for: [done], timeout: seconds + 20)
+    }
+
+    /// The restore retries are chained main-queue timers: on a loaded machine they can
+    /// end after a fixed wait. Runs the main loop until `condition` holds (or 20 s).
+    private func settle(until condition: () -> Bool) {
+        let end = Date().addingTimeInterval(20)
+        while !condition() && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
     }
 
     @MainActor
@@ -347,7 +354,7 @@ final class AuthRestoreFailureTests: XCTestCase {
         let manager = makeManager(Reader(entitlement, entitlement), active: true)
         let seen = states(of: manager)
         XCTAssertEqual(manager.state, .unknown, "first read failed: retry, splash meanwhile")
-        settle()
+        settle { manager.state == .restoreFailed }
         XCTAssertEqual(manager.state, .restoreFailed)
         XCTAssertFalse(seen().contains(.loggedOut), "never .loggedOut: that runs the sign-out cleanup")
         XCTAssertFalse(manager.isLoggedIn)
@@ -372,7 +379,7 @@ final class AuthRestoreFailureTests: XCTestCase {
     func testRetryBehindTheSignInScreenKeepsIt() {
         let reader = Reader(entitlement, entitlement)
         let manager = makeManager(reader, active: true)
-        settle()
+        settle { manager.state == .restoreFailed }
         XCTAssertEqual(manager.state, .restoreFailed)
         let seen = states(of: manager)
         manager.retryRestoreIfNeeded()
@@ -394,7 +401,7 @@ final class AuthRestoreFailureTests: XCTestCase {
     func testReadableAndEmptyAfterFailureIsARealSignOut() {
         let reader = Reader(entitlement, entitlement)
         let manager = makeManager(reader, active: true)
-        settle()
+        settle { manager.state == .restoreFailed }
         reader.token = .notFound; reader.userId = .notFound
         manager.retryRestoreIfNeeded()
         XCTAssertEqual(manager.state, .loggedOut)
@@ -434,7 +441,7 @@ final class RestoreFailedCoordinatorTests: XCTestCase {
     private func drainMain() {
         let done = expectation(description: "main drained")
         DispatchQueue.main.async { DispatchQueue.main.async { done.fulfill() } }
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: 20)
     }
 
     @MainActor

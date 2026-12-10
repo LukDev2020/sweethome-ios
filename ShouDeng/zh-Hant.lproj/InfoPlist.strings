@@ -8,7 +8,7 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "守燈會將你的位置分享�
 NSLocationWhenInUseUsageDescription = "守燈使用你的位置在地圖上顯示你所在的位置，並在緊急求助時將位置傳送給你選擇的家人。僅在你接受應用內同意後使用。";
 
 /* 運動感測器 */
-NSMotionUsageDescription = "守燈使用運動感測器分辨步行、騎車和乘車，讓行程記錄（以及你開啟後的下車點）更準確、更省電。";
+NSMotionUsageDescription = "守燈使用運動感測器分辨步行、騎車和乘車，讓行程記錄（以及你開啟後的下車點）更準確、更省電。步數和運動狀態還能讓家人知道你今天有沒有活動：這些資料只留在你的手機上，只分享最後一次活動的時間。";
 
 /* 面容 ID */
 NSFaceIDUsageDescription = "守燈使用面容 ID 驗證你的身份，保護家庭安全資料的訪問。";

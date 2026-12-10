@@ -86,8 +86,9 @@ export async function reverseGeocode(
 async function lookUp(apiKey: string, cacheKey: string, latitude: number, longitude: number): Promise<string | null> {
   // Check cache first
   const cached = await db.collection(CACHE_COLLECTION).doc(cacheKey).get();
-  /** A cached address written before countries were stored (no countryCode field) */
+  /** A cached address to ask again for: written before countries were stored, or in the old format */
   let addressWithoutCountry: string | null = null;
+  let cachedCountry: string | null = null;
   if (cached.exists) {
     const data = cached.data()!;
     const age = Date.now() - data.cachedAt.toDate().getTime();
@@ -96,12 +97,18 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
       // again ONCE so the cell learns its country (travel advisories), then the field
       // is there (a code, or null when Google gives none). One Google call per such
       // cell, at most once per CACHE_TTL_DAYS.
-      if (data.countryCode !== undefined) {
+      // Cells outside the Chinese-speaking regions cached before ADDRESS_FORMAT were
+      // run together in Chinese order ("TorontoOld TorontoCynthia Pass"): asked again
+      // once, keeping the old address if that fails.
+      const formatCurrent = data.addressFormat === ADDRESS_FORMAT || data.countryCode === null ||
+        CHINESE_REGIONS.has(String(data.countryCode));
+      if (data.countryCode !== undefined && formatCurrent) {
         memoryCache.set(cacheKey, data.address);
         if (typeof data.countryCode === "string") countryCache.set(cacheKey, data.countryCode);
         return data.address;
       }
       addressWithoutCountry = data.address;
+      cachedCountry = typeof data.countryCode === "string" ? data.countryCode : null;
     }
     // A recent miss in this cell (any instance): not asked again yet
     if (data.address === null && age < GEOCODE_NULL_TTL_MS) {
@@ -112,9 +119,11 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
 
   const miss = async (): Promise<string | null> => {
     if (addressWithoutCountry !== null) {
-      // Only the country was missing: keep the address we have, and do not ask again
+      // Keep the address we have, and do not ask again until the cell expires
       memoryCache.set(cacheKey, addressWithoutCountry);
-      await db.collection(CACHE_COLLECTION).doc(cacheKey).set({ countryCode: null }, { merge: true })
+      if (cachedCountry) countryCache.set(cacheKey, cachedCountry);
+      await db.collection(CACHE_COLLECTION).doc(cacheKey)
+        .set({ countryCode: cachedCountry, addressFormat: ADDRESS_FORMAT }, { merge: true })
         .catch((err) => console.warn("[Geocoding] country miss not cached:", (err as Error).message));
       return addressWithoutCountry;
     }
@@ -126,26 +135,31 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
   };
 
   try {
-    const url =
-      `https://maps.googleapis.com/maps/api/geocode/json` +
-      `?latlng=${latitude},${longitude}` +
-      `&language=zh-CN` +
-      `&result_type=street_address|sublocality|locality` +
-      `&key=${apiKey}`;
+    const ask = async (language: string) => {
+      const url =
+        `https://maps.googleapis.com/maps/api/geocode/json` +
+        `?latlng=${latitude},${longitude}` +
+        `&language=${language}` +
+        `&result_type=street_address|sublocality|locality` +
+        `&key=${apiKey}`;
+      // A slow geocoder must not hold up the guardian dashboard
+      const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      const data = await response.json();
+      if (data.status !== "OK" || !data.results || data.results.length === 0) {
+        console.warn(`[Geocoding] No results for ${cacheKey} (${language}): ${data.status}`);
+        return null;
+      }
+      return data.results[0] as GeocodeResult;
+    };
 
-    // A slow geocoder must not hold up the guardian dashboard
-    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
-    const data = await response.json();
-
-    if (data.status !== "OK" || !data.results || data.results.length === 0) {
-      console.warn(`[Geocoding] No results for ${cacheKey}: ${data.status}`);
-      return miss();
-    }
-
-    // Extract the most useful address
-    const result = data.results[0];
-    const address = formatChineseAddress(result);
+    // Chinese first (most cells); elsewhere asked again in the place's own language,
+    // once per cell: Google has no Chinese names for most streets abroad.
+    let result = await ask("zh-CN");
+    if (!result) return miss();
     const countryCode = countryOfResult(result);
+    const local = countryCode ? languageForCountry(countryCode) : "zh-CN";
+    if (local !== "zh-CN") result = (await ask(local)) ?? result;
+    const address = formatAddress(result, countryCode);
 
     // Cache the result
     await db
@@ -155,6 +169,7 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
         address,
         fullResult: result.formatted_address,
         countryCode,
+        addressFormat: ADDRESS_FORMAT,
         latitude,
         longitude,
         cachedAt: admin.firestore.Timestamp.now(),
@@ -169,25 +184,38 @@ async function lookUp(apiKey: string, cacheKey: string, latitude: number, longit
   }
 }
 
-/**
- * Format a Google geocoding result into a concise Chinese address.
- */
-function formatChineseAddress(result: {
-  address_components: Array<{
-    long_name: string;
-    types: string[];
-  }>;
+interface GeocodeResult {
+  address_components: Array<{ long_name: string; short_name?: string; types: string[] }>;
   formatted_address: string;
-}): string {
-  const components = result.address_components;
+}
 
-  // Extract relevant parts
+/** Bumped when formatAddress changes; older cells outside CHINESE_REGIONS are asked again. */
+export const ADDRESS_FORMAT = 2;
+/** Addresses read biggest-first with no spaces ("北京市朝阳区建国路"), asked in Chinese. */
+const CHINESE_REGIONS = new Set(["CN", "HK", "MO", "TW"]);
+
+/** The language a cell's address is asked in: Chinese, Japanese, Korean, else English. */
+export function languageForCountry(countryCode: string): string {
+  if (CHINESE_REGIONS.has(countryCode)) return "zh-CN";
+  if (countryCode === "JP") return "ja";
+  if (countryCode === "KR") return "ko";
+  return "en";
+}
+
+/**
+ * A concise address from a Google result, in the place's own order:
+ *  - China, Hong Kong, Macau, Taiwan, Japan: biggest first, run together ("北京市朝阳区建国路");
+ *  - Korea: biggest first, with spaces;
+ *  - elsewhere: smallest first, comma-separated ("Cynthia Pass, Old Toronto, Toronto").
+ * Before 2026-12-10 every place got the Chinese form ("TorontoOld TorontoCynthia Pass").
+ */
+export function formatAddress(result: GeocodeResult, countryCode: string | null): string {
   let city = "";
   let district = "";
   let street = "";
   let sublocality = "";
 
-  for (const comp of components) {
+  for (const comp of result.address_components) {
     if (comp.types.includes("locality")) {
       city = comp.long_name;
     } else if (comp.types.includes("sublocality_level_1") || comp.types.includes("sublocality")) {
@@ -199,9 +227,12 @@ function formatChineseAddress(result: {
     }
   }
 
-  // Build concise address: "北京市朝阳区建国路" or "基辅市中心"
-  const parts = [city, district, sublocality, street].filter(Boolean);
-  return parts.length > 0 ? parts.join("") : result.formatted_address;
+  // Biggest first, without repeats ("Toronto, Toronto")
+  const parts = [city, district, sublocality, street].filter((p, i, all) => p && all.indexOf(p) === i);
+  if (parts.length === 0) return result.formatted_address;
+  if (countryCode === null || CHINESE_REGIONS.has(countryCode) || countryCode === "JP") return parts.join("");
+  if (countryCode === "KR") return parts.join(" ");
+  return parts.reverse().join(", ");
 }
 
 /**

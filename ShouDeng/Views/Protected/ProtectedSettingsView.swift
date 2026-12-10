@@ -208,6 +208,9 @@ struct ProtectedSettingsView: View {
                 SettingsPlanCard()
             }
             SettingsDisplaySection(tint: safe)
+            // Who watches me, reachable from every home style (simple and rider homes
+            // have no guardian cards): see what each one sees, or remove them
+            WhoCanSeeMeSection()
             featuredSection
             SettingsSection(langManager.localized("homeStyle.section")) {
                 HomeStylePanel()
@@ -224,10 +227,20 @@ struct ProtectedSettingsView: View {
                             footer: langManager.localized("protected.settings.checkIn.overdueHint")) {
                 CheckInSettingsPanel()
             }
+            // No sign of activity for long: asked first, then family (sleep hours skipped)
+            SettingsSection(langManager.localized("watch.mine.section"),
+                            footer: langManager.localized("watch.mine.footer")) {
+                InactivitySettingsRows()
+            }
             // Same switch as on the home screen
             SettingsSection(langManager.localized("homeArrival.section"),
                             footer: langManager.localized("homeArrival.footer")) {
                 HomeArrivalControl(style: .row)
+            }
+            // Home map: show it, home and a second place (same as the card's menu)
+            SettingsSection(langManager.localized("places.settings.section"),
+                            footer: langManager.localized("places.settings.footer")) {
+                PlacesSettingsRows()
             }
             // Automatic trips, where I got out, places (only the person turns it on)
             if SafetyFeatures.autoTrips {
@@ -723,5 +736,39 @@ struct ProtectedSettingsView: View {
             get: { _ = sensitiveFallStored; _ = homeStyleStored; return coordinator.sensitiveFallDetection },
             set: { coordinator.setSensitiveFallDetection($0) }
         )
+    }
+}
+
+
+// MARK: - Who can see me
+
+/// Every guardian, each opening what they can see and Remove. Before, that page was
+/// only reached from the guardian cards on the Full home; on the simple and rider
+/// homes a person had no way to see who watches them or to take someone off.
+struct WhoCanSeeMeSection: View {
+    @EnvironmentObject var coordinator: AppCoordinator
+    @ObservedObject private var langManager = LanguageManager.shared
+
+    var body: some View {
+        SettingsSection(langManager.localized("settings.whoSeesMe.section"),
+                        footer: langManager.localized("settings.whoSeesMe.footer")) {
+            if coordinator.myGuardians.isEmpty {
+                SettingsRow(icon: "eye.slash", tint: SettingsTint.gray,
+                            title: langManager.localized("settings.whoSeesMe.none"), chevron: false)
+            } else {
+                ForEach(Array(coordinator.myGuardians.enumerated()), id: \.element.id) { i, g in
+                    if i > 0 { SettingsDivider() }
+                    NavigationLink {
+                        ProtectedGuardianDetailView(guardianId: g.id).environmentObject(coordinator)
+                    } label: {
+                        SettingsRow(icon: "eye.fill", tint: SettingsTint.safe,
+                                    title: g.user.displayName,
+                                    subtitle: langManager.localized("settings.whoSeesMe.row"))
+                    }
+                    .buttonStyle(.settingsRow)
+                    .accessibilityIdentifier("settings.whoSeesMe.\(g.id)")
+                }
+            }
+        }
     }
 }

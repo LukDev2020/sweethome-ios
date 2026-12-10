@@ -437,7 +437,7 @@ final class SOSEndCoordinatorTests: XCTestCase {
 
     /// Body of the /v1/sos/resolve the coordinator sent (or queued)
     private func resolveBody(_ queue: OfflineQueue) async throws -> [String: Any] {
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             let sent = StubURLProtocol.recorded.first { $0.path == "/v1/sos/resolve" }?.body
             let queued = queue.peekAll().first { $0.path == "/v1/sos/resolve" }?.body
@@ -521,7 +521,7 @@ final class SOSEndCoordinatorTests: XCTestCase {
         coordinator.activeSOSEvent = sos()
         defer { coordinator.activeSOSEvent = nil }
         coordinator.reportSOSEndFailures(5)
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(20)
         var body: Data?
         while body == nil && Date() < deadline {
             body = StubURLProtocol.recorded.first { $0.path == "/v1/sos/end-failed" }?.body

@@ -9,6 +9,16 @@ import { guardianAccess } from "../services/access";
 const router = Router();
 const db = admin.firestore();
 
+/**
+ * An incident date the report can be built for: a real date, not in the future
+ * (a day of slack for time zones). "9999-12-31" used to pass and the window around
+ * it overflowed Timestamp: a 500.
+ */
+function plausibleIncident(d: Date): boolean {
+  const ms = d.getTime();
+  return Number.isFinite(ms) && ms >= Date.UTC(2000, 0, 1) && ms <= Date.now() + 24 * 60 * 60 * 1000;
+}
+
 const DISCLAIMER =
   "本导出内容来源于用户设备记录与守灯服务器日志，仅供用户自行参考使用。守灯不对记录的准确性、完整性或适用性作任何明示或暗示的保证，不对使用本内容产生的任何后果承担责任。";
 
@@ -60,8 +70,8 @@ router.post("/claim-materials", requireFeature("export_pdf"), async (req: Reques
     return;
   }
   const incidentTime = new Date(incidentDate);
-  if (!Number.isFinite(incidentTime.getTime())) {
-    res.status(400).json({ error: "incidentDate must be a date (ISO 8601)" });
+  if (!plausibleIncident(incidentTime)) {
+    res.status(400).json({ error: "incidentDate must be a date (ISO 8601) in the past" });
     return;
   }
   if (typeof windowHours !== "number" || !Number.isFinite(windowHours) || windowHours <= 0 || windowHours > 24 * 7) {
@@ -288,8 +298,8 @@ router.post("/claim-report", async (req: Request, res: Response) => {
     }
 
     const incidentTime = new Date(incidentDate);
-    if (!Number.isFinite(incidentTime.getTime())) {
-      res.status(400).json({ error: "incidentDate must be a date (ISO 8601)" });
+    if (!plausibleIncident(incidentTime)) {
+      res.status(400).json({ error: "incidentDate must be a date (ISO 8601) in the past" });
       return;
     }
     const windowStart = new Date(incidentTime.getTime() - 24 * 60 * 60 * 1000);

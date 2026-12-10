@@ -9,7 +9,8 @@ import UIKit
 // Signal sources:
 //   1. App foreground events (applicationDidBecomeActive)
 //   2. Significant location change wake-ups
-//   3. Silent push wake-ups (server sends every ~30 min)
+//   3. Silent push wake-ups (server's heartbeat_wake after ~2 h of silence) and the
+//      background refresh task com.shoudeng.heartbeat (AppCoordinator+Activity)
 //   4. Push notification receipts (user interacted with notification)
 //   5. Geofence region events
 //   6. Watch sync events
@@ -17,30 +18,49 @@ import UIKit
 // On iOS, we can't monitor screen-on/screen-off directly.
 // But the aggregate of these signals lets us infer "phone is active"
 // vs "phone has been sitting untouched for hours."
+//
+// The phone being alive is not the person doing something: each heartbeat also
+// carries when the person last did something (steps, motion, app use; see
+// ActivityMonitor), as `lastActiveAt` + `activitySource` (HeartbeatActivityBody).
 
 final class HeartbeatService {
 
     // MARK: - Configuration
 
     struct Config {
-        var maxHeartbeatsPerHour: Int = 12        // Don't flood the server
-        var minIntervalBetweenBeats: TimeInterval = 60  // At least 1 min between beats
+        /// App / push / background heartbeats: at most this many in any hour (don't flood the server)
+        var maxHeartbeatsPerHour: Int = 12
+        /// App / push / background heartbeats: at least this long apart
+        var minIntervalBetweenBeats: TimeInterval = 60
+        /// Heartbeats that come with a location report: at most one per 10 minutes,
+        /// counted apart from the others. (A ride reports every minute; sharing one
+        /// hourly quota used it up in ~12 minutes and then sent nothing for ~48, which
+        /// raised a false "device offline". docs/design/inactivity-alert.md §1)
+        var locationMinInterval: TimeInterval = 10 * 60
         var batteryReportThreshold: Double = 0.05  // Report when battery changes by > 5%
     }
 
     // MARK: - Properties
 
     private let config: Config
-    private var lastBeatTime: Date?
+    private let now: () -> Date
+    private var throttle: HeartbeatThrottle
     private var lastBatteryLevel: Double?
-    private var beatsThisHour: Int = 0
-    private var hourResetTimer: Timer?
+    private var resignObserver: NSObjectProtocol?
 
     var userId: String = ""
     var onHeartbeat: ((HeartbeatSignal) -> Void)?
+    /// Where "the person used the app" is noted (nil in tests)
+    var activityMonitor: ActivityMonitor?
 
-    init(config: Config = Config()) {
+    init(config: Config = Config(), now: @escaping () -> Date = Date.init,
+         activityMonitor: ActivityMonitor? = .shared) {
         self.config = config
+        self.now = now
+        self.activityMonitor = activityMonitor
+        self.throttle = HeartbeatThrottle(locationMinInterval: config.locationMinInterval,
+                                          otherMinInterval: config.minIntervalBetweenBeats,
+                                          otherMaxPerHour: config.maxHeartbeatsPerHour)
     }
 
     // MARK: - Start
@@ -49,18 +69,20 @@ final class HeartbeatService {
         // Enable battery monitoring
         UIDevice.current.isBatteryMonitoringEnabled = true
 
-        // Reset hourly counter
-        hourResetTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            self?.beatsThisHour = 0
+        // Leaving the app: the person was using it until now
+        if resignObserver == nil {
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.activityMonitor?.noteAppUse() }
         }
 
-        // Record initial state
+        // Record initial state (not "app use": this also runs on a background launch)
         recordBeat(source: .appForeground)
     }
 
     func stop() {
-        hourResetTimer?.invalidate()
-        hourResetTimer = nil
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
         UIDevice.current.isBatteryMonitoringEnabled = false
     }
 
@@ -68,17 +90,16 @@ final class HeartbeatService {
 
     /// Call this from various parts of the app when "something happened"
     func recordBeat(source: HeartbeatSource, location: Location? = nil) {
-        let now = Date()
+        guard let signal = makeBeat(source: source, location: location) else { return }
+        onHeartbeat?(signal)
+    }
 
-        // Rate limiting
-        if let lastTime = lastBeatTime,
-           now.timeIntervalSince(lastTime) < config.minIntervalBetweenBeats {
-            return
-        }
-
-        if beatsThisHour >= config.maxHeartbeatsPerHour {
-            return
-        }
+    /// The heartbeat to send now, or nil when the throttle holds it back (the slot is
+    /// taken when one is returned). For callers that send it themselves and need the
+    /// result (the background refresh task). Main thread.
+    func makeBeat(source: HeartbeatSource, location: Location? = nil) -> HeartbeatSignal? {
+        let now = self.now()
+        guard throttle.allow(source, at: now) else { return nil }
 
         // Gather current device state
         let batteryLevel = Double(UIDevice.current.batteryLevel)
@@ -90,7 +111,8 @@ final class HeartbeatService {
         default: batteryState = .unknown
         }
 
-        let signal = HeartbeatSignal(
+        lastBatteryLevel = batteryLevel
+        return HeartbeatSignal(
             userId: userId,
             timestamp: now,
             source: source,
@@ -98,18 +120,13 @@ final class HeartbeatService {
             batteryState: batteryLevel >= 0 ? batteryState : nil,
             location: location
         )
-
-        lastBeatTime = now
-        lastBatteryLevel = batteryLevel
-        beatsThisHour += 1
-
-        onHeartbeat?(signal)
     }
 
     // MARK: - App Lifecycle Hooks
 
     /// Call from AppDelegate.applicationDidBecomeActive
     func appDidBecomeActive() {
+        activityMonitor?.noteAppUse()
         recordBeat(source: .appForeground)
     }
 
@@ -120,6 +137,7 @@ final class HeartbeatService {
 
     /// Call when a visible push notification was interacted with
     func pushReceiptRecorded() {
+        activityMonitor?.noteAppUse()
         recordBeat(source: .pushReceipt)
     }
 
@@ -179,5 +197,73 @@ final class HeartbeatService {
         // Very rough: assume ~10 hours from 100% to 0% with normal use
         let totalMinutes = 600.0
         return Int(level * totalMinutes)
+    }
+}
+
+// MARK: - Throttle
+
+/// How often heartbeats may go. Two separate budgets:
+/// - location-driven (`.significantLocation`, i.e. every location report): one per
+///   `locationMinInterval`, so a ride never uses up the other budget;
+/// - everything else (app, pushes, background wakes): `otherMinInterval` apart and at
+///   most `otherMaxPerHour` in any rolling hour.
+/// A clock moved backwards forgets the past beats instead of blocking.
+struct HeartbeatThrottle {
+    enum Kind: Equatable { case location, other }
+
+    static func kind(of source: HeartbeatSource) -> Kind {
+        source == .significantLocation ? .location : .other
+    }
+
+    var locationMinInterval: TimeInterval = 10 * 60
+    var otherMinInterval: TimeInterval = 60
+    var otherMaxPerHour: Int = 12
+
+    private(set) var lastLocationBeat: Date?
+    /// "Other" beats in the last hour, oldest first
+    private(set) var otherBeats: [Date] = []
+
+    /// Whether a beat from `source` may go at `now`; if so it is counted.
+    mutating func allow(_ source: HeartbeatSource, at now: Date) -> Bool {
+        switch Self.kind(of: source) {
+        case .location:
+            if let last = lastLocationBeat, now >= last, now.timeIntervalSince(last) < locationMinInterval {
+                return false
+            }
+            lastLocationBeat = now
+            return true
+        case .other:
+            otherBeats.removeAll { $0 > now || now.timeIntervalSince($0) >= 3600 }
+            if let last = otherBeats.last, now.timeIntervalSince(last) < otherMinInterval { return false }
+            if otherBeats.count >= otherMaxPerHour { return false }
+            otherBeats.append(now)
+            return true
+        }
+    }
+}
+
+// MARK: - Request body with activity
+
+/// POST /v1/heartbeat body: the usual fields plus, when known, when the person last
+/// did something (docs/design/inactivity-next-stop-api.md §1). Both are optional;
+/// older servers ignore them. Dates follow the API client's encoder (ISO-8601).
+struct HeartbeatActivityBody: Encodable {
+    let request: HeartbeatRequest
+    let lastActiveAt: Date?
+    let activitySource: String?
+
+    init(_ request: HeartbeatRequest, activity: ActivityStamp?) {
+        self.request = request
+        self.lastActiveAt = activity?.at
+        self.activitySource = activity?.source.rawValue
+    }
+
+    private enum CodingKeys: String, CodingKey { case lastActiveAt, activitySource }
+
+    func encode(to encoder: Encoder) throws {
+        try request.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(lastActiveAt, forKey: .lastActiveAt)
+        try container.encodeIfPresent(activitySource, forKey: .activitySource)
     }
 }

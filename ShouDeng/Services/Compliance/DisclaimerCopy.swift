@@ -141,7 +141,8 @@ enum DisclaimerCopy {
 
     /// One screen a guardian confirms once per version (texts in Localizable "duty.*").
     enum GuardianDuty {
-        static let version = "v1.0"
+        /// v1.1 (2026-12-08): adds "keep notifications on and not muted" (duty.point.keepOn)
+        static let version = "v1.1"
         static let consentKey = "guardian.duty"
     }
 
@@ -209,11 +210,13 @@ enum DisclaimerCopy {
 
         var body: String { body(emergencyNumber: "112") }
 
-        /// The SOS text names the local emergency number (911, 112, 110…).
-        func body(emergencyNumber: String) -> String {
+        /// The SOS text names the local emergency number (911, 112, 110…), followed by
+        /// `abroadHint` (AppCoordinator.emergencyAbroadHint) when that number isn't from
+        /// where the phone is.
+        func body(emergencyNumber: String, abroadHint: String = "") -> String {
             let text = LanguageManager.shared.localized(self == .emergencyAudio
                 ? "disclosure.emergencyAudio.body.v2" : "disclosure.\(rawValue).body")
-            return self == .sos ? String(format: text, emergencyNumber) : text
+            return self == .sos ? String(format: text, emergencyNumber) + abroadHint : text
         }
 
         /// Whether this disclosure uses "开启 | 暂不开启" buttons instead of single acknowledge

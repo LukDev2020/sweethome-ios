@@ -55,6 +55,11 @@ final class BaseURLFailover {
     /// Minimum gap between route checks triggered by a failure (not the hourly one).
     static let eventCheckInterval: TimeInterval = 60
     static let defaultsKey = "api.relayPreferredUntil"
+    /// When the primary last answered (any HTTP status), kept across launches.
+    static let primaryAnsweredKey = "api.primaryAnsweredAt"
+    /// The primary answered this recently: a slow answer now is a slow server, not a
+    /// blocked route — launch GETs are not hedged onto the relay.
+    static let primaryRecentInterval: TimeInterval = 6 * 3600
 
     /// Where route events go: the diagnostic log, or a test's recorder.
     typealias Log = (_ event: String, _ fields: [String: String]) -> Void
@@ -71,6 +76,9 @@ final class BaseURLFailover {
     /// Routes that have answered since launch (logged once each)
     private var reached: Set<String> = []
     private let started: Date
+    /// Last answer from the primary (memory; written to defaults at most once a minute)
+    private var primaryAnsweredAt: Date?
+    private var primaryAnsweredSaved: Date?
 
     init(primary: String, relay: String?, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          log: @escaping Log = BaseURLFailover.diagnosticLog) {
@@ -81,6 +89,8 @@ final class BaseURLFailover {
         self.now = now
         self.log = log
         self.started = now()
+        self.primaryAnsweredAt = defaults.object(forKey: Self.primaryAnsweredKey) as? Date
+        self.primaryAnsweredSaved = primaryAnsweredAt
     }
 
     private static func trimmed(_ s: String) -> String {
@@ -196,11 +206,33 @@ final class BaseURLFailover {
     /// since launch: how long it took to reach the server on this network.
     func noteAnswered(_ base: String?, status: Int?) {
         guard let base else { return }
+        if base == primary { notePrimaryAnswered() }
         let first = lock.withLock { reached.insert(base).inserted }
         guard first else { return }
         let ms = Int(max(0, now().timeIntervalSince(started)) * 1000)
         log("reached", ["route": routeName(base), "status": status.map(String.init) ?? "-",
                         "sinceLaunchMs": String(ms)])
+    }
+
+    private func notePrimaryAnswered() {
+        let t = now()
+        lock.withLock {
+            primaryAnsweredAt = t
+            let stale = primaryAnsweredSaved.map { t.timeIntervalSince($0) >= 60 || t < $0 } ?? true
+            if stale {
+                primaryAnsweredSaved = t
+                defaults.set(t, forKey: Self.primaryAnsweredKey)
+            }
+        }
+    }
+
+    /// The primary answered within `primaryRecentInterval` (this launch or an earlier one).
+    var primaryAnsweredRecently: Bool {
+        let t = now()
+        return lock.withLock {
+            guard let at = primaryAnsweredAt else { return false }
+            return t >= at && t.timeIntervalSince(at) < Self.primaryRecentInterval
+        }
     }
 
     /// A request did not get through on `base`.

@@ -193,14 +193,14 @@ struct ProtectedHomeView: View {
             } message: {
                 Text(lang.localized("trip.record.confirm.end"))
             }
-            .featureDisclosure(.sos, trigger: $sosDisclosureTrigger, emergencyNumber: coordinator.localEmergencyNumber)
+            .featureDisclosure(.sos, trigger: $sosDisclosureTrigger, emergencyNumber: coordinator.localEmergencyNumber,
+                               abroadHint: coordinator.emergencyAbroadHint)
             .task {
                 // The daily check-in reminder (Settings) — not in the demo
                 if coordinator.isDemo { CheckInReminder.cancel() } else { CheckInReminder.apply() }
                 coordinator.locationManager.requestSingleLocation()
-                await coordinator.fetchGuardians()
-                await coordinator.fetchFamilyPosts()
-                await coordinator.fetchTimeline()
+                // Guardians, family posts and timeline side by side, not in a row
+                await coordinator.loadProtectedHome()
             }
         }
     }
@@ -262,16 +262,16 @@ struct ProtectedHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
-                locationCard
+                // "My trips": home, the next stop, the way since leaving, where I got out of
+                // a vehicle, search and directions — the same map as the simple and rider
+                // homes. Family positions are on the globe above.
+                PlacesMapCard(style: .full)
+                    .padding(.horizontal, 16)
                     .padding(.top, 10)
                 if coordinator.isDemo {
                     DemoRealLocationRow()
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
-                }
-                // Automatic trips: where I last got out of a vehicle — right under the map
-                if SafetyFeatures.autoTrips {
-                    LastVehicleExitCard(engine: coordinator.autoTripEngine)
                 }
                 // Disasters, traffic, crime around me (distance chips, up to five)
                 NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
@@ -361,9 +361,9 @@ struct ProtectedHomeView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 8)
                     }
-                    if SafetyFeatures.autoTrips {
-                        LastVehicleExitCard(engine: coordinator.autoTripEngine)
-                    }
+                    PlacesMapCard(style: .full)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                     NearbyAlertsCard(style: .full, coordinate: familyMapPins.myCoord)
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
@@ -692,21 +692,6 @@ struct ProtectedHomeView: View {
             }
         }
         return (pins, myCoord, deviceLocation)
-    }
-
-    private var locationCard: some View {
-        let (pins, myCoord, deviceLocation) = familyMapPins
-        return LocationCardView(
-            pins: pins,
-            centerCoordinate: myCoord,
-            lastUpdateMinutes: deviceLocation.map { Int(Date().timeIntervalSince($0.timestamp) / 60) },
-            label: lang.localized("protected.home.myLocation"),
-            focusedPinId: $mapFocusId,
-            locationService: coordinator.locationService
-        )
-        // Demo: "Show me where I really am" moves Mom's pin — re-center the map and its
-        // address on the new spot (the card stops following after its first camera move)
-        .id(coordinator.isDemo ? String(format: "demo-%.4f,%.4f", myCoord.latitude, myCoord.longitude) : "live")
     }
 
     // MARK: - Trip Recording Section

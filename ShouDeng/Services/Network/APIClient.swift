@@ -46,6 +46,9 @@ final class APIClient {
         var requestDeadline: TimeInterval = 25
         /// A Retry-After longer than this is not waited for in the request (it fails).
         var maxRetryAfterWait: TimeInterval = 10
+        /// Launch GETs (`hedgeGETs(for:)`) go to the relay too if the primary hasn't
+        /// answered by then — only while the primary hasn't answered for a while.
+        var getHedgeDelay: TimeInterval = 3
     }
 
     private let config: Config
@@ -93,6 +96,9 @@ final class APIClient {
     let breaker: CircuitBreaker
     /// When the offline queue may next send non-critical items (persisted).
     let flushBackoff: FlushBackoff
+
+    /// Until then GETs may be hedged onto the relay (`hedgeGETs(for:)`).
+    private var hedgeGETsUntil: Date?
 
     /// Called before a request goes out (not for /v1/auth/…): the session uses it to
     /// refresh the access token ahead of its expiry. Must return at once.
@@ -825,6 +831,121 @@ final class APIClient {
 
     // MARK: - Route failover
 
+    /// The launch burst: for `seconds`, a GET the primary hasn't answered within
+    /// `getHedgeDelay` also goes to the relay (first answer wins) — but only while the
+    /// primary hasn't answered for `BaseURLFailover.primaryRecentInterval` (first
+    /// launch in mainland China, or after the relay's 24 h ran out). Otherwise a
+    /// blocked primary costs each launch GET its 10 s timeout.
+    func hedgeGETs(for seconds: TimeInterval) {
+        guard route.relay != nil else { return }
+        let until = Date().addingTimeInterval(seconds)
+        flushLock.withLock { hedgeGETsUntil = until }
+    }
+
+    private func shouldHedge(_ request: URLRequest, base: String?) -> Bool {
+        guard request.httpMethod == "GET", let base, base == route.primary, route.relay != nil else { return false }
+        guard let until = flushLock.withLock({ hedgeGETsUntil }), until > Date() else { return false }
+        return !route.primaryAnsweredRecently
+    }
+
+    private enum HedgeOutcome {
+        case answered(Data, URLResponse)
+        case failed(Error)
+        case timer
+    }
+
+    /// A GET on the primary, and on the relay as well if the primary hasn't answered
+    /// after `getHedgeDelay` (at once if it failed in transit). The first answer wins
+    /// and the other request is cancelled. A GET is safe to send twice.
+    private func sendHedgedGET(_ request: URLRequest, primary: String, relay: String, path: String,
+                               triedOtherRoute: inout Bool) async throws -> (Data, URLResponse) {
+        guard let onRelay = route.rebased(request, to: relay) else { return try await session.data(for: request) }
+        let session = self.session
+        let delay = config.getHedgeDelay
+        var relayStarted = false
+        var primaryFailedInTransit = false
+        let attempt: @Sendable (String, URLRequest) async -> (String?, HedgeOutcome) = { base, req in
+            do {
+                let (data, response) = try await session.data(for: req)
+                return (base, .answered(data, response))
+            } catch {
+                return (base, .failed(error))
+            }
+        }
+        let outcome: (winner: String, data: Data, response: URLResponse)?
+        var lastError: Error?
+        outcome = await withTaskGroup(of: (String?, HedgeOutcome).self) { group in
+            group.addTask { await attempt(primary, request) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                return (nil, .timer)
+            }
+            var pending = 1
+            var primaryDone = false
+            // A gateway error from the relay: used only if the primary doesn't answer
+            var relayGatewayAnswer: (Data, URLResponse)?
+            func startRelay() {
+                guard !relayStarted else { return }
+                relayStarted = true
+                pending += 1
+                group.addTask { await attempt(relay, onRelay) }
+            }
+            for await (base, result) in group {
+                switch result {
+                case .timer:
+                    if !primaryDone, !relayStarted {
+                        route.note("getHedged", ["path": DiagnosticLog.pathOnly(path)])
+                        startRelay()
+                    }
+                    continue
+                case .answered(let data, let response):
+                    let status = (response as? HTTPURLResponse)?.statusCode
+                    if base == relay, let status, Self.isGatewayError(status), !primaryDone {
+                        relayGatewayAnswer = (data, response)
+                    } else {
+                        group.cancelAll()
+                        return (base ?? primary, data, response)
+                    }
+                case .failed(let error):
+                    route.noteTransportFailure(base, error: error, path: path)
+                    lastError = lastError ?? error
+                    if base == primary {
+                        primaryDone = true
+                        let failure = BaseURLFailover.classify(error)
+                        if failure == .neverSent || failure == .ambiguous {
+                            primaryFailedInTransit = true
+                            startRelay()
+                        }
+                    }
+                }
+                pending -= 1
+                if pending == 0 { break }
+            }
+            group.cancelAll()
+            return relayGatewayAnswer.map { (relay, $0.0, $0.1) }
+        }
+        triedOtherRoute = relayStarted
+        guard let outcome else {
+            // Neither got through: find out which route works for the next request
+            // (not when simply offline — the relay wouldn't answer either)
+            if relayStarted || primaryFailedInTransit { checkRoutesInBackground(afterFailure: true) }
+            throw lastError ?? URLError(.unknown)
+        }
+        let status = (outcome.response as? HTTPURLResponse)?.statusCode
+        route.noteAnswered(outcome.winner, status: status)
+        noteAnswer(status: status, path: path)
+        if outcome.winner == relay {
+            route.note("getHedgeAnswered", ["route": "relay", "path": DiagnosticLog.pathOnly(path)])
+            if primaryFailedInTransit, let status, !Self.isGatewayError(status) {
+                route.failedInTransit(on: primary, thenAnswered: relay)
+            } else {
+                // The primary was only slow, or is blocked by a black hole: find out
+                checkRoutesInBackground(afterFailure: true)
+            }
+        }
+        return (outcome.data, outcome.response)
+    }
+
     private func send(_ request: URLRequest, resendIfAmbiguous: Bool) async throws -> (Data, URLResponse) {
         var tried = false
         return try await send(request, resendIfAmbiguous: resendIfAmbiguous, triedOtherRoute: &tried)
@@ -842,6 +963,10 @@ final class APIClient {
         }
         let base = route.base(of: request.url)
         let path = route.apiPath(of: request.url)
+        if shouldHedge(request, base: base), let base, let relay = route.relay {
+            return try await sendHedgedGET(request, primary: base, relay: relay, path: path,
+                                           triedOtherRoute: &triedOtherRoute)
+        }
         do {
             let result = try await session.data(for: request)
             let status = (result.1 as? HTTPURLResponse)?.statusCode

@@ -190,6 +190,7 @@ struct SOSCountdownOverlay: View {
                                 .background(Color.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 16))
                         }
+                        .accessibilityIdentifier("sos.pending.cancel")
 
                         Button {
                             countdownTimer.stop()

@@ -4,6 +4,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { DEFAULT_LINK_PERMISSIONS, guardiansOf } from "../services/guardianList";
 import { revokeGuardianShares } from "../services/evidence";
+import { activityFields, parsePersonInactivitySettings, personInactivitySettingsOf } from "../services/watch";
 export { isoToCalendarWeekday } from "../services/guardianList";
 
 const router = Router();
@@ -159,5 +160,73 @@ router.delete(
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// "No sign of activity" — the person's own side (services/watch.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /v1/protected/inactivity-settings
+ * { enabled, sleepStart, sleepEnd, shareActivityDetail } (defaults: on, 23:00–07:00, not shared)
+ */
+router.get("/inactivity-settings", async (req: Request, res: Response) => {
+  try {
+    const user = (await db.collection("users").doc(req.uid!).get()).data();
+    res.json(personInactivitySettingsOf(user));
+  } catch (error) {
+    console.error("[Protected] inactivity settings error:", error);
+    res.status(500).json({ error: "Failed to load the settings" });
+  }
+});
+
+/**
+ * PUT /v1/protected/inactivity-settings { enabled?, sleepStart? "HH:MM", sleepEnd?, shareActivityDetail? }
+ * Off: no inactivity checks for this person (guardians see it turned off; offline
+ * alerts still run). shareActivityDetail off: guardians see only "active today" /
+ * "inactive for long", never times or sources.
+ */
+router.put("/inactivity-settings", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const parsed = parsePersonInactivitySettings(req.body ?? {});
+  if ("error" in parsed) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  try {
+    const now = admin.firestore.Timestamp.now();
+    const fields = Object.fromEntries(Object.entries(parsed.ok).map(([k, v]) => [`inactivitySettings.${k}`, v]));
+    if (Object.keys(fields).length > 0) {
+      await db.collection("users").doc(uid).update({ ...fields, "inactivitySettings.updatedAt": now });
+      // The check works the next step out again (turned back on, a new sleep window)
+      await db.collection("user_telemetry").doc(uid).update({ inactivityDueAt: now }).catch(() => undefined);
+    }
+    res.json(personInactivitySettingsOf((await db.collection("users").doc(uid).get()).data()));
+  } catch (error) {
+    console.error("[Protected] inactivity settings update error:", error);
+    res.status(500).json({ error: "Failed to save the settings" });
+  }
+});
+
+/**
+ * POST /v1/protected/inactivity/ok
+ * "I'm OK" (the INACTIVITY_CHECK push's action, or in the app): fresh activity, so
+ * the "are you OK?" episode ends without telling the family. Guardians who count
+ * real activity only (steps, motion, moving) still wait for that.
+ */
+router.post("/inactivity/ok", async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  try {
+    const ref = db.collection("user_telemetry").doc(uid);
+    const nowMs = Date.now();
+    await db.runTransaction(async (tx) => {
+      const tel = (await tx.get(ref)).data();
+      tx.set(ref, activityFields(tel, new Date(nowMs), "checkin", nowMs), { merge: true });
+    });
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Protected] inactivity ok error:", error);
+    res.status(500).json({ error: "Failed to record" });
+  }
+});
 
 export default router;

@@ -3,7 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { isSendableDeviceToken } from "../services/apns";
-import { sendPushToUser, deviceTokenDocId } from "../services/push";
+import { sendPushToUser, deviceTokenDocId, LIVE_ACTIVITY_KINDS } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { retentionFields } from "../services/accountData";
@@ -115,6 +115,67 @@ router.delete("/token", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("[Device] token removal error:", error);
     res.status(500).json({ error: "Failed to remove device token" });
+  }
+});
+
+/**
+ * POST /v1/device/live-activity-token { kind, token, environment?, protectedId? }
+ * kind "guardianAlert": the app's push-to-start token for the guardian lock-screen
+ * alert (GuardianAlertAttributes); the server starts it at an inactivity alert.
+ * kind "guardianAlertActivity" (optional): the token of one running alert activity
+ * (protectedId = whose), so the server can end it when someone acknowledges.
+ * One doc per token (whoever registered it last owns it).
+ */
+router.post("/live-activity-token", createRateLimiter(RATE_LIMITS.deviceToken), async (req: Request, res: Response) => {
+  const uid = req.uid!;
+  const { kind, token, environment, protectedId } = req.body ?? {};
+  if (!(LIVE_ACTIVITY_KINDS as readonly unknown[]).includes(kind)) {
+    res.status(400).json({ error: `kind must be one of ${LIVE_ACTIVITY_KINDS.join(", ")}` });
+    return;
+  }
+  if (!isSendableDeviceToken(token)) {
+    res.status(400).json({ error: "token must be an APNs live activity token (hex)" });
+    return;
+  }
+  if (protectedId !== undefined && protectedId !== null && (typeof protectedId !== "string" || !TAG_ID.test(protectedId))) {
+    res.status(400).json({ error: "protectedId must be a user id" });
+    return;
+  }
+  try {
+    await db.collection("live_activity_tokens").doc(deviceTokenDocId(token)).set({
+      userId: uid,
+      kind,
+      token,
+      environment: environment === "development" || environment === "sandbox" ? "development" : "production",
+      ...(typeof protectedId === "string" && { protectedId }),
+      updatedAt: admin.firestore.Timestamp.now(),
+    });
+    res.json({ success: true });
+  } catch (error) {
+    console.error("[Device] live activity token error:", error);
+    res.status(500).json({ error: "Failed to register the live activity token" });
+  }
+});
+
+/**
+ * DELETE /v1/device/live-activity-token { token }
+ * Removes the caller's registration of this token (sign-out, activity ended). Idempotent.
+ */
+router.delete("/live-activity-token", async (req: Request, res: Response) => {
+  const token = req.body?.token;
+  if (!isSendableDeviceToken(token)) {
+    res.status(400).json({ error: "token must be an APNs live activity token (hex)" });
+    return;
+  }
+  try {
+    const ref = db.collection("live_activity_tokens").doc(deviceTokenDocId(token));
+    const doc = await ref.get();
+    const mine = doc.exists && doc.data()?.userId === req.uid;
+    if (mine) await ref.delete();
+    res.json({ success: true, removed: mine ? 1 : 0 });
+  } catch (error) {
+    console.error("[Device] live activity token removal error:", error);
+    res.status(500).json({ error: "Failed to remove the live activity token" });
   }
 });
 
@@ -254,6 +315,7 @@ router.post("/ble-separation", createRateLimiter(RATE_LIMITS.bleSeparation), asy
       type: "ble_separation",
       description: own.bleSeparationBody(tag),
       detail: null,
+      params: { tag },
       latitude: typeof latitude === "number" ? latitude : null,
       longitude: typeof longitude === "number" ? longitude : null,
       timestamp: admin.firestore.Timestamp.now(),

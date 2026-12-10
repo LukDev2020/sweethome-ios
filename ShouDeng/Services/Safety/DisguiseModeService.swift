@@ -280,7 +280,7 @@ final class DisguiseModeService: ObservableObject {
 
         // Never from the demo: the coordinator here is the real one
         if (duress || silentSOSOnReveal), !ExploreMode.isActive {
-            silentSOSTrigger()
+            silentSOSTrigger(method: duress ? .duressPassword : .disguiseReveal)
         }
     }
 
@@ -289,11 +289,11 @@ final class DisguiseModeService: ObservableObject {
     ///   — looks like normal app usage from the outside
     ///   — silently alerts all guardians
     @MainActor
-    func silentSOSTrigger() {
+    func silentSOSTrigger(method: SOSTriggerMethod = .duressPassword) {
         // We reach into AppCoordinator via protocol erasure to avoid a hard import
         // cycle. AppCoordinator is the single source of truth for SOS.
         guard let coord = coordinator as? SOSTriggerTarget else { return }
-        coord.triggerSOS(method: .duressPassword)
+        coord.triggerSOS(method: method)
     }
 
     // MARK: - Trigger Code Validation

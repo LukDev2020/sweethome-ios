@@ -155,7 +155,9 @@ describe("heartbeat missing (heartbeatAlertDueAt)", () => {
     const stats = await runHeartbeatCheck(NOW);
     expect(sent("heartbeat alert").map((p) => p.to)).toEqual(["sarah"]);
     expect(stats).toMatchObject({ armed: 1, never_seen: 1, delivery_sent: 1 });
-    expect(readDoc("user_telemetry/mom")).toMatchObject({ heartbeatAlertDueAt: null, heartbeatOutbox: null });
+    // Told at level 1; the next level (4 h of silence) is armed
+    expect(readDoc("user_telemetry/mom")).toMatchObject({ heartbeatAlertLevel: 1, heartbeatOutbox: null });
+    expect(readDoc("user_telemetry/mom")!.heartbeatAlertDueAt.toMillis()).toBe(at(-45).getTime() + 4 * 3_600_000 + 1);
     // Not even read: no per-person scan of guardian links / users
     expect(queryLog.filter((c) => c === "user_telemetry")).toHaveLength(2);
   });
@@ -240,7 +242,7 @@ describe("heartbeat missing (heartbeatAlertDueAt)", () => {
     silent("solo", 45);
     expect(await checkUser("solo", "Solo", NOW)).toBe(true);
     expect(sent()).toHaveLength(0);
-    expect(readDoc("user_telemetry/solo")).toMatchObject({ heartbeatAlertDueAt: null, heartbeatOutbox: null });
+    expect(readDoc("user_telemetry/solo")).toMatchObject({ heartbeatOutbox: null });
   });
 });
 

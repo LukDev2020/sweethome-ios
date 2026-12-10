@@ -181,6 +181,8 @@ private struct AuthenticatedRootView: View {
                             }
                             // A travel safety advisory push was opened
                             .travelAdvisoryPresenter()
+                            // Phone offline / no activity (guardian, amber); "Are you OK?" (the person)
+                            .watchAlerts()
                             // Terms not agreed to (accounts from before the checkbox, or a
                             // Terms update), then a guardian's duties — once per version
                             .fullScreenCover(isPresented: complianceBinding, onDismiss: {
@@ -313,11 +315,12 @@ struct FamilyStatusBar: View {
                           text: String(format: lang.localized("status.guardian.sos"), sos.user.displayName),
                           action: { coordinator.pendingAlertPersonId = id })
         }
-        let late = persons.filter { $0.isOverdue || $0.status == .overdue || $0.status == .alert }
+        let late = persons.filter { $0.needsAttention() }
         if let first = late.first {
             let text = late.count == 1
-                ? String(format: lang.localized("status.guardian.overdue"), first.user.displayName)
-                : String(format: lang.localized("status.guardian.overdueMore"), first.user.displayName, late.count - 1)
+                ? first.watchHeadline(lang) ?? String(format: lang.localized(
+                    first.isOverdue || first.status == .overdue ? "status.guardian.overdue" : "status.guardian.attention"), first.user.displayName)
+                : String(format: lang.localized("status.guardian.attentionMore"), first.user.displayName, late.count - 1)
             return Status(level: .attention, icon: "clock.badge.exclamationmark", text: text)
         }
         if persons.isEmpty {

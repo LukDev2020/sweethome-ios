@@ -79,8 +79,18 @@ final class ModelTests: XCTestCase {
             .longPress, .watchQuickAction, .bluetoothButton,
             .duressPassword, .fallDetection, .voiceWakeWord,
             .audioDistress, .voiceCommand, .widgetTap,
+            .lockScreenSilent, .disguiseReveal, .fakeCall,
         ]
-        XCTAssertEqual(methods.count, 9)
+        XCTAssertEqual(methods.count, 12)
+    }
+
+    func testSilentTriggerMethodsAreDistinctAndSilent() {
+        // Each silent path reaches the server under its own name (not "duressPassword")
+        XCTAssertEqual(Set([SOSTriggerMethod.duressPassword, .lockScreenSilent, .disguiseReveal, .fakeCall].map(\.rawValue)).count, 4)
+        for m in [SOSTriggerMethod.duressPassword, .lockScreenSilent, .disguiseReveal, .fakeCall] {
+            XCTAssertTrue(m.isSilent, m.rawValue)
+        }
+        XCTAssertFalse(SOSTriggerMethod.longPress.isSilent)
     }
 
     // MARK: - SOSResolution
@@ -144,7 +154,7 @@ final class ModelTests: XCTestCase {
             user: makeUser(),
             guardians: [],
             protectionLayers: 1,
-            lastCheckIn: Date().addingTimeInterval(-5 * 3600), // 5 hours ago (threshold is 4)
+            lastCheckIn: Date().addingTimeInterval(-9 * 3600), // 9 hours ago (threshold is 8, as on the server)
             lastKnownLocation: nil,
             batteryLevel: 0.3,
             batteryState: .unplugged,
@@ -154,7 +164,8 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(person.isOverdue)
     }
 
-    func testProtectedPersonOverdueThresholdIs4Hours() {
+    /// Same as the server's check-in overdue job (CHECKIN_OVERDUE_HOURS = 8)
+    func testProtectedPersonOverdueThresholdIs8Hours() {
         let person = ProtectedPerson(
             id: "p-1",
             user: makeUser(),
@@ -167,7 +178,7 @@ final class ModelTests: XCTestCase {
             lastPhoneActivity: nil,
             status: .normal
         )
-        XCTAssertEqual(person.overdueThresholdSeconds, 4 * 3600)
+        XCTAssertEqual(person.overdueThresholdSeconds, 8 * 3600)
     }
 
     // MARK: - CheckInEvent
@@ -286,6 +297,16 @@ final class ModelTests: XCTestCase {
             .batteryLow, .phoneInactive, .fallDetected, .locationUpdate,
         ]
         XCTAssertEqual(types.count, 11)
+    }
+
+    func testServerTypeSpellingsMapToTheSameCase() {
+        XCTAssertEqual(TimelineEntryType(serverType: "ble_separation"), .bleSeparation)
+        XCTAssertEqual(TimelineEntryType(serverType: "bleSeparation"), .bleSeparation)
+        XCTAssertEqual(TimelineEntryType(serverType: "silent_alarm_missed"), .silentAlarmMissed)
+        XCTAssertEqual(TimelineEntryType(serverType: "incident_report"), .incidentReport)
+        XCTAssertEqual(TimelineEntryType(serverType: "incidentReport"), .incidentReport)
+        XCTAssertEqual(TimelineEntryType(serverType: "check_in"), .checkIn)
+        XCTAssertEqual(TimelineEntryType(serverType: "somethingNew"), .other)
     }
 
     // MARK: - API Request/Response Encoding

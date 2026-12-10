@@ -60,6 +60,24 @@ describe("POST /v1/user/consent { records }", () => {
     expect(mockAudit).toHaveLength(0);
   });
 
+  it("keeps the other taps the apps log (skipped, enabled, paired_<type>, …) in a mixed batch", async () => {
+    const res = await post("mom", { records: [
+      rec("terms.accept", "2026-11-06", "2026-11-06T10:00:00Z"),
+      rec("onboard.scope", "v2.0", "2026-11-06T10:00:05Z", "skipped"),
+      rec("duress.code", "v1.0", "2026-11-06T10:01:00Z", "enabled"),
+      rec("ble.tracker", "v1.0", "2026-11-06T10:02:00Z", "paired_panicButton"),
+      rec("autotrip.share", "v1.0", "2026-11-06T10:03:00Z", "share_guardians"),
+    ] });
+    expect(res.status).toBe(200);
+    expect(res.body.recorded).toBe(5);
+    expect(mockAudit.map((r) => r.action)).toEqual(["granted", "skipped", "enabled", "paired_panicButton", "share_guardians"]);
+    // A skipped onboarding screen is not an agreement to its copy
+    expect(readDoc("users/mom")!.onboardingCopyVersion).toBeUndefined();
+    expect(readDoc("users/mom")!.termsVersion).toBe("2026-11-06");
+    expect((await post("mom", { records: [rec("terms.accept", "v1", "2026-11-06T10:00:00Z", "drop table")] })).status).toBe(400);
+    expect((await post("mom", { records: [rec("terms.accept", "v1", "2026-11-06T10:00:00Z", "x".repeat(41))] })).status).toBe(400);
+  });
+
   it("needs a signed-in user", async () => {
     const res = await request(app).post("/v1/user/consent").send({ records: [rec("terms.accept", "v1", "2026-11-06T10:00:00Z")] });
     expect(res.status).toBe(401);

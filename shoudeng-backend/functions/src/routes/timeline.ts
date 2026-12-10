@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { toIso } from "../services/time";
 import { withoutPlaces, visibleToSelf } from "../services/timelinePrivacy";
 import { linkAllows } from "../services/access";
+import { cleanParams } from "../services/timelineEntry";
 
 const router = Router();
 const db = admin.firestore();
@@ -74,6 +75,7 @@ router.get("/", async (req: Request, res: Response) => {
       if (!timestamp || typeof data.type !== "string") return [];
       // My own timeline: never what only my guardians may see (after a duress "end")
       if (uid === caller && !visibleToSelf(data)) return [];
+      const params = cleanParams(data.params);
       const entry = {
         id: doc.id,
         type: data.type as string,
@@ -83,6 +85,9 @@ router.get("/", async (req: Request, res: Response) => {
         // e.g. "home" on an arrival the phone sent by itself: the app words it in the
         // reader's language instead of showing the stored description
         ...(typeof data.kind === "string" ? { kind: data.kind } : {}),
+        // Structured values (method, resolution, place…) the app words itself; the
+        // description stays the fallback for older apps
+        ...(params ? { params } : {}),
       };
       const heard = hideAudio && entry.type === "voiceNote" ? { ...entry, detail: null } : entry;
       return [hideLocation ? withoutPlaces(heard) : heard];

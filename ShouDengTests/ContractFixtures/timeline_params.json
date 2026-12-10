@@ -1,0 +1,184 @@
+{
+  "entries": [
+    {
+      "id": "p00",
+      "type": "checkIn",
+      "description": "server text 0",
+      "detail": null,
+      "timestamp": "2026-12-08T12:00:00.000Z",
+      "params": {
+        "source": "manual"
+      }
+    },
+    {
+      "id": "p01",
+      "type": "sosTriggered",
+      "description": "server text 1",
+      "detail": null,
+      "timestamp": "2026-12-08T11:59:00.000Z",
+      "params": {
+        "method": "widgetTap"
+      }
+    },
+    {
+      "id": "p02",
+      "type": "sosResolved",
+      "description": "server text 2",
+      "detail": null,
+      "timestamp": "2026-12-08T11:58:00.000Z",
+      "params": {
+        "resolution": "guardianConfirmedSafe"
+      }
+    },
+    {
+      "id": "p03",
+      "type": "guardianAlert",
+      "description": "server text 3",
+      "detail": null,
+      "timestamp": "2026-12-08T11:57:00.000Z",
+      "params": {
+        "guardianName": "Sarah",
+        "via": "app"
+      }
+    },
+    {
+      "id": "p04",
+      "type": "arrivalReport",
+      "description": "server text 4",
+      "detail": null,
+      "timestamp": "2026-12-08T11:56:00.000Z",
+      "params": {
+        "placeName": "Park"
+      }
+    },
+    {
+      "id": "p05",
+      "type": "arrivalReport",
+      "description": "server text 5",
+      "detail": null,
+      "timestamp": "2026-12-08T11:55:00.000Z",
+      "kind": "home"
+    },
+    {
+      "id": "p06",
+      "type": "missedCheckIn",
+      "description": "server text 6",
+      "detail": null,
+      "timestamp": "2026-12-08T11:54:00.000Z"
+    },
+    {
+      "id": "p07",
+      "type": "homeTimerSet",
+      "description": "server text 7",
+      "detail": null,
+      "timestamp": "2026-12-08T11:53:00.000Z",
+      "params": {
+        "label": "Gym"
+      }
+    },
+    {
+      "id": "p08",
+      "type": "homeTimerExpired",
+      "description": "server text 8",
+      "detail": null,
+      "timestamp": "2026-12-08T11:52:00.000Z",
+      "params": {
+        "destination": "Gym"
+      }
+    },
+    {
+      "id": "p09",
+      "type": "itineraryAdded",
+      "description": "server text 9",
+      "detail": null,
+      "timestamp": "2026-12-08T11:51:00.000Z",
+      "params": {
+        "kind": "flight",
+        "from": "Chengdu",
+        "to": "Toronto"
+      }
+    },
+    {
+      "id": "p10",
+      "type": "fallDetected",
+      "description": "server text 10",
+      "detail": null,
+      "timestamp": "2026-12-08T11:50:00.000Z",
+      "params": {
+        "outcome": "dismissed",
+        "respondedAfterSec": "12"
+      }
+    },
+    {
+      "id": "p11",
+      "type": "crashReported",
+      "description": "server text 11",
+      "detail": null,
+      "timestamp": "2026-12-08T11:49:00.000Z",
+      "params": {
+        "hurt": "false"
+      }
+    },
+    {
+      "id": "p12",
+      "type": "incidentReport",
+      "description": "server text 12",
+      "detail": null,
+      "timestamp": "2026-12-08T11:48:00.000Z",
+      "params": {
+        "reporterName": "Sarah"
+      }
+    },
+    {
+      "id": "p13",
+      "type": "ble_separation",
+      "description": "server text 13",
+      "detail": null,
+      "timestamp": "2026-12-08T11:47:00.000Z",
+      "params": {
+        "tag": "Keys"
+      }
+    },
+    {
+      "id": "p14",
+      "type": "silent_alarm_missed",
+      "description": "server text 14",
+      "detail": null,
+      "timestamp": "2026-12-08T11:46:00.000Z",
+      "params": {
+        "misses": "1",
+        "grace": "2"
+      }
+    },
+    {
+      "id": "p15",
+      "type": "silent_alarm_confirmed",
+      "description": "server text 15",
+      "detail": null,
+      "timestamp": "2026-12-08T11:45:00.000Z"
+    },
+    {
+      "id": "p16",
+      "type": "silent_alarm_escalated",
+      "description": "server text 16",
+      "detail": null,
+      "timestamp": "2026-12-08T11:44:00.000Z"
+    },
+    {
+      "id": "p17",
+      "type": "trackingPaused",
+      "description": "server text 17",
+      "detail": null,
+      "timestamp": "2026-12-08T11:43:00.000Z"
+    },
+    {
+      "id": "p18",
+      "type": "voiceNote",
+      "description": "server text 18",
+      "detail": null,
+      "timestamp": "2026-12-08T11:42:00.000Z"
+    }
+  ],
+  "hasMore": false,
+  "nextBefore": null
+}

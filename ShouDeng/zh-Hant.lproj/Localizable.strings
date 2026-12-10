@@ -37,7 +37,7 @@
 "signup.role.protected" = "被關注的家人朋友";
 "signup.role.protected.desc" = "適合獨居長輩、留學生、出差旅行者。系統會監測你的安全狀態，遇到緊急情況自動通知守護者。";
 "signup.role.guardian" = "守護者";
-"signup.role.guardian.desc" = "適合子女、家屬、關心家人安全的人。你會實時收到你要關注的家人朋友的位置和安全訊號，必要時可遠端協助。";
+"signup.role.guardian.desc" = "適合子女、家屬、關心家人安全的人。你能看到你要關注的家人朋友最近一次回報的位置（附時間），並收到他們的求助和其他提醒。";
 "signup.finish" = "完成註冊";
 "signup.back" = "返回";
 
@@ -98,7 +98,7 @@
 
 /* SOS Alert */
 "sos.no.guardian.title" = "還沒有守護者";
-"sos.no.guardian.message" = "應用內沒有人會收到通知。若你新增了緊急聯絡人，我們會簡訊通知他們——遇到危險請撥打當地緊急電話。";
+"sos.no.guardian.message" = "不會通知任何人。如有危險，請立即撥打當地緊急電話。";
 "sos.send.anyway" = "仍然傳送";
 "sos.invite.first" = "先邀請守護者";
 "sos.active" = "緊急求助中";
@@ -138,11 +138,11 @@
 "signup.age.restricted.title" = "年齡限制";
 "signup.age.restricted.message" = "你必須年滿 13 歲才能使用本應用。家長或監護人可代為建立賬戶。";
 "signup.age.restricted.ok" = "好的";
-"signup.minor.parental.notice" = "未滿 18 歲使用者：請確保家長或監護人知曉你對本應用的使用。";
+"signup.minor.parental.notice" = "未滿 18 歲使用者：請讓家長或監護人知道你在使用本應用。";
 
 /* 脅迫密碼 */
 "duress.title" = "脅迫密碼";
-"duress.warning" = "如果有人逼你結束求助，輸入此密碼：求助畫面會像已結束一樣關閉，而你的 SOS 仍在背景悄悄繼續。";
+"duress.warning" = "如果有人逼你結束求助，輸入此密碼：求助畫面會像已結束一樣關閉，而你的 SOS 仍在背景悄悄繼續。用 Face ID 或鎖定密碼結束，求助就會真的結束。";
 "duress.new.code" = "新脅迫密碼";
 "duress.confirm.code" = "確認密碼";
 "duress.current" = "當前脅迫密碼";
@@ -170,21 +170,21 @@
 "duress.error.short" = "至少需要 4 位數字";
 
 /* 沉默即報警 */
-"silent.alarm.title" = "沉默即報警";
+"silent.alarm.title" = "沉默警報";
 "silent.alarm.subtitle" = "定時簽到 — 如果連續錯過簽到，系統將自動通知守護者。";
 "silent.alarm.enabled" = "已啟用";
 "silent.alarm.not.enabled" = "未啟用";
-"silent.alarm.toggle" = "啟用沉默即報警";
+"silent.alarm.toggle" = "啟用沉默警報";
 "silent.alarm.times" = "簽到時間";
 "silent.alarm.add.time" = "新增時間";
 "silent.alarm.window" = "確認視窗";
 "silent.alarm.window.desc" = "收到通知後允許確認的時間";
 "silent.alarm.grace" = "容錯次數";
-"silent.alarm.grace.desc" = "觸發報警前允許連續錯過的次數";
+"silent.alarm.grace.desc" = "發出警報前允許連續錯過的次數";
 "silent.alarm.miss" = "次";
 "silent.alarm.misses" = "次";
-"silent.alarm.escalation.title" = "觸發報警後會怎樣？";
-"silent.alarm.escalation.desc" = "超過容錯次數後，你的守護者將收到緊急通知，附帶你的最後已知位置。";
+"silent.alarm.escalation.title" = "發出警報後會怎樣？";
+"silent.alarm.escalation.desc" = "超過容錯次數後，你的守護者會收到緊急通知。能看到你位置的守護者，可在應用裡查看你最後一次回報的位置。";
 "silent.alarm.save" = "儲存";
 "silent.alarm.minutes" = "%d 分鐘";
 
@@ -195,7 +195,7 @@
 "ble.tracker.scan" = "掃描並配對新裝置";
 "ble.tracker.scanning" = "正在掃描附近的藍芽裝置...";
 "ble.tracker.no.devices" = "未發現裝置";
-"ble.tracker.ensure.on" = "請確保藍芽裝置已開啟且在附近";
+"ble.tracker.ensure.on" = "請確認藍芽裝置已開啟且在附近";
 "ble.tracker.rescan" = "重新掃描";
 "ble.tracker.device.name" = "裝置名稱（如：媽媽的手環）";
 "ble.tracker.type" = "裝置型別";
@@ -205,7 +205,7 @@
 "ble.tracker.beacon.uuid" = "iBeacon UUID（可選）";
 "ble.tracker.pair" = "配對";
 "ble.tracker.unpair.title" = "取消配對？";
-"ble.tracker.unpair.message" = "取消配對後將停止監控此裝置。";
+"ble.tracker.unpair.message" = "取消配對後，此裝置不再與守燈連接。";
 "ble.tracker.unpair" = "取消配對";
 "ble.tracker.how.title" = "使用方法";
 "ble.tracker.how.panic" = "緊急按鈕模式：按下按鈕立即觸發 SOS，通知所有守護者";
@@ -239,7 +239,7 @@
 "ble.justOnline" = "剛剛上線";
 "ble.minutesAgo" = "%d 分鐘前";
 "ble.noDevices" = "未發現裝置";
-"ble.noDevicesHint" = "請確保藍芽裝置已開啟並在附近";
+"ble.noDevicesHint" = "請確認藍芽裝置已開啟並在附近";
 "ble.notDetected" = "未檢測到";
 "ble.pair" = "配對";
 "ble.pairTitle" = "配對新裝置";
@@ -258,7 +258,7 @@
 "ble.unknownDevice" = "未知裝置";
 "ble.unpair" = "取消配對";
 "ble.unpairConfirmTitle" = "取消配對？";
-"ble.unpairMessage" = "此裝置將不再被監控。";
+"ble.unpairMessage" = "此裝置將不再與守燈連接。";
 
 "claim.allergies" = "過敏資訊";
 "claim.back" = "返回";
@@ -473,18 +473,15 @@
 "guardian.detail.sixHoursLater" = "6 小時後";
 "guardian.detail.title" = "守護者詳情";
 "guardian.duty.city.time" = "%@時間";
-"guardian.duty.gap.handling" = "缺口處理";
-"guardian.duty.handoff.reminder" = "交接前提醒";
 "guardian.duty.no.schedule" = "尚未設定排班";
 "guardian.duty.no.shifts" = "暫無班次安排";
 "guardian.duty.person.day" = "%@的一天";
 "guardian.duty.protected.person" = "家人朋友";
-"guardian.duty.route.to.center" = "無人時段轉響應中心";
 "guardian.duty.schedule" = "值班排程";
 "guardian.duty.team.count" = "%d 位守護者參與排班";
 "guardian.duty.today.shifts" = "今日班次";
-"guardian.duty.upsell.text" = "凌晨兩點到六點三地家人都在睡。這四小時目前由專員補上——訂閱的價值就是這塊空缺。";
-"guardian.duty.view.center.log" = "檢視響應中心記錄";
+"guardian.duty.upsell.text" = "凌晨兩點到六點沒人值班？求助仍會通知每一位守護者。守燈沒有自己的響應中心。";
+"guardian.duty.view.center.log" = "查看方案";
 "guardian.home.add.person" = "新增家人朋友";
 "guardian.home.all.normal" = "全部正常";
 "guardian.home.at.limit" = "%d / %d — 已達套餐上限";
@@ -564,9 +561,7 @@
 "guardian.records.export.gpx" = "匯出 GPX";
 "guardian.records.export.pdf" = "匯出 PDF";
 "guardian.records.export.upgrade" = "需升級";
-"guardian.records.gap.handling" = "缺口處理";
 "guardian.records.guardians" = "守護者";
-"guardian.records.handoff.reminder" = "交接前提醒";
 "guardian.records.invite" = "邀請";
 "guardian.records.invite.new" = "邀請新成員";
 "guardian.records.invite.subtitle" = "邀請家人加入";
@@ -580,12 +575,11 @@
 "guardian.records.protected.person" = "家人朋友";
 "guardian.records.remove" = "移除";
 "guardian.records.resend.invite" = "重新傳送邀請";
-"guardian.records.route.to.center" = "無人時段轉響應中心";
 "guardian.records.title" = "記錄";
 "guardian.records.today" = "今天";
 "guardian.records.today.shifts" = "今日班次";
-"guardian.records.upsell.text" = "凌晨兩點到六點三地家人都在睡。這四小時目前由專員補上——訂閱的價值就是這塊空缺。";
-"guardian.records.view.center.log" = "檢視響應中心記錄";
+"guardian.records.upsell.text" = "凌晨兩點到六點沒人值班？求助仍會通知每一位守護者。守燈沒有自己的響應中心。";
+"guardian.records.view.center.log" = "查看方案";
 "guardian.records.yesterday" = "昨天";
 "guardian.settings.alert.roleSwitch.message" = "切換後將從守護者變為被關注的家人朋友";
 "guardian.settings.notification.checkInOverdue" = "報平安逾期";
@@ -675,7 +669,7 @@
 "medical.dosage" = "劑量";
 "medical.emergency" = "緊急";
 "medical.emergencyMedNote" = "標記為緊急藥物將在 SOS 時突出顯示";
-"medical.emergencyNote" = "緊急情況下，此卡片資訊將展示給急救人員";
+"medical.emergencyNote" = "你允許的守護者可以看到。急救人員等其他人，只有在你或家人出示時才能看到；如果你選擇了，SOS 期間也會顯示在鎖定畫面卡片上。";
 "medical.insurance" = "保險資訊";
 "medical.insuranceProvider" = "保險公司";
 "medical.legacyMeds" = "歷史用藥";
@@ -719,7 +713,7 @@
 "protected.coverage.downloaded" = "已下載";
 "protected.coverage.embassyLine" = "大使館熱線";
 "protected.coverage.embassyLineValue" = "12308";
-"protected.coverage.footer" = "以上為示例資料，實際資料根據地區實時更新";
+"protected.coverage.footer" = "以上為示例資料，實際資料因地區而異";
 "protected.coverage.localNumber" = "當地緊急號碼";
 "protected.coverage.localNumberValue" = "110 / 120 / 119";
 "protected.coverage.lowPowerSaving" = "低電量節能";
@@ -842,7 +836,7 @@
 "protected.settings.sos.bluetooth" = "藍芽按鈕";
 "protected.settings.sos.longPress" = "按住 SOS 按鈕（3 秒）";
 "protected.settings.sos.notPaired" = "未配對";
-"protected.settings.sos.redundancyHint" = "多種觸發方式確保緊急時能夠求助";
+"protected.settings.sos.redundancyHint" = "多幾種求助方式，以防某一種用不了";
 "protected.settings.sos.silentMode" = "靜默模式";
 "protected.settings.sos.watch" = "Apple Watch";
 
@@ -916,7 +910,7 @@
 "claim.networkError" = "網路錯誤，請重試";
 "claim.referenceChecklist" = "參考清單：%@";
 "claim.sharePDF" = "分享PDF";
-"claim.velaProvides" = "守燈提供經過驗證的安全資料用於保險理賠";
+"claim.velaProvides" = "守燈可匯出你手機上的記錄，用來支援保險理賠。是否理賠由保險公司決定。";
 
 // MARK: - Duress Code (additional)
 "duress.cancel" = "取消";
@@ -1029,7 +1023,7 @@
 "fakecall.caller.name" = "來電人名";
 "fakecall.caller.placeholder" = "媽媽、老闆、醫生...";
 "fakecall.delay" = "響鈴延遲";
-"fakecall.autoSOS" = "結束通話後自動報警";
+"fakecall.autoSOS" = "結束通話後自動求助";
 "fakecall.autoSOS.desc" = "假來電結束後悄悄觸發SOS";
 "fakecall.trigger" = "預約假來電";
 "fakecall.how.title" = "使用方法";
@@ -1067,7 +1061,7 @@
 "tracker.notScanning" = "掃描未啟動";
 "tracker.start" = "開始掃描";
 "tracker.stop" = "停止";
-"tracker.empty.title" = "未檢測到追蹤器";
+"tracker.empty.title" = "目前沒有發現追蹤器";
 "tracker.empty.body" = "開始掃描以檢測可能跟蹤你的藍芽追蹤器。";
 "tracker.section.critical" = "嚴重 - 疑似跟蹤";
 "tracker.section.warning" = "警告 - 可疑裝置";
@@ -1250,8 +1244,8 @@
 "settings.darkMode" = "深色模式";
 "tracking.banner.justNow" = "剛剛更新";
 "tracking.banner.minsAgo" = "%d 分鐘前更新";
-"tracking.banner.on" = "實時位置：開啟";
-"tracking.banner.paused" = "實時位置：已暫停";
+"tracking.banner.on" = "位置共享：開啟";
+"tracking.banner.paused" = "位置共享：已暫停";
 "tracking.banner.sharing" = "正與 %d 位守護者共享";
 "weather_humidity" = "溼度";
 "weather_wind" = "風";
@@ -1381,7 +1375,7 @@
 "explore.notif.hint" = "開啟提醒";
 "explore.notif.sos.title" = "🆘 %@ 正在求助";
 "explore.notif.sos.body" = "求助位置 %@ · 電量 %d%%";
-"explore.notif.homeSafe.title" = "%@ 已平安到家";
+"explore.notif.homeSafe.title" = "%@ 已到家";
 "explore.notif.homeSafe.body" = "%@ · %@ —— 已通知 %@、%@ 和 %@";
 "explore.notif.battery.title" = "%@ 手機電量低";
 "explore.notif.battery.body" = "剩餘 9%——手機失聯時會提醒你。";
@@ -1395,12 +1389,12 @@
 "explore.feature.permissions" = "權限請求";
 "explore.feature.biometrics" = "Face ID / 密碼鎖";
 "explore.feature.bluetooth" = "藍芽";
-"explore.feature.location" = "位置追蹤";
+"explore.feature.location" = "位置共享";
 "explore.feature.motion" = "運動感測器";
 "explore.feature.deadManSwitch" = "安全計時器";
 "explore.feature.fakeCall" = "假來電";
 "explore.feature.disguise" = "偽裝模式";
-"explore.feature.silentAlarm" = "沉默報警";
+"explore.feature.silentAlarm" = "沉默警報";
 "explore.feature.deviceHealth" = "裝置檢查";
 "explore.feature.feature" = "此功能";
 "explore.sos.practiceBanner" = "練習求助 · 不會通知任何人。真實求助就是這樣。";
@@ -1645,7 +1639,7 @@
 "claim.provides.flight_delay" = "共享行程中的航班號與實際起落時間";
 "claim.provides.lost_luggage" = "行程記錄\n附件拍照時間";
 "claim.provides.traffic_accident" = "使領館聯絡記錄\n事發位置";
-"claim.disclaimer.full" = "本匯出內容來源於使用者裝置記錄與守燈伺服器日誌，僅供使用者自行參考使用。守燈不對記錄的準確性、完整性或適用性作任何明示或暗示的保證，不對使用本內容產生的任何後果承擔責任。";
+"claim.disclaimer.full" = "本匯出內容來源於使用者裝置記錄與守燈伺服器日誌，僅供使用者自行參考使用。守燈不對記錄的準確性、完整性或適用性作任何明示或暗示的擔保，不對使用本內容產生的任何後果承擔責任。";
 "claim.disclaimer.pdfHeader" = "本檔案由守燈 App 自動匯出，內容為使用者裝置記錄，僅供參考，不構成任何證明或法律檔案。";
 "claim.disclaimer.checklistNote" = "此清單僅供參考，具體要求以您的保險合同為準。";
 "claim.disclaimer.limitations" = "定位精度受裝置硬體與環境影響，座標可能存在偏差\n記錄時間基於裝置時鐘，未經第三方時間戳機構認證\n本內容不能替代醫療機構、警方、航空公司等出具的正式檔案\n使用者可在匯出前選擇包含或排除特定記錄";
@@ -1681,7 +1675,7 @@
 "consent.transfer.checkbox" = "我同意我的資料儲存在美國並在美國處理（Google Cloud、Twilio）。";
 "consent.transfer.readPolicy" = "檢視隱私政策";
 "consent.transfer.title" = "你的資料儲存在美國";
-"consent.transfer.body" = "為了傳送求助、與家人共享位置並儲存記錄，守燈把你的資料儲存在美國的 Google Cloud（us-central1）。緊急簡訊和電話透過同樣位於美國的 Twilio 傳送。美國的隱私法律與你所在地不同。你是否同意？";
+"consent.transfer.body" = "為了傳送求助、與家人共享位置並儲存記錄，守燈把你的資料儲存在美國的 Google Cloud（us-central1）。緊急簡訊和電話如果開啟，會透過同樣位於美國的 Twilio 傳送（目前未開啟）。美國的隱私法律與你所在地不同。你是否同意？";
 "consent.transfer.agree" = "同意";
 "consent.transfer.decline" = "不同意";
 "consent.transfer.failed" = "儲存失敗，請檢查網路後重試。";
@@ -1708,7 +1702,7 @@
 "signup.start.protected" = "讓家人守護我";
 "signup.start.protected.desc" = "我會分享位置，可以一鍵求助";
 "signup.start.guardian" = "我來守護家人";
-"signup.start.guardian.desc" = "檢視家人是否平安，接收求助";
+"signup.start.guardian.desc" = "查看家人最近的位置，接收他們的求助";
 "signup.start.invite" = "我收到了邀請碼";
 "signup.start.invite.desc" = "按邀請自動加入";
 "signup.verified.banner" = "%@ 已驗證，這個號碼還沒有註冊";
@@ -1898,7 +1892,7 @@
 "sosmode.callEmergency" = "撥打 %@";
 "sosmode.end" = "我已安全 — 結束 SOS";
 "sosmode.end.title" = "結束 SOS？";
-"sosmode.end.message" = "家人會收到你已安全的通知。請用 Face ID 或鎖定密碼確認。";
+"sosmode.end.message" = "家人會收到你結束了求助的通知。請用 Face ID 或鎖定密碼確認。";
 "sosmode.end.codePlaceholder" = "平安暗號";
 "sosmode.end.confirm" = "確認並結束";
 "sosmode.end.useCode" = "改用平安暗號";
@@ -1961,7 +1955,7 @@
 "guardian.alert.headingTo" = "正在前往 %@";
 "guardian.alert.locationUpdated" = "位置更新於 %@";
 "sosmode.ended" = "SOS 已結束";
-"sosmode.ended.detail" = "已告訴家人你平安。";
+"sosmode.ended.detail" = "已告訴家人你結束了求助。";
 "weather.retry" = "重試";
 
 /* Lock screen card settings */
@@ -2057,7 +2051,7 @@
 "rider.handsfree.siri.how" = "說“嘿 Siri，守燈 SOS”。也可以說“在守燈開始班次”“在守燈結束班次”。";
 "rider.handsfree.medicalId" = "醫療急救卡";
 "rider.handsfree.medicalId.how" = "在“健康”App 中填寫醫療急救卡：急救人員可以在鎖屏上看到。";
-"rider.crew.why" = "車隊是幾位互相照應的騎手。有人求助時，附近的成員最先收到提醒——往往只有一分鐘路程。";
+"rider.crew.why" = "車隊是幾位互相照應的騎手。有人求助時，附近的成員會馬上收到提醒。";
 "rider.crew.create" = "創建車隊";
 "rider.crew.namePlaceholder" = "車隊名稱，如：市中心夜班";
 "rider.crew.createButton" = "創建";
@@ -2082,7 +2076,7 @@
 "rider.crew.answers" = "車隊回應";
 "rider.crewAlert.walk" = "%@ · 步行約 %d 分鐘";
 "rider.crewAlert.callFirst" = "先撥打 %@";
-"rider.crewAlert.safety" = "確保安全再過去。不要與任何人對峙——按住傷口，等待救護車。";
+"rider.crewAlert.safety" = "只有安全時才過去，不要與任何人對峙。";
 "rider.crewAlert.ended" = "這次求助已結束。";
 "rider.answer.goingButton" = "我去";
 "rider.answer.cantButton" = "去不了";
@@ -2177,7 +2171,7 @@
 "risk_factor_isolated" = "偏僻路段";
 "risk_factor_lighting" = "照明";
 "risk_factor_traffic" = "車流";
-"tip_night_travel" = "夜間出行——把實時位置分享給家人。";
+"tip_night_travel" = "夜間出行——把位置分享給家人。";
 "tip_well_lit_roads" = "盡量走燈光明亮的大路。";
 "tip_dusk_dawn" = "黃昏或清晨——走大路，並分享你的路線。";
 "tip_isolated_walking" = "路段較偏僻——人多的人行道可能更安全。";
@@ -2310,9 +2304,9 @@
 "report.event.trackingPaused" = "暫停位置共享";
 "report.event.trackingResumed" = "恢復位置共享";
 "report.event.ble_separation" = "藍牙標籤離身";
-"report.event.silent_alarm_confirmed" = "靜默報警：已確認安全";
-"report.event.silent_alarm_missed" = "靜默報警：未回應";
-"report.event.silent_alarm_escalated" = "靜默報警：已通知守護者";
+"report.event.silent_alarm_confirmed" = "沉默警報：已確認安全";
+"report.event.silent_alarm_missed" = "沉默警報：未回應";
+"report.event.silent_alarm_escalated" = "沉默警報：已通知守護者";
 "report.h.activity" = "活動";
 "report.col.from" = "開始";
 "report.col.to" = "結束";
@@ -2381,7 +2375,7 @@
 
 /* Rider onboarding */
 "signup.start.rider" = "我做外賣或網約車";
-"signup.start.rider.desc" = "班次、互相照應的騎手車隊，以及為街頭設計的求助。騎手免費使用。";
+"signup.start.rider.desc" = "班次、互相照應的騎手車隊，以及為街頭設計的求助。";
 "login.rider.crew" = "你被邀請加入騎手車隊 %@。登錄或註冊後即可加入。";
 "login.rider.partner" = "守燈騎手版：登錄或註冊後開始設置。";
 "rider.link.guardian.title" = "騎手車隊只供騎手使用";
@@ -2428,15 +2422,15 @@
 "rider.setup.perm.motion.why" = "分辨步行、騎車和開車，讓行程記錄更準、更省電。";
 "rider.setup.perm.allow" = "允許";
 "rider.setup.perm.settings" = "去設置";
-"rider.setup.plan.title" = "騎手免費";
-"rider.setup.plan.why" = "騎手安全所需的一切都免費。開始前請先確認一件事。";
-"rider.setup.plan.free" = "免費包含";
+"rider.setup.plan.title" = "騎手可用的功能";
+"rider.setup.plan.why" = "以下是騎手模式包含的功能。開始前請先確認一件事。";
+"rider.setup.plan.free" = "包含";
 "rider.setup.plan.item.crew" = "車隊和車隊提醒";
 "rider.setup.plan.item.shifts" = "帶關注人的班次和超時提醒";
 "rider.setup.plan.item.sos" = "按鍵、鎖屏和 Siri 求助";
 "rider.setup.plan.item.lockCard" = "鎖屏騎手卡片";
 "rider.setup.plan.item.family" = "一位家人關注";
-"rider.setup.plan.more" = "更多家人關注和更長的記錄可隨時在設置中升級家庭版獲得。";
+"rider.setup.plan.more" = "新帳號可免費使用 3 天。之後需要方案才能繼續使用守燈；沒有方案也能發送求助。";
 "rider.duty.title" = "第一次上班前";
 "rider.duty.volunteers" = "隊友是志願者，不是急救人員，他們可能正忙、離得遠或無法幫忙。";
 "rider.duty.emergency" = "遇到危險請先撥打 %@。守燈不是緊急救援服務。";
@@ -2462,7 +2456,7 @@
 "rider.finish.count" = "已完成 %d / %d";
 "rider.finish.noWatcher" = "還沒有家人關注你的班次。";
 "rider.suggest.title" = "在跑單嗎？";
-"rider.suggest.body" = "騎手模式會加上附近的騎手車隊——他們最先收到你的求助——以及鎖屏求助。騎手免費使用。";
+"rider.suggest.body" = "騎手模式會加上附近的騎手車隊——他們會馬上收到你的求助——以及鎖屏求助。";
 "rider.suggest.yes" = "試試騎手模式";
 "rider.suggest.no" = "不需要";
 "org.riders.title" = "騎手";
@@ -2772,24 +2766,24 @@
 "report.trip.col.alt" = "海拔";
 "report.trip.inProgress" = "進行中";
 "report.trip.export" = "匯出 PDF";
-"live.title" = "即時軌跡";
+"live.title" = "目前行程";
 "live.finished" = "行程已結束";
 "live.follow" = "跟隨我";
 "live.overview" = "查看全程";
 "live.waiting" = "正在等待 GPS…";
 "live.speedNow" = "目前速度";
 "live.time" = "用時";
-"live.shared" = "你的守護者可以即時查看這條路線。";
-"live.open" = "開啟即時軌跡";
+"live.shared" = "你的守護者能看到這條路線，直到你手機最後回報的位置（附時間）。";
+"live.open" = "開啟目前行程";
 "live.exportFailed" = "報告無法儲存，請重試。";
-"trip.detail.live" = "即時";
+"trip.detail.live" = "進行中";
 
 /* Guardian member page: live track + trip history */
 "guardian.member.liveTrack.on" = "正在記錄";
 "guardian.member.liveTrack.off" = "未在記錄";
 "guardian.member.tripHistory.sub" = "查看與匯出";
 "guardian.member.liveTrack.none.title" = "現在沒有行程";
-"guardian.member.liveTrack.none.body" = "%@ 目前沒有在記錄行程。對方在主頁點「記錄行程」後，你就能在這裡即時看到路線。";
+"guardian.member.liveTrack.none.body" = "%@ 目前沒有在記錄行程。對方在主頁點「記錄行程」後，你就能在這裡看到手機陸續回報的路線。";
 
 /* Guardian family page (the "Protecting N" pill) + hold-to-SOS countdown */
 "guardian.family.title" = "我的家人";
@@ -2827,7 +2821,7 @@
 "intro.family.b2" = "按下 SOS，所有守護者同時收到你的位置";
 "intro.family.b3" = "很久沒報平安時，提醒家人關心你";
 "intro.rider.title" = "外送騎手模式";
-"intro.rider.tagline" = "為街頭設計的守護 · 騎手免費";
+"intro.rider.tagline" = "為街頭設計的守護";
 "intro.rider.b1" = "開工時請家人和同事照看，超時未收工會提醒他們";
 "intro.rider.b2" = "騎手車隊互相照應，一人求助全隊知道";
 "intro.rider.b3" = "鎖定畫面卡片一鍵求助，不用解鎖、不用看手機";
@@ -2855,7 +2849,7 @@
 "intro.work.kind.rider" = "外送 / 快遞騎手";
 "intro.work.kind.driver" = "網約車司機";
 "intro.guardian.title" = "守護家人";
-"intro.guardian.tagline" = "知道父母或孩子是否平安，接收他們的求助";
+"intro.guardian.tagline" = "查看父母或孩子最近的位置，接收他們的求助";
 "intro.guardian.for" = "適合：在外的子女、父母、伴侶";
 "signup.start.careAndWork" = "首頁會有兩邊：上班時是「工作」，其餘時間是「我的安全」。開始和結束班次時會自動切換。";
 "roles.switch.work" = "工作";
@@ -2891,7 +2885,7 @@
 "seats.nav.title" = "席位";
 "seats.title" = "按人數付費，用多少付多少";
 "seats.manage.title" = "你的席位";
-"seats.safetyFloor" = "SOS、靜默求救、追蹤器偵測永遠免費";
+"seats.safetyFloor" = "免費試用結束後，沒有方案也能發送求助";
 "seats.period.monthly" = "按月";
 "seats.period.yearly" = "按年 · 送 2 個月";
 "seats.protected.title" = "我要關注的家人朋友";
@@ -2900,7 +2894,7 @@
 "seats.guardians.title" = "守護的人";
 "seats.guardians.desc" = "第 1 位 %@ · 之後每位 +%@";
 "seats.perPerson" = "按人數計價";
-"seats.included.guardian" = "家人看板、緊急求助提醒（靜音也響）、到家和低電量通知";
+"seats.included.guardian" = "家人看板、緊急求助提醒（時效性通知）、到家和低電量通知";
 "seats.dual.title" = "我自己也需要被關注";
 "seats.dual.desc" = "雙身份：照看家人，也讓家人照看你";
 "seats.each" = "每位 %@";
@@ -2948,7 +2942,7 @@
 "plan.benefit.family" = "值班表和家庭看板";
 "plan.free.from" = "1 位家人 + 1 位守護者，每月 %@ 起";
 "plan.free.cta" = "選擇人數";
-"plan.free.floor" = "SOS、靜默求助、脅迫密碼和報平安永久免費";
+"plan.free.floor" = "免費試用結束後，沒有方案也能發送求助";
 "plan.protected.title" = "讓家人為你開通守護方案";
 "plan.protected.desc" = "一般由守護你的家人付費，開通後全家都能用，包括你。";
 "plan.protected.invite" = "邀請家人守護你";
@@ -3015,7 +3009,7 @@
 "tut.sample.onShift" = "當班 · 0.8 公里";
 "tut.sample.offShift" = "下班";
 "tut.sample.displayLine" = "語言、字體大小、深色模式";
-"tut.checkIn.push" = "秀蘭已平安到家";
+"tut.checkIn.push" = "秀蘭已到家";
 "tut.crash.check1" = "我已離開車道";
 "tut.crash.check2" = "拍了現場照片";
 "tut.crash.note" = "補充說明";
@@ -3032,7 +3026,7 @@
 "tut.sos.s2" = "開始 5 秒倒數。按錯了？點「取消求助」。否則什麼都不用做。";
 "tut.sos.s3" = "家人已收到警報和你的位置。點「撥打」和他們通話，或撥打緊急電話。";
 "tut.sos.s4" = "安全以後，點「我已安全 — 結束 SOS」。";
-"tut.sos.s5" = "點「確認並結束」，再用 Face ID 或密碼確認。家人會收到你已安全的消息。";
+"tut.sos.s5" = "點「確認並結束」，再用 Face ID 或密碼確認。家人會收到你結束了求助的消息。";
 "tut.silentSOS.title" = "在鎖屏上靜默求助";
 "tut.silentSOS.summary" = "不方便說話、也不想被人看到用手機時：在鎖屏卡片上點兩下，沒有聲音，螢幕上也看不出來。";
 "tut.silentSOS.keywords" = "靜音, 偷偷, 隱蔽, 被跟蹤, 威脅, 不出聲";
@@ -3056,7 +3050,7 @@
 "tut.respond.title" = "有人發出了求助";
 "tut.respond.summary" = "收到警報後：先打電話，告訴其他守護者你在處理，對方安全後結束求助。";
 "tut.respond.keywords" = "警報, 通知, 緊急, 媽媽, 爸爸, 處理";
-"tut.respond.s1" = "緊急警報會響起，靜音時也一樣。點開它。";
+"tut.respond.s1" = "緊急提醒到達。它可以穿過專注模式，但手機靜音時不會響。點開它。";
 "tut.respond.s2" = "先打電話：點「立即撥打」。地圖會顯示對方的位置。";
 "tut.respond.s3" = "點「我來處理」，讓其他守護者知道你在處理。";
 "tut.respond.s4" = "對方安全後，用最下面的按鈕結束求助。";
@@ -3101,7 +3095,7 @@
 "tut.fakeCall.s3" = "點「預約假來電」，然後把手機收起來。";
 "tut.fakeCall.s4" = "它會像真的來電一樣響。接起來，然後離開。";
 "tut.location.title" = "查看家人在哪裡";
-"tut.location.summary" = "打開一個人，可以看到地圖、即時軌跡和過去的行程。";
+"tut.location.summary" = "打開一個人，可以看到地圖、目前行程和過去的行程。";
 "tut.location.keywords" = "在哪, 位置, 地圖, 行程, 軌跡, 歷史, 找人";
 "tut.location.s1" = "在首頁點這個人的卡片。";
 "tut.location.s2" = "地圖顯示對方現在的位置。點「行程歷史」看去過哪裡。";
@@ -3153,11 +3147,11 @@
 "tut.lockCard.s2" = "「自訂卡片」裡可以選範本、按鈕、顯示的內容、字體大小和顏色。";
 "tut.lockCard.s3" = "卡片會一直顯示在鎖屏上，告訴你誰在守護你。";
 "tut.lockCard.s4" = "上面的按鈕不用解鎖就能用：求助、靜默求助、假來電，還有報平安。";
-"tut.medical.title" = "給急救人員看的醫療卡";
+"tut.medical.title" = "醫療卡";
 "tut.medical.keywords" = "醫療, 血型, 過敏, 藥物, 醫生, 急救, 健康";
 "tut.medical.s1" = "在「設定」裡點「醫療卡」。";
 "tut.medical.s2" = "填寫血型、過敏、病史和用藥。";
-"tut.medical.s3" = "點「儲存」。「預覽」可以看到急救人員看到的樣子。";
+"tut.medical.s3" = "點「儲存」。「預覽」可以看到你出示卡片時別人看到的樣子。";
 "tut.medical.s4" = "緊急時給對方看這個頁面。求助畫面和鎖屏卡片上也有。";
 "tut.textSize.title" = "放大字體和切換語言";
 "tut.textSize.summary" = "讓每個頁面都更容易看清，或者切換應用語言。";
@@ -3201,8 +3195,8 @@
 "nearby.dataUntil" = "資料截至 %@";
 "nearby.here" = "你所在地區";
 "nearby.away" = "%d 公里外";
-"nearby.clear.disaster" = "%d 公里內沒有災害或天氣預警";
-"nearby.clear.traffic" = "%d 公里內沒有交通事故或封路";
+"nearby.clear.disaster" = "我們的資訊來源中，%d 公里內沒有災害或天氣預警";
+"nearby.clear.traffic" = "我們的資訊來源中，%d 公里內沒有交通事故或封路";
 "nearby.clear.crime" = "近期周圍 1.6 公里內沒有報案紀錄";
 "nearby.noData.disaster" = "暫時無法取得災害資訊，請留意當地新聞和官方通知。";
 "nearby.noData.traffic" = "當地沒有公開的交通事故資訊，出行請注意安全。";
@@ -3551,7 +3545,7 @@
 "settings.logout.blocked.sos" = "求助正在進行。請先結束求助，登出會停止向家人分享你的位置。";
 "settings.logout.blocked.network" = "登出失敗，請檢查網路後重試。";
 /* ===== Travel safety advisories (embassy alerts) — claude/sec-advisory ===== */
-"advisory.banner.label" = "使館安全提醒";
+"advisory.banner.label" = "使館發布的安全提醒 · 守燈轉發";
 "advisory.banner.more" = "查看詳情";
 "advisory.banner.count" = "另有 %d 則";
 "advisory.severity.info" = "提示";
@@ -3675,7 +3669,7 @@
 "rec.delete.confirm.title" = "刪除這段錄音？";
 "rec.delete.confirm.message" = "錄音會從伺服器刪除，你和守護者都將無法再收聽。此操作無法復原。";
 "rec.consent.title" = "錄音前請了解";
-"rec.consent.law" = "各國家和地區的錄音法律不同，部分地區要求所有被錄音者同意。你需自行確保在所在地合法錄音。";
+"rec.consent.law" = "各國家和地區的錄音法律不同，部分地區要求所有被錄音者同意。你需自行確認在所在地錄音是合法的。";
 "rec.consent.how" = "錄音按 10 秒分段，在手機上加密後邊錄邊上傳，即使手機被搶走，已上傳的部分也會保留。離線時會暫存在手機上，連網後再上傳。";
 "rec.consent.who" = "只有你和你允許的守護者（守護者 › 可查看我的緊急錄音錄影）能收聽或觀看。";
 "rec.consent.retention" = "錄音保存 30 天後刪除。你可以隨時刪除任何錄音。";
@@ -3796,9 +3790,9 @@
 /* Arrived home → tell my family (home screens, settings) */
 "homeArrival.title" = "到家自動告訴家人";
 "homeArrival.zoneName" = "家";
-"homeArrival.off.noHome" = "先設一次你的家。以後每次到家，都會自動告訴家人。";
+"homeArrival.off.noHome" = "先設一次你的家。以後每次到家，都會自動告訴家人。如果定位關閉、App 被強制退出或開了低耗電模式，通知可能延遲或漏發。";
 "homeArrival.off" = "已關閉。到家時不會通知家人。";
-"homeArrival.on" = "已開啟。到家時會自動告訴%@。";
+"homeArrival.on" = "已開啟。到家時會自動告訴%@，但可能延遲或漏發。";
 "homeArrival.homeIs" = "家：%@";
 "homeArrival.lastSent" = "上次通知：%@";
 "homeArrival.family" = "家人";
@@ -3809,7 +3803,7 @@
 "homeArrival.footer" = "使用 Apple 的地理圍欄，不會一直開 GPS 耗電。家的位置保存在你的帳號裡，換新手機也能找回。家人看不到地址，只會收到「已到家」；到家通知不傳送位置。求救中、上班中或暫停分享位置時不會傳送。";
 "homeArrival.timeline" = "到家了 — 已自動告訴家人";
 "homeArrival.notice.title" = "到家了";
-"homeArrival.notice.body" = "已告訴家人你平安到家。";
+"homeArrival.notice.body" = "已告訴家人你到家了。";
 "homeArrival.setup.title" = "設定我的家";
 "homeArrival.setup.explain" = "用現在的位置、搜尋地址，或在地圖上點一下。";
 "homeArrival.setup.here" = "我現在在家 — 用這裡";
@@ -3823,8 +3817,8 @@
 "homeArrival.setup.save" = "儲存";
 "homeArrival.notice.queued" = "現在沒有訊號，恢復網路後會告訴家人。";
 "homeArrival.notice.nobody.body" = "到家了，但沒有家人能收到 — 請在 App 裡邀請家人。";
-"homeArrival.guardian.timeline" = "平安到家";
-"homeArrival.guardian.timelineNamed" = "%@ 平安到家";
+"homeArrival.guardian.timeline" = "已到家";
+"homeArrival.guardian.timelineNamed" = "%@ 已到家";
 "homeArrival.held.paused" = "已暫停分享位置：恢復前不會傳送。";
 "homeArrival.held.shift" = "上班中：下班後才會告訴家人。";
 "homeArrival.held.role" = "這個帳號只守護別人，不會傳送。";
@@ -3841,3 +3835,230 @@
 "homeArrival.compact.on.one" = "已開啟 · 會告訴 %d 位家人";
 "homeArrival.offerAfterHome" = "以後到家自動告訴家人？";
 "homeArrival.offerButton" = "好，設定我的家";
+
+/* Home map: places, the way since leaving, directions */
+"places.home" = "家";
+"places.kind.work" = "公司";
+"places.kind.school" = "學校";
+"places.kind.pickup" = "取餐點";
+"places.kind.family" = "家人家";
+"places.kind.other" = "其他地點";
+"places.card.title" = "我的出行";
+"places.card.empty" = "設定家和下一站，就能看到路線、走過的路和距離。";
+"places.card.setHome" = "設定家";
+"places.card.editHome" = "修改家的位置";
+"places.card.addSecond" = "新增地點";
+"places.card.editSecond" = "修改第二個地點";
+"places.card.settings" = "地點設定";
+"places.card.open" = "打開地圖";
+"places.card.trail" = "離開%1$@ %2$@ · 已走 %3$@";
+"places.card.atPlace" = "你在%@";
+"places.card.distance" = "距%1$@ %2$@";
+"places.route.home" = "回家路線";
+"places.route.to" = "去%@";
+"places.route.destination" = "路線去";
+"places.route.none" = "不看路線";
+"places.route.mode" = "出行方式";
+"places.mode.walk" = "步行";
+"places.mode.bike" = "騎車";
+"places.mode.drive" = "開車";
+"places.route.summary" = "%1$@ · 約 %2$@";
+"places.route.walkingInstead" = "這裡沒有騎行路線，顯示的是步行路線。";
+"places.route.noLocation" = "還不知道你現在的位置。";
+"places.route.notFound" = "沒有找到路線，可以用 Apple 地圖試試。";
+"places.route.notFoundStraight" = "直線距離 %@。這裡算不出路線，可以用 Apple 地圖試試。";
+"places.route.openMaps" = "Apple 地圖";
+"places.sheet.title" = "我的地點";
+"places.trail.privacy" = "走過的路只儲存在這支手機上。暫停共享位置時不記錄。";
+"places.setup.title" = "設定第二個地點";
+"places.setup.explain" = "一個常去的地方。用現在的位置、搜尋地址，或在地圖上點一下。";
+"places.setup.here" = "我現在就在這裡 — 用這裡";
+"places.setup.kind" = "這是哪裡";
+"places.setup.name" = "名字（可不填）";
+"places.setup.chosen" = "已選：%@";
+"places.setup.tapHint" = "點地圖可以移動這個地點";
+"places.setup.radius" = "地點範圍";
+"places.setup.privacy" = "這個地點只儲存在這支手機上，不會傳給家人。";
+"places.setup.remove" = "刪除這個地點";
+"places.settings.section" = "我的地點";
+"places.settings.footer" = "首頁地圖顯示家和第二個地點；離開其中一個後，會顯示走過的路和距離。第二個地點和走過的路只儲存在這支手機上。";
+"places.settings.showMap" = "首頁顯示地圖";
+"places.settings.home" = "家";
+"places.settings.second" = "第二個地點";
+"places.settings.notSet" = "未設定";
+
+/* Home map: next stop, search, go and share */
+"places.search.clear" = "清除";
+"places.search.notFound" = "Apple 地圖找不到這個地方。試試寫上路名和門牌號，或附近的地標。";
+"places.search.address" = "搜地址";
+"places.search.prompt" = "地址或地名";
+"places.next.arrived" = "已到達 %@";
+"places.next.line" = "下一站：%@";
+"places.next.lineDistance" = "下一站：%@ · %@";
+"places.next.set" = "設定下一站";
+"places.next.clear" = "清除下一站";
+"places.next.add" = "下一站";
+"places.next.none" = "還沒有下一站";
+"places.next.go" = "出發";
+"places.next.setThis" = "設為下一站";
+"places.go.button" = "出發並記錄";
+"places.go.alreadyRecording" = "已經在記錄一段行程。先在首頁結束它，再開始新的。";
+"places.go.eta" = "預計 %@ 到";
+"places.go.explain" = "路上會記錄這段行程，並打開 Apple 地圖逐步導航。";
+"places.go.tellFamily" = "告訴家人";
+"places.go.tellFamilyDetail" = "家人會收到「出發去…，預計…到」，到了會收到「已到達」。比預計時間晚 20 分鐘還沒到時，會提醒他們問問你。暫停共享位置時，只發地點名稱。";
+"places.go.tellCrew" = "告訴車隊同事";
+"places.go.tellCrewDetail" = "上班中的同事能看到你要去哪裡、預計幾點到。";
+"places.go.demo" = "示範模式：不會記錄也不會傳送，只設定下一站。";
+"places.go.failed" = "行程沒能開始（可能沒網）。下一站已經設好，稍後再試。";
+"places.go.start" = "出發";
+"places.go.title" = "出發";
+"places.go.startedDemo" = "示範：已設為下一站。";
+"places.go.startedTold" = "正在記錄，已告訴家人。";
+"places.go.started" = "正在記錄行程。";
+"places.share" = "分享";
+"places.share.textEta" = "我正去 %@，預計 %@ 到。%@";
+"places.share.text" = "我正去 %@。%@";
+
+/* Watch: phone offline, no activity, shared trips */
+"watch.push.imOK" = "我很好";
+"watch.ack.contacting" = "我來聯絡";
+"watch.ack.safe" = "已確認平安";
+"watch.ack.call" = "打電話";
+"watch.ack.failed" = "沒發出去，檢查網路後再試一次。";
+"watch.duration.minutes" = "%d 分鐘";
+"watch.duration.hours" = "%d 小時";
+"watch.duration.days" = "%d 天";
+"watch.source.steps" = "走路";
+"watch.source.motion" = "活動";
+"watch.source.app" = "用了手機";
+"watch.source.move" = "出門走動";
+"watch.source.checkin" = "報平安";
+"watch.headline.inactive" = "%1$@ 已經 %2$@ 沒有動靜";
+"watch.headline.inactiveLong" = "%@ 很久沒有動靜";
+"watch.headline.offline" = "%1$@ 的手機已離線 %2$@";
+"watch.headline.late" = "%1$@ 還沒到 %2$@";
+"watch.trip.somewhere" = "目的地";
+"watch.tag.inactive" = "沒有動靜";
+"watch.tag.offline" = "手機離線";
+"watch.tag.late" = "超時未到";
+"watch.tag.unreachable" = "聯絡不上";
+"watch.attention.contacting" = "%1$@ 正在聯絡 · %2$@";
+"watch.attention.safe" = "%1$@ 已確認平安 · %2$@";
+"watch.settings.open" = "長時間沒有動靜時";
+"watch.settings.off" = "關";
+"watch.demo.simulate" = "模擬：12 小時沒有動靜";
+"watch.explain.inactiveOnline" = "手機開著也有網路，但一直沒有走路、活動或用手機。請聯絡一下。";
+"watch.explain.inactiveOffline" = "手機也離線了，所以無法知道更多。請聯絡一下。";
+"watch.explain.offline" = "這支手機已經約 30 分鐘以上沒有連上守燈。可能是關機、沒電、沒有網路、開了飛航模式，或者 App 被強制退出、關閉了背景 App 重新整理。不一定出了事，但值得問一下。";
+"watch.explain.late" = "預計 %@ 左右到，還沒到。";
+"watch.trip.arrived" = "已到達 %1$@ · %2$@";
+"watch.trip.late" = "去 %1$@ · 預計 %2$@ 到，還沒到";
+"watch.trip.going" = "正在去 %1$@ · 預計 %2$@ 到";
+"watch.trip.goingNoEta" = "正在去 %@";
+"watch.activity.turnedOff" = "%@ 關閉了「沒有動靜」提醒";
+"watch.activity.off" = "「沒有動靜」提醒已關閉";
+"watch.activity.longInactive" = "很久沒有活動";
+"watch.activity.today" = "今天有活動";
+"watch.activity.notToday" = "今天還沒有活動";
+"watch.activity.last" = "最後 %@";
+"watch.settings.enabled" = "長時間沒有動靜時提醒我";
+"watch.settings.enabledFooter" = "根據 %@ 手機上的走路、活動、用手機和報平安來判斷，睡覺時間不算。本人可以關閉。";
+"watch.settings.threshold" = "多久沒動靜";
+"watch.settings.askFirst" = "先問本人";
+"watch.settings.askFirst.none" = "不問，直接告訴我";
+"watch.settings.askFirst.minutes" = "等 %d 分鐘回覆";
+"watch.settings.thresholdFooter" = "%@ 會先收到「還好嗎？」。沒有回答才告訴你，6 小時後再提醒一次。不發簡訊。";
+"watch.settings.realOnly" = "只看真實活動";
+"watch.settings.realOnlyFooter" = "只算走路、活動和出門；打開 App 或點「我很好」不算。適合手機可能被別人拿著用的情況。";
+"watch.settings.limits" = "這不能時時刻刻看著一個人。如果在設定的時間內（6–48 個清醒小時，睡眠時段不計）沒有任何活動跡象，就會告訴家人——前提是手機還能連上我們的伺服器。";
+"watch.settings.failed" = "沒能儲存，檢查網路後再試一次。";
+"watch.settings.title" = "%@：沒有動靜";
+"watch.alert.hint" = "請打個電話問問。告訴其他家人你在處理，或者已經確認平安。";
+"watch.alert.later" = "稍後";
+"watch.check.title" = "還好嗎？";
+"watch.check.body" = "你的手機有一段時間沒有動靜了。點一下下面，家人就不用擔心。";
+"watch.check.ok" = "我很好";
+"watch.check.later" = "先不了";
+"watch.mine.section" = "長時間沒有動靜";
+"watch.mine.footer" = "手機長時間沒有動靜（多久由家人設定）時，先問你「還好嗎？」，沒回答才告訴家人。不會發簡訊。";
+"watch.mine.enabled" = "沒有動靜時提醒";
+"watch.mine.enabledDetail" = "關閉後：只在手機離線時告訴家人";
+"watch.mine.sleep" = "睡覺時間";
+"watch.mine.share" = "讓家人看到活動細節";
+"watch.mine.shareDetail" = "關閉時：家人只看到「今天有沒有活動」";
+"watch.mine.motion" = "活動偵測";
+"watch.mine.motionOn" = "已開啟";
+"watch.mine.motionOff" = "未授權";
+"watch.mine.motionOffDetail" = "允許「運動與健身」，走路才算活動";
+"status.guardian.attention" = "%@ 需要關注";
+"status.guardian.attentionMore" = "%@ 等 %d 人需要關注";
+"guardian.settings.notification.deviceOffline" = "手機離線";
+"guardian.settings.notification.deviceOfflineDetail" = "30 分鐘、4 小時、12 小時後，之後每天";
+"guardian.settings.notification.inactivity" = "長時間沒有動靜";
+"guardian.settings.notification.inactivityDetail" = "多久算「長時間」在每個人的頁面裡設定";
+
+/* Watch: phone offline, no activity, shared trips */
+"rider.crew.depart" = "%1$@ 正在去 %2$@";
+"rider.crew.departEta" = "%1$@ 正在去 %2$@ · 預計 %3$@ 到";
+
+/* Trip next stop in history and the report */
+"trip.nextStop.arrived" = "去 %1$@ · %2$@ 到達";
+"trip.nextStop.eta" = "去 %1$@ · 預計 %2$@ 到";
+"trip.nextStop.plain" = "去 %@";
+"report.trip.destination" = "目的地";
+"report.trip.arrived" = "到達時間";
+"report.trip.eta" = "預計到達";
+"report.trip.notArrived" = "未記錄到達";
+
+/* Copy accuracy 2026-12-08: abroad hint, what to keep on */
+"sos.abroadHint" = "在國外？請撥打當地的緊急號碼（很多國家都能撥 112）。";
+"keepOn.title" = "需要一直開著的設定";
+"keepOn.footer" = "其中任何一項關閉，提醒都可能延遲或收不到。";
+"keepOn.charged" = "手機有電、能上網";
+"keepOn.charged.detail" = "Wi-Fi 或行動數據都可以。飛航模式下什麼都發不出去。";
+"keepOn.location" = "定位：「永遠」";
+"keepOn.location.detail" = "這樣家人才能看到你最近的位置，App 關著時到家通知也能用。";
+"keepOn.notifications" = "通知已開啟、沒有靜音";
+"keepOn.notifications.detail" = "提醒是時效性通知：可以穿過專注模式，但手機靜音時不會響。";
+"keepOn.refresh" = "背景 App 重新整理已開啟";
+"keepOn.refresh.detail" = "設定 › 一般 › 背景 App 重新整理。";
+"keepOn.noQuit" = "不要強制退出守燈";
+"keepOn.noQuit.detail" = "在多工畫面把它滑掉，定位和背景檢查可能會停，直到你再次打開。";
+"duty.point.keepOn" = "請保持通知開啟、手機不要靜音，求助才能找到你。手機靜音時不會響。";
+/* gt-datafix */
+"sos.method.lockScreenSilent" = "鎖定畫面靜默求助";
+"sos.method.disguiseReveal" = "偽裝解鎖";
+"sos.method.fakeCall" = "假來電結束";
+"sos.method.other" = "其他方式";
+"gt.timeline.sosSilent" = "靜默求助（%@）";
+"gt.timeline.sosResolvedHow" = "求助已結束：%@";
+"gt.sos.resolution.guardianConfirmedSafe" = "家人確認已安全";
+"gt.sos.resolution.protectedCancelled" = "在本人手機上結束";
+"gt.sos.resolution.responderHandled" = "已由救援人員處理";
+"gt.sos.resolution.falseAlarm" = "誤報";
+"gt.sos.resolution.timeout" = "自動結束";
+"gt.timeline.guardianHandling" = "%@ 正在處理求助";
+"gt.timeline.checkInNote" = "報平安：%@";
+"gt.timeline.arrivedAt" = "已安全到達「%@」";
+"gt.timeline.arrived" = "已安全到達";
+"gt.timeline.homeTimerSetLabel" = "設定了回家計時：%@";
+"gt.timeline.homeTimerExpiredLabel" = "回家計時已逾時：%@";
+"gt.timeline.itinerary.flight" = "新增了航班：%@ → %@";
+"gt.timeline.itinerary.train" = "新增了列車：%@ → %@";
+"gt.timeline.itinerary.bus" = "新增了巴士：%@ → %@";
+"gt.timeline.itinerary.other" = "新增了行程：%@ → %@";
+"gt.timeline.silentAlarmMissedCount" = "靜默警報：未回應（%@/%@）";
+"gt.timeline.voiceNoteFrom" = "%@ 的語音留言";
+"gt.timeline.crashHurt" = "已回報車禍：受傷，已發出求助";
+"gt.timeline.crashOk" = "已回報車禍：未受傷";
+"gt.timeline.incidentReportBy" = "%@ 建立了報案報告";
+"gt.timeline.incidentReport" = "已建立報案報告";
+
+
+/* Who can see me (Settings, simple home) */
+"settings.whoSeesMe.section" = "誰能看到我";
+"settings.whoSeesMe.footer" = "這裡的每個人都能看到你分享給他們的內容。點名字可以改他們能看到什麼，或把他們移除。";
+"settings.whoSeesMe.none" = "還沒有人";
+"settings.whoSeesMe.row" = "能看到什麼 · 移除";
+"simple.family.manageHint" = "查看他能看到什麼，也可以移除他";

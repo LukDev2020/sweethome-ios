@@ -123,7 +123,7 @@ describe("allowance", () => {
 
 describe("escalation over the allowance falls back to push, never blocks the SOS", () => {
   /** `app: false` — nobody has the app (no device registered): every guardian is reached by SMS */
-  function seedFamily(opts: { app?: boolean } = {}) {
+  function seedFamily(opts: { app?: boolean; triggerLimited?: boolean } = {}) {
     seed("users/mom", { displayName: "Mom", role: "protected", timeZone: "Asia/Shanghai", phone: "+8613800000001" });
     for (const g of ["sarah", "kevin"]) {
       seed(`users/${g}`, { displayName: g, role: "guardian", phone: "+14165550101" });
@@ -133,6 +133,7 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
     seed("sos_events/sos1", {
       protectedPersonId: "mom", triggeredAt: ts(T0), resolvedAt: null, acknowledgedBy: null,
       ...initialEscalationFields(ts(T0) as any),
+      ...(opts.triggerLimited ? { triggerLimited: true } : {}),
     });
   }
   const sos = () => readDoc("sos_events/sos1")!;
@@ -180,6 +181,27 @@ describe("escalation over the allowance falls back to push, never blocks the SOS
     expect(pushes).toBeGreaterThanOrEqual(4 + 2); // hop1/hop2 pushes + one per skipped call
     expect(sos().fairUseLimited).toBe(true);
     expect(sos().escalationState).toBe("exhausted");
+  });
+
+  // Safety invariant R4 (docs/safety-test-plan.md): an SOS opened past the per-hour
+  // trigger limit is never refused; it only loses the paid floor, pushes still go out.
+  test("past the trigger limit + allowances used up: every push still goes out, no forced text or call", async () => {
+    seedFamily({ triggerLimited: true });
+    seed("sos_usage/mom_2026-10", { smsCount: 50, voiceMinutes: 30 });
+    await runAll();
+    expect(mockCalls).toHaveLength(0);
+    expect(mockSms.sendSOSSms).not.toHaveBeenCalled();
+    const pushedTo = new Set(sentMessages.filter((m) => m.payload.action === "sos_alert").map((m) => m.token));
+    expect(pushedTo).toEqual(new Set(["tok-sarah", "tok-kevin"]));
+    expect(channels().filter((c) => c === "push_fair_use_limit")).toHaveLength(6);
+    expect(sos().escalationState).toBe("exhausted");
+  });
+
+  test("past the trigger limit but within the allowance: texts and calls still go out as usual", async () => {
+    seedFamily({ app: false, triggerLimited: true });
+    await runAll();
+    expect(mockSms.sendSOSSms).toHaveBeenCalledTimes(6);
+    expect(mockCalls).toHaveLength(6);
   });
 
   test("a call that could not be placed does not use the allowance", async () => {

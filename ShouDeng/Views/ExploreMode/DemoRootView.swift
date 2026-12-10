@@ -28,6 +28,11 @@ struct DemoRootView: View {
             }
         }
         .sosOverlays(coordinator)
+        #if DEBUG
+        .overlay(alignment: .topLeading) { if UITestHooks.isActive { UITestProbe(coordinator: coordinator) } }
+        #endif
+        // Amber "no activity / phone offline" alert and "Are you OK?" (same as RootView)
+        .watchAlerts()
         // Settings toggled in the demo (@AppStorage: distress listening, home style…)
         // go to the demo's own defaults, never the real app's
         .defaultAppStorage(coordinator.defaults)

@@ -329,7 +329,7 @@ struct ProtectedRecordsView: View {
                 ForEach(coordinator.timeline.prefix(20)) { entry in
                     timelineRow(
                         date: formatDate(entry.timestamp),
-                        event: "\(formatTime(entry.timestamp)) \(entry.description)",
+                        event: "\(formatTime(entry.timestamp)) \(entry.displayText)",
                         isBlurred: false
                     )
                 }

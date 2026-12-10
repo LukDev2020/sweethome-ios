@@ -6,11 +6,29 @@ import { sendPushToUser } from "../services/push";
 import { alertCopyFor, nameOr } from "../services/pushCopy";
 import { deliverableTo, syntheticTag } from "../services/synthetic";
 import { retentionFields } from "../services/accountData";
+import { answerContention } from "../services/contention";
 
 const router = Router();
 const db = admin.firestore();
 
 router.use(authMiddleware);
+
+/** The first field that is set but not text of at most its length, as an error message. */
+function textFieldError(fields: Record<string, unknown>, max: Record<string, number>): string | null {
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string" || value.length > max[name]) return `${name} must be text of ${max[name]} characters or less`;
+  }
+  return null;
+}
+
+/** A coordinate within ±limit (0 is a real coordinate), else null. */
+function finiteIn(value: unknown, limit: number): number | null {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit ? value : null;
+}
+
+/** /expire this early is a phone clock running ahead; the 1-minute scheduler covers the real deadline. */
+const EXPIRE_EARLY_TOLERANCE_MS = 2 * 60_000;
 
 /**
  * POST /v1/home-timer
@@ -21,17 +39,28 @@ router.post("/", async (req: Request, res: Response) => {
   const uid = req.uid!;
   const { deadline, label, latitude, longitude, destination, routeNotes } = req.body;
 
-  if (!deadline) {
+  // An unparseable date used to pass the "in the future" check (NaN compares false)
+  // and fail later in Timestamp.fromDate: a 500 instead of a 400.
+  const deadlineDate = typeof deadline === "string" || typeof deadline === "number" ? new Date(deadline) : null;
+  if (!deadlineDate || Number.isNaN(deadlineDate.getTime())) {
     res.status(400).json({ error: "deadline is required (ISO 8601)" });
     return;
   }
+  if (deadlineDate <= new Date()) {
+    res.status(400).json({ error: "deadline must be in the future" });
+    return;
+  }
+  // Both apps decode label / destination / notes as text: a number or an object
+  // stored here hid the running timer from the person's own screen.
+  const bad = textFieldError({ label, destination, routeNotes }, { label: 200, destination: 500, routeNotes: 1000 });
+  if (bad) {
+    res.status(400).json({ error: bad });
+    return;
+  }
+  const lat = finiteIn(latitude, 90);
+  const lng = finiteIn(longitude, 180);
 
   try {
-    const deadlineDate = new Date(deadline);
-    if (deadlineDate <= new Date()) {
-      res.status(400).json({ error: "deadline must be in the future" });
-      return;
-    }
 
     const timerRef = db.collection("home_timers").doc(uid);
     const now = admin.firestore.Timestamp.now();
@@ -40,8 +69,8 @@ router.post("/", async (req: Request, res: Response) => {
       userId: uid,
       deadline: admin.firestore.Timestamp.fromDate(deadlineDate),
       label: label || "回家",
-      latitude: latitude || null,
-      longitude: longitude || null,
+      latitude: lat,
+      longitude: lng,
       destination: destination || null,
       routeNotes: routeNotes || null,
       status: "active",
@@ -58,6 +87,7 @@ router.post("/", async (req: Request, res: Response) => {
       type: "homeTimerSet",
       description: `设置了回家计时：${label || "回家"}`,
       detail: deadlineDate.toISOString(),
+      ...(typeof label === "string" && label ? { params: { label: label.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
@@ -67,6 +97,7 @@ router.post("/", async (req: Request, res: Response) => {
       deadline: deadlineDate.toISOString(),
     });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] create error:", error);
     res.status(500).json({ error: "Failed to create home timer" });
   }
@@ -90,11 +121,12 @@ router.get("/", async (req: Request, res: Response) => {
     res.json({
       userId: data.userId,
       deadline: data.deadline.toDate().toISOString(),
-      label: data.label,
+      label: typeof data.label === "string" ? data.label : "回家",
       status: data.status,
       createdAt: data.createdAt.toDate().toISOString(),
     });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] get error:", error);
     res.status(500).json({ error: "Failed to get home timer" });
   }
@@ -128,6 +160,7 @@ router.post("/extend", async (req: Request, res: Response) => {
     }
     res.json({ success: true, deadline: deadline.toISOString() });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] extend error:", error);
     res.status(500).json({ error: "Failed to extend home timer" });
   }
@@ -147,10 +180,11 @@ router.post("/dismiss", async (req: Request, res: Response) => {
     // M1 fix: use transaction to prevent race condition
     await db.runTransaction(async (transaction) => {
       const timerDoc = await transaction.get(timerRef);
-      // "escalated" too: after the family was told she's late, "I'm home" must
+      // "escalated" (the scheduler told the family) and "expired" (the app told them,
+      // POST /expire) too: after the family was told she's late, "I'm home" must
       // still reach them
       const status = timerDoc.data()?.status;
-      if (!timerDoc.exists || (status !== "active" && status !== "escalated")) {
+      if (!timerDoc.exists || (status !== "active" && status !== "escalated" && status !== "expired")) {
         throw new Error("NO_ACTIVE_TIMER");
       }
       transaction.update(timerRef, {
@@ -199,6 +233,7 @@ router.post("/dismiss", async (req: Request, res: Response) => {
       res.status(404).json({ error: "No active timer" });
       return;
     }
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] dismiss error:", error);
     res.status(500).json({ error: "Failed to dismiss timer" });
   }
@@ -210,13 +245,23 @@ router.post("/dismiss", async (req: Request, res: Response) => {
  */
 router.post("/expire", async (req: Request, res: Response) => {
   const uid = req.uid!;
-  const { destination, routeNotes } = req.body;
+  const text = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : null);
+  const destination = text(req.body?.destination, 500);
+  const routeNotes = text(req.body?.routeNotes, 1000);
 
   try {
     const timerRef = db.collection("home_timers").doc(uid);
     const timerDoc = await timerRef.get();
     if (!timerDoc.exists || timerDoc.data()!.status !== "active") {
       res.status(404).json({ error: "No active timer" });
+      return;
+    }
+    // The app calls this when its own countdown reaches 0. A phone clock running
+    // ahead (or a deadline moved by "+15 min" from the lock screen) must not tell
+    // the family she is late before she is; the scheduler escalates on time.
+    const deadlineMs: number | undefined = timerDoc.data()!.deadline?.toMillis?.();
+    if (deadlineMs !== undefined && deadlineMs - Date.now() > EXPIRE_EARLY_TOLERANCE_MS) {
+      res.status(409).json({ error: "Timer is not due yet", deadline: new Date(deadlineMs).toISOString() });
       return;
     }
 
@@ -232,7 +277,8 @@ router.post("/expire", async (req: Request, res: Response) => {
       timestamp: now,
       type: "homeTimerExpired",
       description: "回家计时器已超时",
-      detail: destination || null,
+      detail: destination,
+      ...(destination ? { params: { destination: destination.slice(0, 200) } } : {}),
       ...syntheticTag(uid),
       ...(await retentionFields(uid, "checkin", now.toMillis())),
     });
@@ -276,6 +322,7 @@ router.post("/expire", async (req: Request, res: Response) => {
 
     res.json({ success: true });
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] expire error:", error);
     res.status(500).json({ error: "Failed to expire timer" });
   }
@@ -309,13 +356,14 @@ router.get("/guardian", async (req: Request, res: Response) => {
         userId: personId,
         displayName: user ? user.displayName : "未知",
         deadline: data.deadline.toDate().toISOString(),
-        label: data.label,
+        label: typeof data.label === "string" ? data.label : "回家",
         status: data.status,
       });
     }
 
     res.json(timers);
   } catch (error) {
+    if (answerContention(res, error, "homeTimer")) return;
     console.error("[HomeTimer] guardian get error:", error);
     res.status(500).json({ error: "Failed to get timers" });
   }

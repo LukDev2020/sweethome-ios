@@ -1,0 +1,45 @@
+{
+  "radiusKm": 30,
+  "updatedAt": "2026-12-08T12:00:00.000Z",
+  "coverage": {
+    "disaster": {
+      "status": "found",
+      "sources": [
+        "USGS",
+        "GDACS"
+      ]
+    },
+    "traffic": {
+      "status": "noData",
+      "sources": []
+    },
+    "crime": {
+      "status": "noData",
+      "sources": []
+    }
+  },
+  "alerts": [
+    {
+      "id": "gdacs-FL-7",
+      "category": "disaster",
+      "kind": "flood",
+      "severity": 2,
+      "distanceKm": 20.5,
+      "occurredAt": "2026-12-07T10:00:00.000Z",
+      "place": "Flood",
+      "source": "GDACS"
+    },
+    {
+      "id": "usgs-q1",
+      "category": "disaster",
+      "kind": "earthquake",
+      "severity": 2,
+      "distanceKm": 27,
+      "occurredAt": "2026-12-08T11:00:00.000Z",
+      "place": "10 km N of Chengdu",
+      "magnitude": 4.6,
+      "source": "USGS",
+      "url": "https://usgs/q1"
+    }
+  ]
+}

@@ -41,6 +41,12 @@ function buildApp() {
   return app;
 }
 
+/**
+ * The shared iOS fixtures (ShouDengTests/ContractFixtures) predate the `watch` block
+ * (docs/design/inactivity-next-stop-api.md §5); it is checked on its own below.
+ */
+const withoutWatch = (body: any[]) => body.map(({ watch: _watch, ...row }: any) => row);
+
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 describe("contract: GET /v1/guardian/protected-persons", () => {
@@ -98,7 +104,7 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
     expect(dad.locationTimestamp).toBeNull();
     expect(mockBigQueryQueries).toHaveLength(0);
 
-    expectMatchesFixture("guardian_protected_persons.json", res.body);
+    expectMatchesFixture("guardian_protected_persons.json", withoutWatch(res.body));
   });
 
   it("prefers Firestore real-time telemetry and does not need BigQuery", async () => {
@@ -115,7 +121,7 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
     expect(mom.lastPhoneActivity).toBe("2026-10-30T11:59:00.000Z");
     expect(mom.locationTimestamp).toBe("2026-10-30T11:58:30.000Z");
     expect(mom.batteryLevel).toBe(0.41);
-    writeContractFixture("guardian_protected_persons_realtime.json", res.body);
+    writeContractFixture("guardian_protected_persons_realtime.json", withoutWatch(res.body));
   });
 
   it("one person with corrupt data does not blank the dashboard", async () => {
@@ -150,7 +156,7 @@ describe("contract: GET /v1/guardian/protected-persons", () => {
       sosEventId: "s1", escalationState: "hop2_allNotified", nextStep: "voice1",
       guardiansNotified: 2, batteryLevel: 0.23, elapsedSeconds: 120, noGuardians: false,
     });
-    expectMatchesFixture("guardian_protected_persons_sos.json", res.body);
+    expectMatchesFixture("guardian_protected_persons_sos.json", withoutWatch(res.body));
 
     const detail = await request(buildApp())
       .get("/v1/guardian/sos/active?personId=mom")

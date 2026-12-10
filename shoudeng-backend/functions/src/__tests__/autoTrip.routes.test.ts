@@ -135,7 +135,7 @@ describe("POST /v1/trip/auto", () => {
     const trip = readDoc("trips/auto_ride-0001-abcd")!;
     expect(trip).toMatchObject({
       userId: "mom", source: "auto", kind: "ride", status: "completed", clientTripId: "ride-0001-abcd",
-      primaryTransportMode: "driving", detectorVersion: "1", pointCount: 5, durationSeconds: 1800,
+      primaryTransportMode: "automotive", detectorVersion: "1", pointCount: 5, durationSeconds: 1800,
     });
     expect(trip.startTime).toBeInstanceOf(FakeTimestamp);
     expect(trip.exit).toMatchObject({
@@ -192,6 +192,16 @@ describe("POST /v1/trip/auto", () => {
       expect(res.status).toBe(400);
     }
     expect(listDocs("trips")).toHaveLength(0);
+  });
+
+  it("a ride from the future (a phone clock far ahead) is refused; a few minutes of skew is fine", async () => {
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const r = ride("future-exit-0001");
+    const exitAhead = await as("mom").post("/v1/trip/auto", { ...r, exit: { ...r.exit, time: future(30 * 24 * HOUR) } });
+    expect([exitAhead.status, exitAhead.body.error]).toEqual([400, "exit time is in the future"]);
+    const allAhead = await as("mom").post("/v1/trip/auto", ride("future-all-0001", -30 * 24 * HOUR));
+    expect([allAhead.status, allAhead.body.error]).toEqual([400, "endTime is in the future"]);
+    expect((await as("mom").post("/v1/trip/auto", ride("skewed-ride-0001", -5 * 60_000))).status).toBe(201);
   });
 
   it("caps long text instead of refusing the ride", async () => {

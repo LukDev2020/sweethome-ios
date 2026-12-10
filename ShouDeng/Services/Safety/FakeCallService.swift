@@ -478,7 +478,7 @@ final class FakeCallService: NSObject, ObservableObject {
         // sound, no lock-screen change). This used to only post a local
         // notification, so "auto-SOS" never reached anyone.
         Task { @MainActor in
-            self.onTriggerSOS?(.duressPassword)
+            self.onTriggerSOS?(.fakeCall)
         }
     }
 

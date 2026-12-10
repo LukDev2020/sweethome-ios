@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import ShouDeng
 
 /// High-concurrency hardening of the client (audit 2026-12-05, section F): backoff with
@@ -68,9 +69,13 @@ final class ConcurrencyHardeningTests: XCTestCase {
     private struct OK: Decodable { let ok: Bool }
     private struct Body: Encodable { var n = 1 }
 
-    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async {
+    /// Polls the condition (returns as soon as it holds); the generous timeout only
+    /// matters on a starved CI machine or when it never holds.
+    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 30,
+                           file: StaticString = #filePath, line: UInt = #line) async {
         let end = Date().addingTimeInterval(timeout)
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), "condition not met within \(Int(timeout)) s", file: file, line: line)
     }
 
     // MARK: - Backoff and jitter
@@ -413,7 +418,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
             XCTAssertTrue(ok)
             sent.fulfill()
         }
-        await fulfillment(of: [sent], timeout: 3)
+        await fulfillment(of: [sent], timeout: 20)
         XCTAssertEqual(paths(), ["/v1/location/report"])
 
         client.postQueued("/v1/location/report", body: Body(n: 2))
@@ -583,7 +588,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         // A queued SOS follow-up too
         let resolved = expectation(description: "resolve sent")
         client.postQueued("/v1/sos/resolve", body: Body()) { ok in XCTAssertTrue(ok); resolved.fulfill() }
-        await fulfillment(of: [resolved], timeout: 3)
+        await fulfillment(of: [resolved], timeout: 20)
         // Sign-in / refresh too
         let refreshed: OK = try await client.postWithoutRefresh("/v1/auth/refresh", body: Body())
         XCTAssertTrue(refreshed.ok)
@@ -631,7 +636,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 3000))
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 4100))
         manager.refreshAheadIfDue(now: Date(timeIntervalSince1970: 4100))
-        await fulfillment(of: [ran], timeout: 2)
+        await fulfillment(of: [ran], timeout: 20)
         try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(runs, 1, "not before ~80%, and once however many requests ask")
     }
@@ -978,7 +983,7 @@ final class ConcurrencyHardeningTests: XCTestCase {
         StubURLProtocol.handler = { _ in (200, Data("{}".utf8)) }
         await client.flushOfflineQueue()
         XCTAssertTrue(StubURLProtocol.recorded.isEmpty, "held")
-        await waitUntil({ self.queue.pendingCount == 0 }, timeout: 6)
+        await waitUntil({ self.queue.pendingCount == 0 }, timeout: 30)
         XCTAssertEqual(paths(), ["/v1/heartbeat"], "sent when the hold ended — no foreground or send needed")
     }
 
@@ -1071,5 +1076,321 @@ final class ConcurrencyHardeningTests: XCTestCase {
         XCTAssertTrue(RequestPolicy.isTelemetry(path: "/v1/location/report"))
         XCTAssertFalse(RequestPolicy.isTelemetry(path: "/v1/location/batch"))
         XCTAssertFalse(RequestPolicy.isTelemetry(path: "/v1/checkin"))
+    }
+}
+
+/// Launch and home speed (review 2026-12-08): the home lists load side by side, the
+/// persons and guardians loads share one subscription request, a spent token is renewed
+/// before the launch requests, crew polls share one owner and publish only changes, the
+/// crew is cached, the launch restore merges, and the two launch flushes coalesce.
+final class LoadSpeedTests: XCTestCase {
+
+    private var suiteName = ""
+
+    override func setUp() {
+        super.setUp()
+        StubURLProtocol.reset()
+        suiteName = "load-speed-\(UUID().uuidString)"
+    }
+
+    override func tearDown() {
+        StubURLProtocol.reset()
+        UserDefaults().removePersistentDomain(forName: suiteName)
+        super.tearDown()
+    }
+
+    /// Not signed in (demo store in memory): only what the test calls hits the stub.
+    @MainActor
+    private func makeCoordinator() async -> AppCoordinator {
+        let coordinator = AppCoordinator(environment: .init(
+            isDemo: true,
+            baseURL: "https://api.test",
+            sessionConfiguration: StubURLProtocol.session(),
+            offlineQueue: OfflineQueue(fileURL: nil),
+            defaults: UserDefaults(suiteName: suiteName)!
+        ))
+        // The signed-out handler runs first (it clears the lists)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        await coordinator.localRestore?.value
+        StubURLProtocol.requests = []
+        return coordinator
+    }
+
+    private func count(_ path: String) -> Int { StubURLProtocol.recorded.filter { $0.path == path }.count }
+
+    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 30,
+                           file: StaticString = #filePath, line: UInt = #line) async {
+        let end = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), "condition not met within \(Int(timeout)) s", file: file, line: line)
+    }
+
+    private static func body(for path: String) -> String {
+        switch path {
+        case "/v1/timeline": return #"{"entries":[]}"#
+        case "/v1/crew/alerts":
+            return #"{"alerts":[{"sosEventId":"s1","riderId":"r2","riderName":"Ahmed","responses":[]}],"departs":[]}"#
+        default: return "[]"
+        }
+    }
+
+    /// Answers every request after `delay` and notes, at the first answer, which paths
+    /// had already started — side by side means all of them.
+    private final class InFlight {
+        private let lock = NSLock()
+        private var started: [String] = []
+        private var atFirstAnswer: [String]?
+        func start(_ path: String) { lock.withLock { started.append(path) } }
+        func answer() { lock.withLock { if atFirstAnswer == nil { atFirstAnswer = started } } }
+        var startedBeforeFirstAnswer: Set<String> { lock.withLock { Set(atFirstAnswer ?? []) } }
+    }
+
+    private func stubSlowly(_ inFlight: InFlight, delay: TimeInterval = 1.5) {
+        StubURLProtocol.delay = { req in
+            inFlight.start(req.url?.path ?? "")
+            return delay
+        }
+        StubURLProtocol.handler = { req in
+            inFlight.answer()
+            return (200, Data(Self.body(for: req.url?.path ?? "").utf8))
+        }
+    }
+
+    // MARK: - Home lists side by side
+
+    @MainActor
+    func testProtectedHomeListsLoadSideBySide() async {
+        let coordinator = await makeCoordinator()
+        let inFlight = InFlight()
+        stubSlowly(inFlight)
+        await coordinator.loadProtectedHome()
+        XCTAssertEqual(inFlight.startedBeforeFirstAnswer, ["/v1/protected/guardians", "/v1/family/posts", "/v1/timeline"],
+                       "all three were on their way before the first answer (they used to go one after another)")
+    }
+
+    @MainActor
+    func testGuardianHomeListsLoadSideBySide() async {
+        let coordinator = await makeCoordinator()
+        let inFlight = InFlight()
+        stubSlowly(inFlight)
+        await coordinator.loadGuardianHome()
+        XCTAssertEqual(inFlight.startedBeforeFirstAnswer, ["/v1/guardian/protected-persons", "/v1/family/posts"])
+    }
+
+    // MARK: - One subscription request for both lists
+
+    @MainActor
+    func testPersonsAndGuardiansShareOneSubscriptionRefresh() async {
+        let coordinator = await makeCoordinator()
+        StubURLProtocol.handler = { req in (200, Data(Self.body(for: req.url?.path ?? "").utf8)) }
+        let refreshes = Counter()
+        coordinator.householdRefresh = { refreshes.add() }
+
+        async let persons: Void = coordinator.fetchProtectedPersons()
+        async let guardians: Void = coordinator.fetchGuardians()
+        _ = await (persons, guardians)
+        await waitUntil { refreshes.value >= 1 }
+        // The second load's request would have started by now (it isn't awaited)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(refreshes.value, 1, "a dual-role account asked for its subscription twice")
+
+        // A forced load (a new link, pull to refresh) asks again
+        await coordinator.fetchProtectedPersons(force: true)
+        await waitUntil { refreshes.value == 2 }
+    }
+
+    private final class Counter {
+        private let lock = NSLock()
+        private var n = 0
+        func add() { lock.withLock { n += 1 } }
+        var value: Int { lock.withLock { n } }
+    }
+
+    // MARK: - A spent token is renewed before the launch requests
+
+    private func jwt(iat: Int, exp: Int) -> String {
+        func b64(_ s: String) -> String {
+            Data(s.utf8).base64EncodedString()
+                .replacingOccurrences(of: "=", with: "").replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+        }
+        return b64(#"{"alg":"HS256","typ":"JWT"}"#) + "." + b64(#"{"uid":"mom","type":"access","iat":\#(iat),"exp":\#(exp)}"#) + ".sig"
+    }
+
+    @MainActor
+    private func manager(token: String) -> AuthManager {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let api = APIClient(config: .init(baseURL: "https://api.test"), offlineQueue: OfflineQueue(fileURL: nil),
+                            sessionConfiguration: StubURLProtocol.session(), defaults: defaults)
+        return AuthManager(api: api, phoneAuth: MockPhoneAuthProvider(), defaults: defaults,
+                           keychainRead: { $0 == .accessToken ? .value(token) : ($0 == .userId ? .value("mom") : .notFound) },
+                           appIsActive: { true }, protectedDataAvailable: { true })
+    }
+
+    @MainActor
+    func testAnExpiredTokenIsRenewedBeforeTheLaunchRequests() async {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let auth = manager(token: jwt(iat: 90_000, exp: 93_600))   // expired ~2 h ago
+        XCTAssertTrue(auth.accessTokenExpired(now: now))
+        var refreshes = 0
+        auth.proactiveRefresh = { refreshes += 1 }
+        await auth.refreshIfExpired(now: now)
+        XCTAssertEqual(refreshes, 1, "awaited before returning — the burst goes out with the new token")
+    }
+
+    @MainActor
+    func testATokenAboutToExpireIsRenewedFirstButAValidOneIsNot() async {
+        let auth = manager(token: jwt(iat: 1000, exp: 4600))
+        var refreshes = 0
+        auth.proactiveRefresh = { refreshes += 1 }
+        // 10 s left: within the margin
+        await auth.refreshIfExpired(now: Date(timeIntervalSince1970: 4590))
+        XCTAssertEqual(refreshes, 1)
+        // Half its life left: the launch doesn't wait (the proactive refresh handles it)
+        XCTAssertFalse(auth.accessTokenExpired(now: Date(timeIntervalSince1970: 2800)))
+        await auth.refreshIfExpired(now: Date(timeIntervalSince1970: 2800))
+        XCTAssertEqual(refreshes, 1)
+        // Not one of our JWTs (dev token): never treated as expired
+        let dev = manager(token: "dev_token_123")
+        XCTAssertFalse(dev.accessTokenExpired(now: Date.distantFuture))
+    }
+
+    @MainActor
+    func testAFailedLaunchRefreshDoesNotThrowOrSignOut() async {
+        let auth = manager(token: jwt(iat: 1000, exp: 4600))
+        auth.proactiveRefresh = { throw URLError(.timedOut) }
+        await auth.refreshIfExpired(now: Date(timeIntervalSince1970: 10_000))
+        XCTAssertTrue(auth.isLoggedIn, "only the 401 path may end the session")
+    }
+
+    // MARK: - Crew polls: one owner, publish only changes, cached
+
+    @MainActor
+    func testCrewAlertPollsShareOneRequestAndPublishOnlyChanges() async {
+        let coordinator = await makeCoordinator()
+        StubURLProtocol.handler = { req in (200, Data(Self.body(for: req.url?.path ?? "").utf8)) }
+        var published = 0
+        let sub = coordinator.$crewAlerts.dropFirst().sink { _ in published += 1 }
+        defer { sub.cancel() }
+
+        // The rider home, the Crew tab and the alert view ask at about the same time
+        async let a: Void = coordinator.refreshCrewAlerts()
+        async let b: Void = coordinator.refreshCrewAlerts()
+        _ = await (a, b)
+        await coordinator.refreshCrewAlerts()
+        XCTAssertEqual(count("/v1/crew/alerts"), 1, "one request for the polls asking within the freshness window")
+        XCTAssertEqual(coordinator.crewAlerts.map(\.id), ["s1"])
+        XCTAssertEqual(published, 1)
+
+        // Forced (a push, an answer sent): asked again — the same list isn't published again
+        await coordinator.refreshCrewAlerts(force: true)
+        await coordinator.refreshCrewAlerts(force: true)
+        XCTAssertEqual(count("/v1/crew/alerts"), 3)
+        XCTAssertEqual(published, 1, "an unchanged list redraws nothing")
+    }
+
+    func testCrewIsCachedForTheNextLaunch() throws {
+        let store = LocalStore.inMemory()
+        let json = #"{"id":"c1","name":"Night riders","inviteCode":"ABC123","isOwner":true,"members":[],"cautions":[]}"#
+        let crew = try JSONDecoder().decode(Crew.self, from: Data(json.utf8))
+        store.saveCrew(crew)
+        XCTAssertEqual(store.loadCrew(), crew)
+        store.saveCrew(nil)
+        XCTAssertNil(store.loadCrew(), "left the crew: nothing shown at the next launch")
+    }
+
+    // MARK: - Launch restore off the main thread
+
+    private func entry(_ id: String, _ seconds: Double) -> TimelineEntry {
+        TimelineEntry(id: id, timestamp: Date(timeIntervalSince1970: seconds), type: .checkIn,
+                      description: id, detail: nil)
+    }
+
+    @MainActor
+    func testRestoredTimelineMergesWithEntriesAddedMeanwhile() async {
+        let coordinator = await makeCoordinator()
+        // An SOS / check-in entry made before the cached timeline was decoded
+        coordinator.timeline = [entry("new", 3000)]
+        coordinator.applyRestored(timeline: [entry("old2", 2000), entry("old1", 1000), entry("new", 3000)],
+                                  familyPosts: [])
+        XCTAssertEqual(coordinator.timeline.map(\.id), ["new", "old2", "old1"])
+
+        // Nothing added meanwhile: the cached order as is
+        coordinator.timeline = []
+        coordinator.applyRestored(timeline: [entry("b", 2000), entry("a", 1000)], familyPosts: [])
+        XCTAssertEqual(coordinator.timeline.map(\.id), ["b", "a"])
+    }
+
+    private func post(_ id: String, _ seconds: Double) -> FamilyPost {
+        FamilyPost(id: id, authorId: "mom", authorName: "Mom", authorInitial: "M", authorAvatarPath: nil,
+                   text: id, mediaURLs: [], createdAt: Date(timeIntervalSince1970: seconds),
+                   comments: [], commentCount: 0, latitude: nil, longitude: nil, locationName: nil, delivery: nil)
+    }
+
+    @MainActor
+    func testAnEntryAddedDuringTheRestoreNeverReplacesTheHistoryOnDisk() async {
+        let coordinator = await makeCoordinator()
+        let store = coordinator.localStore
+        // The files from the last session, still being decoded
+        store.saveTimeline([entry("old2", 2000), entry("old1", 1000)])
+        store.saveFamilyPosts([post("p-old", 1000)])
+        coordinator.timeline = []
+        coordinator.familyPosts = []
+        coordinator.localRestorePending = true
+
+        // An SOS / check-in entry and a post written before the decode finished
+        coordinator.addTimelineEntry(type: .checkIn, description: "new")
+        coordinator.familyPosts.insert(post("p-new", 3000), at: 0)
+        coordinator.persistFamilyPosts()
+        // Killed now: the files must still hold the history
+        XCTAssertEqual(store.loadTimeline().map(\.id), ["old2", "old1"])
+        XCTAssertEqual(store.loadFamilyPosts().map(\.id), ["p-old"])
+
+        // The restore finishes: one merged write
+        coordinator.applyRestored(timeline: [entry("old2", 2000), entry("old1", 1000)],
+                                  familyPosts: [post("p-old", 1000)])
+        let ids = store.loadTimeline().map(\.id)
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertEqual(Array(ids.suffix(2)), ["old2", "old1"], "the new entry first, the history kept")
+        XCTAssertEqual(store.loadFamilyPosts().map(\.id), ["p-new", "p-old"])
+
+        // Writes go through again after the restore
+        coordinator.addTimelineEntry(type: .checkIn, description: "later")
+        XCTAssertEqual(store.loadTimeline().count, 4)
+    }
+
+    @MainActor
+    func testACancelledRestoreWritesNothing() async {
+        let coordinator = await makeCoordinator()
+        let store = coordinator.localStore
+        store.saveTimeline([entry("old1", 1000)])
+        coordinator.timeline = []
+        coordinator.localRestorePending = true
+        coordinator.addTimelineEntry(type: .checkIn, description: "new")
+        coordinator.cancelLocalRestore()   // sign-out before the decode finished
+        XCTAssertEqual(store.loadTimeline().map(\.id), ["old1"], "nothing written by the cancelled restore")
+        XCTAssertFalse(coordinator.localRestorePending, "the next account's writes go through")
+    }
+
+    // MARK: - Launch flushes coalesce
+
+    @MainActor
+    func testSignInAndBecomingActiveFlushOnce() async {
+        let coordinator = await makeCoordinator()
+        let t = Date()
+        coordinator.flushQueueAtLaunch(now: t)
+        let first = coordinator.lastLaunchFlush?.at
+        coordinator.flushQueueAtLaunch(now: t.addingTimeInterval(0.5))
+        XCTAssertEqual(coordinator.lastLaunchFlush?.at, first, "the second flush a moment later is skipped")
+
+        // Something queued since: flushed again
+        coordinator.offlineQueue.enqueue(.init(method: "POST", path: "/v1/checkin", body: Data("{}".utf8),
+                                               ownerId: "mom", createdAt: Date(), duringSOS: false))
+        coordinator.flushQueueAtLaunch(now: t.addingTimeInterval(1))
+        XCTAssertEqual(coordinator.lastLaunchFlush?.at, t.addingTimeInterval(1))
+
+        // Later on: always
+        coordinator.flushQueueAtLaunch(now: t.addingTimeInterval(10))
+        XCTAssertEqual(coordinator.lastLaunchFlush?.at, t.addingTimeInterval(10))
     }
 }

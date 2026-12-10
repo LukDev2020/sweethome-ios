@@ -433,8 +433,14 @@ final class HomeSetupLocator: NSObject, ObservableObject, CLLocationManagerDeleg
 /// is kept in WGS-84 (Core Location); the map and MapKit search work in map space
 /// (GCJ-02 in mainland China), so everything drawn or picked goes through ChinaCoordinates.
 struct HomeSetupSheet: View {
+    /// Home, or the second place on the home map (same picking, plus a type and a name)
+    enum Purpose { case home, second }
+
+    let purpose: Purpose
     let initial: HomePlace?
     let onSave: (HomePlace?) -> Void
+    /// .second: the place with its type and name (nil = removed)
+    private var onSaveSecond: ((SecondPlace?) -> Void)?
     @EnvironmentObject var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var lang = LanguageManager.shared
@@ -442,19 +448,39 @@ struct HomeSetupSheet: View {
 
     @State private var home: HomePlace?
     @State private var camera: MapCameraPosition = .automatic
-    @State private var query = ""
-    @State private var results: [MKMapItem] = []
-    @State private var searching = false
-    /// The last search found nothing (cleared when the text changes)
-    @State private var noResults = false
     @State private var confirmRemove = false
+    @State private var kind: PlaceKind = .work
+    @State private var name = ""
 
     static let radii: [Double] = [100, 150, 250]
 
     init(initial: HomePlace?, onSave: @escaping (HomePlace?) -> Void) {
+        self.purpose = .home
         self.initial = initial
         self.onSave = onSave
         _home = State(initialValue: initial)
+    }
+
+    init(second: SecondPlace?, onSave: @escaping (SecondPlace?) -> Void) {
+        self.purpose = .second
+        self.initial = second?.place
+        self.onSave = { _ in }
+        self.onSaveSecond = onSave
+        _home = State(initialValue: second?.place)
+        _kind = State(initialValue: second?.kind ?? .work)
+        _name = State(initialValue: second?.name ?? "")
+    }
+
+    /// The text for this purpose: homeArrival.setup.* or places.setup.*
+    private func text(_ key: String) -> String {
+        lang.localized((purpose == .home ? "homeArrival.setup." : "places.setup.") + key)
+    }
+
+    private var pinIcon: String { purpose == .home ? "house.fill" : kind.icon }
+    private var pinColor: Color { purpose == .home ? SimpleColors.home : PlacesMapStyle.secondColor }
+    private var pinTitle: String {
+        purpose == .home ? lang.localized("homeArrival.zoneName")
+            : SecondPlace(place: HomePlace(latitude: 0, longitude: 0), kind: kind, name: name).displayName(lang)
     }
 
     /// "Here" and map points are saved without a label (it would stay in the language
@@ -468,48 +494,31 @@ struct HomeSetupSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(lang.localized("homeArrival.setup.explain"))
+                    Text(text("explain"))
                         .font(.scaled(size: 18))
                         .foregroundStyle(Color.appInk)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    if purpose == .second { kindAndName }
                     hereButton
                     locatorMessage
                     if let home { chosenRow(home) }
 
-                    searchField
-                    if noResults {
-                        Text(lang.localized("homeArrival.setup.noResults"))
-                            .font(.scaled(size: 15))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ForEach(results, id: \.self) { item in
-                        Button { pick(item) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "").font(.scaled(size: 16, weight: .semibold))
-                                if let address = item.homeAddress {
-                                    Text(address).font(.scaled(size: 14)).foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Divider()
-                    }
+                    // Apple Maps suggestions as you type; only a place Apple can locate is kept
+                    PlaceSearchField(prompt: lang.localized("homeArrival.setup.search"),
+                                     near: coordinator.currentHomeArrivalFix?.coordinate) { pick($0) }
 
                     map
                     if home != nil { radiusPicker }
 
-                    Text(lang.localized("homeArrival.setup.privacy"))
+                    Text(text("privacy"))
                         .font(.scaled(size: 15))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if initial != nil {
                         Button(role: .destructive) { confirmRemove = true } label: {
-                            Text(lang.localized("homeArrival.setup.remove")).font(.scaled(size: 16))
+                            Text(text("remove")).font(.scaled(size: 16))
                         }
                     }
                 }
@@ -517,7 +526,7 @@ struct HomeSetupSheet: View {
             }
             // A big Save at the thumb, not only the small one at the top
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomSave }
-            .navigationTitle(lang.localized("homeArrival.setup.title"))
+            .navigationTitle(text("title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -529,9 +538,9 @@ struct HomeSetupSheet: View {
                         .accessibilityIdentifier("homeArrival.setup.save")
                 }
             }
-            .confirmationDialog(lang.localized("homeArrival.setup.remove"), isPresented: $confirmRemove, titleVisibility: .visible) {
-                Button(lang.localized("homeArrival.setup.remove"), role: .destructive) {
-                    onSave(nil)
+            .confirmationDialog(text("remove"), isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button(text("remove"), role: .destructive) {
+                    if purpose == .second { onSaveSecond?(nil) } else { onSave(nil) }
                     dismiss()
                 }
                 Button(lang.localized("common.cancel"), role: .cancel) {}
@@ -541,7 +550,6 @@ struct HomeSetupSheet: View {
             .onReceive(locator.$found) { fix in
                 if let fix { useHere(fix) }
             }
-            .onChange(of: query) { _, _ in noResults = false }
         }
     }
 
@@ -556,7 +564,7 @@ struct HomeSetupSheet: View {
                 } else {
                     Image(systemName: "location.fill")
                 }
-                Text(lang.localized(locating ? "homeArrival.setup.locating" : "homeArrival.setup.here"))
+                Text(locating ? lang.localized("homeArrival.setup.locating") : text("here"))
                     .multilineTextAlignment(.center)
             }
             .font(.scaled(size: 18, weight: .semibold))
@@ -594,7 +602,7 @@ struct HomeSetupSheet: View {
     /// "✓ Home set: …" so it is clear the tap worked (the map is further down)
     private func chosenRow(_ home: HomePlace) -> some View {
         Label {
-            Text(String(format: lang.localized("homeArrival.setup.chosen"), Self.displayLabel(home, lang: lang)))
+            Text(String(format: text("chosen"), Self.displayLabel(home, lang: lang)))
                 .font(.scaled(size: 17, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -619,20 +627,6 @@ struct HomeSetupSheet: View {
         .accessibilityIdentifier("homeArrival.setup.saveBottom")
     }
 
-    private var searchField: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(lang.localized("homeArrival.setup.search"), text: $query)
-                .font(.scaled(size: 17))
-                .textContentType(.fullStreetAddress)
-                .submitLabel(.search)
-                .onSubmit { Task { await search() } }
-            if searching { ProgressView() }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
-    }
-
     private var map: some View {
         MapReader { proxy in
             Map(position: $camera) {
@@ -640,14 +634,14 @@ struct HomeSetupSheet: View {
                 if let home {
                     let onMap = ChinaCoordinates.toMap(home.coordinate)
                     MapCircle(center: onMap, radius: home.radius)
-                        .foregroundStyle(SimpleColors.home.opacity(0.18))
-                        .stroke(SimpleColors.home, lineWidth: 2)
-                    Annotation(lang.localized("homeArrival.zoneName"), coordinate: onMap) {
-                        Image(systemName: "house.fill")
+                        .foregroundStyle(pinColor.opacity(0.18))
+                        .stroke(pinColor, lineWidth: 2)
+                    Annotation(pinTitle, coordinate: onMap) {
+                        Image(systemName: pinIcon)
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(8)
-                            .background(Circle().fill(SimpleColors.home))
+                            .background(Circle().fill(pinColor))
                     }
                 }
             }
@@ -663,19 +657,19 @@ struct HomeSetupSheet: View {
         .frame(height: 260)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .bottom) {
-            Text(lang.localized("homeArrival.setup.tapHint"))
+            Text(text("tapHint"))
                 .font(.scaled(size: 15))
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(Capsule().fill(.thinMaterial))
                 .padding(8)
         }
-        .accessibilityLabel(lang.localized("homeArrival.setup.title"))
+        .accessibilityLabel(text("title"))
     }
 
     private var radiusPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(lang.localized("homeArrival.setup.radius")).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(.secondary)
-            Picker(lang.localized("homeArrival.setup.radius"), selection: Binding(
+            Text(text("radius")).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+            Picker(text("radius"), selection: Binding(
                 get: { home?.radius ?? HomePlace.defaultRadius },
                 set: { home?.radius = $0 }
             )) {
@@ -687,8 +681,40 @@ struct HomeSetupSheet: View {
 
     // MARK: Actions
 
+    /// .second: what kind of place, and an optional name of the person's own
+    private var kindAndName: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(lang.localized("places.setup.kind")).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(PlaceKind.allCases) { k in
+                        Button { kind = k } label: {
+                            Label(lang.localized(k.nameKey), systemImage: k.icon)
+                                .font(.scaled(size: 16, weight: kind == k ? .semibold : .regular))
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .foregroundStyle(kind == k ? .white : Color.appInk)
+                                .background(Capsule().fill(kind == k ? pinColor : Color(.secondarySystemBackground)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(kind == k ? .isSelected : [])
+                    }
+                }
+            }
+            TextField(lang.localized("places.setup.name"), text: $name)
+                .font(.scaled(size: 17))
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+                .accessibilityIdentifier("places.setup.name")
+        }
+    }
+
     private func save() {
-        onSave(home)
+        if purpose == .second {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            onSaveSecond?(home.map { SecondPlace(place: $0, kind: kind, name: trimmed.isEmpty ? nil : trimmed) })
+        } else {
+            onSave(home)
+        }
         dismiss()
     }
 
@@ -704,19 +730,24 @@ struct HomeSetupSheet: View {
 
     /// A Core Location fix: already WGS-84
     private func useHere(_ here: CLLocation) {
-        home = HomePlace(latitude: here.coordinate.latitude, longitude: here.coordinate.longitude,
-                         radius: home?.radius ?? HomePlace.defaultRadius,
-                         label: nil)
+        let chosen = HomePlace(latitude: here.coordinate.latitude, longitude: here.coordinate.longitude,
+                               radius: home?.radius ?? HomePlace.defaultRadius,
+                               label: nil)
+        home = chosen
         centre()
+        // Show the street address Apple Maps gives for this spot (kept as its label)
+        Task {
+            guard let address = await PlaceSearch.address(of: chosen.coordinate),
+                  home?.latitude == chosen.latitude, home?.longitude == chosen.longitude else { return }
+            home?.label = address
+        }
     }
 
-    private func pick(_ item: MKMapItem) {
-        // MapKit results are in map space: back to WGS-84 for storing
-        let wgs = ChinaCoordinates.fromMap(item.homeCoordinate)
-        home = HomePlace(latitude: wgs.latitude, longitude: wgs.longitude,
+    /// A place Apple Maps resolved (already WGS-84)
+    private func pick(_ place: ResolvedPlace) {
+        home = HomePlace(latitude: place.latitude, longitude: place.longitude,
                          radius: home?.radius ?? HomePlace.defaultRadius,
-                         label: item.homeAddress ?? item.name)
-        results = []
+                         label: place.address ?? place.name)
         centre()
     }
 
@@ -726,32 +757,4 @@ struct HomeSetupSheet: View {
                                             latitudinalMeters: 800, longitudinalMeters: 800))
     }
 
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        searching = true
-        noResults = false
-        defer { searching = false }
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = text
-        request.resultTypes = [.address, .pointOfInterest]
-        if let near = coordinator.currentHomeArrivalFix?.coordinate {
-            request.region = MKCoordinateRegion(center: ChinaCoordinates.toMap(near),
-                                                latitudinalMeters: 50_000, longitudinalMeters: 50_000)
-        }
-        results = Array(((try? await MKLocalSearch(request: request).start())?.mapItems ?? []).prefix(5))
-        noResults = results.isEmpty
-    }
-}
-
-private extension MKMapItem {
-    var homeCoordinate: CLLocationCoordinate2D {
-        if #available(iOS 26, *) { return location.coordinate }
-        return placemark.coordinate
-    }
-
-    var homeAddress: String? {
-        if #available(iOS 26, *) { return address?.shortAddress ?? address?.fullAddress }
-        return placemark.title
-    }
 }

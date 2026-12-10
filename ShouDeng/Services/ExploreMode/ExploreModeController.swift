@@ -147,6 +147,8 @@ final class ExploreModeController: ObservableObject {
         role = newRole
         store.currentUserId = newRole.userId
         notification = nil
+        // The other phone's lists (persons, crew…) were loaded for this one
+        coordinator.loadDeduper.reset()
         coordinator.beginDemoPersona(userId: newRole.userId, role: newRole.userRole, location: personaLocation(newRole))
         if newRole == .mom, let own = store.sosStatus(personId: DemoDataset.momId) {
             coordinator.adoptDemoOwnSOS(own)
@@ -176,6 +178,8 @@ final class ExploreModeController: ObservableObject {
         cancellables.removeAll()
         // The demo's sample lock-screen card goes with it
         coordinator?.liveActivityManager.endAllActivities()
+        coordinator?.guardianAlertActivities.endDemoAlerts()
+        WatchAlertCenter.shared.alert = nil
         // Names go to the real sign-up only when the person asked for it; the real
         // location and the weather's fix are forgotten either way.
         inviteHandoff = setUpRealFamily
@@ -438,6 +442,10 @@ final class ExploreModeController: ObservableObject {
                 // Let the SOS screen sink in, then hand off to Toronto
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
                     guard let self, self.isActive, self.role == .mom else { return }
+                    #if DEBUG
+                    // UI tests stay on Mom's SOS screen (the handoff covers it)
+                    if UITestHooks.isActive { return }
+                    #endif
                     self.isTourVisible = false
                     self.showHandoff = true
                 }

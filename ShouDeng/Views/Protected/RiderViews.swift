@@ -138,7 +138,15 @@ struct RiderHomeView: View {
         shiftCard
         // After the shift: arriving home tells the family by itself. Hidden during a
         // shift so SOS stays high on the screen (it is held until the shift ends anyway)
-        if coordinator.riderShift == nil { HomeArrivalControl(style: .card) }
+        if coordinator.riderShift == nil {
+            HomeArrivalControl(style: .card)
+            // Home, a second place (the pick-up point…), the next stop, the way since
+            // leaving, directions — the same map as the looked-after homes
+            PlacesMapCard(style: .rider)
+        } else {
+            // On shift: the next stop in one line (navigate, tell the crew)
+            PlacesMapCard(style: .shift)
+        }
         if !coordinator.isDemo && !coordinator.riderChecklist.essentialsDone { finishSetupCard }
     }
 
@@ -595,12 +603,15 @@ struct CrewView: View {
         }
         .background(Color(.systemBackground))
         .task {
-            await coordinator.refreshCrew()
-            await coordinator.refreshCrewAlerts()
+            // Shared with the rider home's polls (a fresh answer isn't asked for again)
+            async let crew: Void = coordinator.refreshCrew()
+            async let alerts: Void = coordinator.refreshCrewAlerts()
+            _ = await (crew, alerts)
         }
         .refreshable {
-            await coordinator.refreshCrew()
-            await coordinator.refreshCrewAlerts()
+            async let crew: Void = coordinator.refreshCrew(force: true)
+            async let alerts: Void = coordinator.refreshCrewAlerts(force: true)
+            _ = await (crew, alerts)
         }
         .sheet(isPresented: $showInvite) {
             if let crew = coordinator.crew { CrewInviteSheet(crew: crew) }
@@ -625,6 +636,20 @@ struct CrewView: View {
                 }
                 .buttonStyle(.plain)
             }
+            // Crew mates on their way somewhere (they chose "tell my crew")
+            if !coordinator.crewDeparts.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(coordinator.crewDeparts) { d in
+                        Label(departText(d), systemImage: "figure.outdoor.cycle")
+                            .font(.scaled(size: 15))
+                            .foregroundStyle(RC.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 16).fill(RC.card))
+                .accessibilityIdentifier("rider.crew.departs")
+            }
             // Hospital, police, pharmacy, gas near me — with or without a crew
             NearbyPlaceButtons()
                 .padding(14)
@@ -632,6 +657,14 @@ struct CrewView: View {
             if let crew = coordinator.crew { crewContent(crew, showMap: showMap) } else { noCrew }
             if let error { Text(error).font(.scaled(size: 13)).foregroundStyle(RC.alert) }
         }
+    }
+
+    private func departText(_ d: CrewDepart) -> String {
+        let place = d.destinationName ?? lang.localized("watch.trip.somewhere")
+        if let eta = d.eta {
+            return String(format: lang.localized("rider.crew.departEta"), d.riderName, place, WatchText.time(eta))
+        }
+        return String(format: lang.localized("rider.crew.depart"), d.riderName, place)
     }
 
     // MARK: No crew yet

@@ -309,6 +309,10 @@ extension AppCoordinator {
     func makeSOSEndPolicy(authenticator: SOSOwnerAuthenticating = DeviceOwnerAuthenticator(),
                           now: Date = Date()) -> SOSEndPolicy? {
         guard let sos = activeSOSEvent else { return nil }
+        #if DEBUG
+        // UI tests (`-uitest`): the demo with a safe word and duress code given at launch
+        if isDemo, let policy = UITestHooks.endPolicy(sos: sos, defaults: defaults) { return policy }
+        #endif
         if isDemo {
             return SOSEndPolicy(sosKey: "demo-" + (sos.clientSOSId ?? sos.id), authenticator: authenticator,
                                 safeCodewordIsSet: false, matchesSafeCodeword: { _ in false },

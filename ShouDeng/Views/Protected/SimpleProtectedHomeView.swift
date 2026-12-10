@@ -133,12 +133,14 @@ struct SimpleProtectedHomeView: View {
             if buttonsFirst {
                 checkInTiles
                 homeArrivalRow
+                PlacesMapCard(style: .simple)
                 EvidenceQuickButtons(size: .large)
                 WhoIsOnlineRow(onInvite: { showInvite = true })
             } else {
                 WhoIsOnlineRow(onInvite: { showInvite = true })
                 checkInTiles
                 homeArrivalRow
+                PlacesMapCard(style: .simple)
                 EvidenceQuickButtons(size: .large)
             }
             footer
@@ -160,6 +162,7 @@ struct SimpleProtectedHomeView: View {
                     ChinaTravelNotice(location: coordinator.locationService)
                     TravelAdvisoryBanner()
                     WhoIsOnlineRow(onInvite: { showInvite = true })
+                    PlacesMapCard(style: .simple)
                     footer
                 }
                 .padding(.horizontal, 16)

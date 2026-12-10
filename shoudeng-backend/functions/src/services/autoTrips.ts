@@ -13,7 +13,7 @@ export const MAX_RIDE_POINTS = 450;
 export const MAX_RIDE_SEGMENTS = 50;
 export const EXIT_PRECISIONS = ["precise", "approximate", "coarse"] as const;
 export const EXIT_CONFIDENCES = ["high", "low"] as const;
-export const SEGMENT_MODES = ["automotive", "walking", "stationary", "unknown"] as const;
+export const SEGMENT_MODES = ["automotive", "walking", "running", "cycling", "stationary", "unknown"] as const;
 
 /** "Last exit" on the home card and for guardians */
 export const LAST_EXIT_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -27,10 +27,21 @@ export const isLatitude = (v: unknown): v is number => isFiniteNumber(v) && v >=
 export const isLongitude = (v: unknown): v is number => isFiniteNumber(v) && v >= -180 && v <= 180;
 export const isNonNegative = (v: unknown): v is number => isFiniteNumber(v) && v >= 0;
 
-/** An ISO-8601 string → Date, or undefined */
+/**
+ * A date-time with a time but no zone ("2026-12-08T09:00:00") would be read in the
+ * SERVER's zone: a different instant on every machine. Those are refused (callers
+ * answer 400); a zone (Z / ±hh:mm) is required. A bare date ("2026-12-08") is UTC
+ * midnight in every JS engine, so it stays accepted.
+ */
+const HAS_TIME_RE = /\d[T ]\d{1,2}:\d{2}/;
+const HAS_ZONE_RE = /(Z|[+-]\d{2}(:?\d{2})?)$/i;
+
+/** An ISO-8601 string → Date, or undefined (also for a time without a zone) */
 export function parseDate(v: unknown): Date | undefined {
   if (typeof v !== "string" || v.length > 40) return undefined;
-  const d = new Date(v);
+  const t = v.trim();
+  if (HAS_TIME_RE.test(t) && !HAS_ZONE_RE.test(t)) return undefined;
+  const d = new Date(t);
   return isNaN(d.getTime()) ? undefined : d;
 }
 
@@ -158,7 +169,13 @@ export interface SOSVehicleExit {
   address: string | null;
   precision: string;
   parked: boolean;
+  /** How sure the phone was that this was a real exit ("high" / "low"); missing → "low" */
+  confidence: string;
 }
+
+/** A known exit confidence, or the lowest one ("low") when missing or unknown */
+export const exitConfidence = (v: unknown): string =>
+  (EXIT_CONFIDENCES as readonly string[]).includes(v as string) ? v as string : "low";
 
 /** The phone's `lastVehicleExit` on an SOS trigger, or null when missing/invalid. */
 export function parseSOSVehicleExit(v: unknown): SOSVehicleExit | null {
@@ -174,6 +191,7 @@ export function parseSOSVehicleExit(v: unknown): SOSVehicleExit | null {
     latitude: e.latitude, longitude: e.longitude, accuracy: e.accuracy,
     time: admin.firestore.Timestamp.fromDate(time),
     address, precision: e.precision as string, parked: e.parked === true,
+    confidence: exitConfidence(e.confidence),
   };
 }
 
@@ -202,6 +220,7 @@ export async function vehicleExitForSOS(personId: string, fromClient: unknown, n
       address: typeof e.address === "string" ? e.address : null,
       precision: typeof e.precision === "string" ? e.precision : "approximate",
       parked: e.parked === true,
+      confidence: exitConfidence(e.confidence),
     };
   } catch (error) {
     console.warn("[SOS] last vehicle exit lookup failed:", (error as Error).message);
@@ -212,7 +231,7 @@ export async function vehicleExitForSOS(personId: string, fromClient: unknown, n
 /** sos_events.lastVehicleExit for the API (ISO time) */
 export function sosVehicleExitOut(v: unknown): {
   latitude: number; longitude: number; accuracy: number; time: string | null;
-  address: string | null; precision: string; parked: boolean;
+  address: string | null; precision: string; parked: boolean; confidence: string;
 } | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
@@ -225,6 +244,7 @@ export function sosVehicleExitOut(v: unknown): {
     address: typeof e.address === "string" ? e.address : null,
     precision: typeof e.precision === "string" ? e.precision : "approximate",
     parked: e.parked === true,
+    confidence: exitConfidence(e.confidence),
   };
 }
 

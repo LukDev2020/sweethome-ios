@@ -136,4 +136,61 @@ final class AdaptiveLocationManagerTests: XCTestCase {
         ]
         XCTAssertEqual(modes.count, 5)
     }
+
+    // MARK: - Safe-zone exit confirmation (PendingZoneExits)
+
+    private func zone(_ id: String, _ lat: Double, _ lng: Double, radius: Double = 150) -> SafeZone {
+        SafeZone(id: id, name: id, latitude: lat, longitude: lng, radius: radius,
+                 isAutoSuggested: false, visitFrequency: 0, typicalHours: nil)
+    }
+
+    private func fix(_ lat: Double, _ lng: Double, accuracy: Double = 20, at: Date) -> CLLocation {
+        CLLocation(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng), altitude: 0,
+                   horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: at)
+    }
+
+    func testExitIsConfirmedOnlyForTheZoneBeingLeft() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let home = zone("home", 30.0, 104.0)
+        var p = PendingZoneExits()
+        p.begin(home, at: t0)
+        // ~1.1 km north of home, a fresh and accurate fix
+        let left = p.evaluate(fix: fix(30.01, 104.0, at: t0.addingTimeInterval(5)), hysteresis: 50, now: t0.addingTimeInterval(5))
+        XCTAssertEqual(left.map(\.id), ["home"])
+        XCTAssertTrue(p.isEmpty)
+    }
+
+    func testStaleOrVagueFixConfirmsNothing() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var p = PendingZoneExits()
+        p.begin(zone("home", 30.0, 104.0), at: t0)
+        // A fix from minutes before iOS reported the exit is not evidence
+        XCTAssertTrue(p.evaluate(fix: fix(30.01, 104.0, at: t0.addingTimeInterval(-120)), hysteresis: 50, now: t0).isEmpty)
+        // A 1 km-accuracy fix decides nothing
+        XCTAssertTrue(p.evaluate(fix: fix(30.01, 104.0, accuracy: 1000, at: t0), hysteresis: 50, now: t0).isEmpty)
+        // Still inside radius + hysteresis: not left
+        XCTAssertTrue(p.evaluate(fix: fix(30.0015, 104.0, at: t0), hysteresis: 50, now: t0).isEmpty)
+        XCTAssertFalse(p.isEmpty)
+    }
+
+    func testRecheckIsBoundedAndExpires() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var p = PendingZoneExits()
+        p.begin(zone("home", 30.0, 104.0), at: t0)
+        let granted = (0..<10).filter { _ in p.takeRequest(now: t0) }.count
+        XCTAssertEqual(granted, PendingZoneExits.maxRequests)
+        // After the window the pending exit is dropped: no more requests, nothing confirmed
+        let late = t0.addingTimeInterval(PendingZoneExits.window + 1)
+        XCTAssertTrue(p.evaluate(fix: fix(30.01, 104.0, at: late), hysteresis: 50, now: late).isEmpty)
+        XCTAssertTrue(p.isEmpty)
+        XCTAssertFalse(p.takeRequest(now: late))
+    }
+
+    func testReEnteringCancelsThePendingExit() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var p = PendingZoneExits()
+        p.begin(zone("home", 30.0, 104.0), at: t0)
+        p.cancel(zoneId: "home")
+        XCTAssertTrue(p.evaluate(fix: fix(30.01, 104.0, at: t0), hysteresis: 50, now: t0).isEmpty)
+    }
 }

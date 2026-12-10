@@ -9,18 +9,23 @@
  *   4  guardian GET  /v1/trip/:id after every upload         → count never shrinks, equals what was sent,
  *                                                              newest timestamp = last sent, ascending (SLO 3 s)
  *   5  outsider GET  /v1/trip/:id                            → 403
- *   6  person   POST /v1/trip/:id/end {}                     → pointCount, distance == the server formula on
- *                                                              the points sent; duration ≈ wall time ±10 s
+ *   6  person   POST /v1/trip/:id/end {}                     → pointCount, distance == the server's track rule
+ *                                                              (serverTrack.ts: accuracy, smoothing, jumps) on the
+ *                                                              points sent; duration ≈ wall time ±10 s
  *   7  guardian GET  /v1/trip/:id                            → completed, mode = speed band, endTime set
  *   8  guardian GET  /v1/trip/:id/export                     → GPX with one <trkpt> per point
- *   9  PDF data: TripStats of the points the guardian got  → finite, non-negative, speeds plausible
- *  10  person   POST /v1/trip/:id/points after the end       → 400 "Trip is not recording"
+ *   9  PDF data: TripStats of the points the guardian got  → finite, non-negative, speeds plausible; the PDF
+ *                                                              prints the server's total, which the same rule on
+ *                                                              the guardian's copy of the points reproduces
+ *  10  person   POST /v1/trip/:id/points after the end       → 200, added 0 (a resent batch is a duplicate:
+ *                                                              late batches are taken since c1c6a48, retries are no-ops)
  *  11  person   DELETE /v1/trip/:id for all but the newest 3 manual trips (cleanup)
  */
 import * as fs from "fs";
 import * as path from "path";
 import { check } from "../assert";
 import { relativeError, reportStats, reportStatsProblems, serverTripSummary, traceExpectations } from "../expected";
+import { serverTrackDistance } from "../serverTrack";
 import { parseGpx, replayTrip, resample, TripPointJson } from "../replay";
 import type { Journey, JourneyContext } from "./types";
 import { clockOf, fleetOf, guardianFor, isoInstant, optionsOf, OUTSIDER, pollUntil, recorderFor, signIn } from "./util";
@@ -61,7 +66,7 @@ function makeLiveTrack(v: Variant): Journey {
         `replay traces/${v.trace} in real time (1 Hz, noise, 2 % drops): POST /v1/trip/:id/points at 30 points / 30 s, ≤100 per request`,
         `after each upload: guardian GET /v1/trip/:id → points never shrink, equal what was sent, newest = last sent (freshness SLO 3 s)`,
         `outsider GET /v1/trip/:id → 403`,
-        `POST /v1/trip/:id/end → pointCount + distance == server formula on the points sent; duration ≈ wall time ±10 s`,
+        `POST /v1/trip/:id/end → pointCount + distance == server track rule on the points sent; duration ≈ wall time ±10 s`,
         `guardian GET /v1/trip/:id → completed, mode = speed band; GET /v1/trip/:id/export → one <trkpt> per point`,
         `PDF data (TripStats) from the guardian's copy: finite, non-negative, plausible speeds`,
         `POST /v1/trip/:id/points after the end → 400; DELETE manual trips beyond the newest ${optionsOf({ env } as JourneyContext).keepTrips}`,
@@ -196,7 +201,7 @@ async function runLiveTrack(v: Variant, ctx: JourneyContext) {
       checks: [
         check.status(end, 200),
         check.equals("pointCount", end.body?.pointCount, result.sent),
-        check.equals("totalDistanceMeters (server formula, points sent)", end.body?.totalDistanceMeters, want.totalDistanceMeters),
+        check.within("totalDistanceMeters (server track rule, points sent)", end.body?.totalDistanceMeters ?? NaN, Math.round(serverTrackDistance(result.sentPoints)), { abs: 1 }),
         check.atMost("distance error vs trace", traceErr, v.traceTolerance),
         check.within("durationSeconds", end.body?.durationSeconds ?? NaN, wallSec, { abs: 10 }),
       ],
@@ -233,7 +238,7 @@ async function runLiveTrack(v: Variant, ctx: JourneyContext) {
     rec.record("pdf_data", {
       checks: [
         check.equals("no bad numbers", problems, []),
-        check.within("distance vs server", stats.distanceMeters, end.body?.totalDistanceMeters ?? 0, { pct: 0.02, abs: 5 }),
+        check.within("distance vs server (track rule on the guardian's points)", serverTrackDistance(pts), end.body?.totalDistanceMeters ?? 0, { abs: 1 }),
         check.atMost("max speed plausible (m/s)", stats.maxSpeed, ideal.maxSpeed * 1.35),
         check.atLeast("moving time (s)", stats.movingSeconds, 1),
       ],
@@ -244,11 +249,11 @@ async function runLiveTrack(v: Variant, ctx: JourneyContext) {
       },
     });
 
-    // 10 nothing after the end
+    // 10 a resent batch after the end: taken as a duplicate, nothing added
     const late = await person.client.tripPoints(id, result.sentPoints.slice(-1));
     rec.record("points_after_end", {
       res: late,
-      checks: [check.status(late, 400), check.equals("error", (late.body as { error?: string } | undefined)?.error, "Trip is not recording")],
+      checks: [check.status(late, 200), check.equals("added", (late.body as { added?: number } | undefined)?.added, 0)],
     });
   };
   try {

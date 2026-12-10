@@ -33,14 +33,18 @@ struct TripStats: Equatable {
     static func compute(_ points: [TripPoint]) -> TripStats {
         var s = TripStats()
         guard let first = points.first, let last = points.last else { return s }
+        // Duration: first to last point (the server's definition too)
         s.durationSeconds = max(0, last.timestamp.timeIntervalSince(first.timestamp))
 
-        for (a, b) in zip(points, points.dropFirst()) {
+        // Distance and moving time: the server's rule (TrackAccumulator), so the list,
+        // the trip screen and the PDF give the same figure
+        let track = TrackAccumulator.totals(points)
+        s.distanceMeters = track.distanceMeters
+        s.movingSeconds = track.movingSeconds
+        for (a, b) in zip(points, points.dropFirst()) where b.accuracy <= TrackAccumulator.maxAccuracy {
             let d = distance(a, b)
             let dt = b.timestamp.timeIntervalSince(a.timestamp)
             guard let v = segmentSpeed(a, b, distance: d, dt: dt) else { continue }
-            s.distanceMeters += d
-            if v > movingThreshold, dt > 0 { s.movingSeconds += dt }
             s.maxSpeed = max(s.maxSpeed, v)
         }
         s.averageSpeed = s.movingSeconds > 0 ? s.distanceMeters / s.movingSeconds : 0
@@ -109,6 +113,174 @@ struct TripStats: Equatable {
             }
         }
         return stops
+    }
+}
+
+// MARK: - Distance / moving time (the server's rule)
+
+/// Distance and moving time of a track, with the same rule as the server
+/// (functions/src/services/tripTrack.ts `advanceTrack`):
+///  1. a fix less accurate than 50 m is left out (it still counts for duration);
+///  2. a fix more than 120 m/s from the last one taken is a jump: left out (three in a
+///     row: the phone really moved — start again from there, nothing counted);
+///  3. the position is the average of the last 5 accurate fixes within 30 s, its
+///     accuracy their mean accuracy ÷ √n;
+///  4. a step from the last counted position counts once it is longer than twice the
+///     two positions' accuracy, at 0.5 m/s or more (the phone's speed, else
+///     distance ÷ time); a slower step only moves the anchor;
+///  5. moving time: each counted step's distance ÷ its speed (at most its time).
+/// GPS wander while standing still adds nothing; a 1 km walk reads about 1 km.
+struct TrackAccumulator: Equatable {
+    static let maxAccuracy: Double = 50
+    static let minMovingSpeed: Double = 0.5
+    static let implausibleSpeed: Double = 120
+    static let smoothFixes = 5
+    static let smoothWindow: TimeInterval = 30
+    static let stepAccuracyFactor: Double = 2
+    static let jumpReset = 3
+
+    private struct Fix: Equatable { var latitude: Double; var longitude: Double; var accuracy: Double; var t: Date }
+
+    private(set) var distanceMeters: Double = 0
+    private(set) var movingSeconds: TimeInterval = 0
+    private(set) var maxSpeed: Double = 0
+    /// Points with a time (accurate or not)
+    private(set) var usable = 0
+    private(set) var firstAt: Date?
+    private(set) var lastAt: Date?
+    private var window: [Fix] = []
+    private var anchor: Fix?
+    private var lastFix: Fix?
+    private var jumps = 0
+
+    /// First to last point
+    var durationSeconds: TimeInterval {
+        guard usable >= 2, let firstAt, let lastAt else { return 0 }
+        return max(0, lastAt.timeIntervalSince(firstAt))
+    }
+
+    /// A whole track, in time order
+    static func totals(_ points: [TripPoint]) -> TrackAccumulator {
+        var t = TrackAccumulator()
+        for p in points.enumerated().sorted(by: { ($0.element.timestamp, $0.offset) < ($1.element.timestamp, $1.offset) }) {
+            t.add(p.element)
+        }
+        return t
+    }
+
+    /// Earth radius of the server's haversine (the two must agree to the metre)
+    static func haversine(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
+        let r = 6_371_000.0, rad = Double.pi / 180
+        let dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad
+        let a = pow(sin(dLat / 2), 2) + cos(lat1 * rad) * cos(lat2 * rad) * pow(sin(dLon / 2), 2)
+        return r * 2 * atan2(sqrt(a), sqrt(1 - a))
+    }
+
+    /// The next point (time order; an older one is ignored)
+    mutating func add(_ p: TripPoint) {
+        guard p.latitude.isFinite, p.longitude.isFinite else { return }
+        if let lastAt, p.timestamp < lastAt { return }
+        usable += 1
+        if firstAt == nil { firstAt = p.timestamp }
+        lastAt = p.timestamp
+
+        let acc = p.accuracy.isFinite && p.accuracy >= 0 ? p.accuracy : 0
+        guard acc <= Self.maxAccuracy else { return }
+        let fix = Fix(latitude: p.latitude, longitude: p.longitude, accuracy: acc, t: p.timestamp)
+        if let last = lastFix {
+            let dt = fix.t.timeIntervalSince(last.t)
+            guard dt > 0 else { return }
+            let d = Self.haversine(last.latitude, last.longitude, fix.latitude, fix.longitude)
+            if d / dt > Self.implausibleSpeed {
+                jumps += 1
+                if jumps < Self.jumpReset { return }
+                window = []
+                anchor = nil
+            }
+        }
+        jumps = 0
+        lastFix = fix
+        window.append(fix)
+        window = Array(window.filter { fix.t.timeIntervalSince($0.t) <= Self.smoothWindow }.suffix(Self.smoothFixes))
+        let n = Double(window.count)
+        let here = Fix(latitude: window.reduce(0) { $0 + $1.latitude } / n,
+                       longitude: window.reduce(0) { $0 + $1.longitude } / n,
+                       accuracy: window.reduce(0) { $0 + $1.accuracy } / n / n.squareRoot(),
+                       t: fix.t)
+        guard let from = anchor else { anchor = here; return }
+        let dt = here.t.timeIntervalSince(from.t)
+        guard dt > 0 else { return }
+        let d = Self.haversine(from.latitude, from.longitude, here.latitude, here.longitude)
+        guard d >= Self.stepAccuracyFactor * (from.accuracy + here.accuracy) else { return }
+        let v = (p.speed.map { $0.isFinite && $0 >= 0 } ?? false) ? p.speed! : d / dt
+        if v < Self.minMovingSpeed || d / dt > Self.implausibleSpeed { anchor = here; return }
+        distanceMeters += d
+        movingSeconds += min(dt, d / v)
+        maxSpeed = max(maxSpeed, min(v, Self.implausibleSpeed))
+        anchor = here
+    }
+}
+
+// MARK: - Times in the person's zone
+
+/// A time shown where the person was: "10:20", with the zone's abbreviation when the
+/// viewer's clock differs ("10:20 GMT+8") and the date when it isn't today there
+/// ("Dec 4 10:20"). A guardian in Toronto watching a trip in Shanghai used to see
+/// Toronto times without a word.
+enum ZonedTime {
+    static func string(_ date: Date, zone: TimeZone?, viewer: TimeZone = .current, now: Date = Date(),
+                       locale: Locale? = nil, timeFormat: String? = "HH:mm") -> String {
+        let z = zone ?? viewer
+        let loc = locale ?? Locale(identifier: LanguageManager.shared.current.rawValue)
+        let tf = DateFormatter()
+        tf.locale = loc
+        tf.timeZone = z
+        if let timeFormat { tf.dateFormat = timeFormat } else { tf.dateStyle = .none; tf.timeStyle = .short }
+        var out = tf.string(from: date)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = z
+        if !cal.isDate(date, inSameDayAs: now) {
+            let df = DateFormatter()
+            df.locale = loc
+            df.timeZone = z
+            df.setLocalizedDateFormatFromTemplate("MMMd")
+            out = df.string(from: date) + " " + out
+        }
+        if differs(z, viewer, at: date) { out += " " + abbreviation(z, at: date) }
+        return out
+    }
+
+    /// The two clocks read differently at `date`
+    static func differs(_ a: TimeZone, _ b: TimeZone, at date: Date) -> Bool {
+        a.secondsFromGMT(for: date) != b.secondsFromGMT(for: date)
+    }
+
+    /// "GMT+8", "EST", "GMT+5:30"
+    static func abbreviation(_ zone: TimeZone, at date: Date) -> String {
+        zone.abbreviation(for: date) ?? zone.identifier
+    }
+}
+
+/// A file name safe on every system: no path or reserved characters, no control characters
+enum TripFileName {
+    static func sanitize(_ s: String, maxLength: Int = 40) -> String {
+        let banned = CharacterSet(charactersIn: "/\\:?%*|\"<>").union(.controlCharacters).union(.newlines)
+        let cleaned = s.unicodeScalars.map { banned.contains($0) ? " " : String($0) }.joined()
+            .split(whereSeparator: { $0 == " " }).joined(separator: "-")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
+        return String(cleaned.prefix(maxLength))
+    }
+
+    /// "trip-2026-12-09-Park.gpx": the date where the person was, the destination when known
+    static func gpx(kind: String, start: Date, zone: TimeZone?, destination: String?) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = zone ?? .current
+        df.dateFormat = "yyyy-MM-dd"
+        var name = "\(kind)-\(df.string(from: start))"
+        let place = destination.map { sanitize($0) } ?? ""
+        if !place.isEmpty { name += "-\(place)" }
+        return name + ".gpx"
     }
 }
 
@@ -235,6 +407,14 @@ struct TripReportInput {
     var rides: [DayRide] = []
     /// A guardian exported someone else's data: named in the footer
     var exportedBy: String?
+    /// Next stop the trip was started with: where to, expected and actual arrival
+    var destination: TripDestination?
+    var eta: Date?
+    var arrivedAt: Date?
+    /// The trip's totals as the server keeps them (the list and trip screen show
+    /// these): the summary prints the same figures. nil: computed from `points`.
+    var serverDistanceMeters: Double?
+    var serverDurationSeconds: TimeInterval?
     /// The zone every time in the report is shown in (and printed on it).
     /// nil: the zone of the place the trip started (looked up when the map is
     /// drawn), else the phone's. A Shanghai ride exported on a Toronto phone
@@ -286,9 +466,29 @@ struct ReportMarker {
 // MARK: - GPX (trip detail, day export)
 
 enum TripGPX {
+    static let namespace = "http://www.topografix.com/GPX/1/1"
+    /// Garmin's TrackPointExtension v2 carries speed (m/s); GPX 1.1 has no <speed>
+    static let tpxNamespace = "http://www.garmin.com/xmlschemas/TrackPointExtension/v2"
+    /// A new <trkseg> after this long without a point…
+    static let gapSeconds: TimeInterval = 5 * 60
+    /// …or a step this long that is also implausibly fast (a GPS jump)
+    static let jumpMeters: Double = 1000
+
+    /// Text for an element: characters XML 1.0 forbids (control characters, U+FFFE/F)
+    /// dropped, markup escaped. A name with a stray control character made the whole
+    /// file unreadable.
     static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        let allowed = s.unicodeScalars.filter { u in
+            switch u.value {
+            case 0x9, 0xA, 0xD: return true
+            case 0x0...0x1F, 0x7F, 0xFFFE, 0xFFFF: return false
+            default: return true
+            }
+        }
+        return String(String.UnicodeScalarView(allowed))
+            .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     private static let iso = ISO8601DateFormatter()
@@ -302,7 +502,9 @@ enum TripGPX {
                          visits: [PlaceVisit]) -> String {
         let L = LanguageManager.shared
         var gpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        gpx += "<gpx version=\"1.1\" creator=\"Beaconify\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
+        gpx += "<gpx version=\"1.1\" creator=\"Beaconify\" xmlns=\"\(namespace)\" xmlns:gpxtpx=\"\(tpxNamespace)\""
+        gpx += " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\""
+        gpx += " xsi:schemaLocation=\"\(namespace) http://www.topografix.com/GPX/1/1/gpx.xsd\">\n"
         for ride in rides {
             guard let e = ride.exit else { continue }
             let title = String(format: L.localized("trip.row.gotOut"), AutoTripFormat.time(e.time))
@@ -322,15 +524,19 @@ enum TripGPX {
         for ride in rides {
             gpx += "  <trk>\n    <name>\(escape(ride.name))</name>\n"
             if auto { gpx += "    <type>automotive</type>\n" }
-            // The ride and the walk after it are separate segments
-            let groups = segmentsByMode(ride.points)
+            // The ride and the walk after it are separate segments; so are both sides
+            // of a gap or a GPS jump (no straight line drawn across)
+            let groups = segments(ride.points)
             for group in groups {
                 gpx += "    <trkseg>\n"
                 for p in group {
                     gpx += "      <trkpt lat=\"\(p.latitude)\" lon=\"\(p.longitude)\">\n"
                     if let alt = p.altitude { gpx += "        <ele>\(alt)</ele>\n" }
                     gpx += "        <time>\(iso.string(from: p.timestamp))</time>\n"
-                    if let spd = p.speed { gpx += "        <extensions><speed>\(spd)</speed></extensions>\n" }
+                    if let spd = p.speed, spd.isFinite, spd >= 0 {
+                        gpx += "        <extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>\(spd)</gpxtpx:speed>"
+                        gpx += "</gpxtpx:TrackPointExtension></extensions>\n"
+                    }
                     gpx += "      </trkpt>\n"
                 }
                 gpx += "    </trkseg>\n"
@@ -341,12 +547,22 @@ enum TripGPX {
         return gpx
     }
 
-    static func segmentsByMode(_ points: [TripPoint]) -> [[TripPoint]] {
+    /// Split where the line must not be drawn through: a gap over 5 min, a jump, a mode change
+    static func segments(_ points: [TripPoint]) -> [[TripPoint]] {
         var groups: [[TripPoint]] = []
-        var mode: String??
-        for p in points {
-            if mode == nil || mode! != p.activityType { groups.append([]); mode = .some(p.activityType) }
+        var prev: TripPoint?
+        for p in points where p.latitude.isFinite && p.longitude.isFinite {
+            var split = prev == nil
+            if let a = prev {
+                let dt = p.timestamp.timeIntervalSince(a.timestamp)
+                let d = TrackAccumulator.haversine(a.latitude, a.longitude, p.latitude, p.longitude)
+                if dt > gapSeconds { split = true }
+                else if d > jumpMeters, dt <= 0 || d / dt > TrackAccumulator.implausibleSpeed { split = true }
+                else if a.activityType != p.activityType { split = true }
+            }
+            if split { groups.append([]) }
             groups[groups.count - 1].append(p)
+            prev = p
         }
         return groups
     }
@@ -473,7 +689,13 @@ enum TripReportPDF {
     private static func L(_ key: String) -> String { LanguageManager.shared.localized(key) }
 
     private static func draw(_ input: TripReportInput, mapImage: UIImage?) -> Data {
-        let stats = TripStats.compute(input.points)
+        var stats = TripStats.compute(input.points)
+        if let d = input.serverDistanceMeters {
+            stats.distanceMeters = d
+            stats.averageSpeed = stats.movingSeconds > 0 ? d / stats.movingSeconds : 0
+            stats.maxSpeed = max(stats.maxSpeed, stats.averageSpeed)
+        }
+        if let t = input.serverDurationSeconds { stats.durationSeconds = t }
         let stops = TripStats.stops(input.points)
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize),
                                              format: pdfFormat(input))
@@ -574,6 +796,18 @@ enum TripReportPDF {
             y = row(L("report.trip.person"), input.personName, y: y)
         }
         y = row(L("report.trip.period"), "\(from) → \(to)", y: y + 2)
+        if let name = input.destination?.name, !name.isEmpty {
+            let place = [name, input.destination?.address].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+            y = row(L("report.trip.destination"), place, y: y + 2)
+            let tf = formatter(input, format: "HH:mm")
+            if let arrived = input.arrivedAt {
+                // The expected time stays beside the arrival (late or early shows)
+                let expected = input.eta.map { "  ·  " + L("report.trip.eta") + " " + tf.string(from: $0) } ?? ""
+                y = row(L("report.trip.arrived"), tf.string(from: arrived) + expected, y: y + 2)
+            } else if let eta = input.eta {
+                y = row(L("report.trip.eta"), tf.string(from: eta) + "  ·  " + L("report.trip.notArrived"), y: y + 2)
+            }
+        }
         let at = input.points.first?.timestamp ?? input.generatedAt
         y = row(L("report.field.timeZone"), zoneLabel(input.reportTimeZone, at: at), y: y + 2)
         return y

@@ -6,6 +6,7 @@ import {
   createCrew, joinCrew, leaveCrew, crewView, setShift, addCaution, respondToCrewSOS, crewAlerts, watchBack, CrewError,
   setPrefs, confirmStillOk,
 } from "../services/crew";
+import { crewDeparts } from "../services/tripShare";
 
 /**
  * Rider crews (see services/crew.ts).
@@ -18,7 +19,9 @@ import {
  *   PUT  /v1/crew/prefs      { offShiftAlerts?, alertRadiusKm?, crewPrecision? }
  *   POST /v1/crew/watch-back { memberId }   watch a crew mate who watches you
  *   POST /v1/crew/caution    { latitude, longitude, note?, ttlHours? (2 | 12 | 24) }   "bike tampered with here"
- *   GET  /v1/crew/alerts     open SOS events of crew mates
+ *   GET  /v1/crew/alerts     open SOS events of crew mates (alerts, kind "sos"), and crew mates'
+ *                            "on my way to …" notes shared while on shift (departs, kind "depart";
+ *                            a separate list: older apps decode every `alerts` item as an SOS)
  *   POST /v1/crew/respond    { sosEventId, response: going | cant_help }
  */
 const router = Router();
@@ -114,7 +117,10 @@ router.post("/caution", async (req: Request, res: Response) => {
 });
 
 router.get("/alerts", async (req: Request, res: Response) => {
-  try { res.json({ alerts: await crewAlerts(req.uid!) }); } catch (e) { fail(res, e, "load crew alerts"); }
+  try {
+    const [alerts, departs] = await Promise.all([crewAlerts(req.uid!), crewDeparts(req.uid!)]);
+    res.json({ alerts, departs });
+  } catch (e) { fail(res, e, "load crew alerts"); }
 });
 
 router.post("/respond", async (req: Request, res: Response) => {

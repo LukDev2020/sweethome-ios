@@ -206,3 +206,69 @@ async function sinkSyntheticPush(userId: string, msg: PushMessage, label: string
     ? { successCount: 1, failureCount: 0, allFailed: false, deviceCount: 1 }
     : { successCount: 0, failureCount: 1, allFailed: true, deviceCount: 1 };
 }
+
+// ---------------------------------------------------------------------------
+// Live Activities (guardian lock-screen alert, docs/design/inactivity-next-stop-api.md §7)
+// ---------------------------------------------------------------------------
+//
+//   live_activity_tokens/{sha256(token)}  { userId, kind, token, environment, protectedId?, updatedAt }
+//
+// kind "guardianAlert": the app's push-to-start token for GuardianAlertAttributes.
+// kind "guardianAlertActivity": the token of one running guardian-alert activity
+// (protectedId = whose alert), which is what an `end` push needs: Apple only starts
+// activities with a push-to-start token. Ends go to both kinds (a start token simply
+// ignores an end); the app also ends its activity itself on the ack push.
+
+export const LIVE_ACTIVITY_KINDS = ["guardianAlert", "guardianAlertActivity"] as const;
+export type LiveActivityKind = typeof LIVE_ACTIVITY_KINDS[number];
+
+/** A start / end that waits for a phone that's off goes stale: an hour at most. */
+const LIVE_ACTIVITY_TTL_SECONDS = 60 * 60;
+
+async function liveActivityDevices(userId: string, kind: LiveActivityKind, protectedId?: string): Promise<Device[]> {
+  const snap = await admin.firestore().collection("live_activity_tokens")
+    .where("userId", "==", userId)
+    .where("kind", "==", kind)
+    .get();
+  return snap.docs
+    .filter((doc) => protectedId === undefined || doc.data().protectedId === undefined || doc.data().protectedId === protectedId)
+    .map((doc) => ({
+      ref: doc.ref,
+      token: doc.data().token,
+      environment: apnsEnvironment(doc.data().environment),
+      updatedAtMs: millis(doc.data().updatedAt),
+    }))
+    .filter((d) => typeof d.token === "string" && d.token.length > 0);
+}
+
+/**
+ * One Live Activity push (`aps` with event start / update / end) to the user's
+ * registered tokens of `kinds`. Never throws; a user with no token gets nothing.
+ */
+export async function sendLiveActivityToUser(
+  userId: string, kinds: LiveActivityKind[], aps: Record<string, unknown>, label: string, protectedId?: string,
+): Promise<PushResult> {
+  if (isSyntheticUid(userId)) {
+    const ok = await recordSyntheticDelivery(userId, { channel: "push", label, title: null, body: null, data: { aps } });
+    return { successCount: ok ? 1 : 0, failureCount: ok ? 0 : 1, allFailed: !ok, deviceCount: 1 };
+  }
+  let devices: Device[];
+  try {
+    devices = (await Promise.all(kinds.map((k) => liveActivityDevices(userId, k, protectedId)))).flat();
+  } catch (error) {
+    console.warn(`[Push] could not read live activity tokens of ${userId}:`, error);
+    return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0, tokenReadFailed: true };
+  }
+  if (devices.length === 0) return { successCount: 0, failureCount: 0, allFailed: true, deviceCount: 0 };
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const notification: ApnsNotification = {
+    payload: { aps: { timestamp: nowSeconds, ...aps } },
+    pushType: "liveactivity",
+    priority: 10,
+    expiration: nowSeconds + LIVE_ACTIVITY_TTL_SECONDS,
+  };
+  const results = await Promise.all(devices.map((d) => sendApns(d.token, d.environment, notification)));
+  await Promise.all(devices.map((d, i) => afterSend(userId, label, d, results[i])));
+  const successCount = results.filter((r) => r.ok).length;
+  return { successCount, failureCount: results.length - successCount, allFailed: successCount === 0, deviceCount: devices.length };
+}

@@ -532,24 +532,12 @@ struct FullScreenMapView: View {
     @State private var fullMapDragged = false
     @State private var isFollowing = true
 
-    @State private var trailCoordinates: [String: [CLLocationCoordinate2D]] = [:]
-
     // Search state
     @State private var searchText = ""
     @State private var searchResults: [MKMapItem] = []
     @State private var isSearching = false
     @State private var selectedSearchItem: MKMapItem?
     @FocusState private var searchFieldFocused: Bool
-
-    // Trail time range
-    @State private var trailTimeRange: TrailTimeRange = .h24
-
-    enum TrailTimeRange: String, CaseIterable {
-        case h1 = "1h"
-        case h6 = "6h"
-        case h24 = "24h"
-        case d7 = "7d"
-    }
 
     // Nearby places: the category being shown, its result markers, map style
     @State private var activeCategory: MapPlaceCategory?
@@ -677,14 +665,6 @@ struct FullScreenMapView: View {
                             }
                     }
                     .annotationTitles(.hidden) // fullPinView draws its own name
-                }
-
-                // Trail polylines
-                ForEach(currentPins) { pin in
-                    if let trail = trailCoordinates[pin.id], trail.count > 1 {
-                        MapPolyline(coordinates: trail.onMap)
-                            .stroke(pin.color.opacity(0.6), lineWidth: 3)
-                    }
                 }
 
                 // Nearby / search results: one marker each, tap to pick
@@ -909,12 +889,6 @@ struct FullScreenMapView: View {
                 Text(address)
                     .font(.scaled(size: 12))
                     .foregroundStyle(.white.opacity(0.8))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let trail = trailCoordinates[pin.id] {
-                Text(String(format: LanguageManager.shared.localized("location.trailInfo"), trail.count))
-                    .font(.scaled(size: 12))
-                    .foregroundStyle(.white.opacity(0.5))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -1462,32 +1436,6 @@ struct FullScreenMapView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-    }
-
-    // MARK: - Trail Time Picker
-
-    private var trailTimePicker: some View {
-        HStack(spacing: 2) {
-            ForEach(TrailTimeRange.allCases, id: \.self) { range in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        trailTimeRange = range
-                    }
-                } label: {
-                    Text(range.rawValue)
-                        .font(.scaled(size: 11, weight: trailTimeRange == range ? .bold : .medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(trailTimeRange == range ? safe.opacity(0.7) : ink.opacity(0.4))
-                        .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .background(Color.inkSolid.opacity(0.5))
-        .clipShape(Capsule())
     }
 
     // MARK: - Search Logic

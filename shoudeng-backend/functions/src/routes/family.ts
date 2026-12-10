@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth";
 import { docsWhereIn } from "../services/batchRead";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { TtlCache } from "../services/concurrency";
+import { firstCharacter } from "../services/text";
 
 const router = Router();
 const db = admin.firestore();
@@ -106,6 +107,24 @@ export function __clearSignedFamilyMedia(): void {
  * each stored photo id (https://storage.googleapis.com/<bucket>/family/…) into a
  * signed link. Anything else (older or external URLs) passes through.
  */
+/**
+ * Deletes the Storage objects of a deleted post that live in the author's own
+ * family/<uid>/ folder and that no other post of theirs still shows.
+ */
+async function deleteOwnPostMedia(uid: string, urls: unknown): Promise<void> {
+  if (!Array.isArray(urls) || urls.length === 0) return;
+  const bucket = admin.storage().bucket();
+  const prefix = `https://storage.googleapis.com/${bucket.name}/`;
+  for (const url of urls) {
+    if (typeof url !== "string" || !url.startsWith(prefix)) continue;
+    const path = safeDecode(url.slice(prefix.length));
+    if (!path || !path.startsWith(`family/${uid}/`) || path.includes("..")) continue;
+    const stillShown = await db.collection("family_posts").where("mediaURLs", "array-contains", url).limit(1).get();
+    if (!stillShown.empty) continue;
+    await bucket.file(path).delete({ ignoreNotFound: true });
+  }
+}
+
 async function signedFamilyMedia(urls: unknown): Promise<string[]> {
   if (!Array.isArray(urls)) return [];
   const bucket = admin.storage().bucket();
@@ -281,13 +300,14 @@ router.post("/posts", createRateLimiter(RATE_LIMITS.general), async (req: Reques
     return;
   }
 
-  if (!text && media.length === 0) {
-    res.status(400).json({ error: "Post must have text or media" });
+  if (text !== undefined && text !== null && (typeof text !== "string" || text.length > 5000)) {
+    res.status(400).json({ error: "Post text must be 5000 characters or less" });
     return;
   }
-
-  if (text && (typeof text !== "string" || text.length > 5000)) {
-    res.status(400).json({ error: "Post text must be 5000 characters or less" });
+  // Spaces or new lines alone are no text (as for comments and edits)
+  const body = typeof text === "string" ? text.trim() : "";
+  if (!body && media.length === 0) {
+    res.status(400).json({ error: "Post must have text or media" });
     return;
   }
 
@@ -330,8 +350,8 @@ router.post("/posts", createRateLimiter(RATE_LIMITS.general), async (req: Reques
     const postDoc: Record<string, unknown> = {
       authorId: uid,
       authorName: user.displayName || "",
-      authorInitial: user.avatarInitial || user.displayName?.charAt(0) || "?",
-      text: text || "",
+      authorInitial: user.avatarInitial || firstCharacter(String(user.displayName ?? "")) || "?",
+      text: body,
       mediaURLs: media,
       commentCount: 0,
       recentComments: [],
@@ -400,7 +420,7 @@ router.post("/posts/:postId/comments", async (req: Request, res: Response) => {
     const commentDoc = {
       authorId: uid,
       authorName: user.displayName,
-      authorInitial: user.avatarInitial || user.displayName?.charAt(0) || "?",
+      authorInitial: user.avatarInitial || firstCharacter(String(user.displayName ?? "")) || "?",
       text: text.trim(),
       createdAt: admin.firestore.Timestamp.now(),
     };
@@ -503,6 +523,10 @@ router.delete("/posts/:postId", async (req: Request, res: Response) => {
     commentsSnap.docs.forEach((doc) => batch.delete(doc.ref));
     batch.delete(postRef);
     await batch.commit();
+    // …and the author's own photos, which nothing else showed (they used to stay in
+    // Storage until the account was deleted). Best-effort: the post is gone either way.
+    await deleteOwnPostMedia(uid, postDoc.data()!.mediaURLs).catch((error) =>
+      console.warn("[Family] post photos not deleted:", error));
 
     res.json({ success: true });
   } catch (error) {

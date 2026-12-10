@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { authMiddleware } from "../middleware/auth";
 import { createRateLimiter, RATE_LIMITS } from "../middleware/rateLimit";
 import { canViewMovement, NOT_SHARED } from "../services/movementAccess";
+import { syntheticTag } from "../services/synthetic";
 import {
   CLIENT_ITEM_ID_RE, ADDRESS_MAX, PLACE_NAME_MAX,
   isLatitude, isLongitude, isNonNegative, parseDate, optionalText,
@@ -140,6 +141,7 @@ router.post("/visits", async (req: Request, res: Response) => {
         fields.nameEditedByUser = false;
         fields.createdAt = now;
       }
+      Object.assign(fields, syntheticTag(uid));
       batch.set(refs[i], fields, { merge: true });
     });
     await batch.commit();

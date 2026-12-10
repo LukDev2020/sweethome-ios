@@ -3,6 +3,7 @@ import { dutySlotsByGuardian } from "./escalation";
 import { getDocsById } from "./batchRead";
 import { localTime, onDutyAt } from "./localTime";
 import { toIso } from "./time";
+import { firstCharacter } from "./text";
 
 /**
  * What a new guardian may see until the person changes it. One source for the
@@ -65,7 +66,7 @@ export async function guardiansOf(personId: string): Promise<Record<string, unkn
         id: guardianId,
         displayName: user.displayName,
         role: "guardian",
-        avatarInitial: user.avatarInitial ?? String(user.displayName ?? "").charAt(0),
+        avatarInitial: user.avatarInitial ?? firstCharacter(String(user.displayName ?? "")),
         timeZone: user.timeZone ?? null,
         countryCode: user.countryCode ?? "",
         cityName: user.cityName ?? "",

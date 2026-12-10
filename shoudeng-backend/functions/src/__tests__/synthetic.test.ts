@@ -866,6 +866,8 @@ describe("sender-side isolation over a deliberately mixed link", () => {
       expect((await as(actor).post("/v1/home-timer", { deadline, label: "home" })).status).toBe(201);
       expect((await as(actor).post("/v1/home-timer/dismiss")).status).toBe(200);
       expect((await as(actor).post("/v1/home-timer", { deadline, label: "home" })).status).toBe(201);
+      // The app expires it when its countdown reaches 0 (not before the deadline)
+      seed(`home_timers/${actor}`, { ...readDoc(`home_timers/${actor}`)!, deadline: ts(new Date(Date.now() - 60_000)) });
       expect((await as(actor).post("/v1/home-timer/expire", { destination: "Home" })).status).toBe(200);
       expect((await as(actor).post("/v1/arrival-report", { placeName: "Home" })).status).toBe(201);
       expect((await as(actor).post("/v1/device/ble-separation", { tagName: "Keys" })).status).toBe(200);

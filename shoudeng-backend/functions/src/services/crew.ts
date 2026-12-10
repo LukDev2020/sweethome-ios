@@ -11,6 +11,7 @@ import { localTime } from "./localTime";
 import { getDocsById } from "./batchRead";
 import { randomInt } from "crypto";
 import { deliverableTo, sameSyntheticWorld, sameWorldRecipients } from "./synthetic";
+import { sosHiddenFromPerson } from "./timelinePrivacy";
 import { Budget, Stats, bump, deliverOutbox, forEachDue, logStats, openOutbox, startBudget } from "./dueAt";
 
 // ---------------------------------------------------------------------------
@@ -165,9 +166,30 @@ export async function joinCrew(uid: string, rawCode: unknown): Promise<string> {
   return crew.id;
 }
 
+/**
+ * The rider's "on my way to …" notes in a crew (crews/{id}/departs, services/tripShare.ts).
+ * They are shared only with crew mates while on shift: leaving the crew or ending the
+ * shift takes them off the mates' list (they used to stay until the trip closed).
+ */
+async function removeDepartsOf(uid: string, crewId: string | null): Promise<void> {
+  if (!crewId) return;
+  try {
+    const snap = await db().collection("crews").doc(crewId).collection("departs").where("userId", "==", uid).get();
+    await Promise.all(snap.docs.map((d) => d.ref.delete()));
+  } catch (error) {
+    console.warn("[Crew] depart removal failed:", error);
+  }
+}
+
+/** A value sent for an optional choice: absent / null is fine, anything else must be one of the choices. */
+function badChoice(value: unknown, choices: readonly unknown[]): boolean {
+  return value !== undefined && value !== null && !choices.includes(value);
+}
+
 export async function leaveCrew(uid: string): Promise<void> {
   const crewId = await crewIdOf(uid);
   if (!crewId) return;
+  await removeDepartsOf(uid, crewId);
   const ref = db().collection("crews").doc(crewId);
   let formerMates: string[] = [];
   await db().runTransaction(async (tx) => {
@@ -297,7 +319,22 @@ export async function setShift(
   if (!onShift) {
     await db().collection("users").doc(uid).set({ riderOnShift: false }, { merge: true });
     await shiftRef.delete();
+    await removeDepartsOf(uid, await crewIdOf(uid));
     return;
+  }
+  // A planned end the server can't read left the shift with no overdue check at all,
+  // and an unknown grace / "Still OK?" value was silently replaced: the rider's phone
+  // believed something the server never scheduled. Refused instead.
+  if (plannedEnd !== undefined && plannedEnd !== null &&
+      (typeof plannedEnd !== "string" || Number.isNaN(Date.parse(plannedEnd)))) {
+    throw new CrewError(400, "plannedEnd must be an ISO 8601 date");
+  }
+  if (badChoice(options.graceMinutes, GRACE_MINUTES)) throw new CrewError(400, `graceMinutes must be one of ${GRACE_MINUTES.join(", ")}`);
+  if (badChoice(options.stillOkEveryMin, [0, ...STILL_OK_EVERY_MIN])) {
+    throw new CrewError(400, `stillOkEveryMin must be one of ${STILL_OK_EVERY_MIN.join(", ")}`);
+  }
+  for (const hour of [options.stillOkFromHour, options.stillOkToHour]) {
+    if (hour !== undefined && hour !== null && hourOrNull(hour) === null) throw new CrewError(400, "stillOk hours must be 0–23");
   }
   // Watchers sent with the shift (else the ones from last time); must be crew mates or guardians
   // Last time's watchers are re-checked: someone who left the crew or stopped
@@ -392,6 +429,7 @@ export async function addCaution(uid: string, body: Record<string, unknown>, now
   const crewId = await crewIdOf(uid);
   if (!crewId) throw new CrewError(404, "not in a crew");
   if (!isCoord(body.latitude, body.longitude)) throw new CrewError(400, "latitude and longitude are required");
+  if (badChoice(body.ttlHours, CAUTION_HOURS)) throw new CrewError(400, `ttlHours must be one of ${CAUTION_HOURS.join(", ")}`);
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 140) : "";
   const ref = await db().collection("crews").doc(crewId).collection("cautions").add({
     userId: uid, latitude: body.latitude, longitude: body.longitude, note,
@@ -455,8 +493,9 @@ export async function respondToCrewSOS(uid: string, sosEventId: unknown, respons
     ? Math.round(distanceMeters(me, { latitude: s.latitude, longitude: s.longitude })) : null;
   await ref.set({ crewResponses: { [uid]: { response, at: ts(new Date()), distanceM } } }, { merge: true });
   const name = ((await db().collection("users").doc(uid).get()).data()?.displayName as string) ?? "";
-  // After a duress cancel the rider's phone shows the SOS as over: no banner on it
-  if (s.duressCancelled === true) return;
+  // After a duress cancel the rider's phone shows the SOS as over (a silent SOS
+  // never showed on it): no banner on it
+  if (sosHiddenFromPerson(s)) return;
   await sendCrewResponseNotification(personId, name, response as CrewResponse, distanceM, sosEventId);
 }
 
@@ -496,6 +535,7 @@ export async function crewAlerts(uid: string) {
       const s = doc.data();
       const hasPos = isCoord(s.latitude, s.longitude);
       out.push({
+        kind: "sos",
         sosEventId: doc.id,
         riderId: id,
         riderName: name,

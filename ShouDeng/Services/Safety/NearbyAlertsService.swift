@@ -23,6 +23,17 @@ struct NearbyAlertsResponse: Codable, Equatable {
     }
 }
 
+extension NearbyAlertsResponse {
+    /// Tolerant: one alert the app can't read (a source sent a field it doesn't expect)
+    /// is dropped on its own instead of blanking the whole nearby card.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        radiusKm = c.lossy(Int.self, .radiusKm) ?? 30
+        coverage = c.lossy([String: NearbyCoverage].self, .coverage) ?? [:]
+        alerts = c.lossy(LossyArray<NearbyAlert>.self, .alerts)?.elements ?? []
+    }
+}
+
 struct NearbyCoverage: Codable, Equatable {
     enum Status: String { case found, clear, noData }
     let status: String

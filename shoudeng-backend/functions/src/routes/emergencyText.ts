@@ -154,7 +154,8 @@ router.get("/consulate", authMiddleware, (_req: Request, res: Response) => {
  */
 router.get("/:lang", (req: Request, res: Response) => {
   const { lang } = req.params;
-  const phrase = EMERGENCY_PHRASES[lang] || EMERGENCY_PHRASES["en"];
+  // Own keys only: "constructor" / "__proto__" are not languages
+  const phrase = Object.prototype.hasOwnProperty.call(EMERGENCY_PHRASES, lang) ? EMERGENCY_PHRASES[lang] : EMERGENCY_PHRASES["en"];
   res.json(phrase);
 });
 

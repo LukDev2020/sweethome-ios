@@ -207,11 +207,27 @@ router.get("/share/:token", createRateLimiter(RATE_LIMITS.medicalShare), async (
       ? contactsDoc.data()!.contacts || []
       : [];
 
+    // Medicines kept in the newer list (medicationItems) used to be missing here: the
+    // app's "convert format" moves them out of `medications`. Names join that list too,
+    // for a reader that only knows it; where it's kept only for emergency medicines
+    // (what the lock screen shows anyway).
+    const items = (Array.isArray(card.medicationItems) ? card.medicationItems : [])
+      .filter((m: unknown): m is Record<string, unknown> => !!m && typeof m === "object" && typeof (m as Record<string, unknown>).name === "string")
+      .map((m: Record<string, unknown>) => ({
+        name: String(m.name),
+        dosage: typeof m.dosage === "string" ? m.dosage : "",
+        isEmergency: m.isEmergency === true,
+        storageLocation: m.isEmergency === true && typeof m.storageLocation === "string" ? m.storageLocation : "",
+      }));
+    const medicationNames = Array.isArray(card.medications) ? [...card.medications] : [];
+    for (const m of items) if (!medicationNames.includes(m.name)) medicationNames.push(m.name);
+
     res.json({
       name: user.displayName || "Unknown",
       bloodType: card.bloodType,
       allergies: card.allergies,
-      medications: card.medications,
+      medications: medicationNames,
+      medicationItems: items,
       conditions: card.conditions,
       // No policy number on a public link: a responder needs the insurer, not
       // the number someone could misuse

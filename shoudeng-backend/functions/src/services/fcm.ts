@@ -82,18 +82,18 @@ const fcmStrings: Record<string, {
     heartbeatBody: (name, mins) => `${name}的手机已 ${mins} 分钟未上报信号`,
     resolvedTitle: "求助已结束",
     resolvedBody: (name) => `${name}确认你已安全，结束了这次求助`,
-    homeSafeTitle: (name) => `${name}已平安到家`,
+    homeSafeTitle: (name) => `${name}已到家`,
     homeSafeBody: (city, time, note) => [city, time].filter(Boolean).join(" · ") + (note ? `\n${note}` : ""),
     ackOthersTitle: "已有人接手",
-    ackOthersBody: (g, p) => `${g}正在处理${p}的求助，自动呼叫已停止`,
+    ackOthersBody: (g, p) => `${g}正在处理${p}的求助`,
     ackProtectedTitle: "家人已收到",
     ackProtectedBody: (g) => `${g}已收到你的求助，正在处理`,
-    sosSafeTitle: (name) => `${name}已安全`,
-    sosSafeBody: "她自己结束了求助。",
+    sosSafeTitle: (name) => `${name}结束了求助`,
+    sosSafeBody: "对方在自己的手机上结束了求助。",
     sosEndedUnverifiedTitle: (name) => `${name}的求助已在手机上结束`,
     sosEndedUnverifiedBody: "在手机上结束，未经面容 ID / 锁屏密码验证（该手机未设密码）。请联系对方确认平安。",
     routeTitle: (name) => `${name}正在前往`,
-    routeBody: (place, mode) => `${place}（${mode === "driving" ? "开车" : mode === "transit" ? "公共交通" : "步行"}）· 打开守灯查看路线和实时位置`,
+    routeBody: (place, mode) => `${place}（${mode === "driving" ? "开车" : mode === "transit" ? "公共交通" : "步行"}）· 打开守灯查看路线和最新位置`,
     crewSosTitle: (name) => `${name}需要帮助`,
     crewSosBody: (d) => `${d ? "距你 " + d + "，" : ""}先拨打急救电话，安全的话再过去帮忙`,
     crewGoingTitle: (name) => `${name}正在赶来`,
@@ -136,18 +136,18 @@ const fcmStrings: Record<string, {
     heartbeatBody: (name, mins) => `${name}的手機已 ${mins} 分鐘未上報訊號`,
     resolvedTitle: "求助已結束",
     resolvedBody: (name) => `${name}確認你已安全，結束了這次求助`,
-    homeSafeTitle: (name) => `${name}已平安到家`,
+    homeSafeTitle: (name) => `${name}已到家`,
     homeSafeBody: (city, time, note) => [city, time].filter(Boolean).join(" · ") + (note ? `\n${note}` : ""),
     ackOthersTitle: "已有人接手",
-    ackOthersBody: (g, p) => `${g}正在處理${p}的求助，自動呼叫已停止`,
+    ackOthersBody: (g, p) => `${g}正在處理${p}的求助`,
     ackProtectedTitle: "家人已收到",
     ackProtectedBody: (g) => `${g}已收到你的求助，正在處理`,
-    sosSafeTitle: (name) => `${name}已安全`,
-    sosSafeBody: "她自己結束了求助。",
+    sosSafeTitle: (name) => `${name}結束了求助`,
+    sosSafeBody: "對方在自己的手機上結束了求助。",
     sosEndedUnverifiedTitle: (name) => `${name}的求助已在手機上結束`,
     sosEndedUnverifiedBody: "在手機上結束，未經 Face ID / 鎖定畫面密碼驗證（該手機未設密碼）。請聯絡對方確認平安。",
     routeTitle: (name) => `${name}正在前往`,
-    routeBody: (place, mode) => `${place}（${mode === "driving" ? "開車" : mode === "transit" ? "大眾運輸" : "步行"}）· 打開守燈查看路線和即時位置`,
+    routeBody: (place, mode) => `${place}（${mode === "driving" ? "開車" : mode === "transit" ? "大眾運輸" : "步行"}）· 打開守燈查看路線和最新位置`,
     crewSosTitle: (name) => `${name}需要幫助`,
     crewSosBody: (d) => `${d ? "距你 " + d + "，" : ""}先撥打緊急電話，安全的話再過去幫忙`,
     crewGoingTitle: (name) => `${name}正在趕來`,
@@ -190,18 +190,18 @@ const fcmStrings: Record<string, {
     heartbeatBody: (name, mins) => `${name}'s phone has been offline for ${mins} minutes`,
     resolvedTitle: "SOS closed",
     resolvedBody: (name) => `${name} confirmed you're safe and closed your SOS`,
-    homeSafeTitle: (name) => `${name} is home safe`,
+    homeSafeTitle: (name) => `${name} got home`,
     homeSafeBody: (city, time, note) => [city, time].filter(Boolean).join(" · ") + (note ? `\n${note}` : ""),
     ackOthersTitle: "Someone is on it",
-    ackOthersBody: (g, p) => `${g} is handling ${p}'s SOS — automatic calls stopped`,
+    ackOthersBody: (g, p) => `${g} is handling ${p}'s SOS`,
     ackProtectedTitle: "Your family has it",
     ackProtectedBody: (g) => `${g} got your SOS and is responding`,
-    sosSafeTitle: (name) => `${name} is safe`,
-    sosSafeBody: "They ended the SOS themselves.",
+    sosSafeTitle: (name) => `${name} ended the SOS`,
+    sosSafeBody: "They ended it on their own phone.",
     sosEndedUnverifiedTitle: (name) => `${name}'s SOS was ended on their phone`,
     sosEndedUnverifiedBody: "Ended on their phone without Face ID / passcode (none is set on it). Check on them.",
     routeTitle: (name) => `${name} is heading to`,
-    routeBody: (place, mode) => `${place} (${mode === "driving" ? "driving" : mode === "transit" ? "public transport" : "on foot"}) · open Beaconify for the route and live location`,
+    routeBody: (place, mode) => `${place} (${mode === "driving" ? "driving" : mode === "transit" ? "public transport" : "on foot"}) · open Beaconify for the route and latest location`,
     crewSosTitle: (name) => `${name} needs help`,
     crewSosBody: (d) => `${d ? d + " away · " : ""}Call emergency services first, then go only if it's safe`,
     crewGoingTitle: (name) => `${name} is on the way`,
@@ -244,18 +244,18 @@ const fcmStrings: Record<string, {
     heartbeatBody: (name, mins) => `Le téléphone de ${name} est hors ligne depuis ${mins} minutes`,
     resolvedTitle: "SOS terminé",
     resolvedBody: (name) => `${name} a confirmé que vous êtes en sécurité et a clos votre SOS`,
-    homeSafeTitle: (name) => `${name} est bien rentré(e)`,
+    homeSafeTitle: (name) => `${name} est rentré(e)`,
     homeSafeBody: (city, time, note) => [city, time].filter(Boolean).join(" · ") + (note ? `\n${note}` : ""),
     ackOthersTitle: "Quelqu'un s'en occupe",
-    ackOthersBody: (g, p) => `${g} gère le SOS de ${p} — appels automatiques arrêtés`,
+    ackOthersBody: (g, p) => `${g} gère le SOS de ${p}`,
     ackProtectedTitle: "Votre famille est là",
     ackProtectedBody: (g) => `${g} a reçu votre SOS et intervient`,
-    sosSafeTitle: (name) => `${name} est en sécurité`,
-    sosSafeBody: "La personne a mis fin au SOS elle-même.",
+    sosSafeTitle: (name) => `${name} a mis fin au SOS`,
+    sosSafeBody: "Sur son propre téléphone.",
     sosEndedUnverifiedTitle: (name) => `Le SOS de ${name} a été arrêté sur son téléphone`,
     sosEndedUnverifiedBody: "Arrêté sur son téléphone sans Face ID / code (aucun code n'y est défini). Prenez de ses nouvelles.",
     routeTitle: (name) => `${name} se rend à`,
-    routeBody: (place, mode) => `${place} (${mode === "driving" ? "en voiture" : mode === "transit" ? "en transports" : "à pied"}) · ouvrez Beaconify pour l'itinéraire et la position en direct`,
+    routeBody: (place, mode) => `${place} (${mode === "driving" ? "en voiture" : mode === "transit" ? "en transports" : "à pied"}) · ouvrez Beaconify pour l'itinéraire et la dernière position`,
     crewSosTitle: (name) => `${name} a besoin d'aide`,
     crewSosBody: (d) => `${d ? "À " + d + " · " : ""}Appelez d'abord les secours, puis allez-y seulement si c'est sûr`,
     crewGoingTitle: (name) => `${name} arrive`,
@@ -298,18 +298,18 @@ const fcmStrings: Record<string, {
     heartbeatBody: (name, mins) => `${name}さんのスマートフォンが${mins}分間オフラインです`,
     resolvedTitle: "SOSを終了しました",
     resolvedBody: (name) => `${name}さんがあなたの安全を確認し、SOSを終了しました`,
-    homeSafeTitle: (name) => `${name}さんが無事に帰宅しました`,
+    homeSafeTitle: (name) => `${name}さんが帰宅しました`,
     homeSafeBody: (city, time, note) => [city, time].filter(Boolean).join(" · ") + (note ? `\n${note}` : ""),
     ackOthersTitle: "対応中の人がいます",
-    ackOthersBody: (g, p) => `${g}さんが${p}さんのSOSに対応しています。自動発信は停止しました`,
+    ackOthersBody: (g, p) => `${g}さんが${p}さんのSOSに対応しています`,
     ackProtectedTitle: "家族に届きました",
     ackProtectedBody: (g) => `${g}さんがあなたのSOSを受け取り、対応しています`,
-    sosSafeTitle: (name) => `${name}さんは無事です`,
-    sosSafeBody: "本人がSOSを終了しました。",
+    sosSafeTitle: (name) => `${name}さんがSOSを終了しました`,
+    sosSafeBody: "本人のスマホで終了されました。",
     sosEndedUnverifiedTitle: (name) => `${name}さんのSOSが本人の電話で終了されました`,
     sosEndedUnverifiedBody: "Face ID / パスコードなしで終了されました（パスコード未設定の電話）。本人の無事を確認してください。",
     routeTitle: (name) => `${name}さんが向かっています`,
-    routeBody: (place, mode) => `${place}（${mode === "driving" ? "車" : mode === "transit" ? "公共交通" : "徒歩"}）· Beaconify でルートと現在地を確認できます`,
+    routeBody: (place, mode) => `${place}（${mode === "driving" ? "車" : mode === "transit" ? "公共交通" : "徒歩"}）· Beaconify でルートと最新の位置を確認できます`,
     crewSosTitle: (name) => `${name}さんが助けを求めています`,
     crewSosBody: (d) => `${d ? d + "先 · " : ""}まず緊急番号に電話し、安全な場合のみ向かってください`,
     crewGoingTitle: (name) => `${name}さんが向かっています`,
@@ -601,7 +601,7 @@ async function sendSimple(
 }
 
 /**
- * "Mom is home safe · Chengdu 18:58" to a guardian (Home Safe / check-in).
+ * "Mom got home · Chengdu 18:58" to a guardian (Home Safe / check-in).
  * Respects the guardian's checkinReminder (check-in notifications) preference.
  */
 export async function sendHomeSafeNotification(
@@ -621,7 +621,7 @@ export async function sendHomeSafeNotification(
   return !r.allFailed;
 }
 
-/** "Sarah is handling Mom's SOS — automatic calls stopped" to the other guardians. */
+/** "Sarah is handling Mom's SOS" to the other guardians. */
 export async function sendSOSAcknowledgedToGuardian(
   guardianId: string,
   ackGuardianName: string,
@@ -651,7 +651,7 @@ export async function sendSOSAcknowledgedToProtected(
 }
 
 /**
- * "Mom is safe — she ended the SOS herself" to each guardian. `unverified`: it was
+ * "Mom ended the SOS" (on her own phone) to each guardian. `unverified`: it was
  * ended with only a typed word (the phone has no passcode), so never "safe": "ended on
  * their phone without Face ID / passcode — check on them".
  */

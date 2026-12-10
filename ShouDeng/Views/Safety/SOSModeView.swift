@@ -85,6 +85,9 @@ struct SOSActiveView: View {
             }
         }
         .background(Color(.systemBackground))
+        #if DEBUG
+        .overlay(alignment: .topLeading) { if UITestHooks.isActive { UITestProbe(coordinator: coordinator) } }
+        #endif
         .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { twoColumns = $0 }
         .interactiveDismissDisabled()   // swiping it away by accident must not hide an SOS
         .onReceive(pollTimer) { _ in Task { await coordinator.refreshOwnSOSStatus() } }
@@ -263,7 +266,7 @@ struct SOSActiveView: View {
     }
 
     private var nobodyReachedPanel: some View {
-        Text(String(format: lang.localized("sos.status.nobodyReached"), coordinator.localEmergencyNumber))
+        Text(String(format: lang.localized("sos.status.nobodyReached"), coordinator.localEmergencyNumber) + coordinator.emergencyAbroadHint)
             .font(.scaled(size: 14, weight: .semibold))
             .foregroundStyle(alert)
             .padding(12)
@@ -272,7 +275,7 @@ struct SOSActiveView: View {
     }
 
     private var noGuardiansPanel: some View {
-        Text(String(format: lang.localized("sos.status.noGuardians"), coordinator.localEmergencyNumber))
+        Text(String(format: lang.localized("sos.status.noGuardians"), coordinator.localEmergencyNumber) + coordinator.emergencyAbroadHint)
             .font(.scaled(size: 14, weight: .semibold))
             .foregroundStyle(alert)
             .padding(12)
@@ -447,6 +450,7 @@ struct SOSActiveView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 4)
+        .accessibilityIdentifier("sos.end")
     }
 }
 
@@ -490,10 +494,12 @@ struct EndSOSSheet: View {
                     .font(.scaled(size: 20))
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                    .accessibilityIdentifier("sos.end.code")
                 errorText
                 Button { handle(policy?.submitCode(code)) } label: { primaryLabel(lang.localized("settings.action.confirm")) }
                     .buttonStyle(.plain)
                     .disabled(code.isEmpty)
+                    .accessibilityIdentifier("sos.end.submit")
                 if check != .code { backLink }
             } else if check == .typedConfirmation {
                 TextField(String(format: lang.localized("sosend.typed.placeholder"), confirmWord), text: $typed)
@@ -502,12 +508,14 @@ struct EndSOSSheet: View {
                     .font(.scaled(size: 20))
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                    .accessibilityIdentifier("sos.end.typed")
                 errorText
                 Button { handle(policy?.submitConfirmation(typed, expected: confirmWord)) } label: {
                     primaryLabel(lang.localized("settings.action.confirm"))
                 }
                 .buttonStyle(.plain)
                 .disabled(typed.isEmpty)
+                .accessibilityIdentifier("sos.end.submit")
                 codeLink
             } else {
                 Button { authenticate() } label: { primaryLabel(lang.localized("sosmode.end.confirm")) }
@@ -531,6 +539,7 @@ struct EndSOSSheet: View {
     @ViewBuilder private var errorText: some View {
         if let error {
             Text(error).font(.scaled(size: 13)).foregroundStyle(.red)
+                .accessibilityIdentifier("sos.end.error")
         }
     }
 

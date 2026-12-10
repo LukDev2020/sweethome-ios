@@ -11,6 +11,7 @@ import { AppleSignInError, keepAppleRefreshToken, verifyAppleIdentityToken } fro
 import {
   alipayEnabled, callbackPage, completeAlipayLogin, handleAlipayCallback, startAlipayLogin,
 } from "../services/alipayAuth";
+import { firstCharacter } from "../services/text";
 
 const router = Router();
 const db = admin.firestore();
@@ -591,7 +592,7 @@ router.post("/signup", async (req: Request, res: Response) => {
     }
 
     const now = Timestamp.now();
-    const avatarInitial = displayName.charAt(0);
+    const avatarInitial = firstCharacter(displayName);
     const detectedCountry = clientCountryCode || (phone ? countryFromPhone(phone) : "US");
     const detectedTimezone = timezoneFromCountry(detectedCountry);
 

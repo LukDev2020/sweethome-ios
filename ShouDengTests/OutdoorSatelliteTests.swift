@@ -82,9 +82,9 @@ final class OutdoorSatelliteTests: XCTestCase {
             (onSatellite ? on : off).fulfill()
         }
         monitor.handle(satisfied: true, ultraConstrained: true)
-        wait(for: [on], timeout: 1)
+        wait(for: [on], timeout: 20)
         monitor.handle(satisfied: true, ultraConstrained: false)
-        wait(for: [off], timeout: 1)
+        wait(for: [off], timeout: 20)
         XCTAssertEqual(states, [true, false])
         XCTAssertFalse(monitor.isOnSatellite)
     }

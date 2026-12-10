@@ -76,6 +76,8 @@ export { onSOSCreated } from "./triggers/onSOSCreated";
 // --- Scheduled Exports ---
 export { checkHeartbeatMissing } from "./scheduled/heartbeatCheck";
 export { checkCheckinOverdue } from "./scheduled/checkinOverdue";
+// "No sign of activity": ask the person, then each guardian, then all again (every 15 min)
+export { checkInactivity } from "./scheduled/inactivityCheck";
 export { ttlCleanup } from "./scheduled/ttlCleanup";
 export { computeIntegrityProof } from "./scheduled/integrityProof";
 export { checkHomeTimerExpiry } from "./scheduled/homeTimerCheck";

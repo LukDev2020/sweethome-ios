@@ -3,34 +3,42 @@ Beaconify keeps the people you love one tap away. When someone needs help, the f
 Made for parents who live alone, kids coming home late, riders on night shifts and family members travelling abroad.
 
 SOS TO YOUR FAMILY
-Press and hold the SOS button, or use a Bluetooth panic button, the widget or Siri. A short countdown stops accidental alerts. Your guardians get an alert with your location; if nobody answers, Beaconify follows up by text and phone call. You see who has been reached and who is on the way.
-
-FALL AND DISTRESS DETECTION
-Optional fall detection asks "Are you OK?" and alerts family if you don't answer within 60 seconds. Voice SOS and distress-sound detection listen on your phone only.
+Press and hold the SOS button, or use a Bluetooth panic button, the widget, Siri, the lock-screen card or your voice SOS phrase. A short countdown stops accidental alerts. Your guardians get a push notification, with your location for the guardians you let see it: the guardian on duty first, and every guardian if nobody responds within 30 seconds. You see who has been reached and who is responding. Beaconify alerts by push notification; it doesn't send text messages or place phone calls.
 
 LOCATION, ONLY FOR THE PEOPLE YOU CHOOSE
-Share your location with the guardians you approve — and choose, for each one, what they can see. Safe zones, arrival reports and a home timer that tells family if you're late.
+Share your location with the guardians you approve, and choose, for each one, what they can see. They see the latest location your phone reported, with the time. Safe zones, arrival reports, a shared trip that tells family if you haven't arrived 20 minutes after the expected time, and an optional notice when you get home.
 
 CHECK-INS
-One tap to say you're fine. If a check-in is missed, your guardians are told.
+One tap to say you're fine. If a check-in is missed, your guardians are told. Families can also be told if a phone shows no activity for the waking hours they choose, or stops reaching our servers.
+
+FOR DIFFICULT MOMENTS
+- Silent SOS: tap "Silent SOS" on the lock-screen card, then tap again within 5 seconds. Your phone shows no SOS screen, cancel countdown or sound and gets no notifications about it afterwards; the button just changes to "Sent". Your guardians are alerted as usual
+- Lock-screen card with SOS, silent SOS, fake call and check-in
+- Duress code: if you're forced to end an SOS, enter it and the SOS screen closes as if it ended, while your SOS quietly keeps alerting your guardians. Face ID or your passcode ends an SOS for real
+- Fake incoming call to help you leave a situation, with an optional silent SOS when the call ends
+- Disguise mode: the app opens as a calculator, weather or notes screen, with an optional silent SOS when you open the real app with your secret code, triple tap or phrase
+- Optional emergency recording (audio or video), encrypted on your phone and kept 30 days
 
 MORE
-- Medical card for first responders (blood type, allergies, medications)
+- Medical card (blood type, allergies, medications) for the guardians you allow, and optionally on your lock-screen card for whoever finds your phone in an SOS
 - Trip recording with route and export
+- Embassy travel advisories for the country your phone is in
 - Private family feed for photos and updates
 - World clocks for family across time zones
-- Duress code and discreet modes for difficult situations
 - Lock-screen widgets and Live Activities
 - English, 简体中文, 繁體中文, Français, 日本語
+
+FOR IT TO WORK
+Keep your phone charged and online, Location set to "Always", notifications on and not muted, and Background App Refresh on, and don't force-quit the app. Alerts are Time Sensitive notifications; a phone that is muted stays silent.
 
 PRIVACY
 No ads and no tracking. Your location is shared only with guardians you approve. Pause sharing any time, and delete your account and data from Settings.
 
-PLANS
-SOS, fall detection, check-ins and live location are free. Optional plans add more guardians and family members, longer history and reports. Monthly and yearly plans start with a 3-day free trial; payment is charged to your Apple ID and renews automatically unless cancelled at least 24 hours before the end of the period. Manage or cancel in your Apple ID settings.
+FREE FOR 3 DAYS, THEN A PLAN
+Every new account gets 3 days free: no payment needed, nothing to cancel. After that, keep using Beaconify by choosing a plan, priced per person, or a family member's plan covers you. SOS keeps working without a plan. Plans are auto-renewing monthly or yearly subscriptions; the price is shown in the app before you pay. Payment is charged to your Apple Account, and the subscription renews automatically unless cancelled at least 24 hours before the end of the period. Manage or cancel in your Apple Account settings.
 
 IMPORTANT
-Beaconify is not an emergency service and does not contact 911 or other emergency numbers. In danger, call your local emergency number first.
+Beaconify is not an emergency service and never contacts 911 or other emergency numbers on its own. In danger, call your local emergency number first.
 
 Privacy Policy: https://omni-webb.web.app/beaconify/privacy
 Terms of Use: https://omni-webb.web.app/beaconify/terms

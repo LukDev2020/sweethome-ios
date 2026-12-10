@@ -118,16 +118,21 @@ describe("shift options", () => {
     const end = new Date(Date.now() + 3600_000);
     await as("kai").post("/v1/crew/shift", { onShift: true, plannedEnd: end.toISOString(), graceMinutes: 15 });
     expect(readDoc("rider_shifts/kai")!.checkDueAt.toMillis()).toBe(end.getTime() + 15 * 60_000);
-    await as("kai").post("/v1/crew/shift", { onShift: true, plannedEnd: end.toISOString(), graceMinutes: 5 });
+    // Not a choice: refused (it used to become 30 without telling the phone)
+    expect((await as("kai").post("/v1/crew/shift", { onShift: true, plannedEnd: end.toISOString(), graceMinutes: 5 })).status).toBe(400);
+    expect(readDoc("rider_shifts/kai")!.checkDueAt.toMillis()).toBe(end.getTime() + 15 * 60_000);
+    await as("kai").post("/v1/crew/shift", { onShift: true, plannedEnd: end.toISOString() });
     expect(readDoc("rider_shifts/kai")!.checkDueAt.toMillis()).toBe(end.getTime() + 30 * 60_000);
     expect(await checkOverdueShifts(new Date(end.getTime() + 31 * 60_000))).toBe(1);
   });
 
   it("caution spots last 2, 12 or 24 h", async () => {
     await as("kai").post("/v1/crew/caution", { ...KAI, note: "scooter thief", ttlHours: 2 });
-    await as("kai").post("/v1/crew/caution", { ...KAI, note: "dog", ttlHours: 7 });
+    // 7 isn't a choice: refused; none sent: 12
+    expect((await as("kai").post("/v1/crew/caution", { ...KAI, note: "cat", ttlHours: 7 })).status).toBe(400);
+    await as("kai").post("/v1/crew/caution", { ...KAI, note: "dog" });
     const [a, b] = listDocs("crews/c1/cautions").map((d) => d.data).sort((x, y) => x.note.localeCompare(y.note));
-    expect(a.expiresAt.toMillis() - a.createdAt.toMillis()).toBe(12 * 3600_000);   // "dog": 7 isn't a choice → 12
+    expect(a.expiresAt.toMillis() - a.createdAt.toMillis()).toBe(12 * 3600_000);   // "dog": no choice sent → 12
     expect(b.expiresAt.toMillis() - b.createdAt.toMillis()).toBe(2 * 3600_000);
   });
 });

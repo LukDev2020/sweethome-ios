@@ -19,6 +19,8 @@ final class DemoStore {
         var acknowledgedBy: String?
         var acknowledgedAt: Date?
         var triggerMethod = "longPress"
+        /// Silent / duress SOS: like the server, nothing about it on the person's own timeline
+        var silent = false
     }
 
     /// Falls the demo detected ("Try fall detection"), for the police report
@@ -59,6 +61,14 @@ final class DemoStore {
     private var kaiOnShift = false
     /// Family watch back: guardian id → state for Mom ("pending" / "active")
     private var momWatchesBack: [String: String] = [:]
+    /// Watch (offline / no activity / trips): simulated "no activity since", acks, settings
+    private var demoInactiveSince: [String: Date] = [:]
+    private var demoAttention: [String: [String: Any]] = [:]
+    private var demoWatchSettings: [String: [String: Any]] = [:]
+    private var demoInactivitySettings: [String: Any] = ["enabled": true, "sleepStart": "23:00", "sleepEnd": "07:00",
+                                                         "shareActivityDetail": false]
+    /// Dad is walking to the market and shares it
+    private lazy var dadTripStart = Date().addingTimeInterval(-9 * 60)
     /// Who watches whose shifts: Wei and Mei (his sister) watch Kai; Kai watches Ahmed.
     /// Kai doesn't watch Wei yet — "Watch back" on Wei's row.
     private var watchers: [String: [String]] = [
@@ -216,18 +226,22 @@ final class DemoStore {
     }
 
     @discardableResult
-    func triggerSOS(personId: String, at date: Date = Date(), method: String = "longPress") -> SOSState {
+    func triggerSOS(personId: String, at date: Date = Date(), method: String = "longPress", silent: Bool = false) -> SOSState {
         let state: SOSState = lock.withLock {
             if let existing = sos[personId] { return existing }
             let new = SOSState(sosEventId: "demo-sos-\(Int(date.timeIntervalSince1970))", personId: personId,
                                triggeredAt: date, batteryLevel: personId == DemoDataset.dadId ? 0.17 : 0.82,
-                               triggerMethod: method)
+                               triggerMethod: method, silent: silent)
             sos[personId] = new
             if personId == DemoDataset.momId { dataset.momPerson.status = .alert }
             if let i = dataset.addedPersons.firstIndex(where: { $0.id == personId }) { dataset.addedPersons[i].status = .alert }
-            let lm = LanguageManager.shared
-            noteOnTimeline(personId, .sosTriggered, String(format: lm.localized("timeline.sosTriggered"),
-                                                           lm.localized("sos.method.\(method)")), at: date)
+            // A silent SOS stays off the timeline (the demo has one timeline for both
+            // phones; the server keeps it for the guardians only)
+            if !silent {
+                let lm = LanguageManager.shared
+                noteOnTimeline(personId, .sosTriggered, String(format: lm.localized("timeline.sosTriggered"),
+                                                               lm.localized("sos.method.\(method)")), at: date)
+            }
             return new
         }
         onEvent?(.sosTriggered(personId: personId))
@@ -459,6 +473,24 @@ final class DemoStore {
                 "cityName": u.cityName, "createdAt": Self.iso(u.createdAt),
             ]))
 
+        case ("POST", _) where path.hasPrefix("/v1/guardian/watch/") && path.hasSuffix("/ack"),
+             ("PUT", _) where path.hasPrefix("/v1/guardian/watch/") && path.hasSuffix("/settings"):
+            return watchRoute(method: method, path: path, me: me, body: body)
+
+        case ("GET", "/v1/protected/inactivity-settings"):
+            return (200, json(lock.withLock { demoInactivitySettings }))
+        case ("PUT", "/v1/protected/inactivity-settings"):
+            let b = bodyObject(body)
+            return (200, json(lock.withLock {
+                for key in ["enabled", "sleepStart", "sleepEnd", "shareActivityDetail"] where b[key] != nil {
+                    demoInactivitySettings[key] = b[key]
+                }
+                return demoInactivitySettings
+            }))
+        case ("POST", "/v1/protected/inactivity/ok"):
+            lock.withLock { _ = demoInactiveSince.removeValue(forKey: me) }
+            return (200, json(["success": true]))
+
         case ("GET", "/v1/watch-back"), ("POST", "/v1/watch-back/request"), ("POST", "/v1/watch-back/offer"),
              ("POST", "/v1/watch-back/respond"), ("POST", "/v1/watch-back/stop"):
             return watchBackRoute(method: method, path: path, me: me, body: body)
@@ -505,6 +537,15 @@ final class DemoStore {
                 me == DemoDataset.momId ? dataset.guardiansOfMom : me == DemoDataset.kaiId ? dataset.guardiansOfKai : []
             }
             return (200, encode(guardians))
+
+        case ("DELETE", let p) where p.hasPrefix("/v1/protected/guardians/"):
+            // "Remove guardian" really removes the link for the rest of the demo (it came
+            // back on the next refresh, so the removal looked like it did nothing)
+            let gid = String(p.dropFirst("/v1/protected/guardians/".count))
+            lock.withLock {
+                if me == DemoDataset.momId { dataset.guardiansOfMom.removeAll { $0.id == gid } }
+            }   // (Kai's one guardian is fixed: his rider demo needs her)
+            return (200, json(["success": true]))
 
         case ("GET", "/v1/crew"), ("POST", "/v1/crew"), ("POST", "/v1/crew/join"), ("POST", "/v1/crew/leave"), ("POST", "/v1/crew/watch-back"),
              ("POST", "/v1/crew/shift"), ("POST", "/v1/crew/caution"), ("GET", "/v1/crew/alerts"), ("POST", "/v1/crew/respond"):
@@ -577,7 +618,9 @@ final class DemoStore {
             return homeRoute(method: method, me: me, body: body)
 
         case ("POST", "/v1/sos/trigger"):
-            let s = triggerSOS(personId: me, method: (bodyObject(body)["triggerMethod"] as? String) ?? "longPress")
+            let b = bodyObject(body)
+            let s = triggerSOS(personId: me, method: (b["triggerMethod"] as? String) ?? "longPress",
+                               silent: (b["silent"] as? Bool) == true)
             return (201, json(["sosEventId": s.sosEventId, "escalationState": "initiated"]))
 
         case ("POST", "/v1/sos/acknowledge"):
@@ -764,7 +807,14 @@ final class DemoStore {
             lock.withLock { cautions.append((id, lat, lng, (b["note"] as? String) ?? "", Date())) }
             return (201, json(["id": id]))
         case ("GET", "/v1/crew/alerts"):
-            return (200, json(["alerts": crewAlertsJSON(me: me)]))
+            // Wei is on his way to a pickup and told the crew
+            let wei = lock.withLock { me == DemoDataset.kaiId && kaiInCrew ? dataset.user(DemoDataset.weiId) : nil }
+            let departs: [[String: Any]] = wei.map { u in
+                [["kind": "depart", "tripId": "demo-depart-wei", "riderId": u.id, "riderName": u.displayName,
+                  "destinationName": DemoText(language: dataset.language).market, "eta": Self.iso(Date().addingTimeInterval(11 * 60)),
+                  "mode": "bike", "startedAt": Self.iso(Date().addingTimeInterval(-4 * 60))]]
+            } ?? []
+            return (200, json(["alerts": crewAlertsJSON(me: me), "departs": departs]))
         case ("POST", "/v1/crew/respond"):
             let id = (b["sosEventId"] as? String) ?? ""
             let response = (b["response"] as? String) ?? ""
@@ -844,6 +894,71 @@ final class DemoStore {
         }
     }
 
+    // MARK: - Watch (same shape as services/watch.ts buildWatch)
+
+    /// Demo button "Mom hasn't moved for 12 hours"
+    func simulateInactive(personId: String, hours: Double = 12) {
+        lock.withLock {
+            demoInactiveSince[personId] = Date().addingTimeInterval(-hours * 3600)
+            demoAttention[personId] = nil
+        }
+    }
+
+    private func watchRoute(method: String, path: String, me: String, body: Data?) -> (Int, Data) {
+        let parts = path.split(separator: "/").map(String.init)   // v1 guardian watch <id> ack|settings
+        guard parts.count == 5, me == DemoDataset.sarahId else { return (403, json(["error": "not linked"])) }
+        let personId = parts[3]
+        let b = bodyObject(body)
+        return lock.withLock {
+            guard let p = ([dataset.momPerson, dataset.dadPerson] + dataset.addedPersons).first(where: { $0.id == personId }) else {
+                return (404, json(["error": "not found"]))
+            }
+            if parts[4] == "ack" {
+                let action = (b["action"] as? String) ?? "contacting"
+                demoAttention[personId] = ["kind": (b["kind"] as? String) ?? "inactivity", "action": action,
+                                           "byName": dataset.sarah.displayName, "at": Self.iso(Date())]
+                if action == "safe" { demoInactiveSince[personId] = nil }
+            } else {
+                var s = demoWatchSettings[personId] ?? [:]
+                for key in ["enabled", "thresholdHours", "askFirstMinutes", "realActivityOnly"] where b[key] != nil { s[key] = b[key] }
+                demoWatchSettings[personId] = s
+            }
+            return (200, json(watchJSON(p)))
+        }
+    }
+
+    /// Caller holds `lock`
+    private func watchJSON(_ p: ProtectedPerson) -> [String: Any] {
+        let now = Date()
+        let inactiveSince = demoInactiveSince[p.id]
+        var settings: [String: Any] = ["enabled": true, "thresholdHours": 12, "askFirstMinutes": 30, "realActivityOnly": false]
+        settings.merge(demoWatchSettings[p.id] ?? [:]) { _, new in new }
+        let mine = p.id == _currentUserId   // not currentUserId: its getter takes `lock`
+        let ownEnabled = !mine || (demoInactivitySettings["enabled"] as? Bool ?? true)
+        let state: String = !(settings["enabled"] as? Bool ?? true) || !ownEnabled ? "off" : (inactiveSince == nil ? "ok" : "alerted")
+        var w: [String: Any] = [
+            "lastHeartbeatAt": Self.iso(now.addingTimeInterval(-3 * 60)),
+            "offlineSince": NSNull(),
+            "activeToday": inactiveSince == nil,
+            "longInactive": state == "alerted",
+            "inactivity": ["state": state, "since": Self.iso(state == "alerted" ? inactiveSince : nil)],
+            "attention": demoAttention[p.id] ?? NSNull(),
+            "settings": settings,
+            "activeTrip": NSNull(),
+        ]
+        if p.id == DemoDataset.momId, inactiveSince == nil {
+            // Mom shares the detail in the demo
+            w["lastActiveAt"] = Self.iso(now.addingTimeInterval(-25 * 60))
+            w["activitySource"] = "steps"
+        }
+        if p.id == DemoDataset.dadId {
+            let t = DemoText(language: dataset.language)
+            w["activeTrip"] = ["tripId": "demo-trip-dad", "destinationName": t.market, "eta": Self.iso(dadTripStart.addingTimeInterval(20 * 60)),
+                               "startedAt": Self.iso(dadTripStart), "mode": "walk", "arrivedAt": NSNull()] as [String: Any]
+        }
+        return w
+    }
+
     private func statusRow(_ p: ProtectedPerson) -> [String: Any] {
         let loc = p.lastKnownLocation
         var row: [String: Any] = [
@@ -857,6 +972,7 @@ final class DemoStore {
             "phone": p.user.phone ?? NSNull(),
         ]
         // Caller holds `lock`
+        row["watch"] = watchJSON(p)
         if let s = sos[p.id], let person = dataset.user(p.id) {
             let elapsed = max(0, Int(Date().timeIntervalSince(s.triggeredAt)))
             row["status"] = "alert"

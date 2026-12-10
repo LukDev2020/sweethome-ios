@@ -22,8 +22,6 @@ struct GuardianRecordsView: View {
     private let paneBorder = Color(red: 1/255, green: 69/255, blue: 129/255).opacity(0.13)
 
     @State private var selectedTab: RecordTab = .timeline
-    @State private var routeToCenter = true
-    @State private var handoffReminder = true
 
     // Contacts tab state
     @State private var showInviteSheet = false
@@ -164,7 +162,6 @@ struct GuardianRecordsView: View {
                 case .schedule:
                     VStack(spacing: 12) {
                         todayShiftsPanel
-                        gapHandlingPanel
                         upsellCard
                     }
                     .padding(.horizontal, 16)
@@ -420,6 +417,7 @@ struct GuardianRecordsView: View {
         case .silentAlarmMissed, .silentAlarmEscalated: return "bell.badge.fill"
         case .voiceNote: return "waveform"
         case .crashReported: return "car.side.rear.and.collision.and.car.side.front"
+        case .incidentReport: return "doc.text.fill"
         case .other: return "circle.fill"
         }
     }
@@ -433,10 +431,14 @@ struct GuardianRecordsView: View {
         }
     }
 
-    /// A home arrival is worded here, in my language: the server's text isn't
+    /// Worded here, in my language (TimelineText): the server's text isn't. Someone
+    /// else's entry is named, so it's clear whose it is.
     private func eventText(_ entry: TimelineEntry) -> String {
-        guard entry.isHomeArrival else { return entry.description }
-        if let name = personEntryNames[entry.id], !name.isEmpty {
+        let name = personEntryNames[entry.id] ?? ""
+        guard entry.isHomeArrival else {
+            return name.isEmpty ? entry.displayText : "\(name) · \(entry.displayText)"
+        }
+        if !name.isEmpty {
             return String(format: langManager.localized("homeArrival.guardian.timelineNamed"), name)
         }
         return langManager.localized("homeArrival.guardian.timeline")
@@ -470,7 +472,6 @@ struct GuardianRecordsView: View {
 
                     coverageTrack
                     todayShiftsPanel
-                    gapHandlingPanel
                     upsellCard
                 }
                 .padding(.horizontal, 16)
@@ -607,32 +608,6 @@ struct GuardianRecordsView: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-    }
-
-    private var gapHandlingPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(langManager.localized("guardian.records.gap.handling"))
-                .font(.scaled(size: 12))
-                .foregroundStyle(.secondary)
-            toggleRow(langManager.localized("guardian.records.route.to.center"), isOn: $routeToCenter)
-            toggleRow(langManager.localized("guardian.records.handoff.reminder"), isOn: $handoffReminder)
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(ink.opacity(0.13), lineWidth: 1)
-        )
-    }
-
-    private func toggleRow(_ label: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(label).font(.scaled(size: 13))
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(safe)
-        }
-        .padding(.vertical, 2)
     }
 
     private var upsellCard: some View {
@@ -1012,12 +987,10 @@ struct GuardianRecordsView: View {
         var names: [String: String] = [:]
         for person in coordinator.protectedPersons {
             let name = person.user.displayName
+            // Worded at display time (eventText), with the name
             entries += await coordinator.fetchTimeline(of: person.id, limit: 30).map {
                 names[$0.id] = name
-                // A home arrival is worded at display time (eventText), with the name
-                let named = name.isEmpty || $0.isHomeArrival ? $0.description : "\(name) · \($0.description)"
-                return TimelineEntry(id: $0.id, timestamp: $0.timestamp, type: $0.type,
-                                     description: named, detail: $0.detail, kind: $0.kind)
+                return $0
             }
         }
         personEntryNames = names

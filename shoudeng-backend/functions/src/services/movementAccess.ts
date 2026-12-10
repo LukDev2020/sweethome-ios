@@ -11,8 +11,9 @@ import * as admin from "firebase-admin";
  *  - "place":  a place they stayed
  *
  * The person always sees their own. A guardian needs an active link that does not
- * hide location; automatic rides and places also need the person to have chosen
- * "share with guardians who can see my location".
+ * hide location, and sharing must not be paused right now; automatic rides and
+ * places also need the person to have chosen "share with guardians who can see my
+ * location".
  */
 export type MovementKind = "manual" | "auto" | "place";
 
@@ -57,10 +58,23 @@ export async function sharesAutoTrips(ownerUid: string): Promise<boolean> {
   return user.data()?.autoTrips?.shareWithGuardians === true;
 }
 
+/**
+ * The owner paused location sharing (POST /v1/location/pause, at most 4 h): while
+ * it lasts, guardians see no movement either — the same rule as the watch card
+ * (services/watch.ts trackingPaused).
+ */
+export async function movementPaused(ownerUid: string, nowMs: number = Date.now()): Promise<boolean> {
+  const tel = (await admin.firestore().collection("user_telemetry").doc(ownerUid).get()).data();
+  if (tel?.trackingPaused !== true) return false;
+  const until = tel.trackingPausedUntil as { toMillis?: () => number } | null | undefined;
+  return typeof until?.toMillis === "function" && until.toMillis() > nowMs;
+}
+
 export async function canViewMovement(viewerUid: string, ownerUid: string, kind: MovementKind): Promise<boolean> {
   if (!viewerUid || !ownerUid) return false;
   if (viewerUid === ownerUid) return true;
-  if (!(await locationLink(viewerUid, ownerUid))) return false;
+  const [link, paused] = await Promise.all([locationLink(viewerUid, ownerUid), movementPaused(ownerUid)]);
+  if (!link || paused) return false;
   if (kind === "manual") return true;
   return sharesAutoTrips(ownerUid);
 }

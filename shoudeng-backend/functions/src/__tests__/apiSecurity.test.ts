@@ -411,9 +411,11 @@ describe("Live Track points", () => {
   });
 
   test("unusable points are skipped and counted; times are stored as ISO", async () => {
+    const at = new Date(Date.now() - 30 * 60_000);
+    at.setUTCMilliseconds(0);
     const res = await as("mom").post("/v1/trip/t1/points", {
       points: [
-        { latitude: 43.65, longitude: -79.38, accuracy: 5, speed: 1.2, timestamp: "2026-12-04T09:00:01Z" },
+        { latitude: 43.65, longitude: -79.38, accuracy: 5, speed: 1.2, timestamp: at.toISOString().replace(".000Z", "Z") },
         { latitude: "43.6", longitude: -79.38 },
         { latitude: 95, longitude: -79.38 },
         { latitude: 43.66, longitude: -79.38, timestamp: "yesterday-ish" },
@@ -424,7 +426,7 @@ describe("Live Track points", () => {
     expect(res.body).toMatchObject({ added: 2, rejected: 3 });
     const pts = listDocs("trips/t1/points").map((p) => p.data);
     expect(pts).toHaveLength(2);
-    expect(pts[0].timestamp).toBe("2026-12-04T09:00:01.000Z");
+    expect(pts[0].timestamp).toBe(at.toISOString());
     expect(pts[1].speed).toBeNull();
     expect(readDoc("trips/t1")!.pointCount).toBe(2);
   });
@@ -452,7 +454,12 @@ describe("Live Track points", () => {
     expect(cleanTripPoint({ latitude: 1, longitude: 2 }, now)).toMatchObject({ timestamp: now, accuracy: 0, altitude: null });
     expect(cleanTripPoint({ latitude: 1, longitude: 200 }, now)).toBeNull();
     expect(cleanTripPoint(null, now)).toBeNull();
-    expect(cleanTripPoint({ latitude: 1, longitude: 2, activityType: "x".repeat(100) }, now)!.activityType).toHaveLength(32);
+    // Activities are mapped to the shared vocabulary; anything else is "unknown"
+    expect(cleanTripPoint({ latitude: 1, longitude: 2, activityType: "x".repeat(100) }, now)!.activityType).toBe("unknown");
+    expect(cleanTripPoint({ latitude: 1, longitude: 2, activityType: "Automotive!!" }, now)!.activityType).toBe("unknown");
+    expect(cleanTripPoint({ latitude: 1, longitude: 2, activityType: "飞行" }, now)!.activityType).toBe("unknown");
+    expect(cleanTripPoint({ latitude: 1, longitude: 2, activityType: "Driving" }, now)!.activityType).toBe("automotive");
+    expect(cleanTripPoint({ latitude: 1, longitude: 2 }, now)!.activityType).toBeNull();
   });
 });
 

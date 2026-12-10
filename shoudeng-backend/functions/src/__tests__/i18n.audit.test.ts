@@ -371,6 +371,8 @@ const SAME_IN_FR = new Set([
   "settings.diagnostics.cat.push",
   // Consulate directory: "Europe" is the same word in French
   "consulate.area.europe",
+  // Watch: "%d min" / "%d h" are the French abbreviations too
+  "watch.duration.minutes", "watch.duration.hours", "report.trip.destination",
   // How-to guides: the same words in French ("Pause", "Allergies", "mobile", "1 guide") and sample names
   "tut.search.count", "tut.search.one", "tut.pause", "tut.sample.family", "tut.sample.mate",
   "tut.sample.mobile", "tut.medical.allergy",

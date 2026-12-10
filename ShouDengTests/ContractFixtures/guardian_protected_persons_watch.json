@@ -1,0 +1,40 @@
+[
+  {
+    "personId": "mom",
+    "displayName": "Mom",
+    "status": "unreachable",
+    "latitude": null,
+    "longitude": null,
+    "locationTimestamp": null,
+    "locationAddress": null,
+    "locationAccuracy": null,
+    "batteryLevel": 0.3,
+    "batteryState": "unplugged",
+    "lastCheckIn": null,
+    "lastPhoneActivity": null,
+    "protectionLayers": 2,
+    "timeZoneId": "Asia/Shanghai",
+    "countryCode": null,
+    "cityName": null,
+    "phone": null,
+    "activeSOS": null,
+    "watch": {
+      "lastHeartbeatAt": "2026-12-08T08:00:00.000Z",
+      "offlineSince": "2026-12-08T08:00:00.000Z",
+      "activeToday": true,
+      "longInactive": false,
+      "inactivity": {
+        "state": "ok",
+        "since": null
+      },
+      "attention": null,
+      "settings": {
+        "enabled": true,
+        "thresholdHours": 12,
+        "askFirstMinutes": 30,
+        "realActivityOnly": false
+      },
+      "activeTrip": null
+    }
+  }
+]

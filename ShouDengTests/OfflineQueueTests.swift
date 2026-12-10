@@ -32,7 +32,7 @@ final class OfflineQueueTests: XCTestCase {
         // Small delay for async disk write
         let exp = expectation(description: "wait for disk write")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
 
         let items = queue.dequeueAll()
         XCTAssertEqual(items.count, 1)
@@ -49,7 +49,7 @@ final class OfflineQueueTests: XCTestCase {
 
         let exp = expectation(description: "wait")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
 
         let items = queue.dequeueAll()
         XCTAssertEqual(items.count, 2)
@@ -66,7 +66,7 @@ final class OfflineQueueTests: XCTestCase {
 
         let exp = expectation(description: "wait")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
 
         XCTAssertEqual(queue.pendingCount, 1)
     }

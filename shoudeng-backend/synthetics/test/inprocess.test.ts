@@ -10,6 +10,7 @@ import { ApiClient } from "../src/api";
 import { loginBot, AuthError } from "../src/auth";
 import { resolveEnv } from "../src/env";
 import { serverTripSummary, traceExpectations, reportStats, reportStatsProblems, relativeError } from "../src/expected";
+import { serverTrackDistance } from "../src/serverTrack";
 import { canary } from "../src/journeys/j0-canary";
 import { isoInstant } from "../src/journeys/util";
 import { parseGpx, replayTrip, resample, virtualClock, BUFFER_FLUSH_SIZE, MAX_POINTS_PER_REQUEST } from "../src/replay";
@@ -212,7 +213,7 @@ describe("GPX replay through /v1/trip at the app's cadence", () => {
     expect(end.status).toBe(200);
     const want = serverTripSummary(result.sentPoints);
     expect(end.body.pointCount).toBe(want.pointCount);
-    expect(end.body.totalDistanceMeters).toBe(want.totalDistanceMeters);
+    expect(end.body.totalDistanceMeters).toBe(Math.round(serverTrackDistance(result.sentPoints)));
 
     // Against the trace itself: correlated GPS noise inflates a walk's length a little
     const ideal = serverTripSummary(resample(trace, { noise: "none", dropRate: 0, speedJitter: 0 })
@@ -234,9 +235,10 @@ describe("GPX replay through /v1/trip at the app's cadence", () => {
     expect(stats.maxSpeed).toBeLessThan(1.3 * 1.2);
     expect(stats.averageSpeed).toBeGreaterThan(0.8);
 
+    // A resent batch after the end is a duplicate (late batches are taken since c1c6a48)
     const late = await person.client.tripPoints(tripId, result.sentPoints.slice(0, 1));
-    expect(late.status).toBe(400);
-    expect((late.body as any).error).toBe("Trip is not recording");
+    expect(late.status).toBe(200);
+    expect((late.body as any).added).toBe(0);
   });
 
   it("drive trace with the 90 s tunnel: no points inside, the server still sums the chord", async () => {
@@ -259,13 +261,12 @@ describe("GPX replay through /v1/trip at the app's cadence", () => {
     const gaps = fixes.slice(1).map((f, i) => f.offsetMs - fixes[i].offsetMs);
     expect(Math.max(...gaps)).toBeGreaterThanOrEqual(85_000);
     const end = await person.client.tripEnd(tripId);
-    expect(end.body.totalDistanceMeters).toBe(serverTripSummary(result.sentPoints).totalDistanceMeters);
+    expect(end.body.totalDistanceMeters).toBe(Math.round(serverTrackDistance(result.sentPoints)));
     const e = traceExpectations(drive);
     expect(relativeError(end.body.totalDistanceMeters, e.lengthMeters)).toBeLessThan(0.05);
-    // Known backend rule (routes/trip.ts): "driving" needs an average above 80 km/h,
-    // so a city drive is labelled "cycling" — recorded here, not hidden
+    // Since c1c6a48 the mode comes from distance ÷ moving time (tripTrack.ts trackMode:
+    // above 25 km/h is a car), so a city drive is "driving" — no longer "cycling"
     const after = await person.client.tripGet(tripId);
-    expect(after.body.trip.primaryTransportMode).toBe(e.mode);
-    expect(e.mode).toBe("cycling");
+    expect(after.body.trip.primaryTransportMode).toBe("driving");
   });
 });

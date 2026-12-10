@@ -1,6 +1,9 @@
 import * as admin from "firebase-admin";
 import { toIso } from "./time";
 import { checkinDueFields } from "./dueAt";
+import { activityFields } from "./watch";
+import { syntheticTag } from "./synthetic";
+import { ADDRESS_FORMAT } from "./geocoding";
 
 /**
  * Denormalised state on user_telemetry/{personId}, so the per-request hot paths
@@ -74,7 +77,7 @@ export function newestOpenSosId(docs: admin.firestore.QueryDocumentSnapshot[]): 
  */
 export async function markActiveSos(personId: string, sosId: string, now = new Date()): Promise<void> {
   try {
-    await telemetryRef(personId).set(activeSosFields(sosId, now), { merge: true });
+    await telemetryRef(personId).set({ ...activeSosFields(sosId, now), ...syntheticTag(personId) }, { merge: true });
   } catch (error) {
     console.warn("[Telemetry] activeSosId mark failed:", (error as Error).message);
   }
@@ -166,7 +169,10 @@ export async function noteCheckIn(
       if (opts.onlyIfExists && !tel.exists) return;
       const prev = millis(tel.data()?.lastCheckInAt);
       if (prev !== null && prev >= at.getTime()) return;
-      t.set(ref, checkinDueFields(at), { merge: true });
+      // A check-in is also activity (source "checkin"; "real activity only" guardians ignore it)
+      t.set(ref, {
+        ...checkinDueFields(at), ...activityFields(tel.data(), at, "checkin", Date.now()), ...syntheticTag(personId),
+      }, { merge: true });
     });
   } catch (error) {
     if (opts.throwOnError) throw error;
@@ -202,7 +208,9 @@ export async function addressFor(
 ): Promise<string | null> {
   const near = typeof tel?.addressLat === "number" && typeof tel?.addressLng === "number" &&
     metersBetween(tel.addressLat, tel.addressLng, latitude, longitude) <= ADDRESS_REFRESH_METERS * 1.25;
-  if (near && typeof tel?.address === "string") return tel.address;
+  // Only in the current format: an older one is looked up again (geocoding.ts
+  // caches each cell, so this is usually a cache read), until her next report stores it
+  if (near && typeof tel?.address === "string" && tel.addressFormat === ADDRESS_FORMAT) return tel.address;
   if (near && tel?.address === null && (millis(tel.addressRetryAt) ?? 0) > nowMs) return null;
   return fallback(latitude, longitude);
 }

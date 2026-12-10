@@ -529,6 +529,7 @@ struct GuardianAlertResponseView: View {
         case .widgetTap: return langManager.localized("guardian.alert.trigger.widget")
         case .deadManSwitch: return langManager.localized("guardian.alert.trigger.deadman")
         case .crashReport: return langManager.localized("guardian.alert.trigger.crashReport")
+        case .lockScreenSilent, .disguiseReveal, .fakeCall: return langManager.localized("sos.method.\(method.rawValue)")
         }
     }
 

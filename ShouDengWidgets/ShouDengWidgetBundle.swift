@@ -12,6 +12,7 @@ struct ShouDengWidgetBundle: WidgetBundle {
         }
         ProtectedLiveActivity()
         GuardianLiveActivity()
+        GuardianAlertLiveActivity()
         if #available(iOS 18.0, *) {
             EmergencyRecordControl()
             EmergencyVideoControl()

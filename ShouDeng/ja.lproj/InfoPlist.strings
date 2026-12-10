@@ -8,7 +8,7 @@ NSLocationAlwaysAndWhenInUseUsageDescription = "Beaconifyは、緊急時にご�
 NSLocationWhenInUseUsageDescription = "Beaconifyは、地図上に現在地を表示するため、またSOSの発信中にあなたが選んだご家族へ現在地を送信するために位置情報を使用します。アプリ内で同意した後にのみ使用されます。";
 
 /* Motion / Accelerometer */
-NSMotionUsageDescription = "Beaconifyはモーションセンサーで徒歩・自転車・乗車を見分け、移動（オンにした場合は降りた場所も）をより正確に、電池を節約して記録します。";
+NSMotionUsageDescription = "Beaconifyはモーションセンサーで徒歩・自転車・乗車を見分け、移動（オンにした場合は降りた場所も）をより正確に、電池を節約して記録します。歩数と動きから、今日活動があったかどうかを家族に知らせることもできます。データはスマートフォンに残り、共有されるのは最後に活動した時刻だけです。";
 
 /* Face ID */
 NSFaceIDUsageDescription = "Beaconifyは、本人確認を行い、ご家族の安全に関するデータへのアクセスを保護するためにFace IDを使用します。";

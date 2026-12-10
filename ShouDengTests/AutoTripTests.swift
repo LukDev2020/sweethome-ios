@@ -1000,7 +1000,8 @@ final class AutoTripDecodingTests: XCTestCase {
         let json = #"{"latitude":30.65,"longitude":104.08,"time":"2026-12-03T08:56:12.345Z"}"#
         let exit = try decoder.decode(VehicleExit.self, from: Data(json.utf8))
         XCTAssertEqual(exit.precision, .approximate)
-        XCTAssertEqual(exit.confidence, .high)
+        // A copy without confidence must never look certain
+        XCTAssertEqual(exit.confidence, .low)
         XCTAssertFalse(exit.parked)
         XCTAssertFalse(exit.likelyOwnVehicle)
         XCTAssertNil(exit.tripId)
@@ -1065,7 +1066,7 @@ final class TripGPXTests: XCTestCase {
         let gpx = TripGPX.build(name: "Ride", points: points, auto: true, exit: exit, visits: [])
         XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count - 1, 2)
         XCTAssertTrue(gpx.contains("<type>parked</type>"))
-        XCTAssertTrue(gpx.contains("Tom &amp; Jerry's"))
+        XCTAssertTrue(gpx.contains("Tom &amp; Jerry&apos;s"))
         XCTAssertTrue(gpx.contains("&lt;Bar&gt;"))
         XCTAssertFalse(gpx.contains("<Bar>"))
         // Waypoints come before the track (GPX 1.1 order)

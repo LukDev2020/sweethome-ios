@@ -8,6 +8,7 @@ import {
   openOutbox, silentWindowMinutes, startBudget, tsOf,
 } from "../services/dueAt";
 import { retentionFields } from "../services/accountData";
+import { timelineEntry } from "../services/timelineEntry";
 
 const db = () => admin.firestore();
 const schedules = () => db().collection("silent_alarm_schedules");
@@ -118,13 +119,14 @@ export async function closeWindow(userId: string, now: Date): Promise<string> {
     }
     const grace: number = data.gracePeriodMisses || 3;
     const misses = (data.consecutiveMisses || 0) + 1;
-    tx.set(db().collection("timeline_entries").doc(`silentAlarmMissed_${userId}_${closeAt}`), {
+    tx.set(db().collection("timeline_entries").doc(`silentAlarmMissed_${userId}_${closeAt}`), timelineEntry({
       userId,
       type: "silent_alarm_missed",
       description: `Silent alarm check-in missed (${misses}/${grace})`,
       timestamp: tsOf(nowMs),
+      params: { misses: String(misses), grace: String(grace) },
       ...keep,
-    });
+    }));
     if (misses < grace) {
       tx.update(ref, { ...advance, consecutiveMisses: misses });
       return "missed";
@@ -161,13 +163,13 @@ export function deliverEscalation(userId: string, now: Date) {
     finish: async (tx, _data, outbox, told) => {
       if (told === 0) return;
       const [copy, keep] = await Promise.all([alertCopyFor(userId), retentionFields(userId, "checkin", now.getTime())]);
-      tx.set(db().collection("timeline_entries").doc(`silentAlarmEscalated_${userId}_${outbox.window}`), {
+      tx.set(db().collection("timeline_entries").doc(`silentAlarmEscalated_${userId}_${outbox.window}`), timelineEntry({
         userId,
         type: "silent_alarm_escalated",
         description: copy.silentAlarmTimeline,
         timestamp: tsOf(now.getTime()),
         ...keep,
-      });
+      }));
     },
   });
 }
