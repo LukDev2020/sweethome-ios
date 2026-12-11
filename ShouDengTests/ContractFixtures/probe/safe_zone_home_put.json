@@ -1,0 +1,10 @@
+{
+  "home": {
+    "latitude": 43.65,
+    "longitude": -79.38,
+    "radius": 200,
+    "radiusMeters": 200,
+    "enabled": true,
+    "updatedAt": "2026-12-11T04:22:46.591Z"
+  }
+}

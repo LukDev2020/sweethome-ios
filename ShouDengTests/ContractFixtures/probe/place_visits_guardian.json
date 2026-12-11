@@ -1,0 +1,16 @@
+{
+  "visits": [
+    {
+      "id": "pa_visit-zqxa-0001",
+      "arrivalTime": "2026-12-11T02:22:46.508Z",
+      "departureTime": "2026-12-11T03:22:46.508Z",
+      "latitude": 43.6789123,
+      "longitude": -79.4567891,
+      "accuracy": 10,
+      "placeName": "ZQXA Cafe",
+      "address": null,
+      "safeZoneId": null,
+      "hidden": false
+    }
+  ]
+}

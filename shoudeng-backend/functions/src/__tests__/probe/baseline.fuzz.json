@@ -1,0 +1,13 @@
+[
+ "5XX POST /v1/auth/signup body.signupToken=0",
+ "5XX POST /v1/auth/signup body.signupToken=empty",
+ "5XX POST /v1/auth/signup body.signupToken=null",
+ "5XX PUT /v1/duty-schedule/ body.slots=-1",
+ "5XX PUT /v1/duty-schedule/ body.slots=deep",
+ "5XX PUT /v1/duty-schedule/ body.slots=fraction",
+ "5XX PUT /v1/duty-schedule/ body.slots=huge",
+ "5XX PUT /v1/duty-schedule/ body.slots=object",
+ "5XX PUT /v1/duty-schedule/ body.slots=operator",
+ "5XX PUT /v1/duty-schedule/ body.slots=proto",
+ "5XX PUT /v1/duty-schedule/ body.slots=true"
+]

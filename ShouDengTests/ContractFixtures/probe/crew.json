@@ -1,0 +1,30 @@
+{
+  "crew": {
+    "id": "auto_14",
+    "name": "ZQXA crew",
+    "inviteCode": "TPE8GTCQ",
+    "isOwner": true,
+    "members": [
+      {
+        "id": "pa",
+        "name": "Pa ZQXA",
+        "initial": "P",
+        "onShift": false,
+        "latitude": 43.6789123,
+        "longitude": -79.4567891,
+        "locationAt": "2026-12-11T04:21:46.508Z",
+        "distanceM": null,
+        "watchesMe": false,
+        "iWatch": false,
+        "approximate": false
+      }
+    ],
+    "myWatcherIds": [],
+    "myPrefs": {
+      "offShiftAlerts": "none",
+      "alertRadiusKm": 3,
+      "crewPrecision": "exact"
+    },
+    "cautions": []
+  }
+}
