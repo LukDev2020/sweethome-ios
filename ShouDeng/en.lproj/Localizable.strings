@@ -3849,7 +3849,7 @@
 "places.card.editHome" = "Change home";
 "places.card.addSecond" = "Add a place";
 "places.card.editSecond" = "Change the second place";
-"places.card.settings" = "Places";
+"places.card.settings" = "Place settings";
 "places.card.open" = "Open the map";
 "places.card.trail" = "Left %1$@ %2$@ ago · %3$@ so far";
 "places.card.atPlace" = "You're at %@";
@@ -4062,3 +4062,8 @@
 "settings.whoSeesMe.none" = "No one yet";
 "settings.whoSeesMe.row" = "What they see · Remove";
 "simple.family.manageHint" = "Shows what they can see, and lets you remove them";
+
+/* Family post reactions (VoiceOver) */
+"reaction.thumbsup" = "Like";
+"reaction.heart" = "Love";
+"reaction.hands.clap" = "Applause";

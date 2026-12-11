@@ -39,7 +39,8 @@ struct ReactionBarView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(item.key)
+                .accessibilityLabel(LanguageManager.shared.localized("reaction.\(item.key)"))
+                .accessibilityAddTraits(reactions[item.key] == true ? .isSelected : [])
             }
             Spacer()
         }

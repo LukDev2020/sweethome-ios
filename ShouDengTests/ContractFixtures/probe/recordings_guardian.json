@@ -1,0 +1,18 @@
+{
+  "recordings": [
+    {
+      "id": "rec-zqxa-0001",
+      "ownerId": "pa",
+      "kind": "audio",
+      "status": "recording",
+      "trigger": "manual",
+      "sosId": "629d871a-6244-4f1d-b7bc-23f0aeedef49",
+      "startedAt": "2026-12-11T04:21:46.508Z",
+      "endedAt": null,
+      "chunkCount": 0,
+      "durationMs": 0,
+      "bytes": 0,
+      "expireAt": "2027-01-10T04:21:46.508Z"
+    }
+  ]
+}

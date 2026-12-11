@@ -530,7 +530,15 @@ private struct TutorialActionSheet: View {
         case .crew: CrewJoinSheet(initialCode: "")
         case .handsFree: HandsFreeSheet()
         case .lockScreenCard: wrapped { LockScreenCardSettingsView() }
-        case .emergencyNumbers: wrapped { EmergencyYellowPagesView(country: coordinator.emergencyCountryCode) }
+        case .emergencyNumbers:
+            // The directory is a card made to sit inside a page: give it one
+            wrapped {
+                ScrollView {
+                    EmergencyYellowPagesView(country: coordinator.emergencyCountryCode).padding(16)
+                }
+                .background(Color(.systemGroupedBackground))
+                .navigationTitle(lang.localized("yp_title"))
+            }
         case .dutySchedule: wrapped { GuardianDutyScheduleView() }
         case .textSize:
             wrapped {

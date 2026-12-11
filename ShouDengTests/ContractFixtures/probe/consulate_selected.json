@@ -1,0 +1,14 @@
+{
+  "userId": "pa",
+  "countryCode": "CA",
+  "countryName": "ZQXA land",
+  "flag": "🇨🇦",
+  "emergency": "911",
+  "embassy": "ZQXA embassy",
+  "selectedPhone": null,
+  "selectedLabel": null,
+  "updatedAt": {
+    "seconds": 1796962966,
+    "nanoseconds": 546000000
+  }
+}

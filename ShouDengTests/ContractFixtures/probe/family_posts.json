@@ -1,0 +1,25 @@
+[
+  {
+    "id": "auto_3",
+    "authorId": "pa",
+    "authorName": "Pa ZQXA",
+    "authorInitial": "P",
+    "text": "ZQXA post",
+    "mediaURLs": [],
+    "createdAt": "2026-12-11T04:22:46.541Z",
+    "comments": [
+      {
+        "id": "auto_4",
+        "authorId": "ga",
+        "authorName": "Ga ZQXA",
+        "authorInitial": "G",
+        "text": "ZQXA comment",
+        "createdAt": "2026-12-11T04:22:46.542Z"
+      }
+    ],
+    "commentCount": 1,
+    "latitude": 43.6789123,
+    "longitude": -79.4567891,
+    "locationName": "ZQXA park"
+  }
+]

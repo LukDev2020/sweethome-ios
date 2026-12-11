@@ -1,0 +1,69 @@
+[
+  {
+    "personId": "pa",
+    "displayName": "Pa ZQXA",
+    "status": "alert",
+    "latitude": 43.6789123,
+    "longitude": -79.4567891,
+    "locationTimestamp": "2026-12-11T04:21:46.508Z",
+    "locationAddress": "Probe Road, Toronto",
+    "locationAccuracy": 5,
+    "batteryLevel": 0.47,
+    "batteryState": "unplugged",
+    "lastCheckIn": "2026-12-11T04:22:46.529Z",
+    "lastPhoneActivity": "2026-12-11T04:22:46.528Z",
+    "protectionLayers": 1,
+    "timeZoneId": "America/Toronto",
+    "countryCode": "CA",
+    "cityName": "",
+    "phone": "+14165550101",
+    "activeSOS": {
+      "sosEventId": "629d871a-6244-4f1d-b7bc-23f0aeedef49",
+      "protectedPersonId": "pa",
+      "personName": "Pa ZQXA",
+      "triggeredAt": "2026-12-11T04:22:46.550Z",
+      "triggerMethod": "other",
+      "latitude": 43.6789123,
+      "longitude": -79.4567891,
+      "batteryLevel": 0.47,
+      "escalationState": "initiated",
+      "nextStep": "hop1",
+      "nextStepAt": "2026-12-11T04:22:46.550Z",
+      "guardiansNotified": 0,
+      "notifiedGuardianIds": [],
+      "callsPlaced": 0,
+      "shareLinkSent": false,
+      "noGuardians": false,
+      "emergencyContactsNotified": 0,
+      "acknowledgedBy": null,
+      "acknowledgedByName": null,
+      "acknowledgedAt": null,
+      "elapsedSeconds": 0,
+      "locationUpdatedAt": null,
+      "trail": [],
+      "route": null,
+      "crewNotified": 0,
+      "crewResponses": [],
+      "duressCancelled": false,
+      "endFailedAttempts": 0
+    },
+    "watch": {
+      "lastHeartbeatAt": "2026-12-11T04:22:46.528Z",
+      "offlineSince": null,
+      "activeToday": true,
+      "longInactive": false,
+      "inactivity": {
+        "state": "ok",
+        "since": null
+      },
+      "attention": null,
+      "settings": {
+        "enabled": true,
+        "thresholdHours": 12,
+        "askFirstMinutes": 30,
+        "realActivityOnly": false
+      },
+      "activeTrip": null
+    }
+  }
+]

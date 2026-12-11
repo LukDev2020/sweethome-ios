@@ -1,0 +1,25 @@
+{
+  "trips": [
+    {
+      "id": "34ec2ac8-84a7-401a-9fcb-218369cbe869",
+      "userId": "pa",
+      "status": "recording",
+      "startTime": "2026-12-11T04:22:46.537Z",
+      "endTime": null,
+      "totalDistanceMeters": 0,
+      "pointCount": 3,
+      "durationSeconds": 0,
+      "primaryTransportMode": null,
+      "transportMode": null,
+      "source": "manual",
+      "exit": null,
+      "destination": {
+        "name": "ZQXA depot",
+        "address": null
+      },
+      "eta": "2026-12-11T05:22:46.508Z",
+      "arrivedAt": null,
+      "timeZone": "America/Toronto"
+    }
+  ]
+}

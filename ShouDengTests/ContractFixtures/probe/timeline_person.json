@@ -1,0 +1,69 @@
+{
+  "entries": [
+    {
+      "id": "auto_11",
+      "type": "voiceNote",
+      "description": "Pa ZQXA: voice message",
+      "detail": "ZQXA help",
+      "timestamp": "2026-12-11T04:22:46.551Z",
+      "params": {
+        "senderName": "Pa ZQXA"
+      }
+    },
+    {
+      "id": "auto_10",
+      "type": "sosTriggered",
+      "description": "SOS triggered (other)",
+      "detail": null,
+      "timestamp": "2026-12-11T04:22:46.550Z",
+      "params": {
+        "method": "other"
+      }
+    },
+    {
+      "id": "auto_6",
+      "type": "itineraryAdded",
+      "description": "添加了航班：ZQXA A → ZQXA B",
+      "detail": null,
+      "timestamp": "2026-12-11T04:22:46.544Z",
+      "params": {
+        "kind": "flight",
+        "from": "ZQXA A",
+        "to": "ZQXA B"
+      }
+    },
+    {
+      "id": "auto_2",
+      "type": "homeTimerSet",
+      "description": "设置了回家计时：ZQXA home",
+      "detail": "2026-12-11T05:22:46.508Z",
+      "timestamp": "2026-12-11T04:22:46.536Z",
+      "params": {
+        "label": "ZQXA home"
+      }
+    },
+    {
+      "id": "auto_1",
+      "type": "checkIn",
+      "description": "ZQXA fine",
+      "detail": null,
+      "timestamp": "2026-12-11T04:22:46.529Z",
+      "params": {
+        "source": "manual",
+        "note": "ZQXA fine"
+      }
+    },
+    {
+      "id": "auto_8",
+      "type": "arrivalReport",
+      "description": "已安全到达「ZQXA place」",
+      "detail": null,
+      "timestamp": "2026-12-11T04:21:46.508Z",
+      "params": {
+        "placeName": "ZQXA place"
+      }
+    }
+  ],
+  "hasMore": false,
+  "nextBefore": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "pa",
+  "displayName": "Pa ZQXA",
+  "role": "protected",
+  "avatarInitial": "P",
+  "email": "pa.zqxa@example.com",
+  "timeZone": "America/Toronto",
+  "countryCode": "CA",
+  "cityName": "",
+  "createdAt": "2026-11-01T00:00:00.000Z",
+  "publicKey": null,
+  "dataTransferConsentVersion": null,
+  "bothRoles": false,
+  "workRole": null,
+  "useCase": null,
+  "homeStyle": null,
+  "riderProfile": null
+}
