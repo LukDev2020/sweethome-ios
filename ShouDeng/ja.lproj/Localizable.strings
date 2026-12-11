@@ -4062,3 +4062,8 @@
 "settings.whoSeesMe.none" = "まだいません";
 "settings.whoSeesMe.row" = "見られる内容 · 削除";
 "simple.family.manageHint" = "見られる内容を確認し、削除することもできます";
+
+/* Family post reactions (VoiceOver) */
+"reaction.thumbsup" = "いいね";
+"reaction.heart" = "大好き";
+"reaction.hands.clap" = "拍手";
