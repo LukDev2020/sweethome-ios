@@ -92,10 +92,14 @@ const CASES: Case[] = [
   { name: "sos_trigger", who: "pb", method: "post", path: () => "/v1/sos/trigger", body: () => ({ protectedPersonId: "pb", triggerMethod: "manual", latitude: 48.85, longitude: 2.35, clientSOSId: "sos-probe-contract-1" }) },
 ];
 
-/** Keys and value types, recursively; arrays by their first element */
+/**
+ * Keys and value types, recursively. An array is the set of its items' shapes, in
+ * no order: a timeline mixes kinds of item, and two at the same moment may come
+ * either way round.
+ */
 export function shape(v: unknown): unknown {
   if (v === null) return "null";
-  if (Array.isArray(v)) return v.length ? [shape(v[0])] : [];
+  if (Array.isArray(v)) return [...new Set(v.map((x) => JSON.stringify(shape(x))))].sort().map((x) => JSON.parse(x));
   if (typeof v === "object") return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, shape((v as any)[k])]));
   if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return "date";
   return typeof v;

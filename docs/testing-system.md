@@ -111,3 +111,22 @@ Known limits:
   drags clear of any map.
 - SwiftUI's `Menu` nests an unlabeled button inside the labeled one; the crawler ignores buttons
   inside a labeled button, and doesn't tap the nav Back button (labeled with the previous title).
+
+## What it found (2026-12-10)
+
+Backend (all fixed, regression tests in `src/__tests__/probeFindings.test.ts`, baselines now empty):
+
+- **F1** `PUT /v1/duty-schedule` with `slots` not a list → 500. Now 400; slot entries and
+  `dayOfWeek` are checked too.
+- **F2** `POST /v1/auth/signup` with an empty `signupToken` and a bad `idToken` → 500. Now 401,
+  as login answers.
+- **F3** A user doc with only a few fields (a merge write landing after the account was deleted,
+  while its access token was still valid) → `GET /me` 500, and sign-in / refresh treated it as an
+  account. Now `isAccountDoc` (a role and a name) decides everywhere; `/me` fills every field the
+  app decodes; consent writes no longer bring a deleted account's doc back.
+
+iOS (fixed): the emergency directory sheet had no margins; reaction buttons read "hands.clap" to
+VoiceOver; the floating SOS pulse and the drop-off pin ignored Reduce Motion.
+
+Checked with no finding: 206 routes × other family / outsider / no token (0 leaks, 0 writes);
+no stack trace or stored hostile value; 56 server answers decode in the app.
