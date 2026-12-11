@@ -57,6 +57,10 @@ final class ExploreCrawlerUITests: XCTestCase {
     private var screensSeen = 0
     /// Set when the app was relaunched: every level returns to the tab root, which carries on from a fresh home
     private var relaunched = false
+    /// Signatures of the screens on the current path, root first
+    private var trail: [String] = []
+    /// Set when a tap landed on a screen higher up the path (a flow that closed itself): deeper levels return
+    private var unwindTo: Int?
 
     override func setUp() { continueAfterFailure = true }
     override func tearDown() { app?.terminate(); app = nil }
@@ -215,7 +219,8 @@ final class ExploreCrawlerUITests: XCTestCase {
     private func explore(depth: Int, path: [String], language: String) {
         guard !outOfTime else { return }
         var ns = nodes()
-        let sig = signature(ns)
+        var sig = signature(ns)
+        trail = Array(trail.prefix(depth)) + [sig]
         if !visited.contains(sig) { visited.insert(sig); screensSeen += 1 }
         check(ns, at: path, language: language)
         guard depth < maxDepth else { return }
@@ -242,8 +247,28 @@ final class ExploreCrawlerUITests: XCTestCase {
                 let now = nodes()
                 let newSig = signature(now)
                 guard newSig != sig else { continue }
+                if let k = trail.prefix(depth).firstIndex(of: newSig) {
+                    // The tap closed this screen and more: carry on from that level
+                    unwindTo = k
+                    return
+                }
+                if inPlace(ns, now) {
+                    // Same screen, changed in place (a step, a choice, a tip): not a new screen to leave
+                    sig = newSig
+                    trail[depth] = sig
+                    if !visited.contains(sig) { visited.insert(sig); screensSeen += 1 }
+                    check(now, at: path, language: language)
+                    ns = now
+                    continue
+                }
                 if !visited.contains(newSig) {
                     explore(depth: depth + 1, path: path + [String(target.label.prefix(40))], language: language)
+                }
+                if let k = unwindTo {
+                    guard k == depth else { return }
+                    unwindTo = nil
+                    ns = nodes()
+                    continue
                 }
                 if relaunched || !goBack(to: sig, from: path + [target.label]) {
                     // Fresh app on its home: only the tab root carries on, from there
@@ -257,6 +282,18 @@ final class ExploreCrawlerUITests: XCTestCase {
                 ns = nodes()
             }
         }
+    }
+
+    /// Same nav title and at least half the texts in common
+    private func inPlace(_ a: [Node], _ b: [Node]) -> Bool {
+        func title(_ ns: [Node]) -> String { ns.first { $0.type == .navigationBar }?.id ?? "" }
+        func texts(_ ns: [Node]) -> Set<String> {
+            Set(ns.filter { $0.type == .staticText && onScreen($0) && !$0.label.isEmpty }.map(\.label))
+        }
+        guard title(a) == title(b) else { return false }
+        let ta = texts(a), tb = texts(b)
+        guard !ta.isEmpty, !tb.isEmpty else { return false }
+        return Double(ta.intersection(tb).count) / Double(min(ta.count, tb.count)) >= 0.5
     }
 
     private func dismissAlert(at path: [String]) {
@@ -300,6 +337,7 @@ final class ExploreCrawlerUITests: XCTestCase {
         app.terminate()
         launchApp(role: parts[0], style: parts[1] == "-" ? nil : parts[1], language: parts[2])
         relaunched = true
+        unwindTo = nil
     }
 
     /// One page down, starting the drag clear of any map (a drag level with the globe turns it)

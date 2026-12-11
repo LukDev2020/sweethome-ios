@@ -89,7 +89,21 @@ xcodebuild test-without-building -project ShouDeng.xcodeproj -scheme ShouDeng \
   -only-testing:ShouDengUITests/ExploreCrawlerUITests/testCrawl_mom_simple_en
 ```
 
+Before a run, turn on Reduce Motion in the simulator: the app then has no endless animation
+(floating SOS pulse, fresh drop-off pin), which XCUITest otherwise waits on:
+
+```bash
+xcrun simctl spawn <sim> defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+```
+
 Known limits:
+
+- Run it on a quiet machine (or CI). With many simulators booted (load average above ~30),
+  XCUITest's own waits ("Setting up automation session", "Wait for app to idle", the first
+  element query) time out after 15–30 minutes each while the app sits idle.
+- A tap that changes the screen in place (a step, a choice, a tip: same title, half the texts
+  kept) is not treated as a new screen; a tap that closes a flow back to a screen higher up
+  the path carries on from that level instead of reporting STUCK.
 
 - Each pass has a 420 s budget. XCUITest sometimes hangs for many minutes in "Setting up automation
   session" on a relaunch; the crawler relaunches only when it has to.
