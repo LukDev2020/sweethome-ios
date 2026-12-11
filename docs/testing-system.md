@@ -81,10 +81,11 @@ Checks per screen: **CRASH**, **RAW-KEY** (`tut.something` on screen), **PLACEHO
 
 Findings print as `CRAWL|kind|run|screen|detail` and are attached as JSON to the test result.
 
-Run one pass:
+The crawler is opt-in (it skips itself otherwise, so CI and normal test runs don't spend
+~50 minutes on it). Run one pass:
 
 ```bash
-xcodebuild test-without-building -project ShouDeng.xcodeproj -scheme ShouDeng \
+TEST_RUNNER_RUN_CRAWLER=1 xcodebuild test-without-building -project ShouDeng.xcodeproj -scheme ShouDeng \
   -destination "id=<sim>" -derivedDataPath /tmp/dd-shoudeng -parallel-testing-enabled NO \
   -only-testing:ShouDengUITests/ExploreCrawlerUITests/testCrawl_mom_simple_en
 ```

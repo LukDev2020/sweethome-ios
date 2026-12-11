@@ -13,7 +13,7 @@ import XCTest
 ///
 /// Buttons that end the demo, call, send SOS, buy, share or leave the app are skipped.
 /// Findings are printed as "CRAWL|kind|run|screen|detail" lines and attached as JSON.
-/// Run one: -only-testing:ShouDengUITests/ExploreCrawlerUITests/testCrawl_mom_simple_en
+/// Run one: TEST_RUNNER_RUN_CRAWLER=1 xcodebuild test-without-building ... -only-testing:ShouDengUITests/ExploreCrawlerUITests/testCrawl_mom_simple_en
 final class ExploreCrawlerUITests: XCTestCase {
 
     // MARK: runs
@@ -62,7 +62,13 @@ final class ExploreCrawlerUITests: XCTestCase {
     /// Set when a tap landed on a screen higher up the path (a flow that closed itself): deeper levels return
     private var unwindTo: Int?
 
-    override func setUp() { continueAfterFailure = true }
+    /// Opt-in: 7 runs of up to 7 minutes each would take CI past its time limit.
+    /// Run with `TEST_RUNNER_RUN_CRAWLER=1 xcodebuild test ...` (xcodebuild passes it on as RUN_CRAWLER).
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["RUN_CRAWLER"] == "1",
+                          "Crawler is opt-in: set TEST_RUNNER_RUN_CRAWLER=1")
+    }
     override func tearDown() { app?.terminate(); app = nil }
 
     private func launchApp(role: String, style: String?, language: String) {
