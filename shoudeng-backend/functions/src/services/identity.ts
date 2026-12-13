@@ -55,9 +55,22 @@ export async function identitiesOf(uid: string): Promise<{ id: string; provider:
  */
 export async function userForPhoneSignIn(firebaseUid: string): Promise<string | null> {
   const own = await db().collection("users").doc(firebaseUid).get();
-  if (own.exists) return firebaseUid;
+  if (isAccountDoc(own)) return firebaseUid;
   const linked = await userForIdentity("phone", firebaseUid);
   if (!linked) return null;
   const user = await db().collection("users").doc(linked).get();
-  return user.exists ? linked : null;
+  return isAccountDoc(user) ? linked : null;
+}
+
+/**
+ * A user doc that sign-up wrote: it has a role and a name. A merge write that
+ * lands after the account was deleted (a still-valid token sending consent again,
+ * a crew update) leaves a doc with only a few fields; that is not an account.
+ */
+export function isAccountDoc(
+  snap: { exists: boolean; data(): Record<string, unknown> | undefined } | null | undefined,
+): boolean {
+  if (!snap?.exists) return false;
+  const data = snap.data();
+  return typeof data?.role === "string" && typeof data?.displayName === "string";
 }

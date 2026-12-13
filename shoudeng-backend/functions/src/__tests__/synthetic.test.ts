@@ -621,7 +621,7 @@ describe("sign-in: custom tokens are for bots only, bots only come from custom t
   });
 
   it("kill switch: SYNTHETICS_ENABLED=false blocks bot signup, login and refresh (403), never real users", async () => {
-    seed("users/synthbot-a", { displayName: "Bot", synthetic: true });
+    seed("users/synthbot-a", { displayName: "Bot", role: "protected", synthetic: true });
     seed("users/mom", { displayName: "Mom", role: "protected", phone: "+8613800000001" });
     process.env.SYNTHETICS_ENABLED = "false";
     for (const res of [

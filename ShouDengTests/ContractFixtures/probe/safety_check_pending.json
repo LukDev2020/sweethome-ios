@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "id": "auto_13",
+      "state": "open",
+      "guardianName": "Ga ZQXA",
+      "createdAt": "2026-12-11T04:22:46.552Z",
+      "dueAt": "2026-12-11T04:32:46.552Z",
+      "triesLeft": 3
+    }
+  ]
+}

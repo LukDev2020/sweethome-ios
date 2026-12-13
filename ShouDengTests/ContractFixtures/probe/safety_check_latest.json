@@ -1,0 +1,23 @@
+{
+  "check": {
+    "id": "auto_13",
+    "personId": "pa",
+    "status": "pending",
+    "proactive": false,
+    "requestedByMe": true,
+    "windowMinutes": 10,
+    "createdAt": "2026-12-11T04:22:46.552Z",
+    "dueAt": "2026-12-11T04:32:46.552Z",
+    "respondedAt": null,
+    "wrongAttempts": 0,
+    "escalatedAt": null,
+    "sosEventId": null,
+    "location": {
+      "latitude": 43.6789123,
+      "longitude": -79.4567891,
+      "at": "2026-12-11T04:21:46.508Z",
+      "source": "lastKnown"
+    }
+  },
+  "requestsOff": false
+}

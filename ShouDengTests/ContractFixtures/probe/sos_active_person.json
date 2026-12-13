@@ -1,0 +1,33 @@
+{
+  "active": true,
+  "sos": {
+    "sosEventId": "629d871a-6244-4f1d-b7bc-23f0aeedef49",
+    "protectedPersonId": "pa",
+    "personName": "Pa ZQXA",
+    "triggeredAt": "2026-12-11T04:22:46.550Z",
+    "triggerMethod": "other",
+    "latitude": 43.6789123,
+    "longitude": -79.4567891,
+    "batteryLevel": 0.47,
+    "escalationState": "initiated",
+    "nextStep": "hop1",
+    "nextStepAt": "2026-12-11T04:22:46.550Z",
+    "guardiansNotified": 0,
+    "notifiedGuardianIds": [],
+    "callsPlaced": 0,
+    "shareLinkSent": false,
+    "noGuardians": false,
+    "emergencyContactsNotified": 0,
+    "acknowledgedBy": null,
+    "acknowledgedByName": null,
+    "acknowledgedAt": null,
+    "elapsedSeconds": 0,
+    "locationUpdatedAt": null,
+    "trail": [],
+    "route": null,
+    "crewNotified": 0,
+    "crewResponses": [],
+    "duressCancelled": false,
+    "endFailedAttempts": 0
+  }
+}

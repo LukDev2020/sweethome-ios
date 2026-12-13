@@ -1,0 +1,72 @@
+{
+  "prices": {
+    "monthly": {
+      "protected": 199,
+      "firstGuardian": 299,
+      "extraGuardian": 100,
+      "dual": 100
+    },
+    "yearly": {
+      "protected": 1999,
+      "firstGuardian": 2999,
+      "extraGuardian": 999,
+      "dual": 999
+    }
+  },
+  "caps": {
+    "protected": 4,
+    "guardians": 3
+  },
+  "max": {
+    "protected": 12,
+    "guardians": 8
+  },
+  "levels": {
+    "monthly": [
+      499,
+      599,
+      699,
+      799,
+      899,
+      999,
+      1099,
+      1199,
+      1299,
+      1399
+    ],
+    "yearly": [
+      4999,
+      5999,
+      6999,
+      7999,
+      8999,
+      9999,
+      10999,
+      11999,
+      12999,
+      13999
+    ]
+  },
+  "productIds": [
+    "com.shoudeng.app.seats.monthly.499",
+    "com.shoudeng.app.seats.monthly.599",
+    "com.shoudeng.app.seats.monthly.699",
+    "com.shoudeng.app.seats.monthly.799",
+    "com.shoudeng.app.seats.monthly.899",
+    "com.shoudeng.app.seats.monthly.999",
+    "com.shoudeng.app.seats.monthly.1099",
+    "com.shoudeng.app.seats.monthly.1199",
+    "com.shoudeng.app.seats.monthly.1299",
+    "com.shoudeng.app.seats.monthly.1399",
+    "com.shoudeng.app.seats.yearly.4999",
+    "com.shoudeng.app.seats.yearly.5999",
+    "com.shoudeng.app.seats.yearly.6999",
+    "com.shoudeng.app.seats.yearly.7999",
+    "com.shoudeng.app.seats.yearly.8999",
+    "com.shoudeng.app.seats.yearly.9999",
+    "com.shoudeng.app.seats.yearly.10999",
+    "com.shoudeng.app.seats.yearly.11999",
+    "com.shoudeng.app.seats.yearly.12999",
+    "com.shoudeng.app.seats.yearly.13999"
+  ]
+}

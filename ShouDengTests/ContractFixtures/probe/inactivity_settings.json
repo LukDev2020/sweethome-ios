@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "sleepStart": "23:00",
+  "sleepEnd": "07:00",
+  "shareActivityDetail": false
+}

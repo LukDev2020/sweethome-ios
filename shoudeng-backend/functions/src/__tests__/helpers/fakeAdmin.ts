@@ -478,7 +478,8 @@ export const validTokens = new Map<string, string | { uid: string; [claim: strin
 const auth = {
   verifyIdToken: async (token: string) => {
     const v = validTokens.get(token);
-    if (!v) throw new Error("invalid token");
+    // Like firebase-admin: a bad token is an `auth/` error
+    if (!v) throw Object.assign(new Error("invalid token"), { code: "auth/argument-error" });
     return typeof v === "string" ? { uid: v } : { ...v };
   },
   createCustomToken: async (uid: string) => `custom_${uid}`,

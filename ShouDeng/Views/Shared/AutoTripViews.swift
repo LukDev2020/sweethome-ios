@@ -86,6 +86,7 @@ struct DropOffPin: View {
     var pulsing = false
     var size: CGFloat = 38
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let tint = SettingsTint.blue
 
@@ -128,7 +129,7 @@ struct DropOffPin: View {
             }
         }
         .onAppear {
-            guard pulsing else { return }
+            guard pulsing, !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
         }
         .accessibilityHidden(true)

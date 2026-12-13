@@ -22,6 +22,18 @@ router.put("/", requireFeature("duty_schedule"), async (req: Request, res: Respo
     res.status(400).json({ error: "guardianId and slots are required" });
     return;
   }
+  if (typeof guardianId !== "string" || !Array.isArray(slots) || slots.length > 50) {
+    res.status(400).json({ error: "guardianId must be a string and slots a list of at most 50 entries" });
+    return;
+  }
+  for (const slot of slots) {
+    if (!slot || typeof slot !== "object" || Array.isArray(slot) ||
+        (slot.dayOfWeek !== undefined && slot.dayOfWeek !== null &&
+         (!Array.isArray(slot.dayOfWeek) || slot.dayOfWeek.length > 7))) {
+      res.status(400).json({ error: "each slot must be an object; dayOfWeek, if given, a list of 1-7" });
+      return;
+    }
+  }
 
   try {
     // Verify the guardian link exists

@@ -6,7 +6,7 @@ import jwt from "jsonwebtoken";
 import { authMiddleware } from "../middleware/auth";
 import { isSyntheticUid, syntheticsEnabled, syntheticTag } from "../services/synthetic";
 import { generateTokens, getJwtSecret, readSignupToken, signupTokenFor, VerifiedIdentity } from "../services/session";
-import { identitiesOf, linkIdentity, LinkResult, userForIdentity, userForPhoneSignIn } from "../services/identity";
+import { identitiesOf, isAccountDoc, linkIdentity, LinkResult, userForIdentity, userForPhoneSignIn } from "../services/identity";
 import { AppleSignInError, keepAppleRefreshToken, verifyAppleIdentityToken } from "../services/appleSignIn";
 import {
   alipayEnabled, callbackPage, completeAlipayLogin, handleAlipayCallback, startAlipayLogin,
@@ -67,7 +67,7 @@ async function decodeIdToken(
       phone = payload.phone_number || "";
       provider = payload.firebase?.sign_in_provider;
     } catch {
-      throw new Error("Invalid token format");
+      throw Object.assign(new Error("Invalid token format"), { code: "auth/argument-error" });
     }
   } else {
     const decoded = await admin.auth().verifyIdToken(idToken);
@@ -342,8 +342,8 @@ async function linkVerifiedIdentity(uid: string, identity: VerifiedIdentity): Pr
 async function signInWithIdentity(res: Response, identity: VerifiedIdentity): Promise<void> {
   const uid = await userForIdentity(identity.provider, identity.subject);
   const user = uid ? await db.collection("users").doc(uid).get() : null;
-  if (uid && user?.exists) {
-    const data = user.data()!;
+  if (uid && isAccountDoc(user)) {
+    const data = user!.data()!;
     res.json({
       status: "signedIn",
       ...generateTokens(uid),
@@ -649,7 +649,8 @@ router.post("/signup", async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("[Auth] signup error:", error);
-    if (error instanceof SignInRefused) {
+    // A bad or expired idToken is the caller's credential, not a server failure
+    if (error instanceof SignInRefused || credentialFailureStatus(error) === 401) {
       res.status(401).json({ error: "Invalid credentials" });
       return;
     }
@@ -681,7 +682,7 @@ router.post("/refresh", async (req: Request, res: Response) => {
     if (syntheticsDisabledFor(payload.uid, res)) return;
     // A deleted account's refresh token must not keep minting sessions
     const user = await db.collection("users").doc(payload.uid).get();
-    if (!user.exists) {
+    if (!isAccountDoc(user)) {
       res.status(401).json({ error: "Account no longer exists" });
       return;
     }

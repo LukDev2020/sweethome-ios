@@ -1,0 +1,25 @@
+{
+  "radiusKm": 30,
+  "updatedAt": "2026-12-11T04:22:46.578Z",
+  "coverage": {
+    "disaster": {
+      "status": "clear",
+      "sources": [
+        "USGS",
+        "GDACS",
+        "US National Weather Service"
+      ]
+    },
+    "traffic": {
+      "status": "noData",
+      "sources": []
+    },
+    "crime": {
+      "status": "clear",
+      "sources": [
+        "Toronto Police open data"
+      ]
+    }
+  },
+  "alerts": []
+}

@@ -1,0 +1,59 @@
+{
+  "trip": {
+    "id": "34ec2ac8-84a7-401a-9fcb-218369cbe869",
+    "userId": "pa",
+    "status": "recording",
+    "startTime": "2026-12-11T04:22:46.537Z",
+    "endTime": null,
+    "totalDistanceMeters": 0,
+    "pointCount": 3,
+    "durationSeconds": 0,
+    "primaryTransportMode": null,
+    "transportMode": null,
+    "source": "manual",
+    "exit": null,
+    "destination": {
+      "name": "ZQXA depot",
+      "address": null
+    },
+    "eta": "2026-12-11T05:22:46.508Z",
+    "arrivedAt": null,
+    "timeZone": "America/Toronto",
+    "start": null
+  },
+  "points": [
+    {
+      "latitude": 43.6789123,
+      "longitude": -79.4567891,
+      "accuracy": 5,
+      "altitude": null,
+      "speed": null,
+      "timestamp": "2026-12-11T04:22:16.508Z",
+      "activityType": null,
+      "seq": 1
+    },
+    {
+      "latitude": 43.679012300000004,
+      "longitude": -79.4567891,
+      "accuracy": 5,
+      "altitude": null,
+      "speed": null,
+      "timestamp": "2026-12-11T04:22:21.508Z",
+      "activityType": null,
+      "seq": 2
+    },
+    {
+      "latitude": 43.6791123,
+      "longitude": -79.4567891,
+      "accuracy": 5,
+      "altitude": null,
+      "speed": null,
+      "timestamp": "2026-12-11T04:22:26.508Z",
+      "activityType": null,
+      "seq": 3
+    }
+  ],
+  "segments": [],
+  "latestPointAt": "2026-12-11T04:22:26.508Z",
+  "latestSeq": 3
+}

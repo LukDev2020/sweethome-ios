@@ -1,0 +1,11 @@
+[
+  {
+    "id": "2fc00671-4e18-40c8-bcda-88bcbca503c3",
+    "name": "ZQXA zone",
+    "latitude": 43.6789123,
+    "longitude": -79.4567891,
+    "radius": 100,
+    "radiusMeters": 100,
+    "isAutoSuggested": false
+  }
+]

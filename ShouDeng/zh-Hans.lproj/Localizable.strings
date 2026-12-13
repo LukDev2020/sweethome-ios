@@ -4062,3 +4062,8 @@
 "settings.whoSeesMe.none" = "还没有人";
 "settings.whoSeesMe.row" = "能看到什么 · 移除";
 "simple.family.manageHint" = "查看他能看到什么，也可以移除他";
+
+/* Family post reactions (VoiceOver) */
+"reaction.thumbsup" = "赞";
+"reaction.heart" = "爱心";
+"reaction.hands.clap" = "鼓掌";

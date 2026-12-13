@@ -1,0 +1,16 @@
+[
+  {
+    "id": "auto_5",
+    "userId": "pa",
+    "displayName": "Pa ZQXA",
+    "type": "flight",
+    "carrierCode": null,
+    "flightNumber": "AC1",
+    "departureCity": "ZQXA A",
+    "arrivalCity": "ZQXA B",
+    "departureTime": "2026-12-11T06:22:46.508Z",
+    "arrivalTime": null,
+    "note": null,
+    "status": "scheduled"
+  }
+]

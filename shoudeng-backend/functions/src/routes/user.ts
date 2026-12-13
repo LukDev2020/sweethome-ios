@@ -8,7 +8,7 @@ import { eraseAccount, exportAccount } from "../services/accountData";
 import { recordDataTransferConsent, parseConsentRecords, latestConsentVersions } from "../services/consent";
 import { insertConsentAudit } from "../services/bigquery";
 import { appAccountTokenFor } from "../services/payment";
-import { identitiesOf } from "../services/identity";
+import { identitiesOf, isAccountDoc } from "../services/identity";
 import { revokeAppleSignIn } from "../services/appleSignIn";
 
 import { riderProfileUpdates, riderProfileView, ProfileFieldError } from "../services/riderProfile";
@@ -16,6 +16,25 @@ import { firstCharacter } from "../services/text";
 
 const router = Router();
 const db = admin.firestore();
+
+/** A stored Timestamp as ISO text; the epoch when it is missing or not a Timestamp. */
+function isoDate(value: unknown): string {
+  const toDate = (value as { toDate?: () => Date } | undefined)?.toDate;
+  const date = typeof toDate === "function" ? toDate.call(value) : null;
+  return date instanceof Date && !isNaN(date.getTime()) ? date.toISOString() : new Date(0).toISOString();
+}
+
+/**
+ * Update fields on an existing account; false when there is none. A merge write
+ * here would bring a deleted account's doc back with only these fields, while
+ * the access token issued before the deletion is still valid.
+ */
+async function updateAccount(uid: string, fields: Record<string, unknown>): Promise<boolean> {
+  const ref = db.collection("users").doc(uid);
+  if (!isAccountDoc(await ref.get())) return false;
+  await ref.update(fields);
+  return true;
+}
 
 // All user routes require authentication
 // Mounted at /v1/user AND bare /v1 (diagnostics): auth is per route, never router.use.
@@ -29,7 +48,7 @@ router.get("/me", authMiddleware, async (req: Request, res: Response) => {
 
   try {
     const userDoc = await db.collection("users").doc(uid).get();
-    if (!userDoc.exists) {
+    if (!isAccountDoc(userDoc)) {
       res.status(404).json({ error: "User not found" });
       return;
     }
@@ -45,12 +64,13 @@ router.get("/me", authMiddleware, async (req: Request, res: Response) => {
       id: uid,
       displayName: data.displayName,
       role: data.role,
-      avatarInitial: data.avatarInitial,
+      // Every field the app needs, even on a doc missing one (the app can't decode a gap)
+      avatarInitial: typeof data.avatarInitial === "string" ? data.avatarInitial : firstCharacter(data.displayName),
       email: data.email || null,
-      timeZone: data.timeZone,
-      countryCode: data.countryCode,
-      cityName: data.cityName,
-      createdAt: data.createdAt.toDate().toISOString(),
+      timeZone: typeof data.timeZone === "string" ? data.timeZone : "UTC",
+      countryCode: typeof data.countryCode === "string" ? data.countryCode : "US",
+      cityName: typeof data.cityName === "string" ? data.cityName : "",
+      createdAt: isoDate(data.createdAt),
       publicKey: data.publicKey || null,
       dataTransferConsentVersion: data.dataTransferConsentVersion || null,
       // Both sides (looked after + looks after family): the home shows a switch
@@ -225,6 +245,10 @@ router.post("/consent", authMiddleware, async (req: Request, res: Response) => {
       return;
     }
     try {
+      if (!isAccountDoc(await db.collection("users").doc(uid).get())) {
+        res.status(404).json({ error: "User not found" });
+        return;
+      }
       await Promise.all(records.map((r) => insertConsentAudit({
         userId: uid,
         consentType: r.item,
@@ -235,7 +259,7 @@ router.post("/consent", authMiddleware, async (req: Request, res: Response) => {
       })));
       const latest = latestConsentVersions(records);
       if (Object.keys(latest).length > 0) {
-        await db.collection("users").doc(uid).set(latest, { merge: true });
+        await updateAccount(uid, latest);
       }
       res.json({ success: true, recorded: records.length });
     } catch (error) {
@@ -252,10 +276,13 @@ router.post("/consent", authMiddleware, async (req: Request, res: Response) => {
     return;
   }
   try {
-    await db.collection("users").doc(uid).set({
+    if (!(await updateAccount(uid, {
       dataTransferConsentVersion: version,
       dataTransferConsentAt: admin.firestore.Timestamp.now(),
-    }, { merge: true });
+    }))) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
     await recordDataTransferConsent(uid, version, "prompt");
     res.json({ success: true });
   } catch (error) {

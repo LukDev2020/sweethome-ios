@@ -6,6 +6,8 @@ struct FloatingSOSButton: View {
     @State private var isPressed = false
     @State private var progress: Double = 0
     @State private var pulseScale: CGFloat = 1.0
+    /// No endless pulse with Reduce Motion on
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showConfirm = false
     /// Shown when the button is released early — a tap used to do nothing at all.
     @State private var showHoldHint = false
@@ -96,6 +98,7 @@ struct FloatingSOSButton: View {
             }
         }
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                 pulseScale = 1.15
             }
