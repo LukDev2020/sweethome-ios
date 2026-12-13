@@ -31,10 +31,6 @@
         "destination": "/privacy.html"
       },
       {
-        "source": "/terms",
-        "destination": "/terms.html"
-      },
-      {
         "source": "/support",
         "destination": "/support.html"
       },
@@ -49,6 +45,18 @@
       {
         "source": "/start/**",
         "destination": "/start.html"
+      }
+    ],
+    "redirects": [
+      {
+        "source": "/terms",
+        "destination": "https://omni-webb.web.app/beaconify/terms",
+        "type": 301
+      },
+      {
+        "source": "/terms.html",
+        "destination": "https://omni-webb.web.app/beaconify/terms",
+        "type": 301
       }
     ]
   },
