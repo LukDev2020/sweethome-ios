@@ -298,6 +298,7 @@ final class ActivityMonitorTests: XCTestCase {
     func testServiceUsesTheInjectedClock() {
         let clock = Clock(at(0))
         let service = HeartbeatService(now: { clock.now }, activityMonitor: nil)
+        service.userId = "mom"
         var sent: [HeartbeatSignal] = []
         service.onHeartbeat = { sent.append($0) }
         let fix = Location(latitude: 45.5, longitude: -73.6, accuracy: 10, altitude: nil, speed: nil,
@@ -311,6 +312,24 @@ final class ActivityMonitorTests: XCTestCase {
         service.appDidBecomeActive()
         XCTAssertEqual(sent.last?.source, .appForeground)
         XCTAssertNil(service.makeBeat(source: .silentPush), "a minute after the app beat")
+    }
+
+    /// The app opens before the saved session is back: no beat without an account (the
+    /// server answers 400 and the app-open slot was used up); it goes once there is one.
+    func testBeatWaitsForTheAccount() {
+        let clock = Clock(at(0))
+        let service = HeartbeatService(now: { clock.now }, activityMonitor: nil)
+        var sent: [HeartbeatSignal] = []
+        service.onHeartbeat = { sent.append($0) }
+        service.appDidBecomeActive()
+        service.silentPushReceived()
+        XCTAssertTrue(sent.isEmpty, "nothing without an account")
+        XCTAssertNil(service.makeBeat(source: .silentPush))
+        service.userId = "mom"
+        XCTAssertEqual(sent.map(\.source), [.appForeground], "the first one held, sent once signed in")
+        XCTAssertEqual(sent.first?.userId, "mom")
+        service.userId = "mom"
+        XCTAssertEqual(sent.count, 1, "held only once")
     }
 
     // MARK: - Request body
