@@ -394,14 +394,14 @@ struct GuardianPlanBillingView: View {
     private func anchorText(forPlan plan: String) -> String? {
         let p = coordinator.storeKitManager.products(forPlan: plan)
         guard let yearly = p.yearly, let lifetime = p.lifetime, yearly.price > 0 else { return nil }
-        let style = lifetime.priceFormatStyle
+        let style = lifetime.markedStyle
         let years = String(format: "%.1f", NSDecimalNumber(decimal: lifetime.price / yearly.price).doubleValue)
         switch billingCycle {
         case .monthly:
-            return String(format: langManager.localized("store.anchor.monthly"), lifetime.displayPrice, years)
+            return String(format: langManager.localized("store.anchor.monthly"), lifetime.markedPrice, years)
         case .yearly:
             return String(format: langManager.localized("store.anchor.yearly"),
-                          (yearly.price / 12).formatted(yearly.priceFormatStyle), lifetime.displayPrice)
+                          (yearly.price / 12).formatted(yearly.markedStyle), lifetime.markedPrice)
         case .lifetime:
             let perMonth = (lifetime.price / 60).formatted(style)
             if plan == "family" {
@@ -431,7 +431,7 @@ struct GuardianPlanBillingView: View {
                     Text(String(format: langManager.localized("store.renewal.reminder"),
                                 store.planDisplayName(for: status.planId),
                                 renews.formatted(.dateTime.month().day()),
-                                product.displayPrice))
+                                product.markedPrice))
                         .font(.scaled(size: 13))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -859,7 +859,7 @@ private struct PlanCardView: View {
 
                 // Price (from the App Store product)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(product?.displayPrice ?? "—")
+                    Text(product?.markedPrice ?? "—")
                         .font(.scaled(size: 28, weight: .bold, design: .rounded))
                         .foregroundStyle(ink)
                     Text(period)

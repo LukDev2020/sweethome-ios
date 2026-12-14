@@ -331,7 +331,7 @@ struct SettingsPlanCard: View {
 
     /// "From $4.99 / month": the App Store price of the smallest family (1 + 1)
     private var startingPrice: String? {
-        store.seatProduct(for: SeatConfig(protected: 1, guardians: 1, dual: false), period: .monthly)?.displayPrice
+        store.seatProduct(for: SeatConfig(protected: 1, guardians: 1, dual: false), period: .monthly)?.markedPrice
     }
 
     private var freeGuardian: some View {

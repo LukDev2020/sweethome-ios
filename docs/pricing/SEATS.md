@@ -17,12 +17,29 @@ Charged up to 4 people looked after and 3 looking after; beyond that people are 
 there is no limit. SOS, silent SOS, duress code, tracker detection, check-in and SMS /
 call escalation stay free on every plan.
 
-| Family | Seats | Monthly | Yearly |
+**Family price (from build 80):** 3 people or more (people looked after + people looking
+after ≥ 3) pay one level less than their list price: $1 less a month, $10 less a year.
+One-to-one (1 + 1) is unchanged. Server: `FAMILY_DISCOUNT` in `services/seats.ts`, sent
+as `familyDiscount` by `GET /v1/payment/seats/pricing`; the app's built-in copy is
+`SeatPricing.standard`. The server accepts any level at or above the family price, so an
+older app that bought the list-price level is still covered.
+
+What the paywall offers (the price charged; CAD is the App Store's Canada price for the
+same level):
+
+| Family | Looked after + looking after | Monthly | Yearly |
 |---|---|---|---|
-| 1 child + 1 parent | 1 + 1 | $4.99 | $49.99 |
-| 1 child + 2 parents | 2 + 1 | $6.99 | $69.99 |
-| 2 children + 2 parents | 2 + 2 | $7.99 | $79.99 |
-| 1v2, payer looked after too | 2 + 1 + both roles | $7.99 | $79.99 |
+| One-to-one 一对一 | 1 + 1 | US$4.99 · CA$6.99 | US$49.99 · CA$69.99 |
+| One-to-one, payer looked after too | 1 + 1 + both roles | US$5.99 · CA$7.99 | US$59.99 · CA$79.99 |
+| Family of three 三口之家 | 1 + 2 | US$4.99 · CA$6.99 | US$49.99 · CA$69.99 |
+| Both parents 照看双亲 | 2 + 1 | US$5.99 · CA$7.99 | US$59.99 · CA$79.99 |
+| Family of four 四口之家 | 2 + 2 | US$6.99 · CA$9.99 | US$69.99 · CA$99.99 |
+| Siblings 兄弟姐妹一起照看 | 2 + 3 | US$7.99 · CA$9.99 | US$79.99 · CA$99.99 |
+| Big family 大家庭 | 4 + 3 (the most charged) | US$11.99 · CA$14.99 | US$119.99 · CA$149.99 |
+
+Every price in the app carries its currency code ("CAD 6.99", "USD 4.99"): a bare "$"
+read as US dollars to Canadians. The per-person list prices above are not shown in the
+app (from 3 people they add up to more than the family price).
 
 The per-person plan includes everything Family included (180-day history, PDF reports,
 duty schedule, family dashboard, location history export).
