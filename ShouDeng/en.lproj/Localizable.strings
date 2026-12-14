@@ -2907,6 +2907,18 @@
 "seats.breakdown.dual" = "both roles";
 "seats.perDay" = "About %@ a day";
 "seats.loading" = "Loading prices…";
+"seats.preset.title" = "Who is in your family?";
+"seats.preset.pair" = "One-to-one";
+"seats.preset.three" = "Family of three";
+"seats.preset.parents" = "Looking after both parents";
+"seats.preset.four" = "Family of four";
+"seats.preset.siblings" = "Siblings looking after parents";
+"seats.preset.big" = "Big family";
+"seats.preset.custom" = "Other numbers";
+"seats.preset.custom.desc" = "Choose how many people";
+"seats.preset.perMonth" = "%@/month";
+"seats.preset.perYear" = "%@/year";
+"seats.familyPrice" = "3 people or more pay the family price: one level lower.";
 "seats.retry" = "Retry";
 "seats.current" = "These are your seats";
 "seats.update" = "Update seats";
@@ -3473,6 +3485,24 @@
 "trip.detail.gotIn" = "Got in %@";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "Feedback";
+"settings.feedback.row.subtitle" = "A problem or an idea? Tell us";
+"settings.feedback.category" = "Type";
+"settings.feedback.cat.bug" = "Problem";
+"settings.feedback.cat.idea" = "Idea";
+"settings.feedback.cat.payment" = "Payment";
+"settings.feedback.cat.other" = "Other";
+"settings.feedback.message.placeholder" = "What happened, and on which screen?";
+"settings.feedback.screenshot.add" = "Add a screenshot";
+"settings.feedback.screenshot.remove" = "Remove";
+"settings.feedback.diagnostics" = "Include the diagnostic log";
+"settings.feedback.diagnostics.footer" = "The diagnostic log is what the app did on this phone in the last 7 days. It helps us find the problem. No locations, no messages.";
+"settings.feedback.send" = "Send";
+"settings.feedback.sent.title" = "Thank you";
+"settings.feedback.sent.message" = "We have your feedback and will look at it soon.";
+"settings.feedback.failed" = "It didn’t send. Check your connection and try again; what you wrote is still here.";
+"settings.feedback.tooLarge" = "The screenshot is too large. Choose another or remove it.";
+"settings.feedback.footer" = "Feedback is kept with your account so we can look into it, and is deleted with your account.";
 "settings.diagnostics.title" = "Diagnostics";
 "settings.diagnostics.row.subtitle" = "What the app did, for support";
 "settings.diagnostics.privacy" = "This log records what the app did, such as an SOS sent, uploads and permission changes. It never includes your location or your messages. It is kept for 7 days and stays on this phone unless you send it.";

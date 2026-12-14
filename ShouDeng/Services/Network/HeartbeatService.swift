@@ -48,7 +48,18 @@ final class HeartbeatService {
     private var lastBatteryLevel: Double?
     private var resignObserver: NSObjectProtocol?
 
-    var userId: String = ""
+    /// The signed-in account. Empty until the session is restored; a beat asked for
+    /// before then (the app opening) is held and sent once there is an account.
+    var userId: String = "" {
+        didSet {
+            guard !userId.isEmpty, let held = heldSource else { return }
+            heldSource = nil
+            recordBeat(source: held)
+        }
+    }
+    /// The beat asked for while there was no account yet (the server refuses a beat
+    /// without one, and sending it would also use up the throttle slot)
+    private var heldSource: HeartbeatSource?
     var onHeartbeat: ((HeartbeatSignal) -> Void)?
     /// Where "the person used the app" is noted (nil in tests)
     var activityMonitor: ActivityMonitor?
@@ -98,6 +109,10 @@ final class HeartbeatService {
     /// taken when one is returned). For callers that send it themselves and need the
     /// result (the background refresh task). Main thread.
     func makeBeat(source: HeartbeatSource, location: Location? = nil) -> HeartbeatSignal? {
+        guard !userId.isEmpty else {
+            if heldSource == nil { heldSource = source }
+            return nil
+        }
         let now = self.now()
         guard throttle.allow(source, at: now) else { return nil }
 

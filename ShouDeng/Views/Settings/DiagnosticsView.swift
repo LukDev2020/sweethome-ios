@@ -108,21 +108,28 @@ struct DiagnosticsView: View {
     }
 
     /// Who and what this came from, so support can match it to the server log
-    private func exportHeader() -> [String] {
-        var machine = utsname()
-        uname(&machine)
-        let model = withUnsafePointer(to: &machine.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
-        }
+    private func exportHeader() -> [String] { Self.header(coordinator: coordinator, lang: lang) }
+
+    /// The export's first lines (also sent with Settings → Feedback)
+    @MainActor static func header(coordinator: AppCoordinator, lang: LanguageManager) -> [String] {
         let role = coordinator.isRiderMode ? "rider" : coordinator.userRole.rawValue
         var lines = [
             "Beaconify diagnostics",
-            "App \(AppVersion.display) · iOS \(UIDevice.current.systemVersion) · \(model)",
+            "App \(AppVersion.display) · iOS \(UIDevice.current.systemVersion) · \(deviceModel())",
             "Language \(lang.current.rawValue) · Role \(role)",
         ]
         if let id = coordinator.authManager.currentUserId { lines.append("Account \(id)") }
         lines.append("No locations or messages are recorded in this log.")
         return lines
+    }
+
+    /// Hardware model ("iPhone18,1")
+    static func deviceModel() -> String {
+        var machine = utsname()
+        uname(&machine)
+        return withUnsafePointer(to: &machine.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
     }
 
     static func label(_ c: DiagnosticCategory, lang: LanguageManager) -> String {

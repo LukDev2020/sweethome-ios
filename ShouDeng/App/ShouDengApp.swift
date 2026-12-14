@@ -39,6 +39,20 @@ struct ShouDengApp: App {
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-la-gallery") { LockScreenCardGallery() } }
                 // `-dropoff-gallery`: the drop-off card, rides list and detail card, every state
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-dropoff-gallery") { DropOffGallery() } }
+                // `-paywall-shot`: the per-person paywall (family presets, prices with currency)
+                .overlay {
+                    if ProcessInfo.processInfo.arguments.contains("-paywall-shot") {
+                        NavigationStack { SeatPaywallView() }
+                            .environmentObject(appDelegate.appCoordinator)
+                    }
+                }
+                // `-feedback-shot`: Settings → Feedback
+                .overlay {
+                    if ProcessInfo.processInfo.arguments.contains("-feedback-shot") {
+                        NavigationStack { FeedbackView() }
+                            .environmentObject(appDelegate.appCoordinator)
+                    }
+                }
                 // `-rider-mock`: Rider mode design mock (see RiderModeMock.swift)
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-rider-mock") { RiderModeMock() } }
                 // `-lockscreen-shot protected|guardian`: a lock screen with the Live Activity card

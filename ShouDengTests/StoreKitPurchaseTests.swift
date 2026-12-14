@@ -99,7 +99,7 @@ final class StoreKitPurchaseTests: XCTestCase {
     }
 
     /// Same answers as the backend (shoudeng-backend/functions/src/__tests__/seats.test.ts)
-    func testSeatPricingMatchesTheServer() {
+    func testSeatPricingMatchesTheServer() throws {
         let p = SeatPricing.standard
         func c(_ protectedCount: Int, _ guardians: Int = 1, _ dual: Bool = false) -> SeatConfig {
             SeatConfig(protected: protectedCount, guardians: guardians, dual: dual)
@@ -111,17 +111,34 @@ final class StoreKitPurchaseTests: XCTestCase {
         XCTAssertEqual(p.priceCents(c(2), .yearly), 6997)
         XCTAssertEqual(p.priceCents(c(9, 7), .monthly), p.priceCents(c(4, 3), .monthly), "capped at 4 + 3")
         XCTAssertEqual(p.productId(for: c(1), period: .monthly), "com.shoudeng.app.seats.monthly.499")
-        XCTAssertEqual(p.productId(for: c(2), period: .yearly), "com.shoudeng.app.seats.yearly.6999")
+        // 3 people or more: the family price, one level lower; one-to-one unchanged
+        XCTAssertEqual(p.productId(for: c(2), period: .yearly), "com.shoudeng.app.seats.yearly.5999")
+        XCTAssertEqual(p.levelCents(for: c(1, 1), period: .monthly), 499)
+        XCTAssertEqual(p.levelCents(for: c(1, 1, true), period: .monthly), 599)
+        XCTAssertEqual(p.levelCents(for: c(1, 2), period: .monthly), 499)
+        XCTAssertEqual(p.levelCents(for: c(2, 1), period: .monthly), 599)
+        XCTAssertEqual(p.levelCents(for: c(2, 2), period: .monthly), 699)
+        XCTAssertEqual(p.levelCents(for: c(2, 3), period: .monthly), 799)
+        XCTAssertEqual(p.levelCents(for: c(4, 3), period: .monthly), 1199)
+        XCTAssertEqual(p.levelCents(for: c(1, 1), period: .yearly), 4999)
+        XCTAssertEqual(p.levelCents(for: c(4, 3), period: .yearly), 11999)
+        // Without the server's family rule (an older answer): list price levels
+        let listOnly = SeatPricing(prices: p.prices, caps: p.caps, max: p.max, levels: p.levels)
+        XCTAssertEqual(listOnly.levelCents(for: c(1, 2), period: .monthly), 599)
         XCTAssertEqual(p.productIds.count, 20)
         XCTAssertEqual(p.level(of: "com.shoudeng.app.seats.yearly.8999")?.cents, 8999)
         XCTAssertNil(p.level(of: "com.shoudeng.app.family.monthly"))
-        // Every config lands on a level at or above its price
+        // Every config lands on a level: at or above its price for one-to-one, one level
+        // below that for a family of 3 or more
         for period in SeatPricing.Period.allCases {
+            let levels = p.levels[period]
             for protectedCount in 1...12 { for guardians in 1...8 { for dual in [false, true] {
                 let config = c(protectedCount, guardians, dual)
-                let level = p.levelCents(for: config, period: period)
-                XCTAssertNotNil(level)
-                XCTAssertGreaterThanOrEqual(level ?? 0, p.priceCents(config, period))
+                let list = try XCTUnwrap(listOnly.levelCents(for: config, period: period))
+                XCTAssertGreaterThanOrEqual(list, p.priceCents(config, period))
+                let index = try XCTUnwrap(levels.firstIndex(of: list))
+                let family = protectedCount + guardians >= 3
+                XCTAssertEqual(p.levelCents(for: config, period: period), family ? levels[max(0, index - 1)] : list)
             } } }
         }
         XCTAssertTrue(StoreKitManager.productIds.isSuperset(of: p.productIds))
@@ -227,10 +244,13 @@ final class StoreKitPurchaseTests: XCTestCase {
         // Before any purchase: products, eligibility, trial wording, yearly saving
         await alice.fetchProducts()
         XCTAssertEqual(alice.products.count, 26, "20 seat levels + Single / Family")
-        // Per person: 1v2 lands on the $6.99 level
+        // Per person: 2 looked after + 1 is a family of three: the $5.99 level
         let seats = try XCTUnwrap(alice.seatProduct(for: SeatConfig(protected: 2, guardians: 1, dual: false), period: .monthly))
-        XCTAssertEqual(seats.id, "com.shoudeng.app.seats.monthly.699")
-        XCTAssertEqual(seats.displayPrice, "$6.99")
+        XCTAssertEqual(seats.id, "com.shoudeng.app.seats.monthly.599")
+        XCTAssertEqual(seats.displayPrice, "$5.99")
+        // The test storefront is Canada: "$5.99" there is Canadian dollars, which only
+        // the currency code makes clear
+        XCTAssertEqual(seats.markedPrice.replacingOccurrences(of: "\u{00A0}", with: " "), "CAD 5.99")
         XCTAssertEqual(alice.planId(for: seats), "seats")
         XCTAssertFalse(alice.productsLoadFailed)
         XCTAssertTrue(alice.isEligibleForIntroOffer)
@@ -278,7 +298,7 @@ final class StoreKitPurchaseTests: XCTestCase {
         // eligibility after a test purchase, so the ineligible case is checked directly)
         let ineligible = SubscriptionPricing(product: single, eligibleForIntroOffer: false)
         XCTAssertNil(ineligible.introOffer)
-        XCTAssertEqual(ineligible.subscribeButtonTitle(), "Subscribe · $2.99 per month")
+        XCTAssertEqual(ineligible.subscribeButtonTitle().replacingOccurrences(of: "\u{00A0}", with: " "), "Subscribe · CAD 2.99 per month")
 
         // Bob signs in on the same Apple ID: Alice's subscription is not his plan
         let bob = StoreKitManager(apiClient: stubClient())

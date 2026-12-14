@@ -237,7 +237,7 @@ final class StoreKitManager: ObservableObject {
         let fireAt = renews.addingTimeInterval(-Self.renewalReminderLead)
         guard fireAt > Date() else { return } // short trials: the banner covers it
         let lang = LanguageManager.shared
-        let price = products.first { $0.id == status.productId }?.displayPrice ?? ""
+        let price = products.first { $0.id == status.productId }?.markedPrice ?? ""
         let content = UNMutableNotificationContent()
         content.title = lang.localized("store.renewal.notif.title")
         content.body = String(format: lang.localized("store.renewal.reminder"),
@@ -895,14 +895,14 @@ struct SubscriptionPricing: Equatable {
     init(product: Product, eligibleForIntroOffer: Bool) {
         let subscription = product.subscription
         self.isLifetime = subscription == nil
-        self.displayPrice = product.displayPrice
+        self.displayPrice = product.markedPrice
         self.period = subscription.map { Self.period($0.subscriptionPeriod) } ?? Period(value: 1, unit: .month)
         if !isLifetime, eligibleForIntroOffer, let offer = subscription?.introductoryOffer {
             let mode: OfferMode
             if offer.paymentMode == .freeTrial { mode = .freeTrial }
             else if offer.paymentMode == .payUpFront { mode = .payUpFront }
             else { mode = .payAsYouGo }
-            self.introOffer = IntroOffer(mode: mode, displayPrice: offer.displayPrice,
+            self.introOffer = IntroOffer(mode: mode, displayPrice: offer.price.formatted(product.markedStyle),
                                          period: Self.period(offer.period), periodCount: max(1, offer.periodCount))
         } else {
             self.introOffer = nil
@@ -1050,10 +1050,18 @@ struct SeatPricing: Decodable, Equatable {
         let guardians: Int
     }
 
+    /// A family of `minPeople` or more pays `levels` levels less (server: FAMILY_DISCOUNT)
+    struct FamilyDiscount: Decodable, Equatable {
+        let minPeople: Int
+        let levels: Int
+    }
+
     let prices: PerPeriod<Prices>
     let caps: Counts
     let max: Counts
     let levels: PerPeriod<[Int]>
+    /// nil from a server before the family price (no discount)
+    var familyDiscount: FamilyDiscount? = nil
 
     static let standard = SeatPricing(
         prices: .init(monthly: .init(protected: 199, firstGuardian: 299, extraGuardian: 100, dual: 100),
@@ -1061,7 +1069,8 @@ struct SeatPricing: Decodable, Equatable {
         caps: .init(protected: 4, guardians: 3),
         max: .init(protected: 12, guardians: 8),
         levels: .init(monthly: [499, 599, 699, 799, 899, 999, 1099, 1199, 1299, 1399],
-                      yearly: [4999, 5999, 6999, 7999, 8999, 9999, 10999, 11999, 12999, 13999])
+                      yearly: [4999, 5999, 6999, 7999, 8999, 9999, 10999, 11999, 12999, 13999]),
+        familyDiscount: .init(minPeople: 3, levels: 1)
     )
 
     static func productId(period: Period, cents: Int) -> String { "com.shoudeng.app.seats.\(period.rawValue).\(cents)" }
@@ -1078,10 +1087,14 @@ struct SeatPricing: Decodable, Equatable {
         return protectedSeats * p.protected + p.firstGuardian + extraGuardians * p.extraGuardian + (c.dual ? p.dual : 0)
     }
 
-    /// The cheapest level at or above the price (nil: none)
+    /// The level the seats are sold at: the cheapest at or above the list price, one
+    /// lower for a family of three or more (nil: none)
     func levelCents(for c: SeatConfig, period: Period) -> Int? {
         let price = priceCents(c, period)
-        return levels[period].first { $0 >= price }
+        let list = levels[period]
+        guard let index = list.firstIndex(where: { $0 >= price }) else { return nil }
+        let off = familyDiscount.map { c.protected + c.guardians >= $0.minPeople ? $0.levels : 0 } ?? 0
+        return list[Swift.max(0, index - off)]
     }
 
     func productId(for c: SeatConfig, period: Period) -> String? {
@@ -1098,4 +1111,15 @@ struct SeatPricing: Decodable, Equatable {
 
     /// Charged count (beyond the cap a person is free)
     func charged(_ count: Int, cap: Int) -> Int { Swift.min(count, cap) }
+}
+
+// MARK: - Prices with their currency
+
+extension Product {
+    /// The price format with the ISO currency code ("CAD 6.99", "USD 4.99"): "$6.99"
+    /// alone reads as US dollars to a Canadian
+    var markedStyle: Decimal.FormatStyle.Currency { priceFormatStyle.presentation(.isoCode) }
+
+    /// The App Store price, its currency named
+    var markedPrice: String { price.formatted(markedStyle) }
 }

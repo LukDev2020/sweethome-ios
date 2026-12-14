@@ -2907,6 +2907,18 @@
 "seats.breakdown.dual" = "雙身份";
 "seats.perDay" = "每天約 %@";
 "seats.loading" = "正在載入價格…";
+"seats.preset.title" = "你的家裡有誰？";
+"seats.preset.pair" = "一對一";
+"seats.preset.three" = "三口之家";
+"seats.preset.parents" = "照顧雙親";
+"seats.preset.four" = "四口之家";
+"seats.preset.siblings" = "兄弟姊妹一起照顧父母";
+"seats.preset.big" = "大家庭";
+"seats.preset.custom" = "其他人數";
+"seats.preset.custom.desc" = "自己選人數";
+"seats.preset.perMonth" = "%@/月";
+"seats.preset.perYear" = "%@/年";
+"seats.familyPrice" = "3 人以上按家庭價：低一檔。";
 "seats.retry" = "重試";
 "seats.current" = "這是你現在的席位";
 "seats.update" = "更新席位";
@@ -3473,6 +3485,24 @@
 "trip.detail.gotIn" = "上車 %@";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "問題回饋";
+"settings.feedback.row.subtitle" = "遇到問題或有建議，告訴我們";
+"settings.feedback.category" = "類型";
+"settings.feedback.cat.bug" = "問題";
+"settings.feedback.cat.idea" = "建議";
+"settings.feedback.cat.payment" = "付費";
+"settings.feedback.cat.other" = "其他";
+"settings.feedback.message.placeholder" = "發生了什麼？在哪個頁面？";
+"settings.feedback.screenshot.add" = "加入截圖";
+"settings.feedback.screenshot.remove" = "移除";
+"settings.feedback.diagnostics" = "附上診斷記錄";
+"settings.feedback.diagnostics.footer" = "診斷記錄是 App 在這支手機上最近 7 天的運行記錄，幫助我們查找問題。不含位置，也不含訊息內容。";
+"settings.feedback.send" = "傳送";
+"settings.feedback.sent.title" = "謝謝你的回饋";
+"settings.feedback.sent.message" = "我們已經收到，會盡快查看。";
+"settings.feedback.failed" = "沒有傳送成功，請檢查網路後再試。你寫的內容還在。";
+"settings.feedback.tooLarge" = "截圖太大，請換一張或移除截圖。";
+"settings.feedback.footer" = "回饋和你的帳號一起保存，方便我們查找問題；刪除帳號時一併刪除。";
 "settings.diagnostics.title" = "診斷記錄";
 "settings.diagnostics.row.subtitle" = "App 做了什麼，方便客服排查";
 "settings.diagnostics.privacy" = "這裡記錄 App 做過的事，例如發出 SOS、上傳和權限變化。不包含你的位置，也不包含你的訊息。只保留 7 天，除非你主動傳送，否則只留在這支手機上。";

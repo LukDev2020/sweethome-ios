@@ -13,7 +13,7 @@ import express from "express";
 import request from "supertest";
 import { resetFakeAdmin, seed, readDoc, tokenFor, FakeTimestamp } from "./helpers/fakeAdmin";
 import {
-  seatPriceCents, seatLevelFor, seatProductFor, seatProductId, seatLevelOf, productCovers, fitSeats,
+  seatPriceCents, seatLevelFor, seatProductFor, seatProductId, seatLevelOf, productCovers, fitSeats, isFamily,
   seatLimits, invalidSeatConfig, SEAT_LEVELS, SEAT_PRODUCT_IDS, SeatConfig,
 } from "../services/seats";
 import { checkNewLink, LinkGraph } from "../services/household";
@@ -37,18 +37,33 @@ describe("prices", () => {
     expect(seatLimits(cfg(2, 1))).toEqual({ maxProtected: 2, maxGuardians: 1 });
   });
 
-  it("every config lands on a level, the cheapest one at or above its price", () => {
+  it("every config lands on a level: the cheapest at or above its price, one lower for a family of 3+", () => {
     for (const period of ["monthly", "yearly"] as const) {
       for (let p = 1; p <= 12; p++) for (let g = 1; g <= 8; g++) for (const dual of [false, true]) {
-        const level = seatLevelFor(cfg(p, g, dual), period);
+        const c = cfg(p, g, dual);
+        const level = seatLevelFor(c, period);
         expect(level).not.toBeNull();
-        expect(level!).toBeGreaterThanOrEqual(seatPriceCents(cfg(p, g, dual), period));
-        expect(SEAT_LEVELS[period].filter((c) => c >= seatPriceCents(cfg(p, g, dual), period))[0]).toBe(level);
+        const levels = SEAT_LEVELS[period];
+        const list = levels.findIndex((x) => x >= seatPriceCents(c, period));
+        expect(level).toBe(levels[Math.max(0, list - (p + g >= 3 ? 1 : 0))]);
       }
     }
     expect(seatProductFor(cfg(1), "monthly")).toBe("com.shoudeng.app.seats.monthly.499");
-    expect(seatProductFor(cfg(2), "monthly")).toBe("com.shoudeng.app.seats.monthly.699");
-    expect(seatProductFor(cfg(2), "yearly")).toBe("com.shoudeng.app.seats.yearly.6999");
+    expect(seatProductFor(cfg(2), "monthly")).toBe("com.shoudeng.app.seats.monthly.599");
+    expect(seatProductFor(cfg(2), "yearly")).toBe("com.shoudeng.app.seats.yearly.5999");
+  });
+
+  it("family price: one-to-one unchanged, every family $1 a month ($10 a year) less", () => {
+    const m = (p: number, g: number, dual = false) => seatLevelFor(cfg(p, g, dual), "monthly");
+    const y = (p: number, g: number, dual = false) => seatLevelFor(cfg(p, g, dual), "yearly");
+    expect([m(1, 1), y(1, 1)]).toEqual([499, 4999]);       // one-to-one
+    expect([m(1, 1, true), y(1, 1, true)]).toEqual([599, 5999]); // one-to-one, payer looked after too
+    expect([m(1, 2), y(1, 2)]).toEqual([499, 4999]);       // family of three (was 5.99)
+    expect([m(2, 1), y(2, 1)]).toEqual([599, 5999]);       // both parents (was 6.99)
+    expect([m(2, 2), y(2, 2)]).toEqual([699, 6999]);       // family of four (was 7.99)
+    expect([m(2, 3), y(2, 3)]).toEqual([799, 7999]);       // siblings (was 8.99)
+    expect([m(4, 3), y(4, 3)]).toEqual([1199, 11999]);     // big family (was 12.99)
+    expect(isFamily(cfg(1, 1, true))).toBe(false);
   });
 
   it("products: the levels in one plan; a level covers what's at or under it", () => {
@@ -61,7 +76,8 @@ describe("prices", () => {
   });
 
   it("a lower level (App Store downgrade) trims extra guardians, then both roles, then people", () => {
-    expect(fitSeats(cfg(2, 2, true), seatProductId("monthly", 699))).toEqual(cfg(2, 1, false));
+    expect(fitSeats(cfg(2, 2, true), seatProductId("monthly", 699))).toEqual(cfg(2, 1, true));
+    expect(fitSeats(cfg(2, 2, true), seatProductId("monthly", 599))).toEqual(cfg(2, 1, false));
     expect(fitSeats(cfg(3, 1), seatProductId("monthly", 499))).toEqual(cfg(1, 1, false));
     expect(fitSeats(cfg(2), null)).toEqual(cfg(1, 1, false));
   });
@@ -132,7 +148,7 @@ describe("routes", () => {
     expect(readDoc("subscriptions/sarah")?.seats).toMatchObject({ protected: 2, guardians: 1, dual: false });
     const more = await put("sarah", cfg(3));
     expect(more.status).toBe(402);
-    expect(more.body).toMatchObject({ code: "SEATS_NOT_PAID", productId: "com.shoudeng.app.seats.monthly.899" });
+    expect(more.body).toMatchObject({ code: "SEATS_NOT_PAID", productId: "com.shoudeng.app.seats.monthly.799" }); // family price: 3v1 at $7.99
   });
 
   it("can't go below the people already in the family", async () => {
@@ -154,6 +170,6 @@ describe("routes", () => {
     const res = await request(app).get("/v1/payment/subscription").set("Authorization", `Bearer ${tokenFor("sarah")}`);
     expect(res.status).toBe(200);
     expect(res.body.planId).toBe("seats");
-    expect(res.body.seats.paidFor).toEqual(cfg(2, 1, false)); // $6.99 pays for 1v2 only
+    expect(res.body.seats.paidFor).toEqual(cfg(2, 1, true)); // family price: $6.99 pays for 2v1 + looked after too
   });
 });
