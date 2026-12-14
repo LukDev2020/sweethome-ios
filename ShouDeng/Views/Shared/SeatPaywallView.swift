@@ -271,9 +271,11 @@ struct SeatPaywallView: View {
         }
     }
 
-    /// Per-person prices are list prices in US dollars: shown only there
+    /// Per-person prices are list prices in US dollars: shown only to a US-dollar
+    /// App Store account, and not before the App Store prices load (offline, a plane:
+    /// a Canadian account would otherwise see US amounts as if they were its own)
     private var showsUnitPrices: Bool {
-        (product?.priceFormatStyle.currencyCode ?? "USD") == "USD"
+        product?.priceFormatStyle.currencyCode == "USD"
     }
 
     private func dollars(_ cents: Int) -> String {
