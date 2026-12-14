@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import { UPLOAD_JSON_LIMIT } from "./routes/family";
 import { RECORDING_JSON_LIMIT } from "./routes/recordings";
+import { FEEDBACK_JSON_LIMIT } from "./routes/feedback";
 import { trustProxy, clientIpSampler } from "./config/relay";
 import { idGuard } from "./middleware/idGuard";
 
@@ -34,6 +35,15 @@ app.use("/v1/recordings", express.json({ limit: RECORDING_JSON_LIMIT }));
 app.use("/v1/recordings", (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (err?.type === "entity.too.large") {
     res.status(413).json({ error: "Chunk too large", code: "UPLOAD_TOO_LARGE" });
+    return;
+  }
+  next(err);
+});
+// Feedback with a screenshot (base64 JPEG ≤ 2 MB) and the diagnostic log: its own limit.
+app.use("/v1/feedback", express.json({ limit: FEEDBACK_JSON_LIMIT }));
+app.use("/v1/feedback", (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err?.type === "entity.too.large") {
+    res.status(413).json({ error: "Feedback too large", code: "UPLOAD_TOO_LARGE" });
     return;
   }
   next(err);
@@ -80,6 +90,7 @@ import coverageRoutes from "./routes/coverage";
 import tripRoutes from "./routes/trip";
 import placesRoutes from "./routes/places";
 import emergencyContactRoutes from "./routes/emergencyContacts";
+import feedbackRoutes from "./routes/feedback";
 import crewRoutes from "./routes/crew";
 import watchBackRoutes from "./routes/watchBack";
 import voiceRoutes from "./routes/voice";
@@ -194,6 +205,8 @@ app.use("/v1/places", placesRoutes);
 
 // Personal emergency contacts (SMS fallback when there are no guardians)
 app.use("/v1/emergency-contacts", emergencyContactRoutes);
+// Settings → Feedback: what people write to the team
+app.use("/v1/feedback", feedbackRoutes);
 // Rider crews: mutual SOS alerts, shifts, caution spots
 app.use("/v1/crew", crewRoutes);
 // Family watch back: the person cared for looks after their guardian too

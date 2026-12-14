@@ -46,6 +46,13 @@ struct ShouDengApp: App {
                             .environmentObject(appDelegate.appCoordinator)
                     }
                 }
+                // `-feedback-shot`: Settings → Feedback
+                .overlay {
+                    if ProcessInfo.processInfo.arguments.contains("-feedback-shot") {
+                        NavigationStack { FeedbackView() }
+                            .environmentObject(appDelegate.appCoordinator)
+                    }
+                }
                 // `-rider-mock`: Rider mode design mock (see RiderModeMock.swift)
                 .overlay { if ProcessInfo.processInfo.arguments.contains("-rider-mock") { RiderModeMock() } }
                 // `-lockscreen-shot protected|guardian`: a lock screen with the Live Activity card

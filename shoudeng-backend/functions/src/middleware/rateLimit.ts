@@ -109,6 +109,9 @@ export const RATE_LIMITS = {
   // Tag-separation alerts (each pushes every guardian)
   bleSeparation: { name: "bleSeparation", windowMs: 60 * 60 * 1000, maxRequests: 10 },
 
+  // Feedback from Settings (each may carry a screenshot): bounds storage, stops floods
+  feedback: { name: "feedback", windowMs: 60 * 60 * 1000, maxRequests: 10 },
+
   // Incident reports: heavy (BigQuery + Firestore over up to 7 days), rarely needed
   incidentReport: { name: "incidentReport", windowMs: 60 * 60 * 1000, maxRequests: 10 },
 

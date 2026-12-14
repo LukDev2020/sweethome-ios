@@ -58,6 +58,12 @@ struct RiderSettingsView: View {
                 cautionSection
                 Section {
                     NavigationLink {
+                        FeedbackView().environmentObject(coordinator)
+                    } label: {
+                        Label(L("settings.feedback.title"), systemImage: "bubble.left.and.exclamationmark.bubble.right.fill")
+                    }
+                    .accessibilityIdentifier("settings.feedback")
+                    NavigationLink {
                         DiagnosticsView().environmentObject(coordinator)
                     } label: {
                         Label(L("settings.diagnostics.title"), systemImage: "stethoscope")

@@ -3485,6 +3485,24 @@
 "trip.detail.gotIn" = "%@ 乗車";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "フィードバック";
+"settings.feedback.row.subtitle" = "問題やご意見をお聞かせください";
+"settings.feedback.category" = "種類";
+"settings.feedback.cat.bug" = "問題";
+"settings.feedback.cat.idea" = "提案";
+"settings.feedback.cat.payment" = "お支払い";
+"settings.feedback.cat.other" = "その他";
+"settings.feedback.message.placeholder" = "何が起きましたか？どの画面ですか？";
+"settings.feedback.screenshot.add" = "スクリーンショットを追加";
+"settings.feedback.screenshot.remove" = "削除";
+"settings.feedback.diagnostics" = "診断ログを添付";
+"settings.feedback.diagnostics.footer" = "診断ログは、このiPhoneでの過去7日間のアプリの動作記録です。問題の調査に役立ちます。位置情報やメッセージは含まれません。";
+"settings.feedback.send" = "送信";
+"settings.feedback.sent.title" = "ありがとうございます";
+"settings.feedback.sent.message" = "フィードバックを受け取りました。確認いたします。";
+"settings.feedback.failed" = "送信できませんでした。接続を確認して、もう一度お試しください。入力した内容は残っています。";
+"settings.feedback.tooLarge" = "スクリーンショットが大きすぎます。別の画像を選ぶか、削除してください。";
+"settings.feedback.footer" = "フィードバックは調査のためアカウントと一緒に保存され、アカウント削除時に削除されます。";
 "settings.diagnostics.title" = "診断ログ";
 "settings.diagnostics.row.subtitle" = "アプリの動作記録（サポート用）";
 "settings.diagnostics.privacy" = "SOSの送信、アップロード、権限の変更など、アプリの動作を記録します。位置情報やメッセージは含まれません。保存期間は7日間で、送信しない限りこのiPhoneの中だけに残ります。";

@@ -623,6 +623,16 @@ struct ProtectedSettingsView: View {
             .buttonStyle(.settingsRow)
             SettingsDivider()
             NavigationLink {
+                FeedbackView().environmentObject(coordinator)
+            } label: {
+                SettingsRow(icon: "bubble.left.and.exclamationmark.bubble.right.fill", tint: SettingsTint.blue,
+                            title: langManager.localized("settings.feedback.title"),
+                            subtitle: langManager.localized("settings.feedback.row.subtitle"))
+            }
+            .buttonStyle(.settingsRow)
+            .accessibilityIdentifier("settings.feedback")
+            SettingsDivider()
+            NavigationLink {
                 DiagnosticsView().environmentObject(coordinator)
             } label: {
                 SettingsRow(icon: "stethoscope", tint: SettingsTint.gray,

@@ -3485,6 +3485,24 @@
 "trip.detail.gotIn" = "上車 %@";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "問題回饋";
+"settings.feedback.row.subtitle" = "遇到問題或有建議，告訴我們";
+"settings.feedback.category" = "類型";
+"settings.feedback.cat.bug" = "問題";
+"settings.feedback.cat.idea" = "建議";
+"settings.feedback.cat.payment" = "付費";
+"settings.feedback.cat.other" = "其他";
+"settings.feedback.message.placeholder" = "發生了什麼？在哪個頁面？";
+"settings.feedback.screenshot.add" = "加入截圖";
+"settings.feedback.screenshot.remove" = "移除";
+"settings.feedback.diagnostics" = "附上診斷記錄";
+"settings.feedback.diagnostics.footer" = "診斷記錄是 App 在這支手機上最近 7 天的運行記錄，幫助我們查找問題。不含位置，也不含訊息內容。";
+"settings.feedback.send" = "傳送";
+"settings.feedback.sent.title" = "謝謝你的回饋";
+"settings.feedback.sent.message" = "我們已經收到，會盡快查看。";
+"settings.feedback.failed" = "沒有傳送成功，請檢查網路後再試。你寫的內容還在。";
+"settings.feedback.tooLarge" = "截圖太大，請換一張或移除截圖。";
+"settings.feedback.footer" = "回饋和你的帳號一起保存，方便我們查找問題；刪除帳號時一併刪除。";
 "settings.diagnostics.title" = "診斷記錄";
 "settings.diagnostics.row.subtitle" = "App 做了什麼，方便客服排查";
 "settings.diagnostics.privacy" = "這裡記錄 App 做過的事，例如發出 SOS、上傳和權限變化。不包含你的位置，也不包含你的訊息。只保留 7 天，除非你主動傳送，否則只留在這支手機上。";

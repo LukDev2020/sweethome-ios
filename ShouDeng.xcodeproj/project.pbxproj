@@ -327,6 +327,7 @@
 		CC33DD010000200E /* DisguiseNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100E /* DisguiseNotesView.swift */; };
 		CC33DD010000200F /* DisguiseModeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD010000100F /* DisguiseModeSettingsView.swift */; };
 		FFE59088670745C3800A0555 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */; };
+		FEEDBA0C0FFEE00000000001 /* FeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEDBA0C0FFEE00000000002 /* FeedbackView.swift */; };
 		DD44EE0100000005 /* LockScreenCardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE0100000004 /* LockScreenCardSettingsView.swift */; };
 		7A11C0DE0000000000000B01 /* TutorialKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A01 /* TutorialKit.swift */; };
 		7A11C0DE0000000000000B02 /* TutorialCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE0000000000000A02 /* TutorialCenterView.swift */; };
@@ -745,6 +746,7 @@
 		CC33DD010000100E /* DisguiseNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisguiseNotesView.swift; sourceTree = "<group>"; };
 		CC33DD010000100F /* DisguiseModeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisguiseModeSettingsView.swift; sourceTree = "<group>"; };
 		FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
+		FEEDBA0C0FFEE00000000002 /* FeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackView.swift; sourceTree = "<group>"; };
 		DD44EE0100000004 /* LockScreenCardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenCardSettingsView.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A01 /* TutorialKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialKit.swift; sourceTree = "<group>"; };
 		7A11C0DE0000000000000A02 /* TutorialCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialCenterView.swift; sourceTree = "<group>"; };
@@ -1539,6 +1541,7 @@
 				76201186900769D5C1688768 /* AutoTripSettingsView.swift */,
 				1A11629AC7A79E617EEB20BB /* AutoTripSimulation.swift */,
 				FCF2971B2EED44ABB04A9F61 /* DiagnosticsView.swift */,
+				FEEDBA0C0FFEE00000000002 /* FeedbackView.swift */,
 				DD44EE0100000004 /* LockScreenCardSettingsView.swift */,
 				AA11BB2200002001 /* DuressCodeSettingsView.swift */,
 				AA11BB2200002002 /* SilentAlarmSettingsView.swift */,
@@ -2036,6 +2039,7 @@
 				CC33DD010000200E /* DisguiseNotesView.swift in Sources */,
 				CC33DD010000200F /* DisguiseModeSettingsView.swift in Sources */,
 				FFE59088670745C3800A0555 /* DiagnosticsView.swift in Sources */,
+				FEEDBA0C0FFEE00000000001 /* FeedbackView.swift in Sources */,
 				DD44EE0100000005 /* LockScreenCardSettingsView.swift in Sources */,
 				BB22CC3300001003 /* TripHistoryView.swift in Sources */,
 				BB22CC3300001004 /* TripDetailView.swift in Sources */,

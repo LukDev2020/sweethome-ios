@@ -3485,6 +3485,24 @@
 "trip.detail.gotIn" = "Monté %@";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "Commentaires";
+"settings.feedback.row.subtitle" = "Un problème ou une idée ? Dites-le-nous";
+"settings.feedback.category" = "Type";
+"settings.feedback.cat.bug" = "Problème";
+"settings.feedback.cat.idea" = "Idée";
+"settings.feedback.cat.payment" = "Paiement";
+"settings.feedback.cat.other" = "Autre";
+"settings.feedback.message.placeholder" = "Que s’est-il passé, et sur quel écran ?";
+"settings.feedback.screenshot.add" = "Ajouter une capture d’écran";
+"settings.feedback.screenshot.remove" = "Retirer";
+"settings.feedback.diagnostics" = "Joindre le journal de diagnostic";
+"settings.feedback.diagnostics.footer" = "Le journal de diagnostic contient ce que l’app a fait sur ce téléphone ces 7 derniers jours. Il nous aide à trouver le problème. Ni positions, ni messages.";
+"settings.feedback.send" = "Envoyer";
+"settings.feedback.sent.title" = "Merci";
+"settings.feedback.sent.message" = "Nous avons bien reçu vos commentaires et les lirons bientôt.";
+"settings.feedback.failed" = "L’envoi a échoué. Vérifiez votre connexion et réessayez ; votre texte est conservé.";
+"settings.feedback.tooLarge" = "La capture d’écran est trop lourde. Choisissez-en une autre ou retirez-la.";
+"settings.feedback.footer" = "Vos commentaires sont conservés avec votre compte pour que nous puissions les examiner, et supprimés avec lui.";
 "settings.diagnostics.title" = "Diagnostic";
 "settings.diagnostics.row.subtitle" = "Ce que l'app a fait, pour l'assistance";
 "settings.diagnostics.privacy" = "Ce journal note ce que l'app a fait : SOS envoyé, envois de données, changements d'autorisations. Il ne contient jamais votre position ni vos messages. Il est conservé 7 jours et reste sur ce téléphone, sauf si vous l'envoyez.";

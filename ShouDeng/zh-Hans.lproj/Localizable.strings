@@ -3485,6 +3485,24 @@
 "trip.detail.gotIn" = "上车 %@";
 
 /* Settings → About → Diagnostics (on-device log) */
+"settings.feedback.title" = "问题反馈";
+"settings.feedback.row.subtitle" = "遇到问题或有建议，告诉我们";
+"settings.feedback.category" = "类型";
+"settings.feedback.cat.bug" = "问题";
+"settings.feedback.cat.idea" = "建议";
+"settings.feedback.cat.payment" = "付费";
+"settings.feedback.cat.other" = "其他";
+"settings.feedback.message.placeholder" = "发生了什么？在哪个页面？";
+"settings.feedback.screenshot.add" = "添加截图";
+"settings.feedback.screenshot.remove" = "移除";
+"settings.feedback.diagnostics" = "附上诊断记录";
+"settings.feedback.diagnostics.footer" = "诊断记录是 App 在这台手机上最近 7 天的运行记录，帮助我们查找问题。不含位置，也不含消息内容。";
+"settings.feedback.send" = "发送";
+"settings.feedback.sent.title" = "谢谢你的反馈";
+"settings.feedback.sent.message" = "我们已经收到，会尽快查看。";
+"settings.feedback.failed" = "没有发送成功，请检查网络后再试。你写的内容还在。";
+"settings.feedback.tooLarge" = "截图太大，请换一张或移除截图。";
+"settings.feedback.footer" = "反馈和你的账号一起保存，方便我们查找问题；删除账号时一并删除。";
 "settings.diagnostics.title" = "诊断记录";
 "settings.diagnostics.row.subtitle" = "应用做了什么，方便客服排查";
 "settings.diagnostics.privacy" = "这里记录应用做过的事，例如发出 SOS、上传和权限变化。不包含你的位置，也不包含你的消息。只保留 7 天，除非你主动发送，否则只留在这台手机上。";

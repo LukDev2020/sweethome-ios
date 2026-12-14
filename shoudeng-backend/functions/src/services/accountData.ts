@@ -634,6 +634,7 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
     deleteWhere(db.collection("invites").where("createdBy", "==", uid)),
     deleteWhere(db.collection("invites").where("acceptedBy", "==", uid)),
     deleteWhere(db.collection("crash_reports").where("userId", "==", uid)),
+    deleteWhere(db.collection("feedback").where("userId", "==", uid)),
     // Share links of this person's location, whoever made them (guardian, SOS escalation)
     deleteWhere(db.collection("evidence_shares").where("createdBy", "==", uid)),
     deleteWhere(db.collection("evidence_shares").where("protectedPersonId", "==", uid)),
@@ -681,6 +682,8 @@ export async function eraseAccount(uid: string): Promise<{ bigQueryComplete: boo
   await deleteStoragePrefix(`${EVIDENCE_PREFIX}${uid}/`);
   // Emergency audio recordings (encrypted chunks)
   await deleteStoragePrefix(`recordings/${uid}/`);
+  // Screenshots sent with feedback
+  await deleteStoragePrefix(`feedback/${uid}/`);
 
   return { bigQueryComplete: await deleteBigQueryRows(uid) };
 }
@@ -793,6 +796,8 @@ export async function exportAccount(uid: string): Promise<Record<string, unknown
     signInMethods: await where("auth_identities", "uid"),   // Apple / Alipay / added phone
     sosUsage: await where("sos_usage", "personId"),
     crashReports: await where("crash_reports", "userId"),
+    // What they wrote in Settings → Feedback (screenshot by its storage path)
+    feedback: await where("feedback", "userId"),
     // Travel advisories pushed to the person (which advisory, country, when, outcome)
     advisoryDeliveries: await where("advisory_deliveries", "userId"),
     bluetoothTags: await sub("ble_tags"),
