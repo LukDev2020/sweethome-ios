@@ -68,5 +68,9 @@
     "com.shoudeng.app.seats.yearly.11999",
     "com.shoudeng.app.seats.yearly.12999",
     "com.shoudeng.app.seats.yearly.13999"
-  ]
+  ],
+  "familyDiscount": {
+    "minPeople": 3,
+    "levels": 1
+  }
 }

@@ -14,7 +14,8 @@
 // levels in one subscription group ("Family seats"): $4.99 … $13.99 a month and
 // $49.99 … $139.99 a year. The app buys the cheapest level at or above the price of
 // the seats chosen and tells the server the seats (PUT /v1/payment/seats); the server
-// keeps them if the level covers them. Moving between levels is an App Store
+// keeps them if the level covers them. Families of three or more pay one level less
+// (FAMILY_DISCOUNT). Moving between levels is an App Store
 // upgrade / downgrade (prorated by Apple). Changing the prices here needs no new
 // products as long as a total still lands on a level.
 //
@@ -89,10 +90,24 @@ export function seatPriceCents(c: SeatConfig, period: SeatPeriod): number {
   return protectedSeats * p.protected + p.firstGuardian + extraGuardians * p.extraGuardian + (c.dual ? p.dual : 0);
 }
 
-/** The cheapest level that covers a config (null: none does) */
+/**
+ * Family price (2026-12-13): a family of three or more people (looked after + looking
+ * after) pays one level less than its list price lands on — $1 a month, $10 a year.
+ * One-to-one (1 + 1, with or without "looked after too") stays at its level.
+ */
+export const FAMILY_DISCOUNT = { minPeople: 3, levels: 1 } as const;
+
+export function isFamily(c: SeatConfig): boolean {
+  return c.protected + c.guardians >= FAMILY_DISCOUNT.minPeople;
+}
+
+/** The level a config is sold at (null: none covers its list price) */
 export function seatLevelFor(c: SeatConfig, period: SeatPeriod): number | null {
   const price = seatPriceCents(c, period);
-  return SEAT_LEVELS[period].find((cents) => cents >= price) ?? null;
+  const levels = SEAT_LEVELS[period];
+  const index = levels.findIndex((cents) => cents >= price);
+  if (index < 0) return null;
+  return levels[Math.max(0, index - (isFamily(c) ? FAMILY_DISCOUNT.levels : 0))];
 }
 
 export function seatProductFor(c: SeatConfig, period: SeatPeriod): string | null {
@@ -103,7 +118,9 @@ export function seatProductFor(c: SeatConfig, period: SeatPeriod): string | null
 /** Whether the level a product sells pays for a config */
 export function productCovers(productId: string | null | undefined, c: SeatConfig): boolean {
   const level = seatLevelOf(productId);
-  return !!level && seatPriceCents(c, level.period) <= level.cents;
+  if (!level) return false;
+  const needed = seatLevelFor(c, level.period);
+  return needed !== null && needed <= level.cents;
 }
 
 /**
@@ -115,7 +132,7 @@ export function fitSeats(c: SeatConfig, productId: string | null | undefined): S
   const level = seatLevelOf(productId);
   if (!level) return { protected: 1, guardians: 1, dual: false };
   const fitted = { ...c };
-  while (seatPriceCents(fitted, level.period) > level.cents) {
+  while ((seatLevelFor(fitted, level.period) ?? Infinity) > level.cents) {
     if (Math.min(fitted.guardians, SEAT_CAPS.guardians) > 1) fitted.guardians = Math.min(fitted.guardians, SEAT_CAPS.guardians) - 1;
     else if (fitted.dual) fitted.dual = false;
     else if (Math.min(fitted.protected, SEAT_CAPS.protected) > 1) fitted.protected = Math.min(fitted.protected, SEAT_CAPS.protected) - 1;
@@ -143,5 +160,7 @@ export function seatPricing() {
     max: SEAT_MAX,
     levels: SEAT_LEVELS,
     productIds: SEAT_PRODUCT_IDS,
+    // Apps from build 80 apply it; older ones buy the list level, which still covers
+    familyDiscount: FAMILY_DISCOUNT,
   };
 }

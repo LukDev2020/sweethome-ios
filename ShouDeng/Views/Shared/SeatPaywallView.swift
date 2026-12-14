@@ -4,11 +4,13 @@ import StoreKit
 // MARK: - Per-person paywall and the Seats page (docs/pricing/SEATS.md)
 //
 // One screen for both: buying (new) and changing seats later (manage).
-//   - Steppers (and a number field) for the people looked after and the people looking
-//     after; "I'm looked after too" for the payer; monthly / yearly.
-//   - The price shown is the App Store price of the level the seats land on (the
-//     product's displayPrice, in the local currency); the per-person prices beside the
-//     steppers are shown only in US dollars, where they are the list prices.
+//   - Common families to pick from (one-to-one, family of three, …), each with the price
+//     it is charged; "Other numbers" opens steppers (and a number field) for the people
+//     looked after and the people looking after; "I'm looked after too" for the payer;
+//     monthly / yearly.
+//   - Every price is the App Store price of the level the seats land on, with its
+//     currency code ("CAD 9.99", "USD 4.99"): never a sum of per-person prices, which
+//     are US-dollar list prices and, from 3 people, more than the family price.
 //   - Buying: the level's product (with the app account token), then the seats are
 //     sent to the server (PUT /v1/payment/seats). Changing: the same, and when the
 //     level stays the same only the seats are sent. Fewer seats than people already in
@@ -39,6 +41,8 @@ struct SeatPaywallView: View {
     @State private var config = SeatConfig(protected: 1, guardians: 1, dual: false)
     @State private var period: SeatPricing.Period = .monthly
     @State private var started = false
+    /// "Other numbers" chosen (else the steppers show only for numbers no preset has)
+    @State private var custom = false
     @State private var busy = false
     @State private var message: String?
     @State private var showPrivacyPolicy = false
@@ -59,8 +63,9 @@ struct SeatPaywallView: View {
                 if showsHeader { header }
                 if let coveredBy { coveredBanner(coveredBy) }
                 periodPicker
-                protectedSection
-                guardiansSection
+                presetsSection
+                if presetIndex == nil { customSection }
+                dualSection
                 totalCard
                 actionButton
                 footer
@@ -105,12 +110,81 @@ struct SeatPaywallView: View {
         .accessibilityIdentifier("seats.period")
     }
 
-    private var protectedSection: some View {
+    /// Common families, each with the price it is charged (the App Store price of its
+    /// level, with the currency code: "CAD 9.99"). "Other numbers" opens the steppers.
+    static let presets: [(key: String, protected: Int, guardians: Int)] = [
+        ("seats.preset.pair", 1, 1),
+        ("seats.preset.three", 1, 2),
+        ("seats.preset.parents", 2, 1),
+        ("seats.preset.four", 2, 2),
+        ("seats.preset.siblings", 2, 3),
+        ("seats.preset.big", 4, 3),
+    ]
+
+    private var presetIndex: Int? {
+        custom ? nil : Self.presets.firstIndex { $0.protected == config.protected && $0.guardians == config.guardians }
+    }
+
+    private var presetsSection: some View {
+        card {
+            Text(lang.localized("seats.preset.title")).font(.scaled(size: 16, weight: .semibold)).foregroundStyle(ink)
+            ForEach(Array(Self.presets.enumerated()), id: \.offset) { index, preset in
+                let seats = SeatConfig(protected: preset.protected, guardians: preset.guardians, dual: config.dual)
+                presetRow(title: lang.localized(preset.key),
+                          detail: Self.breakdownText(SeatConfig(protected: preset.protected, guardians: preset.guardians, dual: false), lang: lang),
+                          price: store.seatProduct(for: seats, period: period)?.markedPrice,
+                          selected: presetIndex == index) {
+                    config.protected = preset.protected
+                    config.guardians = preset.guardians
+                    custom = false
+                }
+                .accessibilityIdentifier("seats.preset.\(index)")
+                Divider()
+            }
+            presetRow(title: lang.localized("seats.preset.custom"), detail: lang.localized("seats.preset.custom.desc"),
+                      price: nil, selected: presetIndex == nil) {
+                custom = true
+            }
+            .accessibilityIdentifier("seats.preset.custom")
+            Text(lang.localized("seats.familyPrice"))
+                .font(.scaled(size: 12)).foregroundStyle(safe)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func presetRow(title: String, detail: String, price: String?, selected: Bool,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(selected ? safe : Color(.separator))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(ink)
+                    Text(detail).font(.scaled(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                if let price {
+                    Text(String(format: lang.localized(period == .monthly ? "seats.preset.perMonth" : "seats.preset.perYear"), price))
+                        .font(.scaled(size: 14, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(ink)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The steppers, for numbers the common families don't cover
+    private var customSection: some View {
         card {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lang.localized("seats.protected.title")).font(.scaled(size: 16, weight: .semibold)).foregroundStyle(ink)
-                    Text(unitLine(lang.localized("seats.protected.desc"), price: { $0.protected }))
+                    Text(lang.localized("seats.protected.desc"))
                         .font(.scaled(size: 12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -122,17 +196,9 @@ struct SeatPaywallView: View {
             Text(lang.localized("seats.included.protected"))
                 .font(.scaled(size: 12)).foregroundStyle(ink.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var guardiansSection: some View {
-        card {
+            Divider()
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lang.localized("seats.guardians.title")).font(.scaled(size: 16, weight: .semibold)).foregroundStyle(ink)
-                    Text(guardiansLine).font(.scaled(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(lang.localized("seats.guardians.title")).font(.scaled(size: 16, weight: .semibold)).foregroundStyle(ink)
                 Spacer(minLength: 4)
                 CountStepper(value: $config.guardians, range: 1...pricing.max.guardians, label: lang.localized("seats.guardians.title"))
                     .accessibilityIdentifier("seats.guardians")
@@ -141,11 +207,15 @@ struct SeatPaywallView: View {
             Text(lang.localized("seats.included.guardian"))
                 .font(.scaled(size: 12)).foregroundStyle(ink.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
-            Divider()
+        }
+    }
+
+    private var dualSection: some View {
+        card {
             Toggle(isOn: $config.dual) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lang.localized("seats.dual.title")).font(.scaled(size: 15, weight: .semibold)).foregroundStyle(ink)
-                    Text(unitLine(lang.localized("seats.dual.desc"), price: { $0.dual }, plus: true))
+                    Text(lang.localized("seats.dual.desc"))
                         .font(.scaled(size: 12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -271,30 +341,6 @@ struct SeatPaywallView: View {
         }
     }
 
-    /// Per-person prices are list prices in US dollars: shown only to a US-dollar
-    /// App Store account, and not before the App Store prices load (offline, a plane:
-    /// a Canadian account would otherwise see US amounts as if they were its own)
-    private var showsUnitPrices: Bool {
-        product?.priceFormatStyle.currencyCode == "USD"
-    }
-
-    private func dollars(_ cents: Int) -> String {
-        String(format: "$%.2f", Double(cents) / 100)
-    }
-
-    private func unitLine(_ text: String, price: (SeatPricing.Prices) -> Int, plus: Bool = false) -> String {
-        guard showsUnitPrices else { return text }
-        let cents = price(pricing.prices[period])
-        let amount = plus ? "+" + dollars(cents) : String(format: lang.localized("seats.each"), dollars(cents))
-        return String(format: lang.localized(period == .monthly ? "seats.unit.month" : "seats.unit.year"), text, amount)
-    }
-
-    private var guardiansLine: String {
-        guard showsUnitPrices else { return lang.localized("seats.perPerson") }
-        let p = pricing.prices[period]
-        return String(format: lang.localized("seats.guardians.desc"), dollars(p.firstGuardian), dollars(p.extraGuardian))
-    }
-
     /// Plan name in the auto-renewal disclosure: the total for the chosen seats
     /// (never "Per person", which read as a per-head price).
     static func legalPlanName(_ breakdown: String, lang: LanguageManager = .shared) -> String {
@@ -313,7 +359,7 @@ struct SeatPaywallView: View {
 
     private func perDay(_ product: Product) -> String {
         let days: Decimal = period == .monthly ? 30 : 365
-        return (product.price / days).formatted(product.priceFormatStyle)
+        return (product.price / days).formatted(product.markedStyle)
     }
 
     private var unchanged: Bool {
